@@ -1,0 +1,177 @@
+/**
+ * Wire protocol between the AI panel (this app) and the InnKI agent backend (FastAPI).
+ * Mirrors backend/app/agent/protocol.py exactly. Change both files together.
+ *
+ * Flow:
+ *   1. Client POSTs an AgentRunRequest to /api/agent/runs.
+ *   2. Server streams Server-Sent Events: `event: <AgentEvent.type>` / `data: <AgentEvent JSON>`.
+ *   3. Canvas edits arrive as `proposal` events. The client turns each into ghost elements that
+ *      the user accepts or rejects. The server never mutates the document itself.
+ *
+ * Coordinate space: the server only ever sees SNAPSHOT PIXELS. (0,0) is the top-left of the
+ * snapshot image sent in the request. The client maps pixels back to world coordinates using
+ * the snapshot's worldRect, which never leaves the client.
+ *
+ * JSON keys are camelCase on the wire.
+ */
+import type { AnnotationStyle, GraphSpec, PlotSpec } from '@/features/canvas/model/types';
+
+/* ---------------------------------- Request ---------------------------------------------- */
+
+/** agent: may write on the canvas. ask: answers in the chat only, never edits. */
+export type AgentMode = 'agent' | 'ask';
+
+export interface PixelRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type ContextRegionKind = 'ink' | 'block' | 'text' | 'annotation' | 'pdf-page' | 'image';
+
+/**
+ * Something on the canvas the agent can refer to and anchor output to. Ink regions are
+ * clusters of nearby strokes ("ink-1", "ink-2", ...). Other regions use the element id.
+ */
+export interface ContextRegion {
+  id: string;
+  kind: ContextRegionKind;
+  rect: PixelRect;
+  selected: boolean;
+  /** Source text for blocks/text elements (Markdown/LaTeX). Absent for ink: read it from the image. */
+  content?: string;
+}
+
+export interface CanvasContext {
+  documentTitle: string;
+  /** What the snapshot shows: the user's lasso selection, or the visible viewport. */
+  focus: 'selection' | 'viewport';
+  snapshot: {
+    imageBase64: string;
+    mediaType: 'image/png' | 'image/jpeg' | 'image/webp';
+    widthPx: number;
+    heightPx: number;
+  };
+  regions: ContextRegion[];
+  /** Text of the PDF pages in view, when the document is an annotated PDF. */
+  pdfText?: string;
+}
+
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface AgentRunRequest {
+  instruction: string;
+  mode: AgentMode;
+  /** A model id from GET /api/models, or "auto" for the best available. */
+  model: string;
+  /** Earlier turns of this document's thread, oldest first (text only). */
+  history: ChatTurn[];
+  canvas: CanvasContext;
+}
+
+/* ---------------------------------- Proposals -------------------------------------------- */
+
+/** Which side of the anchor to place new content. "auto" lets the client choose free space. */
+export type Placement = 'auto' | 'right' | 'below' | 'left' | 'above';
+
+/** What new content relates to. regionId is preferred; rect is a fallback in snapshot pixels. */
+export interface Anchor {
+  regionId?: string;
+  rect?: PixelRect;
+}
+
+export type WidthHint = 'narrow' | 'medium' | 'wide';
+
+export type CanvasProposal =
+  | {
+      id: string;
+      kind: 'write';
+      /** Markdown with $inline$ / $$display$$ LaTeX, GFM tables and fenced code. */
+      markdown: string;
+      title?: string;
+      anchor: Anchor;
+      placement: Placement;
+      width: WidthHint;
+    }
+  | { id: string; kind: 'graph'; graph: GraphSpec; title?: string; anchor: Anchor; placement: Placement }
+  | { id: string; kind: 'plot'; plot: PlotSpec; title?: string; anchor: Anchor; placement: Placement }
+  | { id: string; kind: 'annotate'; target: Anchor; style: AnnotationStyle; note?: string }
+  | { id: string; kind: 'edit'; blockId: string; markdown: string }
+  | { id: string; kind: 'erase'; regionIds: string[] };
+
+export type CanvasProposalKind = CanvasProposal['kind'];
+
+/* ---------------------------------- Events ----------------------------------------------- */
+
+export interface ModelRef {
+  id: string;
+  label: string;
+}
+
+export type AgentEvent =
+  | { type: 'run.started'; runId: string; model: ModelRef }
+  /** Streamed chat text. In agent mode this is kept to a terse summary unless the user asked a question. */
+  | { type: 'message.delta'; text: string }
+  /** Progress row for the activity log, e.g. "Computing all subsets of {1,2,3,4}". Updated by id. */
+  | { type: 'activity'; id: string; status: 'running' | 'done' | 'error'; label: string; detail?: string }
+  | { type: 'proposal'; proposal: CanvasProposal }
+  | { type: 'run.completed'; usage?: { inputTokens: number; outputTokens: number } }
+  | { type: 'run.failed'; error: { code: string; message: string } };
+
+export type AgentEventType = AgentEvent['type'];
+
+/* ---------------------------------- Models ----------------------------------------------- */
+
+export interface ModelInfo {
+  id: string;
+  label: string;
+  provider: string;
+  /** fast: quick lookups. balanced: default. deep: slow, strongest reasoning. */
+  tier: 'fast' | 'balanced' | 'deep';
+  vision: boolean;
+  /** False when the server has no credentials for it (the client may still use it with its own key). */
+  available: boolean;
+}
+
+export interface ModelsResponse {
+  models: ModelInfo[];
+  defaultModel: string;
+}
+
+/* ---------------------------------- User credentials ------------------------------------- */
+
+/**
+ * "Bring your own AI": users can connect their own OpenRouter account (OAuth PKCE) or paste an
+ * Anthropic/OpenRouter key, so their usage is billed to them.
+ *
+ * Keys are NEVER written to browser storage (OpenRouter's rules forbid it):
+ *   - Signed-in users: the key is sent once to PUT /api/credentials/{provider}; the backend stores
+ *     it encrypted (server-side secret) and uses it automatically for that user's runs.
+ *   - Guests: the key lives in memory for the tab only and is sent with each run in the headers
+ *     below. The backend uses it for that request only and never stores or logs it.
+ */
+export type ProviderId = 'openrouter' | 'anthropic';
+
+export interface CredentialInfo {
+  provider: ProviderId;
+  connected: boolean;
+  /** ISO 8601, when connected. */
+  updatedAt?: string;
+}
+
+/** PUT /api/credentials/{provider} body. */
+export interface SaveCredentialRequest {
+  apiKey: string;
+}
+
+/** GET /api/credentials response. */
+export interface CredentialsResponse {
+  credentials: CredentialInfo[];
+}
+
+export const USER_PROVIDER_HEADER = 'X-InnKI-Provider'; // ProviderId
+export const USER_API_KEY_HEADER = 'X-InnKI-Api-Key';

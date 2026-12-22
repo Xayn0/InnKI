@@ -1,0 +1,135 @@
+/*
+ * InnKI design tokens.
+ *
+ * Components never use raw colors: they use the semantic Tailwind classes generated
+ * from the @theme block below (bg-surface, text-fg-muted, border-border, bg-ai-soft, ...).
+ * Light/dark values live in :root and .dark so a theme switch is a single class toggle
+ * on <html>. The look is deliberately quiet (Notion/Linear-like): neutral warm grays,
+ * hairline borders, one blue accent for UI, and a violet reserved for everything the AI does.
+ */
+@import 'tailwindcss';
+@import 'katex/dist/katex.min.css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --surface: #ffffff;
+  --surface-sidebar: #f8f8f7;
+  --surface-raised: #ffffff;
+  --surface-hover: rgb(55 53 47 / 0.06);
+  --surface-active: rgb(55 53 47 / 0.1);
+  --border: rgb(55 53 47 / 0.09);
+  --border-strong: rgb(55 53 47 / 0.16);
+  --fg: #37352f;
+  --fg-muted: #787774;
+  --fg-subtle: #a5a29a;
+  --accent: #2383e2;
+  --accent-fg: #ffffff;
+  --accent-soft: rgb(35 131 226 / 0.1);
+  --ai: #6e56cf;
+  --ai-soft: rgb(110 86 207 / 0.08);
+  --ai-border: rgb(110 86 207 / 0.35);
+  --danger: #e03e3e;
+  --danger-soft: rgb(224 62 62 / 0.08);
+  --success: #0f7b6c;
+  --warning: #d9730d;
+  --paper: #ffffff;
+  --paper-pattern: #dcdbd7;
+  --shadow-popover: 0 0 0 1px rgb(15 15 15 / 0.05), 0 3px 6px rgb(15 15 15 / 0.1),
+    0 9px 24px rgb(15 15 15 / 0.2);
+
+  /* Theme-aware ink palette. Strokes store a palette key (e.g. "ink.default"),
+     so black ink stays readable when the paper turns dark. */
+  --ink-default: #1f1f1f;
+  --ink-blue: #1f5fbf;
+  --ink-red: #d1352b;
+  --ink-green: #1b8a4b;
+  --ink-orange: #e07b12;
+  --ink-ai: #6e56cf;
+  --ink-highlight-yellow: rgb(255 214 10 / 0.38);
+  --ink-highlight-green: rgb(52 199 89 / 0.3);
+  --ink-highlight-pink: rgb(255 45 146 / 0.25);
+}
+
+.dark {
+  --surface: #191919;
+  --surface-sidebar: #202020;
+  --surface-raised: #252525;
+  --surface-hover: rgb(255 255 255 / 0.055);
+  --surface-active: rgb(255 255 255 / 0.09);
+  --border: rgb(255 255 255 / 0.094);
+  --border-strong: rgb(255 255 255 / 0.16);
+  --fg: rgb(255 255 255 / 0.87);
+  --fg-muted: rgb(255 255 255 / 0.55);
+  --fg-subtle: rgb(255 255 255 / 0.32);
+  --accent: #529cca;
+  --accent-fg: #ffffff;
+  --accent-soft: rgb(82 156 202 / 0.16);
+  --ai: #9a87f5;
+  --ai-soft: rgb(154 135 245 / 0.12);
+  --ai-border: rgb(154 135 245 / 0.4);
+  --danger: #ff7369;
+  --danger-soft: rgb(255 115 105 / 0.12);
+  --success: #4dab9a;
+  --warning: #ffa344;
+  --paper: #1c1c1c;
+  --paper-pattern: #343434;
+  --shadow-popover: 0 0 0 1px rgb(255 255 255 / 0.06), 0 3px 6px rgb(0 0 0 / 0.3),
+    0 9px 24px rgb(0 0 0 / 0.45);
+
+  --ink-default: #ececec;
+  --ink-blue: #6aa8ff;
+  --ink-red: #ff6b5f;
+  --ink-green: #4cd08a;
+  --ink-orange: #ffa84a;
+  --ink-ai: #9a87f5;
+}
+
+@theme inline {
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text',
+    'Segoe UI', Helvetica, 'Apple Color Emoji', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-surface: var(--surface);
+  --color-surface-sidebar: var(--surface-sidebar);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-active: var(--surface-active);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-ai: var(--ai);
+  --color-ai-soft: var(--ai-soft);
+  --color-ai-border: var(--ai-border);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-paper: var(--paper);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --shadow-popover: var(--shadow-popover);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-surface text-fg font-sans antialiased;
+    font-size: 14px;
+    /* The app manages its own gestures; stop the browser from zooming/scrolling the page. */
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
