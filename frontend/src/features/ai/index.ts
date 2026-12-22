@@ -34,6 +34,17 @@ export function InlineAskPopover(_props: {
   return null;
 }
 
+/** stub: the "AI" section of the settings dialog (model, auto-accept, connect your own provider). */
+export function AssistantSettings(): ReactNode {
+  return null;
+}
+
+/**
+ * stub: call once on app boot. If the URL carries an OpenRouter OAuth `code` (returning from
+ * "Connect OpenRouter"), exchanges it for the user's key, stores it safely and cleans the URL.
+ */
+export async function completeOpenRouterConnection(): Promise<void> {}
+
 /* Thread persistence hooks used by workspace document sessions. */
 
 /** stub: load a document's persisted thread into the assistant. */
