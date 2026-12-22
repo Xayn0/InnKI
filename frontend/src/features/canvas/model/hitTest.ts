@@ -1,0 +1,115 @@
+/** Pure hit testing for the eraser (path vs. marks), taps (point) and the lasso (polygon). */
+import { ANNOTATION_LINE_WIDTH, annotationLines } from './annotation';
+import {
+  inflateRect,
+  polygonContainsPoint,
+  rectContainsPoint,
+  rectFromPoints,
+  rectsIntersect,
+  rectUnion,
+  segmentDistance,
+} from './geometry';
+import { sceneElements } from './elements';
+import { forEachSample } from './stroke';
+import type {
+  AnnotationElement,
+  CanvasElement,
+  ElementId,
+  Point,
+  Rect,
+  SceneData,
+  StrokeElement,
+} from './types';
+
+/** An element belongs to a lasso when at least this share of it lies inside the loop. */
+const LASSO_COVERAGE = 0.5;
+
+/**
+ * Marks (strokes and AI annotations) touched by an eraser of `radius` moving from `a` to `b`.
+ * Text, blocks and images are deleted through the lasso instead, so that rubbing out ink on top
+ * of an AI result does not take the result with it.
+ */
+export function marksAlongPath(scene: SceneData, a: Point, b: Point, radius: number): ElementId[] {
+  const swept = inflateRect(rectFromPoints(a, b), radius);
+  return sceneElements(scene)
+    .filter((element) => {
+      if (element.locked) return false;
+      if (element.type === 'annotation') return annotationTouched(element, a, b, radius);
+      return (
+        element.type === 'stroke' &&
+        rectsIntersect(swept, inflateRect(element, 1)) &&
+        strokeWithin(element, a, b, radius + element.size / 2)
+      );
+    })
+    .map((element) => element.id);
+}
+
+/** The topmost unlocked element at a point; `tolerance` makes thin ink easier to tap. */
+export function elementAtPoint(
+  scene: SceneData,
+  point: Point,
+  tolerance: number,
+): CanvasElement | undefined {
+  const candidates = sceneElements(scene).filter(
+    (element) => !element.locked && rectContainsPoint(inflateRect(element, tolerance), point),
+  );
+  // Ink is painted above everything else, so it wins over a block or image underneath.
+  return (
+    candidates.findLast(
+      (element) =>
+        element.type === 'stroke' &&
+        strokeWithin(element, point, point, tolerance + element.size / 2),
+    ) ??
+    candidates.findLast((element) => element.type !== 'stroke' && rectContainsPoint(element, point))
+  );
+}
+
+/** Unlocked elements that lie mostly inside the lasso polygon, in paint order. */
+export function elementsInLasso(scene: SceneData, polygon: readonly Point[]): ElementId[] {
+  const loop = rectUnion(polygon.map((point) => ({ ...point, width: 0, height: 0 })));
+  if (!loop) return [];
+  return sceneElements(scene)
+    .filter((element) => !element.locked && rectsIntersect(loop, inflateRect(element, 1)))
+    .filter((element) => {
+      const points = element.type === 'stroke' ? strokePoints(element) : rectGrid(element);
+      const inside = points.filter((point) => polygonContainsPoint(polygon, point)).length;
+      return inside >= points.length * LASSO_COVERAGE;
+    })
+    .map((element) => element.id);
+}
+
+/** Whether the pen path comes within `reach` of the segment a-b. */
+function strokeWithin(stroke: StrokeElement, a: Point, b: Point, reach: number): boolean {
+  return polylineWithin(strokePoints(stroke), a, b, reach);
+}
+
+function annotationTouched(mark: AnnotationElement, a: Point, b: Point, radius: number): boolean {
+  if (mark.style === 'highlight') {
+    return rectsIntersect(inflateRect(rectFromPoints(a, b), radius), mark);
+  }
+  const toLocal = (point: Point) => ({ x: point.x - mark.x, y: point.y - mark.y });
+  return annotationLines(mark).some((line) =>
+    polylineWithin(line, toLocal(a), toLocal(b), radius + ANNOTATION_LINE_WIDTH / 2),
+  );
+}
+
+function polylineWithin(line: readonly Point[], a: Point, b: Point, reach: number): boolean {
+  return line.some(
+    (point, index) => segmentDistance(line[index - 1] ?? point, point, a, b) <= reach,
+  );
+}
+
+/** The stroke's samples in world coordinates. */
+function strokePoints(stroke: StrokeElement): Point[] {
+  const points: Point[] = [];
+  forEachSample(stroke.points, (x, y) => points.push({ x: stroke.x + x, y: stroke.y + y }));
+  return points;
+}
+
+/** A 3x3 grid of points standing in for the area of a box-shaped element. */
+function rectGrid(rect: Rect): Point[] {
+  const steps = [0, 0.5, 1];
+  return steps.flatMap((fy) =>
+    steps.map((fx) => ({ x: rect.x + rect.width * fx, y: rect.y + rect.height * fy })),
+  );
+}

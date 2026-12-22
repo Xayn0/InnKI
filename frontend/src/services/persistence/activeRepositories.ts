@@ -1,0 +1,83 @@
+/**
+ * Holds the repositories for the current auth state: local for guests, cloud when signed in.
+ * The auth feature calls connectAccount / disconnectAccount; everyone else only reads. That way
+ * this layer does not depend on any feature.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { useSyncExternalStore } from 'react';
+import {
+  importLocalDocuments,
+  type ImportResult,
+  type LocalRepositories,
+} from './importLocalDocuments';
+import { createDatabaseProvider } from './local/database';
+import { LocalAssetStore } from './local/LocalAssetStore';
+import { LocalWorkspaceRepository } from './local/LocalWorkspaceRepository';
+import type { Database } from './supabase/database.types';
+import { SupabaseAssetStore } from './supabase/SupabaseAssetStore';
+import { SupabaseWorkspaceRepository } from './supabase/SupabaseWorkspaceRepository';
+import type { DocumentMeta, Repositories } from './types';
+
+const local = createLocalRepositories();
+let active: Repositories = local;
+const listeners = new Set<() => void>();
+
+/** The repositories for the current auth state. Look them up when needed instead of caching. */
+export function getRepositories(): Repositories {
+  return active;
+}
+
+/**
+ * Notified when the active repositories change: on sign-in, on sign-out, and after an import
+ * added documents to the account. Reload the folder and document lists each time.
+ */
+export function subscribeToRepositories(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** React hook returning the active repositories (re-renders on change). */
+export function useRepositories(): Repositories {
+  return useSyncExternalStore(subscribeToRepositories, getRepositories);
+}
+
+/** Switches to the account of the user `client` is signed in as. */
+export function connectAccount(client: SupabaseClient<Database>, userId: string): void {
+  const assets = new SupabaseAssetStore(client, userId);
+  activate({ mode: 'cloud', assets, workspace: new SupabaseWorkspaceRepository(client, assets) });
+}
+
+/** Switches back to the documents stored in this browser. */
+export function disconnectAccount(): void {
+  if (active !== local) activate(local);
+}
+
+/** Guest documents that are still stored in this browser, whoever is signed in. */
+export function listDocumentsOnDevice(): Promise<DocumentMeta[]> {
+  return local.workspace.listDocuments();
+}
+
+/** Moves all guest documents and folders into the connected account. */
+export async function importDocumentsFromDevice(
+  onProgress?: (done: number, total: number) => void,
+): Promise<ImportResult> {
+  const account = active;
+  if (account.mode !== 'cloud') throw new Error('Importing requires a signed-in user.');
+  try {
+    return await importLocalDocuments(local, account, onProgress);
+  } finally {
+    // A new object makes subscribers reload, even after a partial import.
+    if (active === account) activate({ ...account });
+  }
+}
+
+function activate(repositories: Repositories): void {
+  active = repositories;
+  for (const listener of listeners) listener();
+}
+
+function createLocalRepositories(): LocalRepositories {
+  const database = createDatabaseProvider();
+  const assets = new LocalAssetStore(database);
+  return { mode: 'local', assets, workspace: new LocalWorkspaceRepository(database, assets) };
+}

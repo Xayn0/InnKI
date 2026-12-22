@@ -1,0 +1,39 @@
+"""Domain errors that callers of the API can act on.
+
+They carry a stable ``code`` and a message fit for a user, and know nothing about HTTP.
+``api/error_handlers.py`` maps each class to a status code.
+"""
+
+
+class AppError(Exception):
+    code = "internal_error"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class AuthenticationError(AppError):
+    code = "invalid_token"
+
+
+class SignInRequired(AppError):
+    code = "sign_in_required"
+
+
+class RateLimited(AppError):
+    code = "rate_limited"
+
+    def __init__(self, message: str, retry_after_s: int) -> None:
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
+
+
+class InvalidRequest(AppError):
+    code = "invalid_request"
+
+
+class ServiceUnavailable(AppError):
+    """Something this server depends on is down or not configured."""
+
+    code = "service_unavailable"

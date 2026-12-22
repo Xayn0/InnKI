@@ -1,0 +1,343 @@
+"""The provider adapters against recorded-style HTTP streams, using the real SDK clients."""
+
+import asyncio
+import json
+from collections.abc import Callable
+
+import anthropic
+import httpx2
+import pytest
+
+from app.llm.base import LLMError
+from app.llm.catalog import Account
+from app.llm.chain import FallbackChain
+from app.llm.gateway import ModelGateway
+from app.llm.types import (
+    ImagePart,
+    Message,
+    ModelRequest,
+    StreamEvent,
+    TextDelta,
+    TextPart,
+    TokenUsage,
+    ToolCallStarted,
+    ToolResult,
+    ToolResultsMessage,
+    ToolSpec,
+    TurnFinished,
+    TurnStarted,
+    UserMessage,
+)
+
+QUESTION = UserMessage((ImagePart("image/png", "aW1n"), TextPart("Request: add")))
+TOOL = ToolSpec("compute", "Computes.", {"type": "object", "properties": {}})
+
+
+class Upstream:
+    """Answers each HTTP request with the next scripted response and keeps the requests."""
+
+    def __init__(self, *responses: httpx2.Response) -> None:
+        self._responses = list(responses)
+        self.requests: list[httpx2.Request] = []
+
+    def chain(self, model_id: str, account: Account) -> FallbackChain:
+        transport = httpx2.MockTransport(self._answer)
+        http = anthropic.DefaultAsyncHttpxClient(transport=transport)
+        return ModelGateway({account: "secret-key"}, http).open_chain(model_id, {})
+
+    def body(self, index: int) -> dict:
+        return json.loads(self.requests[index].content)
+
+    def _answer(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        return self._responses.pop(0)
+
+
+async def collect(chain: FallbackChain, messages: list[Message]) -> list[StreamEvent]:
+    return [event async for event in chain.stream("Be exact.", messages, [TOOL])]
+
+
+# ------------------------------------------- Claude ----------------------------------------------
+
+THINKING = {"type": "thinking", "thinking": "", "signature": "sig-abc"}
+
+
+def claude_stream() -> httpx2.Response:
+    message = {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude",
+        "content": [],
+        "stop_reason": None,
+        "stop_sequence": None,
+        "usage": {"input_tokens": 5, "cache_read_input_tokens": 90, "output_tokens": 1},
+    }
+    tool_use = {"type": "tool_use", "id": "toolu_1", "name": "compute", "input": {}}
+    fragments = ['{"expression": ', '"1 + 1"}']
+    events = [
+        {"type": "message_start", "message": message},
+        {"type": "content_block_start", "index": 0, "content_block": {**THINKING, "signature": ""}},
+        {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "signature_delta", "signature": "sig-abc"},
+        },
+        {"type": "content_block_stop", "index": 0},
+        {"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}},
+        {
+            "type": "content_block_delta",
+            "index": 1,
+            "delta": {"type": "text_delta", "text": "One moment."},
+        },
+        {"type": "content_block_stop", "index": 1},
+        {"type": "content_block_start", "index": 2, "content_block": tool_use},
+        *(
+            {
+                "type": "content_block_delta",
+                "index": 2,
+                "delta": {"type": "input_json_delta", "partial_json": fragment},
+            }
+            for fragment in fragments
+        ),
+        {"type": "content_block_stop", "index": 2},
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+            "usage": {"output_tokens": 20},
+        },
+        {"type": "message_stop"},
+    ]
+    body = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+    return httpx2.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+
+async def test_claude_stream_becomes_neutral_events():
+    chain = Upstream(claude_stream()).chain("claude-opus-5-6", "openrouter")
+
+    events = await collect(chain, [QUESTION])
+
+    assert events[:-1] == [
+        TurnStarted(),
+        TextDelta("One moment."),
+        ToolCallStarted("toolu_1", "compute"),
+    ]
+    finished = events[-1]
+    assert isinstance(finished, TurnFinished)
+    assert finished.stop_reason == "tool_calls"
+    assert finished.usage == TokenUsage(input_tokens=95, output_tokens=20)
+    [call] = finished.message.tool_calls
+    assert json.loads(call.arguments_json) == {"expression": "1 + 1"}
+
+
+async def test_claude_gets_its_thinking_back_unchanged_in_the_next_step():
+    upstream = Upstream(claude_stream(), claude_stream())
+    chain = upstream.chain("claude-opus-5-6", "openrouter")
+    message = (await collect(chain, [QUESTION]))[-1].message
+
+    results = ToolResultsMessage((ToolResult("toolu_1", "2"),))
+    await collect(chain, [QUESTION, message, results])
+
+    [question, replayed, tool_results] = upstream.body(1)["messages"]
+    assert replayed["content"][0] == THINKING
+    assert replayed["content"][2]["input"] == {"expression": "1 + 1"}
+    assert tool_results["content"][0]["tool_use_id"] == "toolu_1"
+    assert question["content"][0]["source"]["data"] == "aW1n"
+    # Everything the thinking block is bound to must be identical in both requests.
+    assert upstream.body(0)["system"] == upstream.body(1)["system"]
+    assert upstream.body(0)["tools"] == upstream.body(1)["tools"]
+
+
+async def test_claude_request_avoids_what_current_models_reject():
+    upstream = Upstream(claude_stream())
+
+    await collect(upstream.chain("claude-opus-5-6", "openrouter"), [QUESTION])
+
+    body = upstream.body(0)
+    assert body["model"] == "anthropic/claude-opus-5.6"
+    assert body["output_config"] == {"effort": "medium"}
+    assert not {"tool_choice", "thinking", "temperature"} & body.keys()
+
+
+@pytest.mark.parametrize(
+    ("account", "url"),
+    [
+        ("anthropic", "https://api.anthropic.com/v1/messages"),
+        ("openrouter", "https://openrouter.ai/api/v1/messages"),
+    ],
+)
+async def test_claude_requests_ignore_credentials_in_the_environment(monkeypatch, account, url):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "wrong-key")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://wrong.example")
+    upstream = Upstream(claude_stream())
+
+    await collect(upstream.chain("claude-opus-5-6", account), [QUESTION])
+
+    [request] = upstream.requests
+    assert str(request.url) == url
+    assert "secret-key" in str(request.headers.raw)
+    assert "wrong-key" not in str(request.headers.raw)
+
+
+# ------------------------------------- OpenAI-compatible -----------------------------------------
+
+
+def chat_stream(*chunks: dict) -> httpx2.Response:
+    base = {"id": "c1", "object": "chat.completion.chunk", "created": 1, "model": "m"}
+    lines = [": OPENROUTER PROCESSING"]
+    lines += [f"data: {json.dumps({**base, **chunk})}" for chunk in chunks]
+    body = "\n\n".join([*lines, "data: [DONE]"]) + "\n\n"
+    return httpx2.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+
+def choice(delta: dict, finish_reason: str | None = None) -> dict:
+    return {"choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}]}
+
+
+def tool_fragment(index: int, arguments: str, **first: str) -> dict:
+    function = {"arguments": arguments}
+    call = {"index": index, "function": function}
+    if first:
+        call |= {"id": first["id"], "type": "function"}
+        function["name"] = first["name"]
+    return choice({"tool_calls": [call]})
+
+
+async def test_fragmented_tool_calls_are_put_back_together():
+    upstream = Upstream(
+        chat_stream(
+            choice({"role": "assistant", "content": "Hm. "}),
+            tool_fragment(0, "", id="a", name="compute"),
+            tool_fragment(0, '{"expression":'),
+            tool_fragment(0, ' "1"}'),
+            tool_fragment(1, '{"expression": "2"}', id="b", name="compute"),
+            choice({}, finish_reason="stop"),
+            {"choices": [], "usage": usage(prompt=30, completion=4)},
+        )
+    )
+
+    events = await collect(upstream.chain("free", "groq"), [QUESTION])
+
+    assert events[:-1] == [
+        TurnStarted(),
+        TextDelta("Hm. "),
+        ToolCallStarted("a", "compute"),
+        ToolCallStarted("b", "compute"),
+    ]
+    finished = events[-1]
+    assert [call.arguments_json for call in finished.message.tool_calls] == [
+        '{"expression": "1"}',
+        '{"expression": "2"}',
+    ]
+    assert finished.stop_reason == "tool_calls"
+    assert finished.usage == TokenUsage(30, 4)
+
+
+def usage(prompt: int, completion: int) -> dict:
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": prompt + completion,
+    }
+
+
+async def test_broken_arguments_are_not_replayed_to_the_server():
+    broken = chat_stream(tool_fragment(0, '{"expression": "1', id="a", name="compute"))
+    upstream = Upstream(broken, chat_stream(choice({"content": "Ok"}, "stop")))
+    chain = upstream.chain("free", "groq")
+    message = (await collect(chain, [QUESTION]))[-1].message
+
+    results = ToolResultsMessage((ToolResult("a", "Invalid JSON", is_error=True),))
+    await collect(chain, [QUESTION, message, results])
+
+    [_, _, assistant, tool] = upstream.body(1)["messages"]
+    assert assistant["tool_calls"][0]["function"]["arguments"] == "{}"
+    assert tool == {"role": "tool", "tool_call_id": "a", "content": "Invalid JSON"}
+
+
+# ------------------------------------------ Stopping ---------------------------------------------
+
+
+class EndlessBody(httpx2.AsyncByteStream):
+    """A response that keeps going until the connection is closed."""
+
+    def __init__(self, first: str) -> None:
+        self._first = first.encode()
+        self.is_closed = False
+
+    async def __aiter__(self):
+        yield self._first
+        while True:
+            await asyncio.sleep(0.001)
+            yield b": still working\n\n"
+
+    async def aclose(self) -> None:
+        self.is_closed = True
+
+
+@pytest.mark.parametrize(
+    ("model_id", "answer"),
+    [("claude-opus-5-6", claude_stream()), ("free", chat_stream(choice({"content": "Hi"})))],
+)
+async def test_closing_the_stream_closes_the_connection(model_id: str, answer: httpx2.Response):
+    body = EndlessBody(answer.text)
+    response = httpx2.Response(200, headers={"content-type": "text/event-stream"}, stream=body)
+    chain = Upstream(response).chain(model_id, "openrouter")
+    events = chain.stream("Be exact.", [QUESTION], [TOOL])
+
+    assert await anext(events) == TurnStarted()
+    assert not body.is_closed
+    await events.aclose()
+
+    assert body.is_closed
+
+
+# ------------------------------------------- Errors ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("respond", "reason"),
+    [
+        (lambda: httpx2.Response(402, json={"error": {"message": "no credits"}}), "no_credit"),
+        (lambda: httpx2.Response(401, json={"error": {"message": "bad key"}}), "bad_key"),
+        (lambda: httpx2.Response(404, json={"error": {"message": "no model"}}), "rejected"),
+        (lambda: httpx2.Response(529, json={"error": {"message": "busy"}}), "unavailable"),
+    ],
+)
+@pytest.mark.parametrize("model_id", ["claude-opus-5-6", "free"])
+async def test_http_errors_keep_only_their_reason(
+    respond: Callable[[], httpx2.Response], reason: str, model_id: str
+):
+    chain = Upstream(respond()).chain(model_id, "openrouter")
+
+    error = await first_failure(chain)
+
+    assert error.reason == reason
+    assert "credits" not in str(error)
+
+
+async def test_retry_after_is_kept():
+    limited = httpx2.Response(429, headers={"retry-after": "7"}, json={"error": {"message": "x"}})
+
+    error = await first_failure(Upstream(limited).chain("free", "groq"))
+
+    assert (error.reason, error.retry_after_s) == ("rate_limited", 7.0)
+
+
+async def test_an_error_inside_a_successful_stream_counts_as_a_failure():
+    """OpenRouter answers 200 and then reports the upstream's error as a chunk."""
+    stream = chat_stream({"error": {"code": 429, "message": "Provider returned error"}})
+
+    error = await first_failure(Upstream(stream).chain("free", "groq"))
+
+    assert error.reason == "rate_limited"
+
+
+async def first_failure(chain: FallbackChain) -> LLMError:
+    """The error of the chain's first provider, before the chain deals with it."""
+    route = chain.routes[0]
+    request = ModelRequest(route.spec.model, 100, None, "Be exact.", (QUESTION,), (TOOL,))
+    with pytest.raises(LLMError) as caught:
+        async for _ in route.provider.stream(request):
+            pass
+    return caught.value

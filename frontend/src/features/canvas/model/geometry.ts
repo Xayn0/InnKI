@@ -51,7 +51,12 @@ export function intersection(a: Rect, b: Rect): Rect | null {
 }
 
 export function rectContainsPoint(rect: Rect, point: Point): boolean {
-  return point.x >= rect.x && point.x <= rectRight(rect) && point.y >= rect.y && point.y <= rectBottom(rect);
+  return (
+    point.x >= rect.x &&
+    point.x <= rectRight(rect) &&
+    point.y >= rect.y &&
+    point.y <= rectBottom(rect)
+  );
 }
 
 export function rectContainsRect(outer: Rect, inner: Rect): boolean {
@@ -89,6 +94,43 @@ export function rectDistance(a: Rect, b: Rect): number {
 
 export function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+export function translateRect(rect: Rect, offset: Point): Rect {
+  return {
+    x: rect.x + offset.x,
+    y: rect.y + offset.y,
+    width: rect.width,
+    height: rect.height,
+  };
+}
+
+/** Shortest distance from `point` to the segment a-b. */
+export function distanceToSegment(point: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared === 0) return distance(point, a);
+  const along = ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared;
+  const t = Math.min(1, Math.max(0, along));
+  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+}
+
+/** Shortest distance between the segments a1-a2 and b1-b2 (0 when they cross). */
+export function segmentDistance(a1: Point, a2: Point, b1: Point, b2: Point): number {
+  if (segmentsCross(a1, a2, b1, b2)) return 0;
+  return Math.min(
+    distanceToSegment(a1, b1, b2),
+    distanceToSegment(a2, b1, b2),
+    distanceToSegment(b1, a1, a2),
+    distanceToSegment(b2, a1, a2),
+  );
+}
+
+function segmentsCross(a1: Point, a2: Point, b1: Point, b2: Point): boolean {
+  const side = (p: Point, q: Point, r: Point) =>
+    (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  return side(a1, a2, b1) * side(a1, a2, b2) < 0 && side(b1, b2, a1) * side(b1, b2, a2) < 0;
 }
 
 /** Ray-casting point-in-polygon test (used by the lasso). */

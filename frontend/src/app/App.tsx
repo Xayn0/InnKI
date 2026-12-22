@@ -1,4 +1,13 @@
-/** Placeholder until the workspace shell lands. */
+import { ImportOffer } from '@/features/auth';
+import { Workspace } from '@/features/workspace';
+import { Toaster, TooltipProvider } from '@/shared/ui';
+
 export function App() {
-  return <div className="p-8 text-fg-muted">InnKI</div>;
+  return (
+    <TooltipProvider>
+      <Workspace />
+      <ImportOffer />
+      <Toaster />
+    </TooltipProvider>
+  );
 }

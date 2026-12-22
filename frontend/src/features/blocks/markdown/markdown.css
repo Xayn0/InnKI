@@ -1,0 +1,104 @@
+/*
+ * Typography of rendered Markdown. Plain CSS because the elements come from the Markdown and KaTeX
+ * renderers, not from our components. Sizes are in em, so the same rules serve blocks on the canvas
+ * and the smaller text of the chat.
+ */
+.markdown {
+  line-height: 1.45;
+  overflow-wrap: break-word;
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown > * + *,
+.markdown li > * + * {
+  margin-top: 0.55em;
+}
+
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+}
+
+.markdown > * + :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 0.9em;
+}
+
+.markdown :is(ul, ol) {
+  padding-left: 1.4em;
+}
+
+.markdown ul {
+  list-style: disc;
+}
+
+.markdown ol {
+  list-style: decimal;
+}
+
+.markdown li + li,
+.markdown li > :is(ul, ol) {
+  margin-top: 0.2em;
+}
+
+.markdown li::marker {
+  color: var(--fg-muted);
+}
+
+.markdown a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.markdown blockquote {
+  padding-left: 0.9em;
+  color: var(--fg-muted);
+}
+
+.markdown hr {
+  border-color: var(--border-strong);
+}
+
+.markdown code {
+  padding: 0.1em 0.3em;
+  border-radius: 0.25em;
+  background-color: var(--surface-hover);
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+}
+
+.markdown pre {
+  padding: 0.6em 0.8em;
+  border-radius: 0.4em;
+  background-color: var(--surface-hover);
+}
+
+.markdown pre code {
+  padding: 0;
+  background: none;
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown :is(th, td) {
+  padding: 0.25em 0.65em;
+  border: 1px solid var(--border-strong);
+  text-align: left;
+}
+
+.markdown th {
+  background-color: var(--surface-hover);
+  font-weight: 600;
+}
+
+/* KaTeX defaults to 1.21em, which towers over the sans-serif text around it. */
+.markdown .katex {
+  font-size: 1.12em;
+}
+
+.markdown .katex-display {
+  margin-block: 0;
+  /* Tall delimiters stick out of the line box a little; the padding keeps them visible. */
+  padding-block: 0.25em;
+}

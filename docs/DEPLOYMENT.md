@@ -1,0 +1,216 @@
+# InnKI deployment
+
+Where InnKI runs, how it is configured, and how to deploy, roll back and set it up from scratch.
+The reasons behind the split are in [ARCHITECTURE.md](./ARCHITECTURE.md). Commands are for a POSIX
+shell (Git Bash on Windows) and run from the repository root unless stated otherwise.
+
+## 1. Where everything runs
+
+| Part | Host | Address or identifier | Deployed by |
+|---|---|---|---|
+| Frontend | GitHub Pages, repository `Xayn0/InnKI` | <https://xayn0.github.io/InnKI/> | `deploy-pages.yml`, on push to `main` |
+| API | Railway project `InnKI`, service `api`, environment `production` | <https://api-production-26fb5788.up.railway.app> | `railway up`, by hand |
+| Auth, database, files | Supabase project `InnKI` | `ltivrldmmfhujhuujafb` | `supabase db push`, by hand |
+
+The Railway project id is `f458d71e-29cd-4d4f-bf78-bbcce963ac45`. It is an identifier, not a secret.
+
+`ci.yml` runs on every push and pull request: type check, lint, formatting, tests and build for the
+frontend; lint, formatting and tests for the backend. The Pages deployment is a separate workflow
+and does not wait for CI, although it does stop if the type check or build fails.
+
+## 2. Configuration
+
+### API (Railway variables; `backend/.env` locally)
+
+| Variable | Production value, or where to find it | Secret |
+|---|---|---|
+| `APP_ENV` | `production` | no |
+| `ALLOWED_ORIGINS` | `https://xayn0.github.io,http://localhost:5173`. Origins only: no path, no trailing slash | no |
+| `SUPABASE_URL` | Supabase dashboard → Project Settings → API | no |
+| `SUPABASE_ANON_KEY` | Supabase dashboard → Project Settings → API Keys → publishable key | no |
+| `CREDENTIALS_ENCRYPTION_KEY` | Generated once, see below | **yes** |
+| `OPENROUTER_API_KEY` | <https://openrouter.ai/settings/keys> | **yes** |
+| `GROQ_API_KEY` | <https://console.groq.com/keys> | **yes** |
+| `ANTHROPIC_API_KEY` | <https://platform.claude.com/settings/keys>. Optional, not set in production yet | **yes** |
+
+Railway supplies `PORT`; do not set it. Optional settings such as rate limits have defaults in
+`backend/app/core/config.py`.
+
+`CREDENTIALS_ENCRYPTION_KEY` encrypts the AI keys that users save to their account. Generate one with:
+
+```sh
+python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
+```
+
+Do not change it in production without a reason. Every saved user key becomes unreadable, and those
+users have to connect their AI account again.
+
+### Frontend (GitHub repository variables; `frontend/.env.local` locally)
+
+| Variable | Production value, or where to find it |
+|---|---|
+| `VITE_API_BASE_URL` | The Railway address from section 1 |
+| `VITE_SUPABASE_URL` | Same as `SUPABASE_URL` |
+| `VITE_SUPABASE_ANON_KEY` | Same as `SUPABASE_ANON_KEY` |
+
+These values are compiled into the public bundle, which is why they are repository *variables* and
+not secrets. Row-level security protects the data. Never put a Supabase secret or service-role key here.
+
+### Supabase
+
+Under Authentication → URL Configuration, the Site URL must be `https://xayn0.github.io/InnKI/` and
+the redirect URLs must include that address and `http://localhost:5173/`. Otherwise the links in
+confirmation and password emails lead to the wrong place.
+
+### Changing a value
+
+Frontend variables take effect on the next build, so start one after the change:
+
+```sh
+gh variable set VITE_API_BASE_URL -R Xayn0/InnKI --body "https://new-address.example"
+gh workflow run deploy-pages.yml -R Xayn0/InnKI --ref main
+```
+
+For the API, use the Variables tab of the `api` service, or the CLI. Setting a variable redeploys
+the service unless you add `--skip-deploys`. `read -rs` keeps a secret off the screen and out of
+the shell history:
+
+```sh
+read -rs VALUE
+printf %s "$VALUE" | railway variable set OPENROUTER_API_KEY --stdin \
+  --project f458d71e-29cd-4d4f-bf78-bbcce963ac45 --environment production --service api
+unset VALUE
+```
+
+`railway variable list` prints secret values. Do not run it in CI or while sharing your screen.
+
+## 3. Deploying
+
+If one release changes several parts, deploy the database first, then the API, then the frontend,
+so nothing goes live before what it depends on.
+
+### Database
+
+```sh
+supabase link --project-ref ltivrldmmfhujhuujafb   # once per clone
+supabase db push --dry-run                         # lists the migrations that would run
+supabase db push
+```
+
+If the CLI asks for the database password, it can be reset in the Supabase dashboard under
+Database → Settings.
+
+### API
+
+```sh
+railway up backend --path-as-root --ci \
+  --project f458d71e-29cd-4d4f-bf78-bbcce963ac45 --environment production --service api
+```
+
+This uploads `backend/` **as it is on disk**, including uncommitted changes, and builds its
+`Dockerfile`. Deploy from a clean, up-to-date `main`. Gitignored files such as `.env` are left out,
+so never add `--no-gitignore`. `--ci` ends when the build does, so check that the service answers:
+
+```sh
+curl --fail https://api-production-26fb5788.up.railway.app/api/models
+```
+
+If it does not, read the logs in the Railway dashboard.
+
+### Frontend
+
+Push to `main`. The workflow runs when something under `frontend/` changed. To start it by hand:
+
+```sh
+gh workflow run deploy-pages.yml -R Xayn0/InnKI --ref main
+gh run list -R Xayn0/InnKI --workflow deploy-pages.yml --limit 3
+```
+
+InnKI is a PWA, so an open tab or installed app can show the previous version until it is reloaded.
+
+## 4. Rolling back
+
+**Frontend.** Revert the commit on `main` and push. When that is too slow, re-run the last good
+deployment. A re-run builds the old commit again, with today's repository variables:
+
+```sh
+gh run list -R Xayn0/InnKI --workflow deploy-pages.yml
+gh run rerun <run-id> -R Xayn0/InnKI
+```
+
+GitHub allows re-runs for 30 days. Revert the commit as well, or the next push brings the problem back.
+
+**API.** In the Railway dashboard, open the `api` service → Deployments, then choose Rollback in the
+menu of the last good deployment. This restores its image *and its variables*, so check any variable
+you have changed since. The option disappears once the image is older than the plan's retention
+period. In that case deploy the old commit from a temporary checkout:
+
+```sh
+git worktree add ../InnKI-rollback <good-commit>
+(cd ../InnKI-rollback && railway up backend --path-as-root --ci \
+  --project f458d71e-29cd-4d4f-bf78-bbcce963ac45 --environment production --service api)
+git worktree remove ../InnKI-rollback
+```
+
+**Database.** Migrations only go forward. Write a new migration that undoes the change and push it.
+Never edit or delete a migration that has been applied. Before a migration that drops or rewrites
+data, take a copy with `supabase db dump --data-only -f <file outside the repository>` (needs Docker).
+
+## 5. AI credits and keys
+
+The API uses whichever providers have a key and skips the rest. When paid models are unavailable it
+falls back to free ones, so running out of credit lowers answer quality instead of stopping the app.
+
+- **Add OpenRouter credit:** <https://openrouter.ai/settings/credits>, signed in to the account that
+  owns `OPENROUTER_API_KEY`. No redeploy is needed. A spending limit on the key itself, if there is
+  one, is set separately on the keys page.
+- **Use an Anthropic key:** create it at <https://platform.claude.com/settings/keys>, add credit under
+  Billing, then set `ANTHROPIC_API_KEY` as shown in section 2. For local use, put it in `backend/.env`.
+- **Replace a leaked key:** create a new key, set it on Railway, check that the AI still answers,
+  then revoke the old key at the provider.
+
+Users can also connect their own OpenRouter or Anthropic key in the app. They pay for that usage.
+
+## 6. Local setup from a fresh clone
+
+You need Git, Node.js 24 and Python 3.12 or newer. The `gh`, `railway` and `supabase` CLIs are only
+needed for deploying.
+
+```sh
+git clone https://github.com/Xayn0/InnKI.git
+cd InnKI
+```
+
+**API**, in one terminal:
+
+```sh
+cd backend
+python -m venv .venv
+source .venv/Scripts/activate      # macOS and Linux: source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+cp .env.example .env               # then fill in the values from section 2
+python -m uvicorn app.main:app --reload
+```
+
+One provider key is enough for the AI to work. Use a new `CREDENTIALS_ENCRYPTION_KEY` locally, not
+the production one, unless you need to read keys saved through the live app.
+
+**Frontend**, in a second terminal:
+
+```sh
+cd frontend
+npm ci
+cp .env.example .env.local
+npm run dev
+```
+
+Open <http://localhost:5173>. Without the Supabase values the app runs in guest mode and keeps
+drafts in the browser. With them it uses the **production** Supabase project, because there is no
+separate development project.
+
+Before pushing, run the checks CI runs:
+
+```sh
+(cd frontend && npm run typecheck && npm run lint && npx prettier --check "src/**/*.{ts,tsx,css}" && npm test && npm run build)
+(cd backend && python -m ruff check . && python -m ruff format --check . && python -m pytest)
+```

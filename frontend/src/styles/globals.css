@@ -6,6 +6,12 @@
  * Light/dark values live in :root and .dark so a theme switch is a single class toggle
  * on <html>. The look is deliberately quiet (Notion/Linear-like): neutral warm grays,
  * hairline borders, one blue accent for UI, and a violet reserved for everything the AI does.
+ *
+ * Contrast: fg and fg-muted pass 4.5:1 on every surface. fg-subtle passes 3:1 only, so use it for
+ * icons and hints that repeat information, never for text people must read. Pair each solid color
+ * with its own -fg token (bg-accent + text-accent-fg): dark mode uses light fills with dark text.
+ *
+ * Stacking order: dialogs, menus and popovers z-50, tooltips z-60, toasts z-70.
  */
 @import 'tailwindcss';
 @import 'katex/dist/katex.min.css';
@@ -13,6 +19,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light;
+
   --surface: #ffffff;
   --surface-sidebar: #f8f8f7;
   --surface-raised: #ffffff;
@@ -21,22 +29,27 @@
   --border: rgb(55 53 47 / 0.09);
   --border-strong: rgb(55 53 47 / 0.16);
   --fg: #37352f;
-  --fg-muted: #787774;
-  --fg-subtle: #a5a29a;
-  --accent: #2383e2;
+  --fg-muted: #6b6a66;
+  --fg-subtle: #8c8982;
+  --accent: #1d70c6;
+  --accent-hover: #185fa9;
   --accent-fg: #ffffff;
-  --accent-soft: rgb(35 131 226 / 0.1);
+  --accent-soft: rgb(29 112 198 / 0.1);
   --ai: #6e56cf;
+  --ai-fg: #ffffff;
   --ai-soft: rgb(110 86 207 / 0.08);
   --ai-border: rgb(110 86 207 / 0.35);
-  --danger: #e03e3e;
-  --danger-soft: rgb(224 62 62 / 0.08);
+  --danger: #cf3434;
+  --danger-hover: #b52a2a;
+  --danger-fg: #ffffff;
+  --danger-soft: rgb(207 52 52 / 0.08);
   --success: #0f7b6c;
-  --warning: #d9730d;
+  --warning: #b05a05;
   --paper: #ffffff;
   --paper-pattern: #dcdbd7;
-  --shadow-popover: 0 0 0 1px rgb(15 15 15 / 0.05), 0 3px 6px rgb(15 15 15 / 0.1),
-    0 9px 24px rgb(15 15 15 / 0.2);
+  --scrim: rgb(15 15 15 / 0.4);
+  --shadow-popover:
+    0 0 0 1px rgb(15 15 15 / 0.05), 0 3px 6px rgb(15 15 15 / 0.1), 0 9px 24px rgb(15 15 15 / 0.2);
 
   /* Theme-aware ink palette. Strokes store a palette key (e.g. "ink.default"),
      so black ink stays readable when the paper turns dark. */
@@ -52,6 +65,8 @@
 }
 
 .dark {
+  color-scheme: dark;
+
   --surface: #191919;
   --surface-sidebar: #202020;
   --surface-raised: #252525;
@@ -60,22 +75,27 @@
   --border: rgb(255 255 255 / 0.094);
   --border-strong: rgb(255 255 255 / 0.16);
   --fg: rgb(255 255 255 / 0.87);
-  --fg-muted: rgb(255 255 255 / 0.55);
-  --fg-subtle: rgb(255 255 255 / 0.32);
-  --accent: #529cca;
-  --accent-fg: #ffffff;
-  --accent-soft: rgb(82 156 202 / 0.16);
+  --fg-muted: rgb(255 255 255 / 0.6);
+  --fg-subtle: rgb(255 255 255 / 0.4);
+  --accent: #5ba3e0;
+  --accent-hover: #74b3e8;
+  --accent-fg: #101418;
+  --accent-soft: rgb(91 163 224 / 0.16);
   --ai: #9a87f5;
+  --ai-fg: #101418;
   --ai-soft: rgb(154 135 245 / 0.12);
   --ai-border: rgb(154 135 245 / 0.4);
   --danger: #ff7369;
+  --danger-hover: #ff8a82;
+  --danger-fg: #101418;
   --danger-soft: rgb(255 115 105 / 0.12);
   --success: #4dab9a;
   --warning: #ffa344;
   --paper: #1c1c1c;
   --paper-pattern: #343434;
-  --shadow-popover: 0 0 0 1px rgb(255 255 255 / 0.06), 0 3px 6px rgb(0 0 0 / 0.3),
-    0 9px 24px rgb(0 0 0 / 0.45);
+  --scrim: rgb(0 0 0 / 0.6);
+  --shadow-popover:
+    0 0 0 1px rgb(255 255 255 / 0.06), 0 3px 6px rgb(0 0 0 / 0.3), 0 9px 24px rgb(0 0 0 / 0.45);
 
   --ink-default: #ececec;
   --ink-blue: #6aa8ff;
@@ -86,8 +106,9 @@
 }
 
 @theme inline {
-  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text',
-    'Segoe UI', Helvetica, 'Apple Color Emoji', Arial, sans-serif;
+  --font-sans:
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI',
+    Helvetica, 'Apple Color Emoji', Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --color-surface: var(--surface);
@@ -101,21 +122,68 @@
   --color-fg-muted: var(--fg-muted);
   --color-fg-subtle: var(--fg-subtle);
   --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
   --color-accent-fg: var(--accent-fg);
   --color-accent-soft: var(--accent-soft);
   --color-ai: var(--ai);
+  --color-ai-fg: var(--ai-fg);
   --color-ai-soft: var(--ai-soft);
   --color-ai-border: var(--ai-border);
   --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-fg: var(--danger-fg);
   --color-danger-soft: var(--danger-soft);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-paper: var(--paper);
+  --color-scrim: var(--scrim);
 
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 10px;
   --shadow-popover: var(--shadow-popover);
+
+  /* Tailwind's default ease-out is too gentle to feel immediate at 100-200 ms. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --animate-pop-in: pop-in 140ms var(--ease-out);
+  --animate-fade-in: fade-in 160ms var(--ease-out);
+  --animate-fade-out: fade-out 100ms var(--ease-out) forwards;
+
+  /* Overlays grow from their trigger; --pop-scale is 1 when the user prefers reduced motion. */
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(var(--pop-scale));
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+}
+
+/* Press feedback and touch behavior shared by every button-like control. */
+@utility pressable {
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease,
+    scale 140ms var(--ease-out);
+
+  &:active:not(:disabled) {
+    scale: var(--press-scale);
+  }
 }
 
 @layer base {
@@ -131,5 +199,30 @@
     /* The app manages its own gestures; stop the browser from zooming/scrolling the page. */
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  :root {
+    --pop-scale: 0.97;
+    --press-scale: 0.97;
+    accent-color: var(--accent);
+    scrollbar-color: var(--border-strong) transparent;
+
+    @media (prefers-reduced-motion: reduce) {
+      --pop-scale: 1;
+      --press-scale: 1;
+    }
+  }
+
+  * {
+    scrollbar-width: thin;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--accent-soft);
   }
 }

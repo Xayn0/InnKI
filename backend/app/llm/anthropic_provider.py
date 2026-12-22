@@ -1,0 +1,159 @@
+"""Claude through the official SDK (Adapter).
+
+Serves both the Anthropic API and OpenRouter's Anthropic-compatible endpoint; only the client's
+base URL and key differ. Behavior of current Claude models that shapes this file:
+
+- Thinking is always on, so depth is controlled with `effort` alone.
+- Thinking blocks must be sent back unchanged between tool steps (see AssistantMessage.raw).
+- Forcing a tool returns 400, so `tool_choice` keeps its default (auto) and the prompt steers.
+"""
+
+import json
+from collections.abc import AsyncGenerator, Iterable
+from typing import Any
+
+import anthropic
+from anthropic.types import (
+    ContentBlockParam,
+    MessageParam,
+    TextBlockParam,
+    ToolParam,
+)
+from anthropic.types import Message as ClaudeMessage
+
+from app.llm.base import LLMError
+from app.llm.types import (
+    AssistantMessage,
+    ImagePart,
+    Message,
+    ModelRequest,
+    StopReason,
+    StreamEvent,
+    TextDelta,
+    TextPart,
+    TokenUsage,
+    ToolCall,
+    ToolCallStarted,
+    ToolResultsMessage,
+    ToolSpec,
+    TurnFinished,
+    TurnStarted,
+    UserMessage,
+)
+
+CACHE_BREAKPOINT: Any = {"type": "ephemeral"}
+
+STOP_REASONS: dict[str | None, StopReason] = {
+    "end_turn": "end",
+    "stop_sequence": "end",
+    "tool_use": "tool_calls",
+    "max_tokens": "max_tokens",
+    "model_context_window_exceeded": "max_tokens",
+    "refusal": "refusal",
+}
+
+
+class AnthropicProvider:
+    def __init__(self, client: anthropic.AsyncAnthropic) -> None:
+        self._client = client
+
+    async def stream(self, request: ModelRequest) -> AsyncGenerator[StreamEvent, None]:
+        # The system prompt and tools are the same for every run, so they are cached separately
+        # from the conversation, which grows by one breakpoint per step.
+        system: TextBlockParam = {
+            "type": "text",
+            "text": request.system,
+            "cache_control": CACHE_BREAKPOINT,
+        }
+        try:
+            async with self._client.messages.stream(
+                model=request.model,
+                max_tokens=request.max_tokens,
+                system=[system],
+                messages=_to_messages(request.messages),
+                tools=[_to_tool(tool) for tool in request.tools],
+                output_config={"effort": request.effort} if request.effort else anthropic.omit,
+            ) as stream:
+                async for event in stream:
+                    if event.type == "message_start":
+                        yield TurnStarted()
+                    elif event.type == "text":
+                        yield TextDelta(event.text)
+                    elif (
+                        event.type == "content_block_start"
+                        and event.content_block.type == "tool_use"
+                    ):
+                        yield ToolCallStarted(event.content_block.id, event.content_block.name)
+                yield _finish(await stream.get_final_message())
+        except anthropic.APIStatusError as error:
+            raise LLMError.from_response(error.status_code, error.response.headers) from error
+        except anthropic.APIError as error:
+            raise LLMError("unavailable") from error
+
+
+def _finish(message: ClaudeMessage) -> TurnFinished:
+    usage = message.usage
+    return TurnFinished(
+        message=AssistantMessage(
+            text="".join(block.text for block in message.content if block.type == "text"),
+            tool_calls=tuple(
+                ToolCall(block.id, block.name, json.dumps(block.input))
+                for block in message.content
+                if block.type == "tool_use"
+            ),
+            raw=message.content,
+        ),
+        stop_reason=STOP_REASONS.get(message.stop_reason, "end"),
+        usage=TokenUsage(
+            input_tokens=usage.input_tokens
+            + (usage.cache_creation_input_tokens or 0)
+            + (usage.cache_read_input_tokens or 0),
+            output_tokens=usage.output_tokens,
+        ),
+    )
+
+
+def _to_tool(tool: ToolSpec) -> ToolParam:
+    return {
+        "name": tool.name,
+        "description": tool.description,
+        "input_schema": tool.input_schema,
+    }
+
+
+def _to_messages(messages: Iterable[Message]) -> list[MessageParam]:
+    params = [_to_message(message) for message in messages]
+    # The last message is always ours (a user turn or tool results), built just now as dicts.
+    last_content: Any = params[-1]["content"]
+    last_content[-1]["cache_control"] = CACHE_BREAKPOINT
+    return params
+
+
+def _to_message(message: Message) -> MessageParam:
+    match message:
+        case UserMessage(parts):
+            return {"role": "user", "content": [_to_part(part) for part in parts]}
+        case AssistantMessage(text=text, raw=raw):
+            return {"role": "assistant", "content": raw if raw is not None else text}
+        case ToolResultsMessage(results):
+            return {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": result.call_id,
+                        "content": result.content,
+                        "is_error": result.is_error,
+                    }
+                    for result in results
+                ],
+            }
+
+
+def _to_part(part: TextPart | ImagePart) -> ContentBlockParam:
+    match part:
+        case TextPart(text):
+            return {"type": "text", "text": text}
+        case ImagePart(media_type, data):
+            source: Any = {"type": "base64", "media_type": media_type, "data": data}
+            return {"type": "image", "source": source}

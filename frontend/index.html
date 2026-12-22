@@ -2,13 +2,38 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <!-- Zoom is off because the canvas handles pinch itself. -->
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="description" content="InnKI: an AI scratchpad for thinking on paper." />
     <title>InnKI</title>
+    <meta name="description" content="InnKI: an AI scratchpad for thinking on paper." />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="InnKI" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- Browser chrome matches the surface token of the active theme (styles/globals.css). -->
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      // Applies the stored theme before first paint, so dark mode never flashes white.
+      // The app's theme store takes over from here and uses the same key and values.
+      (function () {
+        var theme = 'system';
+        try {
+          theme = localStorage.getItem('innki.theme') || theme;
+        } catch (error) {
+          // Storage can be blocked; follow the system theme.
+        }
+        var dark =
+          theme === 'dark' ||
+          (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', dark);
+        if (dark) document.querySelector('meta[name=theme-color]').content = '#191919';
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

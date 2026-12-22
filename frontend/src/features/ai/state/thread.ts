@@ -1,0 +1,186 @@
+/**
+ * A document's conversation with the assistant, and the pure functions that change it.
+ *
+ * Only the text of finished exchanges is saved with the document. Activity rows, errors and the
+ * like are interesting while a run is fresh and live in memory.
+ */
+import { nanoid } from 'nanoid';
+import type { StoredChatMessage } from '@/services/persistence/types';
+import { assertNever } from '@/shared/lib/assert';
+import type { Failure } from '../api/AssistantError';
+import type { AgentEvent, AgentMode, ChatTurn, ModelRef } from '../protocol';
+
+export interface Activity {
+  id: string;
+  status: 'running' | 'done' | 'error';
+  label: string;
+  detail?: string;
+}
+
+export interface UserMessage {
+  role: 'user';
+  id: string;
+  createdAt: string;
+  text: string;
+}
+
+export interface AssistantMessage {
+  role: 'assistant';
+  id: string;
+  createdAt: string;
+  text: string;
+  status: 'running' | 'done' | 'stopped' | 'failed';
+  activities: Activity[];
+  /** How many changes this answer proposed for the canvas. */
+  changeCount: number;
+  /** What the user asked for. Unknown for answers loaded from a saved document. */
+  request?: { mode: AgentMode; model: string };
+  /** The model that answered, which can differ from the requested one. */
+  model?: ModelRef;
+  failure?: Failure;
+}
+
+export type ThreadMessage = UserMessage | AssistantMessage;
+
+/** The part of the thread that the model gets to see again. */
+const MAX_HISTORY_TURNS = 20;
+const MAX_TURN_LENGTH = 20_000;
+
+/** A question and the answer to it, which is still empty. */
+export function newExchange(
+  instruction: string,
+  request: { mode: AgentMode; model: string },
+): [UserMessage, AssistantMessage] {
+  const createdAt = new Date().toISOString();
+  return [
+    { role: 'user', id: nanoid(), createdAt, text: instruction },
+    {
+      role: 'assistant',
+      id: nanoid(),
+      createdAt,
+      text: '',
+      status: 'running',
+      activities: [],
+      changeCount: 0,
+      request,
+    },
+  ];
+}
+
+/** The answer being written, if any. A run always belongs to the last message. */
+export function runningAnswer(thread: readonly ThreadMessage[]): AssistantMessage | null {
+  const last = thread.at(-1);
+  return last?.role === 'assistant' && last.status === 'running' ? last : null;
+}
+
+export function updateAnswer(
+  thread: readonly ThreadMessage[],
+  answerId: string,
+  change: (answer: AssistantMessage) => AssistantMessage,
+): ThreadMessage[] {
+  return thread.map((message) =>
+    message.role === 'assistant' && message.id === answerId ? change(message) : message,
+  );
+}
+
+/** Applies one event of the run. Proposals are handled by the run itself. */
+export function applyEvent(answer: AssistantMessage, event: AgentEvent): AssistantMessage {
+  switch (event.type) {
+    case 'run.started':
+      return { ...answer, model: event.model };
+    case 'message.delta':
+      return { ...answer, text: answer.text + event.text };
+    case 'activity':
+      return {
+        ...answer,
+        activities: upsertActivity(answer.activities, event),
+        // Text after a tool call is a new thought, not the rest of the previous sentence.
+        text: answer.text && event.status === 'running' ? endParagraph(answer.text) : answer.text,
+      };
+    case 'run.completed':
+      return finishAnswer(answer, 'done');
+    case 'run.failed':
+      return finishAnswer(answer, 'failed', event.error);
+    case 'proposal':
+      return answer;
+    default:
+      return assertNever(event);
+  }
+}
+
+export function finishAnswer(
+  answer: AssistantMessage,
+  status: 'done' | 'stopped' | 'failed',
+  failure?: Failure,
+): AssistantMessage {
+  return {
+    ...answer,
+    status,
+    failure,
+    text: answer.text.trim(),
+    // Rows that were still running when the run ended did not complete.
+    activities: answer.activities.filter((activity) => activity.status !== 'running'),
+  };
+}
+
+function upsertActivity(
+  activities: readonly Activity[],
+  { id, status, label, detail }: Activity,
+): Activity[] {
+  const next = { id, status, label, detail };
+  const exists = activities.some((activity) => activity.id === id);
+  return exists
+    ? activities.map((activity) => (activity.id === id ? next : activity))
+    : [...activities, next];
+}
+
+function endParagraph(text: string): string {
+  return `${text.trimEnd()}\n\n`;
+}
+
+/* ----------------------------------- Saving and history --------------------------------------- */
+
+/**
+ * The exchanges worth keeping: a question whose answer failed or was stopped before it said or did
+ * anything is left out, or the model would later take it for an open request.
+ */
+export function toStoredThread(thread: readonly ThreadMessage[]): StoredChatMessage[] {
+  return thread.flatMap((message, index) => {
+    const answer = message.role === 'user' ? thread[index + 1] : message;
+    if (answer?.role !== 'assistant' || !isWorthKeeping(answer)) return [];
+    const { id, role, text, createdAt } = message;
+    return [{ id, role, text, createdAt }];
+  });
+}
+
+export function toHistory(thread: readonly ThreadMessage[]): ChatTurn[] {
+  return toStoredThread(thread)
+    .slice(-MAX_HISTORY_TURNS)
+    .map(({ role, text }) => ({ role, text: text.slice(0, MAX_TURN_LENGTH) }));
+}
+
+function isWorthKeeping({ status, text, changeCount }: AssistantMessage): boolean {
+  return status === 'done' || (status !== 'running' && (text !== '' || changeCount > 0));
+}
+
+/**
+ * Combines a loaded thread with the one in memory. An answer that arrived after the document was
+ * closed exists only in memory, and must survive reopening the document.
+ */
+export function mergeThreads(
+  current: readonly ThreadMessage[],
+  stored: readonly StoredChatMessage[],
+): ThreadMessage[] {
+  const known = new Map(current.map((message) => [message.id, message]));
+  const storedIds = new Set(stored.map(({ id }) => id));
+  const lastStored = stored.at(-1)?.createdAt ?? '';
+  return [
+    ...stored.map((message) => known.get(message.id) ?? fromStored(message)),
+    ...current.filter(({ id, createdAt }) => !storedIds.has(id) && createdAt > lastStored),
+  ];
+}
+
+function fromStored({ id, role, text, createdAt }: StoredChatMessage): ThreadMessage {
+  if (role === 'user') return { role, id, createdAt, text };
+  return { role, id, createdAt, text, status: 'done', activities: [], changeCount: 0 };
+}

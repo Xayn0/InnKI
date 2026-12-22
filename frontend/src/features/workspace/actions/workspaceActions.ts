@@ -1,0 +1,189 @@
+/**
+ * Registry of the workspace's commands. The keyboard handler, the command palette and the
+ * shortcuts list in the settings all read it, so a command and its shortcut are defined once.
+ */
+import {
+  ArrowLeftRight,
+  Columns2,
+  FilePlus2,
+  FileUp,
+  FolderPlus,
+  Moon,
+  PanelLeft,
+  PencilLine,
+  Search,
+  Settings,
+  Sparkles,
+  Sun,
+  SunMoon,
+  TerminalSquare,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import { pickPdfFiles } from '../lib/pickPdfFiles';
+import { focusedGroup, isSameTab, mergedTabs, type TabRef } from '../model/editorLayout';
+import { useEditorStore } from '../state/editorStore';
+import { isCompactScreen, usePanelStore } from '../state/panelStore';
+import { useThemeStore } from '../state/themeStore';
+import { useUiStore } from '../state/uiStore';
+import { createDraft, createFolder, uploadPdfs } from './libraryActions';
+
+export interface WorkspaceAction {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  shortcut?: string;
+  /** False when the action makes no sense right now, e.g. closing a tab when none is open. */
+  isAvailable?: () => boolean;
+  run: () => void;
+}
+
+const ACTIONS = [
+  {
+    id: 'command-palette',
+    label: 'Show all commands',
+    icon: TerminalSquare,
+    shortcut: 'Mod+K',
+    run: () => useUiStore.getState().openDialog({ type: 'command-palette' }),
+  },
+  {
+    id: 'quick-open',
+    label: 'Go to document',
+    icon: Search,
+    shortcut: 'Mod+P',
+    run: () => useUiStore.getState().openDialog({ type: 'quick-open' }),
+  },
+  {
+    id: 'new-draft',
+    label: 'New draft',
+    icon: FilePlus2,
+    shortcut: 'Alt+N',
+    run: () => void createDraft(),
+  },
+  { id: 'new-folder', label: 'New folder', icon: FolderPlus, run: () => void createFolder() },
+  {
+    id: 'upload-pdf',
+    label: 'Upload PDF',
+    icon: FileUp,
+    run: () => pickPdfFiles((files) => void uploadPdfs(files)),
+  },
+  {
+    id: 'toggle-sidebar',
+    label: 'Show or hide sidebar',
+    icon: PanelLeft,
+    shortcut: 'Mod+B',
+    run: () => usePanelStore.getState().togglePanel('sidebar'),
+  },
+  {
+    id: 'toggle-assistant',
+    label: 'Show or hide assistant',
+    icon: Sparkles,
+    shortcut: 'Mod+J',
+    run: () => usePanelStore.getState().togglePanel('assistant'),
+  },
+  {
+    id: 'next-tab',
+    label: 'Next tab',
+    icon: ArrowLeftRight,
+    shortcut: 'Alt+.',
+    isAvailable: hasSeveralTabs,
+    run: () => activateNeighborTab(1),
+  },
+  {
+    id: 'previous-tab',
+    label: 'Previous tab',
+    icon: ArrowLeftRight,
+    shortcut: 'Alt+,',
+    isAvailable: hasSeveralTabs,
+    run: () => activateNeighborTab(-1),
+  },
+  {
+    id: 'close-tab',
+    label: 'Close tab',
+    icon: X,
+    shortcut: 'Alt+W',
+    isAvailable: hasOpenDocument,
+    run: () => withFocusedTab((tab) => useEditorStore.getState().close(tab)),
+  },
+  {
+    id: 'rename',
+    label: 'Rename document',
+    icon: PencilLine,
+    isAvailable: hasOpenDocument,
+    run: () =>
+      withFocusedTab(({ documentId }) =>
+        useUiStore.getState().startRenaming({ itemId: documentId, place: 'tab' }),
+      ),
+  },
+  {
+    id: 'split-right',
+    label: 'Split right',
+    icon: Columns2,
+    shortcut: 'Alt+S',
+    // Narrow screens show one group, where a split would have no visible effect.
+    isAvailable: () => hasOpenDocument() && !isCompactScreen(),
+    run: () => withFocusedTab(({ documentId }) => useEditorStore.getState().splitRight(documentId)),
+  },
+  {
+    id: 'theme-light',
+    label: 'Use light theme',
+    icon: Sun,
+    run: () => useThemeStore.getState().setTheme('light'),
+  },
+  {
+    id: 'theme-dark',
+    label: 'Use dark theme',
+    icon: Moon,
+    run: () => useThemeStore.getState().setTheme('dark'),
+  },
+  {
+    id: 'theme-system',
+    label: 'Use system theme',
+    icon: SunMoon,
+    run: () => useThemeStore.getState().setTheme('system'),
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    icon: Settings,
+    shortcut: 'Mod+,',
+    run: () => useUiStore.getState().openDialog({ type: 'settings', section: 'appearance' }),
+  },
+] as const satisfies readonly WorkspaceAction[];
+
+export type WorkspaceActionId = (typeof ACTIONS)[number]['id'];
+
+export const WORKSPACE_ACTIONS: readonly WorkspaceAction[] = ACTIONS;
+
+/** For buttons that trigger an action, so that they share its label and shortcut. */
+export function getWorkspaceAction(id: WorkspaceActionId): WorkspaceAction {
+  const action = WORKSPACE_ACTIONS.find((candidate) => candidate.id === id);
+  if (!action) throw new Error(`Unknown workspace action: ${id}`);
+  return action;
+}
+
+export function isActionAvailable({ isAvailable }: WorkspaceAction): boolean {
+  return isAvailable?.() ?? true;
+}
+
+function hasOpenDocument(): boolean {
+  return focusedGroup(useEditorStore.getState().layout).activeTab !== null;
+}
+
+function hasSeveralTabs(): boolean {
+  return mergedTabs(useEditorStore.getState().layout).length > 1;
+}
+
+function withFocusedTab(run: (tab: TabRef) => void): void {
+  const group = focusedGroup(useEditorStore.getState().layout);
+  if (group.activeTab) run({ groupId: group.id, documentId: group.activeTab });
+}
+
+function activateNeighborTab(offset: 1 | -1): void {
+  const tabs = mergedTabs(useEditorStore.getState().layout);
+  withFocusedTab((focused) => {
+    const current = tabs.findIndex((tab) => isSameTab(tab, focused));
+    const next = tabs[(current + offset + tabs.length) % tabs.length];
+    if (next) useEditorStore.getState().activate(next);
+  });
+}

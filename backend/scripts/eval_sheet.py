@@ -1,0 +1,157 @@
+"""Draws fake handwriting, so the agent can be evaluated on images like the ones users make."""
+
+import base64
+import io
+import math
+import random
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+FONT_CANDIDATES = (
+    "C:/Windows/Fonts/Inkfree.ttf",
+    "C:/Windows/Fonts/segoepr.ttf",
+    "/System/Library/Fonts/Noteworthy.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+)
+INK = (25, 25, 35)
+
+Box = tuple[int, int, int, int]  # left, top, right, bottom
+
+
+class Sheet:
+    """A page of scratch paper. Everything written on it becomes a region, like in the app."""
+
+    def __init__(self, width: int = 1200, height: int = 800, seed: int = 7) -> None:
+        self._image = Image.new("RGB", (width, height), "white")
+        self._draw = ImageDraw.Draw(self._image)
+        self._random = random.Random(seed)
+        self._font_path = next(path for path in FONT_CANDIDATES if Path(path).exists())
+        self.boxes: dict[str, Box] = {}
+        self._selected: set[str] = set()
+        for x in range(0, width, 32):
+            for y in range(0, height, 32):
+                self._draw.point((x, y), fill=(200, 200, 205))
+
+    # ---------------------------------------- Drawing -------------------------------------------
+
+    def write(self, text: str, x: int, y: int, size: int = 52, *, selected: bool = False) -> str:
+        """Write lines of text. `_n` and `^n` set the next character low or high."""
+        boxes = [
+            self.line(line, x, y + i * int(size * 1.6), size)[0]
+            for i, line in enumerate(text.split("\n"))
+        ]
+        return self.region(boxes, selected=selected)
+
+    def line(self, text: str, x: int, y: int, size: int = 52) -> tuple[Box, int]:
+        """Write one line without making it a region. Returns its box and the x where it ends."""
+        left, top, bottom = x, y + size, y
+        shift, scale = 0.0, 1.0
+        for character in text:
+            if character in "_^":
+                shift, scale = (0.45, 0.6) if character == "_" else (-0.15, 0.6)
+                continue
+            box = self._character(character, x, y + int(shift * size), int(size * scale))
+            x = box[2] + int(size * 0.04)
+            top, bottom = min(top, box[1]), max(bottom, box[3])
+            shift, scale = 0.0, 1.0
+        return (left, top, x, bottom), x
+
+    def graph(
+        self,
+        vertices: dict[str, tuple[int, int]],
+        edges: list[tuple[str, str]],
+        *,
+        selected: bool = False,
+    ) -> str:
+        """Circles with names, joined by slightly shaky lines."""
+        radius = 30
+        for start, end in edges:
+            (x1, y1), (x2, y2) = vertices[start], vertices[end]
+            angle = math.atan2(y2 - y1, x2 - x1)
+            dx, dy = radius * math.cos(angle), radius * math.sin(angle)
+            self._shaky_line(x1 + dx, y1 + dy, x2 - dx, y2 - dy)
+        for name, (x, y) in vertices.items():
+            for grow in (0, 1, 2):
+                r = radius + grow
+                self._draw.ellipse((x - r, y - r, x + r, y + r), outline=INK)
+            self._character(name, x - 11, y - 24, 40)
+        xs = [x for x, _ in vertices.values()]
+        ys = [y for _, y in vertices.values()]
+        box = (min(xs) - radius, min(ys) - radius, max(xs) + radius, max(ys) + radius)
+        return self.region([box], selected=selected)
+
+    def region(self, boxes: list[Box], *, selected: bool = False) -> str:
+        """Group what was drawn in these boxes into one ink region."""
+        region_id = f"ink-{len(self.boxes) + 1}"
+        self.boxes[region_id] = (
+            min(box[0] for box in boxes),
+            min(box[1] for box in boxes),
+            max(box[2] for box in boxes),
+            max(box[3] for box in boxes),
+        )
+        if selected:
+            self._selected.add(region_id)
+        return region_id
+
+    def _character(self, character: str, x: int, y: int, size: int) -> Box:
+        """One slightly turned and shifted character, because real handwriting is uneven."""
+        font = ImageFont.truetype(self._font_path, size)
+        advance = max(int(font.getlength(character)), 1)
+        if character == " ":
+            return (x, y + size // 2, x + advance, y + size // 2)
+        tile = Image.new("L", (advance + size, size * 2), 0)
+        ImageDraw.Draw(tile).text(
+            (size // 2, size // 4),
+            character,
+            font=font,
+            fill=255,
+            stroke_width=max(size // 40, 1),
+            stroke_fill=255,
+        )
+        tile = tile.rotate(self._random.uniform(-5, 5), resample=Image.Resampling.BICUBIC)
+        left, top = x - size // 2, y - size // 4 + self._random.randint(-2, 2)
+        self._image.paste(INK, (left, top), tile)
+        ink = tile.getbbox() or (0, 0, advance, size)
+        return (left + ink[0], top + ink[1], max(left + ink[2], x + advance), top + ink[3])
+
+    def _shaky_line(self, x1: float, y1: float, x2: float, y2: float) -> None:
+        steps = 12
+        points = [
+            (
+                x1 + (x2 - x1) * i / steps + self._random.uniform(-1.5, 1.5),
+                y1 + (y2 - y1) * i / steps + self._random.uniform(-1.5, 1.5),
+            )
+            for i in range(steps + 1)
+        ]
+        self._draw.line(points, fill=INK, width=4, joint="curve")
+
+    # ---------------------------------------- Request -------------------------------------------
+
+    def png(self) -> bytes:
+        buffer = io.BytesIO()
+        self._image.save(buffer, "PNG")
+        return buffer.getvalue()
+
+    def canvas(self) -> dict:
+        """The canvas part of a run request, as the client would send it."""
+        width, height = self._image.size
+        return {
+            "documentTitle": "Scratch",
+            "focus": "selection" if self._selected else "viewport",
+            "snapshot": {
+                "imageBase64": base64.b64encode(self.png()).decode(),
+                "mediaType": "image/png",
+                "widthPx": width,
+                "heightPx": height,
+            },
+            "regions": [
+                {
+                    "id": region_id,
+                    "kind": "ink",
+                    "rect": {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1},
+                    "selected": region_id in self._selected,
+                }
+                for region_id, (x1, y1, x2, y2) in self.boxes.items()
+            ],
+        }

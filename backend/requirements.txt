@@ -7,4 +7,5 @@ anthropic==2.25.0
 openai==3.75.0
 sympy==1.14.0
 pyjwt[crypto]==2.15.1
+cryptography==51.0.1
 sse-starlette==4.0.1

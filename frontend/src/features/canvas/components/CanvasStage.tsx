@@ -1,0 +1,84 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CameraController } from '../engine/CameraController';
+import { CanvasContext } from '../hooks/canvasContext';
+import { useCanvasEngine } from '../hooks/useCanvasEngine';
+import { useCanvasHandle } from '../hooks/useCanvasHandle';
+import { useCanvasKeyboard } from '../hooks/useCanvasKeyboard';
+import { useClipboard } from '../hooks/useClipboard';
+import { useDeselectOnToolChange } from '../hooks/useDeselectOnToolChange';
+import { useViewport } from '../hooks/useViewport';
+import { ORIGIN_CAMERA } from '../model/homeCamera';
+import { createViewStore } from '../state/viewStore';
+import { CanvasToolbar } from './CanvasToolbar';
+import type { CanvasViewProps } from './CanvasView';
+import { ContentLayer } from './ContentLayer';
+import { PreviewActions } from './PreviewActions';
+import { SelectionOverlay } from './SelectionOverlay';
+import { SelectionToolbar } from './SelectionToolbar';
+import { TextEditor } from './TextEditor';
+
+const LAYER = 'pointer-events-none absolute top-0 left-0';
+
+/**
+ * Stacks the layers of a canvas, back to front, and connects them to the engine. React renders
+ * this once; drawing, panning and zooming happen in the engine and through refs.
+ */
+export function CanvasStage({
+  documentId,
+  store,
+  initialCamera,
+  onCameraChange,
+  renderPreviewActions,
+  onAskAboutSelection,
+}: CanvasViewProps) {
+  const [view] = useState(() => createViewStore(initialCamera ?? ORIGIN_CAMERA));
+  const [camera] = useState(() => new CameraController(view));
+  const context = useMemo(() => ({ store, view, camera }), [store, view, camera]);
+
+  const root = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const backdrop = useRef<HTMLCanvasElement>(null);
+  const ink = useRef<HTMLCanvasElement>(null);
+  const live = useRef<HTMLCanvasElement>(null);
+
+  useViewport(root, view, store, initialCamera !== null);
+  const router = useCanvasEngine({ root, surface, backdrop, ink, live }, context);
+  useCanvasKeyboard(root, router, context);
+  useClipboard(root, context);
+  useCanvasHandle(documentId, root, context);
+  useDeselectOnToolChange(store);
+
+  useEffect(
+    () =>
+      view.subscribe((state, previous) => {
+        if (state.camera !== previous.camera) onCameraChange?.(state.camera);
+      }),
+    [view, onCameraChange],
+  );
+
+  return (
+    <CanvasContext value={context}>
+      <div
+        ref={root}
+        className="@container relative isolate size-full overflow-hidden bg-paper select-none [-webkit-touch-callout:none]"
+      >
+        <canvas ref={backdrop} className={LAYER} />
+        <ContentLayer />
+        <canvas ref={ink} className={LAYER} />
+        <canvas ref={live} className={LAYER} />
+        <SelectionOverlay />
+        <div
+          ref={surface}
+          role="application"
+          aria-label="Canvas"
+          tabIndex={0}
+          className="absolute inset-0 touch-none outline-none"
+        />
+        <TextEditor />
+        {renderPreviewActions && <PreviewActions render={renderPreviewActions} />}
+        <SelectionToolbar onAsk={onAskAboutSelection} />
+        <CanvasToolbar />
+      </div>
+    </CanvasContext>
+  );
+}

@@ -1,0 +1,193 @@
+/**
+ * WorkspaceRepository for signed-in users (Repository pattern), on Supabase Postgres. Row-level
+ * security limits every query to the caller's rows, so no query here filters by owner.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { PersistenceError } from '../errors';
+import { discardAssets, unusedAssetIds } from '../lib/assetReferences';
+import { ContentSync, type ContentBackend } from '../lib/ContentSync';
+import { subtreeIds } from '../lib/folderTree';
+import type {
+  AssetStore,
+  CreateDocumentInput,
+  DocumentContent,
+  DocumentMeta,
+  FolderRecord,
+  WorkspaceRepository,
+} from '../types';
+import type { Database, Tables } from './database.types';
+import { unwrap } from './errors';
+import { fetchAllPages } from './fetchAllPages';
+import {
+  ASSET_REFERENCE_COLUMNS,
+  DOCUMENT_META_COLUMNS,
+  FOLDER_COLUMNS,
+  fromContentJson,
+  toAssetReferences,
+  toContentJson,
+  toDocumentInsert,
+  toDocumentMeta,
+  toFolder,
+} from './rows';
+
+type Client = SupabaseClient<Database>;
+type AssetReferenceRow = Pick<
+  Tables<'documents'>,
+  'id' | 'folder_id' | 'asset_id' | 'scene_asset_ids'
+>;
+
+export class SupabaseWorkspaceRepository implements WorkspaceRepository {
+  private readonly client: Client;
+  private readonly assets: AssetStore;
+  private readonly contentSync: ContentSync;
+
+  constructor(client: Client, assets: AssetStore) {
+    this.client = client;
+    this.assets = assets;
+    this.contentSync = new ContentSync(createContentBackend(client));
+  }
+
+  async listFolders(): Promise<FolderRecord[]> {
+    const rows = await fetchAllPages((from, to) =>
+      this.client.from('folders').select(FOLDER_COLUMNS).order('id').range(from, to),
+    );
+    return rows.map(toFolder);
+  }
+
+  async createFolder(input: {
+    id?: string;
+    name: string;
+    parentId: string | null;
+  }): Promise<FolderRecord> {
+    const response = await this.client
+      .from('folders')
+      .insert({ id: input.id, name: input.name, parent_id: input.parentId })
+      .select(FOLDER_COLUMNS)
+      .single();
+    return toFolder(unwrap(response));
+  }
+
+  async updateFolder(
+    id: string,
+    patch: { name?: string; parentId?: string | null },
+  ): Promise<void> {
+    const response = await this.client
+      .from('folders')
+      .update({ name: patch.name, parent_id: patch.parentId })
+      .eq('id', id)
+      .select('id');
+    if (unwrap(response).length === 0) {
+      throw new PersistenceError('not-found', 'This folder no longer exists.');
+    }
+  }
+
+  async deleteFolder(id: string): Promise<void> {
+    const [folders, documents] = await Promise.all([
+      this.listFolders(),
+      this.listAssetReferences(),
+    ]);
+    const folderIds = subtreeIds(folders, id);
+    await this.deleteWithAssets(
+      documents,
+      ({ folder_id }) => folder_id !== null && folderIds.has(folder_id),
+      // Subfolders and documents go with it (on delete cascade).
+      async () => {
+        unwrap(await this.client.from('folders').delete().eq('id', id).select('id'));
+      },
+    );
+  }
+
+  async listDocuments(): Promise<DocumentMeta[]> {
+    const rows = await fetchAllPages((from, to) =>
+      this.client.from('documents').select(DOCUMENT_META_COLUMNS).order('id').range(from, to),
+    );
+    return rows.map(toDocumentMeta);
+  }
+
+  async createDocument(input: CreateDocumentInput): Promise<DocumentMeta> {
+    const response = await this.client
+      .from('documents')
+      .insert(toDocumentInsert(input))
+      .select(DOCUMENT_META_COLUMNS)
+      .single();
+    const row = unwrap(response);
+    this.contentSync.created(row.id, { content: input.content, version: row.updated_at });
+    return toDocumentMeta(row);
+  }
+
+  async updateDocumentMeta(
+    id: string,
+    patch: { title?: string; folderId?: string | null },
+  ): Promise<void> {
+    const response = await this.client
+      .from('documents')
+      .update({ title: patch.title, folder_id: patch.folderId })
+      .eq('id', id)
+      .select('id');
+    if (unwrap(response).length === 0) throw documentNotFound();
+  }
+
+  loadContent(id: string): Promise<DocumentContent> {
+    return this.contentSync.load(id);
+  }
+
+  saveContent(id: string, content: DocumentContent): Promise<void> {
+    return this.contentSync.save(id, content);
+  }
+
+  deleteDocument(id: string): Promise<void> {
+    return this.contentSync.remove(id, async () => {
+      await this.deleteWithAssets(
+        await this.listAssetReferences(),
+        (document) => document.id === id,
+        async () => {
+          unwrap(await this.client.from('documents').delete().eq('id', id).select('id'));
+        },
+      );
+    });
+  }
+
+  private listAssetReferences(): Promise<AssetReferenceRow[]> {
+    return fetchAllPages((from, to) =>
+      this.client.from('documents').select(ASSET_REFERENCE_COLUMNS).order('id').range(from, to),
+    );
+  }
+
+  /** Rows go first: a file without a document is harmless, a document without its file is not. */
+  private async deleteWithAssets(
+    documents: AssetReferenceRow[],
+    isDeleted: (document: AssetReferenceRow) => boolean,
+    deleteRows: () => Promise<void>,
+  ): Promise<void> {
+    const deleted = documents.filter(isDeleted).map(toAssetReferences);
+    const remaining = documents.filter((row) => !isDeleted(row)).map(toAssetReferences);
+    await deleteRows();
+    await discardAssets(this.assets, unusedAssetIds(deleted, remaining));
+  }
+}
+
+/** Uses `updated_at`, which a trigger changes on every update, as the content version. */
+function createContentBackend(client: Client): ContentBackend {
+  return {
+    async read(id) {
+      const response = await client.from('documents').select('content, updated_at').eq('id', id);
+      const [row] = unwrap(response);
+      if (!row) throw documentNotFound();
+      return { content: fromContentJson(row.content), version: row.updated_at };
+    },
+
+    async write(id, content, expected) {
+      const response = await client
+        .from('documents')
+        .update({ content: toContentJson(content) })
+        .eq('id', id)
+        .eq('updated_at', String(expected))
+        .select('updated_at');
+      return unwrap(response)[0]?.updated_at ?? null;
+    },
+  };
+}
+
+function documentNotFound(): PersistenceError {
+  return new PersistenceError('not-found', 'This document no longer exists.');
+}

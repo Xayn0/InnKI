@@ -1,0 +1,149 @@
+"""Stand-ins for what lies outside this server (AI providers, the math engine), and builders."""
+
+import base64
+import json
+from collections.abc import AsyncGenerator, Sequence
+from typing import Any
+
+from app.agent.protocol import AgentRunRequest
+from app.llm.base import LLMError
+from app.llm.catalog import FREE, CatalogModel
+from app.llm.chain import FallbackChain, Route
+from app.llm.types import (
+    AssistantMessage,
+    ModelRequest,
+    StopReason,
+    StreamEvent,
+    TextDelta,
+    TokenUsage,
+    ToolCall,
+    ToolCallStarted,
+    TurnFinished,
+    TurnStarted,
+)
+from app.sandbox import ComputeResult, PlotSeriesData, SandboxError
+
+Turn = Sequence[StreamEvent | LLMError]
+
+
+def turn(
+    text: str = "",
+    calls: Sequence[tuple[str, dict[str, Any] | str]] = (),
+    stop_reason: StopReason | None = None,
+    raw: Any = None,
+) -> Turn:
+    """What a provider streams for one model turn. A call is (tool name, arguments)."""
+    tool_calls = tuple(
+        ToolCall(f"call-{i}", name, args if isinstance(args, str) else json.dumps(args))
+        for i, (name, args) in enumerate(calls)
+    )
+    return [
+        TurnStarted(),
+        *([TextDelta(text)] if text else []),
+        *(ToolCallStarted(call.id, call.name) for call in tool_calls),
+        TurnFinished(
+            AssistantMessage(text, tool_calls, raw),
+            stop_reason or ("tool_calls" if tool_calls else "end"),
+            TokenUsage(input_tokens=100, output_tokens=10),
+        ),
+    ]
+
+
+class ScriptedProvider:
+    """Plays one scripted turn per call and records the requests it received."""
+
+    def __init__(self, *turns: Turn) -> None:
+        self._turns = list(turns)
+        self.requests: list[ModelRequest] = []
+        self.closed_early = False
+
+    async def stream(self, request: ModelRequest) -> AsyncGenerator[StreamEvent, None]:
+        self.requests.append(request)
+        try:
+            for item in self._turns.pop(0):
+                if isinstance(item, LLMError):
+                    raise item
+                yield item
+        except GeneratorExit:
+            self.closed_early = True
+            raise
+
+
+def chain_of(*providers: ScriptedProvider, own_key: bool = False) -> FallbackChain:
+    """A chain with one route per provider, on models named model-0, model-1, ..."""
+    routes = []
+    for i, provider in enumerate(providers):
+        spec = FREE.routes[0]
+        model = CatalogModel(f"model-{i}", f"Model {i}", "Test", "fast", (spec,))
+        routes.append(Route(model, spec, provider, uses_own_key=own_key and i == 0))
+    return FallbackChain(routes)
+
+
+class FakeMathEngine:
+    COMPUTE_REFERENCE = "Allowed: powerset(s)."
+
+    async def run_compute(self, expression: str, *, timeout_s: float = 5.0) -> ComputeResult:
+        if expression == "2 + 2":
+            return ComputeResult(ok=True, text="4", latex="4", error=None)
+        return ComputeResult(ok=False, text="", latex=None, error="unknown name 'foo'")
+
+    async def sample_functions(
+        self,
+        expressions: list[str],
+        x_min: float,
+        x_max: float,
+        *,
+        samples: int = 200,
+        timeout_s: float = 5.0,
+    ) -> list[PlotSeriesData]:
+        if "foo" in expressions:
+            raise SandboxError("unknown name 'foo'")
+        return [
+            PlotSeriesData(label=expression, points=[(x_min, 0.0), (0.0, None), (x_max, 1.0)])
+            for expression in expressions
+        ]
+
+
+PNG_BASE64 = base64.b64encode(b"\x89PNG\r\n\x1a\n fake pixels").decode()
+
+
+def run_payload(**overrides: Any) -> dict[str, Any]:
+    """A valid request as the client sends it: one handwritten region, one block, one PDF page."""
+    canvas = {
+        "documentTitle": "Homework",
+        "focus": "viewport",
+        "snapshot": {
+            "imageBase64": PNG_BASE64,
+            "mediaType": "image/png",
+            "widthPx": 1200,
+            "heightPx": 800,
+        },
+        "regions": [
+            {
+                "id": "ink-1",
+                "kind": "ink",
+                "rect": {"x": 100, "y": 100, "width": 300, "height": 200},
+                "selected": False,
+            },
+            {
+                "id": "block-7",
+                "kind": "block",
+                "rect": {"x": 600, "y": 100, "width": 200, "height": 100},
+                "selected": False,
+                "content": "$x = 2$",
+            },
+        ],
+        **overrides.pop("canvas", {}),
+    }
+    return {
+        "instruction": "List all subsets",
+        "mode": "agent",
+        "model": "auto",
+        "history": [],
+        "canvas": canvas,
+        **overrides,
+    }
+
+
+def run_request(**overrides: Any) -> AgentRunRequest:
+    return AgentRunRequest.model_validate(run_payload(**overrides))

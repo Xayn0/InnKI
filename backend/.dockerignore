@@ -1,0 +1,5 @@
+# Only what the image needs; secrets above all must stay out of the build context.
+*
+!app
+!requirements.txt
+**/__pycache__

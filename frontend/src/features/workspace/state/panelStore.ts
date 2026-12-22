@@ -1,0 +1,98 @@
+/**
+ * Visibility and size of the side panels, and which folders are expanded. Saved in this browser.
+ *
+ * On wide screens the panels are docked and remember whether they are open. On narrow ones they
+ * are drawers: at most one at a time, and closed after a reload.
+ */
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { useMediaQuery } from '@/shared/lib/useMediaQuery';
+
+export type PanelName = 'sidebar' | 'assistant';
+
+/** Below this width the side panels are drawers and only one editor group is shown. */
+const COMPACT_QUERY = '(width < 64rem)';
+
+export const PANEL_LIMITS: Record<PanelName, { min: number; max: number; initial: number }> = {
+  sidebar: { min: 200, max: 400, initial: 248 },
+  assistant: { min: 300, max: 560, initial: 352 },
+};
+
+/** Share of the width the left editor group gets in a split. */
+export const SPLIT_LIMITS = { min: 0.25, max: 0.75, initial: 0.5 };
+
+interface PanelState {
+  docked: Record<PanelName, boolean>;
+  widths: Record<PanelName, number>;
+  drawer: PanelName | null;
+  splitRatio: number;
+  expandedFolders: string[];
+
+  /** Opens or closes a panel in whichever form the screen shows it. */
+  setPanelOpen(panel: PanelName, open: boolean): void;
+  togglePanel(panel: PanelName): void;
+  setWidth(panel: PanelName, width: number): void;
+  setSplitRatio(ratio: number): void;
+  setFolderExpanded(folderId: string, expanded: boolean): void;
+}
+
+export const usePanelStore = create<PanelState>()(
+  persist(
+    (set, get) => ({
+      docked: {
+        sidebar: true,
+        // Next to a docked sidebar, the assistant needs a wide screen to leave room for writing.
+        assistant: window.innerWidth >= 1200,
+      },
+      widths: {
+        sidebar: PANEL_LIMITS.sidebar.initial,
+        assistant: PANEL_LIMITS.assistant.initial,
+      },
+      drawer: null,
+      splitRatio: SPLIT_LIMITS.initial,
+      expandedFolders: [],
+
+      setPanelOpen(panel, open) {
+        if (isCompactScreen()) set({ drawer: open ? panel : null });
+        else set(({ docked }) => ({ docked: { ...docked, [panel]: open } }));
+      },
+
+      togglePanel(panel) {
+        const { docked, drawer, setPanelOpen } = get();
+        setPanelOpen(panel, isCompactScreen() ? drawer !== panel : !docked[panel]);
+      },
+
+      setWidth: (panel, width) => set(({ widths }) => ({ widths: { ...widths, [panel]: width } })),
+      setSplitRatio: (splitRatio) => set({ splitRatio }),
+
+      setFolderExpanded: (folderId, expanded) =>
+        set(({ expandedFolders }) => {
+          const others = expandedFolders.filter((id) => id !== folderId);
+          return { expandedFolders: expanded ? [...others, folderId] : others };
+        }),
+    }),
+    {
+      name: 'innki.panels',
+      version: 1,
+      partialize: ({ docked, widths, splitRatio, expandedFolders }) => ({
+        docked,
+        widths,
+        splitRatio,
+        expandedFolders,
+      }),
+    },
+  ),
+);
+
+/** Whether the panel is visible, docked or as a drawer. */
+export function selectIsPanelOpen(panel: PanelName, isCompact: boolean) {
+  return ({ docked, drawer }: PanelState) => (isCompact ? drawer === panel : docked[panel]);
+}
+
+export function isCompactScreen(): boolean {
+  return window.matchMedia(COMPACT_QUERY).matches;
+}
+
+export function useIsCompactScreen(): boolean {
+  return useMediaQuery(COMPACT_QUERY);
+}

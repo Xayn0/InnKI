@@ -1,0 +1,14 @@
+# Settings for the hosted Supabase project. `supabase config push` changes only the properties
+# declared here; everything else keeps its hosted value. See README.md.
+project_id = "InnKI"
+
+[auth]
+site_url = "https://xayn0.github.io/InnKI/"
+additional_redirect_urls = ["https://xayn0.github.io/InnKI/**", "http://localhost:5173/**"]
+minimum_password_length = 8
+
+[auth.email]
+enabled = true
+# Off for the MVP: the built-in mailer only delivers to members of the Supabase organization, so
+# confirmation emails would never reach real users. README.md explains how to turn it back on.
+enable_confirmations = false

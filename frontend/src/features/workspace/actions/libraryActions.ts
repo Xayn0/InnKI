@@ -1,0 +1,123 @@
+/** What users do with documents and folders. Failures are reported here, so nothing rejects. */
+import { createEmptyScene, type SceneData } from '@/features/canvas/model/types';
+import { importPdf } from '@/features/pdf';
+import { getRepositories, type DocumentContent } from '@/services/persistence';
+import { toast } from '@/shared/ui';
+import { errorMessage } from '../lib/errorMessage';
+import { uniqueName, type LibraryItem } from '../model/library';
+import { discardSession } from '../sessions/sessionStore';
+import { useEditorStore } from '../state/editorStore';
+import { useLibraryStore } from '../state/libraryStore';
+import { usePanelStore } from '../state/panelStore';
+import { useUiStore } from '../state/uiStore';
+
+export async function createDraft(folderId: string | null = null): Promise<void> {
+  const titles = useLibraryStore.getState().documents.map(({ title }) => title);
+  await attempt('Could not create a draft', async () => {
+    const draft = await useLibraryStore.getState().createDocument({
+      kind: 'draft',
+      title: uniqueName('Untitled', titles),
+      folderId,
+      content: newContent(createEmptyScene()),
+    });
+    revealFolder(folderId);
+    openInEditor(draft.id);
+  });
+}
+
+/** Creates a folder and lets the user type its name right away. */
+export async function createFolder(parentId: string | null = null): Promise<void> {
+  const siblings = useLibraryStore.getState().folders.filter((f) => f.parentId === parentId);
+  const name = uniqueName(
+    'New folder',
+    siblings.map((folder) => folder.name),
+  );
+  await attempt('Could not create a folder', async () => {
+    const folder = await useLibraryStore.getState().createFolder(name, parentId);
+    revealFolder(parentId);
+    usePanelStore.getState().setPanelOpen('sidebar', true);
+    useUiStore.getState().startRenaming({ itemId: folder.id, place: 'explorer' });
+  });
+}
+
+/** Imports the files one after the other and opens each as soon as it is ready. */
+export async function uploadPdfs(files: File[], folderId: string | null = null): Promise<void> {
+  for (const file of files) await uploadPdf(file, folderId);
+}
+
+async function uploadPdf(file: File, folderId: string | null): Promise<void> {
+  const toastId = toast.info(`Adding “${file.name}”…`, { duration: Infinity });
+  const { assets } = getRepositories();
+  try {
+    const { assetId, title, pageCount, scene } = await importPdf(file, assets);
+    try {
+      const document = await useLibraryStore.getState().createDocument({
+        kind: 'pdf',
+        title,
+        folderId,
+        assetId,
+        pageCount,
+        content: newContent(scene),
+      });
+      revealFolder(folderId);
+      openInEditor(document.id);
+    } catch (error) {
+      // Without a document, nothing refers to the stored file.
+      await assets.delete(assetId).catch(() => {});
+      throw error;
+    }
+    toast.dismiss(toastId);
+  } catch (error) {
+    toast.error(`Could not add “${file.name}”`, {
+      id: toastId,
+      description: errorMessage(error, 'Something went wrong. Try again.'),
+    });
+  }
+}
+
+export async function renameItem(item: LibraryItem, input: string): Promise<void> {
+  const name = input.trim();
+  if (name === '' || name === item.name) return;
+  await attempt(`Could not rename “${item.name}”`, () =>
+    useLibraryStore.getState().rename(item, name),
+  );
+}
+
+export async function moveItem(item: LibraryItem, folderId: string | null): Promise<void> {
+  if (folderId === item.parentId) return;
+  await attempt(`Could not move “${item.name}”`, async () => {
+    await useLibraryStore.getState().move(item, folderId);
+    revealFolder(folderId);
+  });
+}
+
+export async function deleteItem(item: LibraryItem): Promise<void> {
+  await attempt(`Could not delete “${item.name}”`, async () => {
+    const deleted = await useLibraryStore.getState().remove(item);
+    deleted.forEach(discardSession);
+    const remaining = useLibraryStore.getState().documents.map(({ id }) => id);
+    useEditorStore.getState().retain(new Set(remaining));
+  });
+}
+
+/** Opens a document and, on narrow screens, closes the drawer that covers it. */
+export function openInEditor(documentId: string): void {
+  useEditorStore.getState().open(documentId);
+  usePanelStore.setState({ drawer: null });
+}
+
+function newContent(scene: SceneData): DocumentContent {
+  return { scene, camera: null, thread: [] };
+}
+
+function revealFolder(folderId: string | null): void {
+  if (folderId !== null) usePanelStore.getState().setFolderExpanded(folderId, true);
+}
+
+async function attempt(failure: string, task: () => Promise<void>): Promise<void> {
+  try {
+    await task();
+  } catch (error) {
+    toast.error(failure, { description: errorMessage(error, 'Something went wrong. Try again.') });
+  }
+}

@@ -1,0 +1,96 @@
+/** Repositories that live in memory, so tests can switch accounts and make saving fail. */
+import { createEmptyScene } from '@/features/canvas/model/types';
+import {
+  PersistenceError,
+  type DocumentContent,
+  type DocumentMeta,
+  type FolderRecord,
+  type Repositories,
+} from '@/services/persistence';
+
+export interface MemoryRepositories extends Repositories {
+  contents: Map<string, DocumentContent>;
+  /** While true, every save and every load of the lists is rejected. */
+  isOffline: boolean;
+  /** Adds a document without going through the app. */
+  seed(id: string, content?: Partial<DocumentContent>): void;
+}
+
+export function createMemoryRepositories(mode: Repositories['mode']): MemoryRepositories {
+  const contents = new Map<string, DocumentContent>();
+  let documents: DocumentMeta[] = [];
+  let folders: FolderRecord[] = [];
+  const now = () => new Date().toISOString();
+
+  const requireConnection = () => {
+    if (repositories.isOffline) throw new PersistenceError('network', 'You are offline.');
+  };
+
+  const repositories: MemoryRepositories = {
+    mode,
+    contents,
+    isOffline: false,
+
+    seed(id, content) {
+      const timestamps = { createdAt: now(), updatedAt: now() };
+      documents = [...documents, { id, folderId: null, kind: 'draft', title: id, ...timestamps }];
+      contents.set(id, { scene: createEmptyScene(), camera: null, thread: [], ...content });
+    },
+
+    workspace: {
+      async listFolders() {
+        requireConnection();
+        return folders;
+      },
+      async createFolder({ id = crypto.randomUUID(), name, parentId }) {
+        const folder = { id, name, parentId, createdAt: now(), updatedAt: now() };
+        folders = [...folders, folder];
+        return folder;
+      },
+      async updateFolder(id, patch) {
+        requireConnection();
+        folders = folders.map((folder) => (folder.id === id ? { ...folder, ...patch } : folder));
+      },
+      async deleteFolder(id) {
+        folders = folders.filter((folder) => folder.id !== id);
+        documents = documents.filter((document) => document.folderId !== id);
+      },
+      async listDocuments() {
+        requireConnection();
+        return documents;
+      },
+      async createDocument({ id = crypto.randomUUID(), content, ...meta }) {
+        const document = { id, ...meta, createdAt: now(), updatedAt: now() };
+        documents = [...documents, document];
+        contents.set(id, content);
+        return document;
+      },
+      async updateDocumentMeta(id, patch) {
+        requireConnection();
+        documents = documents.map((document) =>
+          document.id === id ? { ...document, ...patch } : document,
+        );
+      },
+      async loadContent(id) {
+        const content = contents.get(id);
+        if (!content) throw new PersistenceError('not-found', 'This document no longer exists.');
+        return content;
+      },
+      async saveContent(id, content) {
+        requireConnection();
+        contents.set(id, content);
+      },
+      async deleteDocument(id) {
+        documents = documents.filter((document) => document.id !== id);
+        contents.delete(id);
+      },
+    },
+
+    assets: {
+      put: async () => crypto.randomUUID(),
+      get: async () => new Blob(),
+      delete: async () => {},
+    },
+  };
+  return repositories;
+}

@@ -1,0 +1,21 @@
+import { AssistantPanel } from '@/features/ai';
+import { selectFocusedDocumentId, useEditorStore } from '../state/editorStore';
+import { useLibraryStore } from '../state/libraryStore';
+import { usePanelStore } from '../state/panelStore';
+
+/** The assistant panel, working on whichever document the user worked on last. */
+export function AssistantDock() {
+  const documentId = useEditorStore(selectFocusedDocumentId);
+  const title = useLibraryStore((s) => s.documents.find(({ id }) => id === documentId)?.title);
+  const setPanelOpen = usePanelStore((s) => s.setPanelOpen);
+
+  return (
+    <div className="h-full bg-surface pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+      <AssistantPanel
+        documentId={title === undefined ? null : documentId}
+        documentTitle={title ?? ''}
+        onClose={() => setPanelOpen('assistant', false)}
+      />
+    </div>
+  );
+}

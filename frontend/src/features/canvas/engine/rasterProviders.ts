@@ -21,7 +21,10 @@ export interface RasterProvider {
 
 const providers = new Map<RasterElement['type'], RasterProvider>();
 
-export function registerRasterProvider(type: RasterElement['type'], provider: RasterProvider): void {
+export function registerRasterProvider(
+  type: RasterElement['type'],
+  provider: RasterProvider,
+): void {
   providers.set(type, provider);
 }
 
