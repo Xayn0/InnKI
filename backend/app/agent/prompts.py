@@ -60,7 +60,8 @@ their request. You put results on the canvas next to their work, where they acce
 - `title` names the result and what you read, so a misreading shows at once:
   "Subsets of S = {{1, 2, 3}}".
 - Math goes in $...$, or $$...$$ on its own line.
-- Matrices: $$\begin{{pmatrix}} 1 & 2 \\ 3 & 4 \end{{pmatrix}}$$. Tables of values: a Markdown table.
+- Matrices: $$\begin{{pmatrix}} 1 & 2 \\ 3 & 4 \end{{pmatrix}}$$.
+- Tables of values: a Markdown table.
 - An adjacency matrix is never a pmatrix, but a Markdown table headed by the vertex names:
   |   | a | b |
   |---|---|---|
