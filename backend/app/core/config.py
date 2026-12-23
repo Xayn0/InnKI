@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # Supabase: verifies sign-ins and stores encrypted user keys. Optional; guests work without it.
     supabase_url: str | None = None
     supabase_anon_key: str | None = None
+    # Bypasses row-level security. Only app/users/ uses it: to count AI runs and to delete accounts.
+    # Without it, runs are neither recorded nor limited by plan.
+    supabase_secret_key: SecretStr | None = None
     credentials_encryption_key: SecretStr | None = None
 
     # AI accounts paid for by this server. Any subset; the fallback chain skips missing ones.

@@ -8,6 +8,58 @@ export type Database = {
   };
   public: {
     Tables: {
+      ai_runs: {
+        Row: {
+          cost_usd: number;
+          counts_toward_plan: boolean;
+          duration_ms: number | null;
+          error_code: string | null;
+          id: string;
+          input_tokens: number;
+          is_guest: boolean;
+          model: string | null;
+          output_tokens: number;
+          paid_by: string;
+          service: string | null;
+          started_at: string;
+          status: string;
+          user_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          cost_usd?: number;
+          counts_toward_plan?: boolean;
+          duration_ms?: number | null;
+          error_code?: string | null;
+          id?: string;
+          input_tokens?: number;
+          is_guest?: boolean;
+          model?: string | null;
+          output_tokens?: number;
+          paid_by?: string;
+          service?: string | null;
+          started_at?: string;
+          status?: string;
+          user_id?: string | null;
+        };
+        Update: {
+          cost_usd?: number;
+          counts_toward_plan?: boolean;
+          duration_ms?: number | null;
+          error_code?: string | null;
+          id?: string;
+          input_tokens?: number;
+          is_guest?: boolean;
+          model?: string | null;
+          output_tokens?: number;
+          paid_by?: string;
+          service?: string | null;
+          started_at?: string;
+          status?: string;
+          user_id?: string | null;
+        };
+        Relationships: [];
+      };
       documents: {
         Row: {
           asset_id: string | null;
@@ -95,8 +147,62 @@ export type Database = {
           },
         ];
       };
+      plans: {
+        Row: {
+          ai_runs_per_month: number | null;
+          created_at: string;
+          id: string;
+          name: string;
+          storage_limit_mb: number | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          ai_runs_per_month?: number | null;
+          created_at?: string;
+          id: string;
+          name: string;
+          storage_limit_mb?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          ai_runs_per_month?: number | null;
+          created_at?: string;
+          id?: string;
+          name?: string;
+          storage_limit_mb?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      profiles: {
+        Row: {
+          avatar_url: string | null;
+          created_at: string;
+          display_name: string | null;
+          id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          avatar_url?: string | null;
+          created_at?: string;
+          display_name?: string | null;
+          id: string;
+          updated_at?: string;
+        };
+        Update: {
+          avatar_url?: string | null;
+          created_at?: string;
+          display_name?: string | null;
+          id?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       provider_credentials: {
         Row: {
+          base_url: string | null;
           ciphertext: string;
           owner_id: string;
           provider: string;
@@ -104,12 +210,14 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          base_url?: string | null;
           ciphertext: string;
           owner_id?: string;
           provider: string;
           updated_at?: string;
         };
         Update: {
+          base_url?: string | null;
           ciphertext?: string;
           owner_id?: string;
           provider?: string;
@@ -117,12 +225,81 @@ export type Database = {
         };
         Relationships: [];
       };
+      subscriptions: {
+        Row: {
+          cancel_at_period_end: boolean;
+          created_at: string;
+          current_period_end: string | null;
+          current_period_start: string | null;
+          plan_id: string;
+          status: string;
+          stripe_customer_id: string | null;
+          stripe_subscription_id: string | null;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          cancel_at_period_end?: boolean;
+          created_at?: string;
+          current_period_end?: string | null;
+          current_period_start?: string | null;
+          plan_id?: string;
+          status?: string;
+          stripe_customer_id?: string | null;
+          stripe_subscription_id?: string | null;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          cancel_at_period_end?: boolean;
+          created_at?: string;
+          current_period_end?: string | null;
+          current_period_start?: string | null;
+          plan_id?: string;
+          status?: string;
+          stripe_customer_id?: string | null;
+          stripe_subscription_id?: string | null;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'subscriptions_plan_id_fkey';
+            columns: ['plan_id'];
+            isOneToOne: false;
+            referencedRelation: 'plans';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      account_usage: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          ai_runs_limit: number;
+          ai_runs_used: number;
+          period_end: string;
+          period_start: string;
+          plan_id: string;
+          plan_name: string;
+          storage_limit_bytes: number;
+          storage_used_bytes: number;
+        }[];
+      };
+      reserve_ai_run: {
+        Args: { account_id: string; run_id: string };
+        Returns: {
+          is_allowed: boolean;
+          plan_name: string;
+          renews_at: string;
+          run_limit: number;
+        }[];
+      };
     };
     Enums: {
       [_ in never]: never;

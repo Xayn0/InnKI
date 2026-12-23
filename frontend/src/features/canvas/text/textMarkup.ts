@@ -5,6 +5,7 @@
  */
 import type { CSSProperties } from 'react';
 import { getRichText, type RichText } from '@/features/blocks';
+import { escapeHtml } from '@/shared/lib/escapeHtml';
 import type { Size } from '../model/types';
 
 const MAX_TEXT_WIDTH = 640;
@@ -49,8 +50,4 @@ export function measureText(text: string, fontSize: number): Size {
   const { width, height } = probe.getBoundingClientRect();
   probe.remove();
   return { width: Math.ceil(width), height: Math.ceil(height) };
-}
-
-function escapeHtml(text: string): string {
-  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }

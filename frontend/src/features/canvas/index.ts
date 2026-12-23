@@ -36,4 +36,8 @@ export {
   type RasterElement,
 } from './engine/rasterProviders';
 
+/* For downloads that are read without InnKI. */
+export { renderSnapshot } from './snapshot/renderSnapshot';
+export { renderSvg } from './snapshot/renderSvg';
+
 export { CanvasView, type CanvasViewProps } from './components/CanvasView';

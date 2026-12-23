@@ -18,7 +18,7 @@ import { ImportOffer } from './ImportOffer';
 const EMPTY_TITLE = 'Nothing in it';
 const isWorthMoving = ({ thread }: DocumentContent) => thread.length > 0;
 
-const USER = { id: 'user-1', email: 'ada@example.com' };
+const USER = { id: 'user-1', email: 'ada@example.com', hasPassword: true, hasGoogle: false };
 
 async function createGuestDraft(title: string) {
   const message = { id: 'm1', role: 'user' as const, text: 'Hello', createdAt: '2026-01-01' };

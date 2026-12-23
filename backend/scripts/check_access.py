@@ -1,0 +1,345 @@
+"""Attacks the real Supabase project and a running API with two throwaway accounts.
+
+What keeps users apart are rules in the database, which the unit tests cannot see. Run this after
+every migration that touches tables, policies or functions:
+
+    python -m scripts.check_access --server https://api.example
+
+It needs SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SECRET_KEY (backend/.env), sends no email, and
+deletes its accounts at the end. In the monitoring they remain as "A former user".
+"""
+
+import argparse
+import secrets
+import sys
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
+from uuid import uuid4
+
+import httpx
+
+from app.core.config import Settings
+
+REFUSED = (401, 403, 404, 406)
+PRIVATE_TABLES = (
+    "profiles",
+    "subscriptions",
+    "plans",
+    "ai_runs",
+    "documents",
+    "folders",
+    "provider_credentials",
+)
+ADMIN_VIEWS = ("users_overview", "activity_feed", "daily_stats", "ai_usage", "activity_events")
+FILES = ("file", "folder/in/a/folder")
+PDF = {"Content-Type": "application/pdf"}
+LONG_AGO = "2000-01-01T00:00:00Z"
+# The limit from supabase/migrations.
+MAX_FOLDERS = 2_000
+
+
+@dataclass(frozen=True)
+class User:
+    id: str
+    email: str
+    token: str
+
+
+class Report:
+    def __init__(self) -> None:
+        self.failures = 0
+
+    def check(self, name: str, is_ok: bool, response: httpx.Response | None = None) -> None:
+        self.failures += not is_ok
+        details = f"  -> {response.status_code} {response.text[:200]}" if response else ""
+        print(f"{'ok  ' if is_ok else 'FAIL'} {name}{'' if is_ok else details}")
+
+    def refused(self, name: str, response: httpx.Response) -> None:
+        self.check(name, response.status_code in REFUSED, response)
+
+    def no_rows(self, name: str, response: httpx.Response) -> None:
+        self.check(name, response.status_code == 200 and response.json() == [], response)
+
+
+class Project:
+    """The Supabase project, as different callers see it."""
+
+    def __init__(self, settings: Settings) -> None:
+        if not (
+            settings.supabase_url and settings.supabase_anon_key and settings.supabase_secret_key
+        ):
+            sys.exit("SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SECRET_KEY have to be set.")
+        self._url = settings.supabase_url
+        self._anon_key = settings.supabase_anon_key
+        self._server_key = settings.supabase_secret_key.get_secret_value()
+
+    def as_user(self, user: User) -> httpx.Client:
+        return self._client(self._anon_key, user.token)
+
+    def as_visitor(self) -> httpx.Client:
+        return self._client(self._anon_key, self._anon_key)
+
+    def as_server(self) -> httpx.Client:
+        return self._client(self._server_key, self._server_key)
+
+    def _client(self, key: str, token: str) -> httpx.Client:
+        headers = {
+            "apikey": key,
+            "Authorization": f"Bearer {token}",
+            # Otherwise a change that hits no row looks like one that succeeded.
+            "Prefer": "return=representation",
+        }
+        limits = httpx.Limits(max_connections=30)
+        return httpx.Client(base_url=self._url, headers=headers, timeout=30, limits=limits)
+
+    @contextmanager
+    def throwaway_user(self, name: str) -> Iterator[User]:
+        email, password = f"{name}-{uuid4().hex[:8]}@example.com", secrets.token_urlsafe(16)
+        account = {"email": email, "password": password, "email_confirm": True}
+        with self.as_server() as server, self.as_visitor() as visitor:
+            created = server.post("/auth/v1/admin/users", json=account).raise_for_status()
+            user_id = created.json()["id"]
+            try:
+                session = visitor.post(
+                    "/auth/v1/token",
+                    params={"grant_type": "password"},
+                    json={"email": email, "password": password},
+                ).raise_for_status()
+                tokens = session.json()
+                yield User(user_id, email, tokens["access_token"])
+            finally:
+                # Both are gone already, unless a check failed.
+                paths = [f"{user_id}/{name}" for name in FILES]
+                server.request("DELETE", "/storage/v1/object/assets", json={"prefixes": paths})
+                server.delete(f"/auth/v1/admin/users/{user_id}")
+
+
+def check_reading(project: Project, attacker: User, victim: User, report: Report) -> None:
+    with project.as_user(attacker) as rest:
+        for table in ("documents", "folders", "provider_credentials"):
+            report.no_rows(
+                f"read the {table} of others", rest.get(f"/rest/v1/{table}", params={"select": "*"})
+            )
+        for table, column in (("profiles", "id"), ("subscriptions", "user_id")):
+            rows = rest.get(f"/rest/v1/{table}", params={"select": column})
+            report.check(
+                f"read the {table} of others", rows.json() == [{column: attacker.id}], rows
+            )
+        report.no_rows(
+            "see the AI runs of others",
+            rest.get(
+                "/rest/v1/ai_runs", params={"select": "user_id", "user_id": f"eq.{victim.id}"}
+            ),
+        )
+        report.refused(
+            "see what runs cost", rest.get("/rest/v1/ai_runs", params={"select": "cost_usd"})
+        )
+        report.refused(
+            "download a file of others",
+            _real_status(rest.get(f"/storage/v1/object/assets/{victim.id}/file")),
+        )
+        files = rest.post("/storage/v1/object/list/assets", json={"prefix": f"{victim.id}/"})
+        report.no_rows("list the files of others", files)
+        for view in ADMIN_VIEWS:
+            headers = {"Accept-Profile": "admin"}
+            report.refused(f"read admin.{view}", rest.get(f"/rest/v1/{view}", headers=headers))
+            report.refused(f"read {view} without its schema", rest.get(f"/rest/v1/{view}"))
+
+    with project.as_visitor() as rest:
+        for table in PRIVATE_TABLES:
+            report.refused(f"read {table} without an account", rest.get(f"/rest/v1/{table}"))
+        report.refused(
+            "ask for usage without an account", rest.post("/rest/v1/rpc/account_usage", json={})
+        )
+    with project.as_server() as rest:
+        for table in ("documents", "folders", "provider_credentials"):
+            report.refused(f"read {table} with the server key", rest.get(f"/rest/v1/{table}"))
+
+
+def check_writing(project: Project, attacker: User, victim: User, report: Report) -> None:
+    own = {"user_id": f"eq.{attacker.id}"}
+    upsert = {"Prefer": "resolution=merge-duplicates"}
+    pro = {"plan_id": "pro"}
+    with project.as_user(attacker) as rest:
+        for name, response in {
+            "change the own plan": rest.patch("/rest/v1/subscriptions", params=own, json=pro),
+            "replace the own subscription": rest.post(
+                "/rest/v1/subscriptions", json={"user_id": attacker.id, **pro}, headers=upsert
+            ),
+            "delete the own subscription": rest.delete("/rest/v1/subscriptions", params=own),
+            "raise the limits of a plan": rest.patch(
+                "/rest/v1/plans", params={"id": "eq.free"}, json={"ai_runs_per_month": None}
+            ),
+            "change the own picture": rest.patch(
+                "/rest/v1/profiles",
+                params={"id": f"eq.{attacker.id}"},
+                json={"avatar_url": "https://evil.example/x.png"},
+            ),
+            "forge an AI run": rest.post("/rest/v1/ai_runs", json={"user_id": victim.id}),
+            "delete the own AI runs": rest.delete("/rest/v1/ai_runs", params=own),
+            "stop runs from counting": rest.patch(
+                "/rest/v1/ai_runs", params=own, json={"counts_toward_plan": False}
+            ),
+            "use up the allowance of others": rest.post(
+                "/rest/v1/rpc/reserve_ai_run",
+                json={"run_id": str(uuid4()), "account_id": victim.id},
+            ),
+            "forge an event": rest.post(
+                "/rest/v1/activity_events",
+                json={"kind": "signed_up"},
+                headers={"Content-Profile": "admin"},
+            ),
+            "call an internal function": rest.post(
+                "/rest/v1/rpc/record_activity",
+                json={"account_id": victim.id, "event_kind": "signed_up"},
+                headers={"Content-Profile": "private"},
+            ),
+            "create a document for others": rest.post(
+                "/rest/v1/documents",
+                json={"kind": "draft", "title": "x", "content": {}, "owner_id": victim.id},
+            ),
+            "store a file for others": _real_status(_upload(rest, victim.id, "planted")),
+            "get an upload link for others": _real_status(_upload_link(rest, victim.id)),
+        }.items():
+            report.refused(name, response)
+        folders = [{"name": "x"} for _ in range(MAX_FOLDERS + 1)]
+        flood = rest.post("/rest/v1/folders", json=folders)
+        report.check("fill the database with folders", flood.status_code == 400, flood)
+
+        report.no_rows(
+            "rename others",
+            rest.patch(
+                "/rest/v1/profiles",
+                params={"id": f"eq.{victim.id}"},
+                json={"display_name": "Hacked"},
+            ),
+        )
+        report.no_rows(
+            "delete the documents of others",
+            rest.delete("/rest/v1/documents", params={"owner_id": f"eq.{victim.id}"}),
+        )
+        rest.put("/auth/v1/user", json={"data": {"plan": "pro"}, "app_metadata": {"plan": "pro"}})
+        usage = rest.post("/rest/v1/rpc/account_usage", json={})
+        report.check("still on the free plan after all this", usage.json()[0]["plan_id"] == "free")
+
+
+def check_allowance(project: Project, user: User, report: Report) -> None:
+    with project.as_server() as server:
+        plan = server.get("/rest/v1/plans", params={"id": "eq.free"}).json()[0]
+        limit = plan["ai_runs_per_month"]
+        if limit is None or limit > 1_000:
+            print("skipped: the free plan allows too many runs to try")
+            return
+
+        def reserve(_: int) -> bool:
+            body = {"run_id": str(uuid4()), "account_id": user.id}
+            answer = server.post("/rest/v1/rpc/reserve_ai_run", json=body).raise_for_status()
+            return answer.json()[0]["is_allowed"]
+
+        with ThreadPoolExecutor(30) as threads:
+            allowed = sum(threads.map(reserve, range(limit + 40)))
+        report.check(f"{limit + 40} parallel runs, {allowed} of {limit} allowed", allowed == limit)
+        # Out of the statistics now, and deleted by the next nightly cleanup.
+        server.patch(
+            "/rest/v1/ai_runs", params={"user_id": f"eq.{user.id}"}, json={"started_at": LONG_AGO}
+        ).raise_for_status()
+
+
+def check_deletion(
+    project: Project, api: httpx.Client, attacker: User, victim: User, report: Report
+) -> None:
+    def delete(user: User, email: str, **extra: str) -> httpx.Response:
+        headers = {"Authorization": f"Bearer {user.token}"}
+        return api.request(
+            "DELETE", "/api/account", json={"email": email, **extra}, headers=headers
+        )
+
+    wrong = delete(attacker, victim.email)
+    report.check("delete an account by naming its address", wrong.status_code == 422, wrong)
+    named = delete(attacker, attacker.email, userId=victim.id)
+    report.check("delete an account by naming its id", named.status_code == 422, named)
+    report.refused(
+        "delete an account without signing in",
+        api.request("DELETE", "/api/account", json={"email": victim.email}),
+    )
+    with project.as_user(attacker) as auth:
+        report.refused("use the admin API", auth.delete(f"/auth/v1/admin/users/{victim.id}"))
+
+    with project.as_user(victim) as rest:
+        link = _upload_link(rest, victim.id).raise_for_status().json()["url"]
+    done = delete(victim, victim.email.upper())
+    report.check("the owner can delete the account", done.status_code == 204, done)
+    with project.as_server() as server:
+        gone = server.get(f"/auth/v1/admin/users/{victim.id}")
+        report.check("the user is gone", gone.status_code == 404, gone)
+        files = server.post(
+            "/storage/v1/object/list-v2/assets", json={"prefix": f"{victim.id}/", "limit": 10}
+        )
+        report.check("the files are gone", files.json()["objects"] == [], files)
+        runs = server.get("/rest/v1/ai_runs", params={"user_id": f"eq.{victim.id}"})
+        report.no_rows("the runs no longer name the user", runs)
+    with project.as_user(victim) as rest:
+        for table in ("documents", "folders", "profiles", "subscriptions"):
+            report.no_rows(f"the {table} are gone", rest.get(f"/rest/v1/{table}"))
+        late = _upload(rest, victim.id, "late")
+        report.refused("store a file with the token of a deleted account", _real_status(late))
+    with project.as_visitor() as rest:
+        late = rest.put(f"/storage/v1{link}", content=b"%PDF-1.4", headers=PDF)
+        report.refused("store a file with an old link of a deleted account", _real_status(late))
+    repeated = delete(victim, victim.email)
+    report.check("the old token is refused", repeated.status_code == 401, repeated)
+
+
+def fill_account(project: Project, user: User) -> None:
+    with project.as_user(user) as rest:
+        folder = rest.post("/rest/v1/folders", json={"name": "Private"}).raise_for_status()
+        document = {"kind": "draft", "title": "Private", "content": {"scene": {}}}
+        document["folder_id"] = folder.json()[0]["id"]
+        rest.post("/rest/v1/documents", json=document).raise_for_status()
+        credential = {"provider": "openai", "ciphertext": "x"}
+        rest.post("/rest/v1/provider_credentials", json=credential).raise_for_status()
+        for name in FILES:
+            _upload(rest, user.id, name).raise_for_status()
+    with project.as_server() as server:
+        run = {"user_id": user.id, "started_at": LONG_AGO}
+        server.post("/rest/v1/ai_runs", json=run).raise_for_status()
+
+
+def _upload(rest: httpx.Client, owner_id: str, name: str) -> httpx.Response:
+    return rest.post(
+        f"/storage/v1/object/assets/{owner_id}/{name}", content=b"%PDF-1.4", headers=PDF
+    )
+
+
+def _upload_link(rest: httpx.Client, owner_id: str) -> httpx.Response:
+    return rest.post(f"/storage/v1/object/upload/sign/assets/{owner_id}/linked", json={})
+
+
+def _real_status(response: httpx.Response) -> httpx.Response:
+    """Storage puts the real status into the body and answers 400."""
+    status = response.json().get("statusCode") if response.status_code == 400 else None
+    return httpx.Response(int(status), text=response.text) if status else response
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--server", default="http://127.0.0.1:8000", help="address of the API")
+    server: str = parser.parse_args().server
+    project, report = Project(Settings()), Report()
+    with (
+        httpx.Client(base_url=server, timeout=60) as api,
+        project.throwaway_user("attacker") as attacker,
+        project.throwaway_user("victim") as victim,
+    ):
+        fill_account(project, victim)
+        check_reading(project, attacker, victim, report)
+        check_writing(project, attacker, victim, report)
+        check_allowance(project, attacker, report)
+        check_deletion(project, api, attacker, victim, report)
+    sys.exit(f"{report.failures} checks failed" if report.failures else 0)
+
+
+if __name__ == "__main__":
+    main()

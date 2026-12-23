@@ -28,6 +28,7 @@ and does not wait for CI, although it does stop if the type check or build fails
 | `ALLOWED_ORIGINS` | `https://xayn0.github.io,http://localhost:5173`. Origins only: no path, no trailing slash | no |
 | `SUPABASE_URL` | Supabase dashboard → Project Settings → API | no |
 | `SUPABASE_ANON_KEY` | Supabase dashboard → Project Settings → API Keys → publishable key | no |
+| `SUPABASE_SECRET_KEY` | Supabase dashboard → Project Settings → API Keys → secret key. Bypasses row-level security; what it is for is in ARCHITECTURE.md, section 4.7. Without it, AI runs are neither counted nor limited, and accounts cannot be deleted | **yes** |
 | `CREDENTIALS_ENCRYPTION_KEY` | Generated once, see below | **yes** |
 | `OPENROUTER_API_KEY` | <https://openrouter.ai/settings/keys> | **yes** |
 | `GROQ_API_KEY` | <https://console.groq.com/keys> | **yes** |
@@ -61,9 +62,14 @@ not secrets. Row-level security protects the data. Never put a Supabase secret o
 
 ### Supabase
 
-Under Authentication → URL Configuration, the Site URL must be `https://xayn0.github.io/InnKI/` and
-the redirect URLs must include that address and `http://localhost:5173/`. Otherwise the links in
-confirmation and password emails lead to the wrong place.
+The auth settings are in `supabase/config.toml`: addresses the app may return to, password and session rules,
+rate limits, emails and Google. [supabase/README.md](../supabase/README.md) says how to apply them and where
+the Google and SMTP credentials come from. Changes made in the dashboard are overwritten by the next push.
+
+The project is on the free plan of Supabase. **It makes no backups**, and a project that nobody uses for a week
+is paused. The database can hold 500 MB and all files together 1 GB; a full database refuses to save. Sessions
+cannot be ended after a fixed time, and passwords are not checked against lists of leaked ones. Move to the paid
+plan before inviting people whose work matters. The last two are then switches under Authentication.
 
 ### Changing a value
 
@@ -101,6 +107,13 @@ supabase db push --remote                          # asks first; --yes for scrip
 ```
 
 Without `--remote`, the CLI works on a local database.
+
+After a migration that touches tables, policies or functions, attack the result. The script creates two
+throwaway accounts, tries to get at data, plans and monitoring it must not reach, and deletes them again:
+
+```sh
+cd backend && python -m scripts.check_access --server https://api-production-26fb5788.up.railway.app
+```
 
 If the CLI asks for the database password, it can be reset in the Supabase dashboard under
 Database → Settings.
@@ -187,6 +200,9 @@ data, take a copy with `supabase db dump --remote --data-only -f <file outside t
 The API uses whichever providers have a key and skips the rest. When paid models are unavailable it
 falls back to free ones, so running out of credit lowers answer quality instead of stopping the app.
 
+How many runs a user has per month is part of their plan, see
+[supabase/README.md](../supabase/README.md). Guests have no monthly limit, only the rate limit per address.
+
 These keys only serve "Auto" and the free model. Auto starts at Claude Opus for signed-in users and at
 the much cheaper Claude Haiku for guests. For any other model, users connect their own account.
 
@@ -206,7 +222,8 @@ raises the limit for free OpenRouter models from 50 to 1,000 requests a day.
 - **Use an Anthropic key:** create it at <https://platform.claude.com/settings/keys>, add credit under
   Billing, then set `ANTHROPIC_API_KEY` as shown in section 2. For local use, put it in `backend/.env`.
 - **Replace a leaked key:** create a new key, set it on Railway, check that the AI still answers,
-  then revoke the old key at the provider.
+  then revoke the old key at the provider. The same goes for `SUPABASE_SECRET_KEY`: create a second secret
+  key in Supabase, set it, run `check_access`, then delete the first.
 
 Users can also connect their own account in the app: OpenRouter, Anthropic, OpenAI, Google, Groq, NVIDIA,
 Mistral, DeepSeek, xAI, or any other service with an OpenAI-compatible API. They pay for that usage. The

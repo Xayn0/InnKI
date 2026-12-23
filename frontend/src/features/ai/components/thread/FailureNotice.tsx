@@ -15,9 +15,15 @@ function codes(...known: Array<RunErrorCode | 'invalid_token'>): ReadonlySet<str
 }
 
 /** Failures that the user can get around with an AI account of their own. */
-const SOLVED_BY_OWN_ACCOUNT = codes('rate_limited', 'no_credit', 'bad_key', 'no_model');
+const SOLVED_BY_OWN_ACCOUNT = codes(
+  'rate_limited',
+  'no_credit',
+  'bad_key',
+  'no_model',
+  'plan_limit',
+);
 /** Asking the same question again would end the same way. */
-const NOT_WORTH_RETRYING = codes('declined', 'invalid_token', 'bad_key', 'no_model');
+const NOT_WORTH_RETRYING = codes('declined', 'invalid_token', 'bad_key', 'no_model', 'plan_limit');
 
 /** What went wrong, and the most useful next step. */
 export function FailureNotice({ failure, onRetry }: FailureNoticeProps) {

@@ -13,8 +13,9 @@ type AssetFailure = Error & { status?: number; statusCode?: string };
 
 const POSTGRES_FOREIGN_KEY_VIOLATION = '23503';
 const POSTGRES_CHECK_VIOLATION = '23514';
-/** The limit from supabase/migrations. */
+/** The limits from supabase/migrations. */
 const SIZE_CONSTRAINT = 'documents_content_size';
+const ACCOUNT_LIMIT = 'documents_limit';
 
 /** Returns the data of a database response, or throws its error as a PersistenceError. */
 export function unwrap<T>({ data, error, status }: DatabaseResponse<T>): T {
@@ -32,6 +33,13 @@ export function unwrap<T>({ data, error, status }: DatabaseResponse<T>): T {
     throw new PersistenceError(
       'unexpected',
       'This document is too large for your account. Continue in a new draft, or delete parts of it.',
+      options,
+    );
+  }
+  if (error?.code === POSTGRES_CHECK_VIOLATION && error.message.includes(ACCOUNT_LIMIT)) {
+    throw new PersistenceError(
+      'unexpected',
+      'Your account has no room for more drafts. Delete some that you no longer need, then try again.',
       options,
     );
   }

@@ -4,7 +4,7 @@ Only paid routes on the server's keys are counted. Users who bring their own key
 and free models cost nothing.
 """
 
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Iterable
 from contextlib import aclosing
 from datetime import UTC, datetime
 
@@ -62,6 +62,7 @@ class MeteredProvider:
         self._price = price
         self._budget = budget
         self._is_admitted = False
+        self.spent_usd = 0.0
 
     async def stream(self, request: ModelRequest) -> AsyncGenerator[StreamEvent, None]:
         if not self._is_admitted and self._budget.is_spent:
@@ -71,19 +72,29 @@ class MeteredProvider:
         # The real cost is known only at the end. Charging an estimate first lets runs that start
         # at the same time see each other, and still counts a turn that the user interrupts.
         estimate = cost_usd(self._price, _typical_usage(request))
-        self._budget.charge(estimate)
+        self._charge(estimate)
         was_accepted = False
         try:
             async with aclosing(self._provider.stream(request)) as events:
                 async for event in events:
                     was_accepted = True
                     if isinstance(event, TurnFinished):
-                        self._budget.charge(cost_usd(self._price, event.usage) - estimate)
+                        self._charge(cost_usd(self._price, event.usage) - estimate)
                     yield event
         except LLMError:
             if not was_accepted:
-                self._budget.charge(-estimate)
+                self._charge(-estimate)
             raise
+
+    def _charge(self, amount_usd: float) -> None:
+        self._budget.charge(amount_usd)
+        self.spent_usd += amount_usd
+
+
+def spent_on(providers: Iterable[LLMProvider]) -> float:
+    """What the calls to these providers cost this server so far, in US dollars."""
+    metered = [provider for provider in providers if isinstance(provider, MeteredProvider)]
+    return sum(provider.spent_usd for provider in metered)
 
 
 def cost_usd(price: Price, usage: TokenUsage) -> float:

@@ -1,0 +1,319 @@
+/** Accounts from the first sign-in to their deletion, with a stubbed Supabase. */
+import { expect, type Page } from '@playwright/test';
+import { stubAccountApi } from './support/accountApi.ts';
+import { API_URL, stubAgent } from './support/agentApi.ts';
+import { expectInk, expectSavedElements, openEmptyDraft, tab } from './support/app.ts';
+import { drawWithPen, line } from './support/input.ts';
+import { FakeSupabase, PICTURE_URL } from './support/supabase.ts';
+import { test } from './support/test.ts';
+
+const EMAIL = 'ada@example.com';
+const PASSWORD = 'correct horse';
+const STROKE = line({ x: 400, y: 400 }, { x: 550, y: 400 });
+const ON_STROKE = { x: 470, y: 400 };
+
+const dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
+
+async function openSignIn(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Sign in to sync' }).click();
+  await expect(dialog(page, 'Sign in')).toBeVisible();
+}
+
+async function enter(page: Page, password: string, email = EMAIL): Promise<void> {
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.keyboard.press('Enter');
+}
+
+async function expectSignedIn(page: Page, email = EMAIL): Promise<void> {
+  await expect(page.getByRole('button', { name: email })).toBeVisible();
+  // Nothing that could sign someone in stays in the address or in the history.
+  expect(page.url()).toMatch(/\/InnKI\/$/);
+}
+
+/** Starts signed in, with the account section of the settings open. */
+async function openAccountSettings(page: Page, supabase: FakeSupabase): Promise<void> {
+  await supabase.serve(page);
+  await page.goto('./');
+  await expect(tab(page, 'Subsets of S')).toBeVisible();
+  await openSignIn(page);
+  await enter(page, PASSWORD);
+  // The documents of the account replace those of the guest, which also closes dialogs.
+  await expect(tab(page, 'Subsets of S')).toBeHidden();
+  await page.getByRole('button', { name: EMAIL }).click();
+  await expect(dialog(page, 'Settings')).toBeVisible();
+}
+
+test.describe('Google', () => {
+  test('brings the user back signed in, with their unsaved work', async ({ page }) => {
+    const supabase = new FakeSupabase({ isGoogleEnabled: true });
+    await supabase.serve(page);
+    await page.route(PICTURE_URL, (route) => route.fulfill({ path: 'public/icons/icon-192.png' }));
+    await openEmptyDraft(page);
+    // Right after drawing, before the document is saved by itself.
+    await drawWithPen(page, STROKE);
+    await openSignIn(page);
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+
+    const offer = dialog(page, 'Move 1 document to your account?');
+    await offer.getByRole('button', { name: 'Move to account' }).click();
+    await expect(page.getByText('Imported 1 document')).toBeVisible();
+    await expectSignedIn(page);
+    expect(supabase.documents).toHaveLength(1);
+    const picture = page.locator(`img[src="${PICTURE_URL}"]`);
+    await expect
+      .poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBe(192);
+
+    await page.getByRole('treeitem', { name: 'Untitled' }).click();
+    await expectInk(page, ON_STROKE);
+  });
+
+  test('can be cancelled without losing anything', async ({ page }) => {
+    const supabase = new FakeSupabase({ isGoogleEnabled: true });
+    supabase.atGoogle = 'cancel';
+    await supabase.serve(page);
+    await openEmptyDraft(page);
+    await drawWithPen(page, STROKE);
+    await openSignIn(page);
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+
+    await expect(page.getByText('Signing in with Google was cancelled.')).toBeVisible();
+    expect(page.url()).toMatch(/\/InnKI\/$/);
+    await page.keyboard.press('Escape');
+    await expect(tab(page, 'Untitled')).toBeVisible();
+    await expectInk(page, ON_STROKE);
+    await expectSavedElements(page, 1);
+  });
+
+  test('is not offered while it is switched off', async ({ page }) => {
+    await new FakeSupabase().serve(page);
+    await page.goto('./');
+    await openSignIn(page);
+    await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeHidden();
+  });
+});
+
+test('a code from someone else does not sign the visitor in', async ({ page }) => {
+  const supabase = new FakeSupabase();
+  supabase.addAccount(EMAIL, PASSWORD);
+  await supabase.serve(page);
+  await page.goto('./?auth=google&code=from-an-attacker');
+  await expect(page.getByText('Signing in with Google did not work.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Sign in to sync' })).toBeVisible();
+});
+
+test.describe('signing up with an email that has to be confirmed', () => {
+  const signUp = async (page: Page, supabase: FakeSupabase) => {
+    await supabase.serve(page);
+    await page.goto('./');
+    await openSignIn(page);
+    await page.getByRole('button', { name: 'Create an account' }).click();
+    await enter(page, PASSWORD);
+    await expect(dialog(page, 'Confirm your email')).toContainText(EMAIL);
+  };
+
+  test('asks for the password once the link was opened', async ({ page }) => {
+    const supabase = new FakeSupabase({ mustConfirmEmail: true });
+    await signUp(page, supabase);
+    await expect(page.getByRole('button', { name: /Send again in \d+ s/ })).toBeDisabled();
+
+    await page.goto(supabase.lastLink());
+    await expect(page.getByText('Your email is confirmed. Sign in')).toBeVisible();
+    await enter(page, PASSWORD);
+    await expectSignedIn(page);
+  });
+
+  test('does not open an account whose password a stranger chose', async ({ page }) => {
+    const supabase = new FakeSupabase({ mustConfirmEmail: true });
+    supabase.addAccount(EMAIL, 'chosen by a stranger').isConfirmed = false;
+    await signUp(page, supabase);
+
+    await page.goto(supabase.lastLink());
+    await enter(page, PASSWORD);
+    await expect(page.getByText('Email or password is incorrect.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Forgot password?' })).toBeVisible();
+  });
+
+  test('works when the link is opened in another browser', async ({ page, browser, baseURL }) => {
+    const supabase = new FakeSupabase({ mustConfirmEmail: true });
+    await signUp(page, supabase);
+
+    const elsewhere = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+    await supabase.serve(elsewhere);
+    await elsewhere.goto(supabase.lastLink());
+    await expect(elsewhere.getByText('Your email is confirmed. Sign in')).toBeVisible();
+    await enter(elsewhere, PASSWORD);
+    await expectSignedIn(elsewhere);
+    await elsewhere.close();
+  });
+
+  test('sends a new link to someone who signs in too early', async ({ page }) => {
+    const supabase = new FakeSupabase({ mustConfirmEmail: true });
+    await signUp(page, supabase);
+    await page.getByRole('button', { name: 'Back to sign in' }).click();
+    await enter(page, PASSWORD);
+
+    await dialog(page, 'Confirm your email').getByRole('button', { name: 'Send again' }).click();
+    await expect(page.getByText('Only the newest link works.')).toBeVisible();
+    expect(supabase.inbox).toHaveLength(2);
+    await page.goto(supabase.lastLink());
+    await enter(page, PASSWORD);
+    await expectSignedIn(page);
+  });
+
+  test('does not tell strangers that an address has an account', async ({ page }) => {
+    const supabase = new FakeSupabase({ mustConfirmEmail: true });
+    supabase.addAccount(EMAIL, 'the password of its owner');
+    await signUp(page, supabase);
+    expect(supabase.inbox).toHaveLength(0);
+  });
+});
+
+test.describe('a forgotten password', () => {
+  const askForLink = async (page: Page, supabase: FakeSupabase) => {
+    await supabase.serve(page);
+    await page.goto('./');
+    await openSignIn(page);
+    await page.getByRole('button', { name: 'Forgot password?' }).click();
+    await page.getByLabel('Email', { exact: true }).fill(EMAIL);
+    await page.getByRole('button', { name: 'Send link' }).click();
+    await expect(dialog(page, 'Look in your inbox')).toContainText(`If ${EMAIL} has an account`);
+  };
+
+  test('is replaced through the link in the email', async ({ page }) => {
+    const supabase = new FakeSupabase();
+    const account = supabase.addAccount(EMAIL, 'forgotten');
+    await askForLink(page, supabase);
+    await page.goto(supabase.lastLink());
+
+    await dialog(page, 'Choose a new password').getByLabel('New password').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Save password' }).click();
+    await expect(page.getByText('Your password is saved')).toBeVisible();
+    await expectSignedIn(page);
+    expect(account.password).toBe(PASSWORD);
+  });
+
+  test('needs a new link when this one was opened elsewhere', async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const supabase = new FakeSupabase();
+    supabase.addAccount(EMAIL, 'forgotten');
+    await askForLink(page, supabase);
+
+    const elsewhere = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+    await supabase.serve(elsewhere);
+    await elsewhere.goto(supabase.lastLink());
+    const reset = dialog(elsewhere, 'Reset your password');
+    await expect(reset).toContainText('only in the browser in which you asked for it');
+    await expect(reset.getByRole('button', { name: 'Send link' })).toBeVisible();
+    await elsewhere.close();
+  });
+
+  test('looks the same for an address without an account', async ({ page }) => {
+    const supabase = new FakeSupabase();
+    await askForLink(page, supabase);
+    expect(supabase.inbox).toHaveLength(0);
+  });
+});
+
+test.describe('the account settings', () => {
+  test('show the plan, and delete the account after a typed confirmation', async ({ page }) => {
+    const supabase = new FakeSupabase();
+    supabase.addAccount(EMAIL, PASSWORD);
+    const api = await stubAccountApi(page);
+    await openAccountSettings(page, supabase);
+    await expect(page.getByRole('heading', { name: 'Free plan' })).toBeVisible();
+    await expect(page.getByText('12 of 100')).toBeVisible();
+    await expect(page.getByText('5 MB of 100 MB')).toBeVisible();
+
+    // The last sign-in is too long ago, so the server wants to see the password again.
+    api.isSignInTooOld = true;
+    await page.getByRole('button', { name: 'Delete account…' }).click();
+    const confirmation = dialog(page, 'Delete your account?');
+    const button = confirmation.getByRole('button', { name: 'Delete account' });
+    await expect(button).toBeDisabled();
+    await confirmation.getByRole('textbox').fill(EMAIL);
+    await button.click();
+    const again = dialog(page, 'Sign in again');
+    await expect(again).toBeVisible();
+    expect(api.deleted).toEqual([]);
+
+    api.isSignInTooOld = false;
+    await again.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await again.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('Your account is deleted')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in to sync' })).toBeVisible();
+    expect(api.deleted).toEqual([EMAIL]);
+  });
+
+  test('open again after proving with Google that it is still the owner', async ({ page }) => {
+    const supabase = new FakeSupabase({ isGoogleEnabled: true });
+    const account = supabase.addAccount(EMAIL, PASSWORD);
+    account.providers = ['google'];
+    const api = await stubAccountApi(page);
+    await openAccountSettings(page, supabase);
+    api.isSignInTooOld = true;
+    await page.getByRole('button', { name: 'Delete account…' }).click();
+    await dialog(page, 'Delete your account?').getByRole('textbox').fill(EMAIL);
+    await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+
+    await expect(page.getByText('You signed in again')).toBeVisible();
+    await expect(dialog(page, 'Settings').getByText('Delete account…')).toBeVisible();
+    expect(api.deleted).toEqual([]);
+  });
+});
+
+test('a used-up plan says when it renews and offers an own AI account', async ({ page }) => {
+  const message = 'You have used all 100 questions of this month. You get new ones on 1 January.';
+  await stubAgent(page, () => []);
+  await page.route(`${API_URL}/api/agent/runs`, (route) =>
+    route.fulfill({
+      status: 403,
+      headers: { 'access-control-allow-origin': '*' },
+      json: { error: { code: 'plan_limit', message } },
+    }),
+  );
+  await openEmptyDraft(page);
+  await drawWithPen(page, STROKE);
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('What is this?');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  const notice = page.getByRole('alert').filter({ hasText: message });
+  await expect(notice.getByRole('button', { name: 'Try again' })).toBeHidden();
+  await notice.getByRole('button', { name: 'Use your own account' }).click();
+  await expect(page.getByRole('dialog').getByText('Connect OpenRouter')).toBeVisible();
+});
+
+test('everything can be downloaded, and opened again', async ({ page }) => {
+  await openEmptyDraft(page);
+  await drawWithPen(page, STROKE);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'Account' }).click();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/^InnKI \d{4}-\d{2}-\d{2}\.zip$/);
+
+  const choosing = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Open a download…' }).click();
+  await (await choosing).setFiles(await download.path());
+  await expect(page.getByText(/^1 document is in “Download opened on/)).toBeVisible();
+  // The original and its copy.
+  await expectSavedElements(page, 2);
+});
+
+test('the privacy and terms pages open next to the app', async ({ page }) => {
+  await page.goto('./privacy.html');
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible();
+  await page.getByRole('link', { name: 'Terms' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Terms' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to InnKI' }).click();
+  await expect(tab(page, 'Subsets of S')).toBeVisible();
+});

@@ -74,6 +74,10 @@ class FallbackChain:
         """The routes that did not work, each with its latest error."""
         return [FailedRoute(route, error) for route, error in self._errors.items()]
 
+    def use_own_keys_only(self) -> None:
+        """Leave out what this server pays for. Only before the run starts."""
+        self.routes = tuple(route for route in self.routes if route.uses_own_key)
+
     async def stream(
         self, prompts: Mapping[PromptForm, Prompt], steps: Sequence[Message] = ()
     ) -> ChainEvents:

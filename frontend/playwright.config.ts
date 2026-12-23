@@ -1,9 +1,11 @@
 /**
- * End-to-end tests. They run against the production build under /InnKI/, as on GitHub Pages, in
- * guest mode and with a stubbed agent API (e2e/support/agentApi.ts). No account or key is needed.
+ * End-to-end tests. They run against the production build under /InnKI/, as on GitHub Pages, with a
+ * stubbed agent API (e2e/support/agentApi.ts) and Supabase (e2e/support/supabase.ts). No account or key
+ * is needed.
  */
 import { defineConfig, devices } from '@playwright/test';
 import { API_URL } from './e2e/support/agentApi.ts';
+import { SUPABASE_URL } from './e2e/support/supabase.ts';
 
 const PORT = Number(process.env.E2E_PORT ?? 4173);
 const APP_URL = `http://localhost:${PORT}/InnKI/`;
@@ -30,8 +32,8 @@ export default defineConfig({
     env: {
       GITHUB_PAGES: 'true',
       VITE_API_BASE_URL: API_URL,
-      VITE_SUPABASE_URL: '',
-      VITE_SUPABASE_ANON_KEY: '',
+      VITE_SUPABASE_URL: SUPABASE_URL,
+      VITE_SUPABASE_ANON_KEY: 'publishable-key',
     },
   },
 });

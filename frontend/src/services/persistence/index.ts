@@ -7,15 +7,18 @@
 export type * from './types';
 export type { ImportResult } from './importLocalDocuments';
 export {
+  announceNewDocuments,
   connectAccount,
   disconnectAccount,
   getRepositories,
   importDocumentsFromDevice,
   listDocumentsOnDevice,
   loadDocumentOnDevice,
+  openForReading,
   subscribeToRepositories,
   useRepositories,
 } from './activeRepositories';
-export { subtreeIds } from './lib/folderTree';
+export { collectSceneAssetIds, referencedAssetIds } from './lib/assetReferences';
+export { parentsFirst, subtreeIds } from './lib/folderTree';
 export { PersistenceError, type PersistenceErrorCode } from './errors';
 export type { Database } from './supabase/database.types';

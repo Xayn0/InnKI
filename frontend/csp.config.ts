@@ -24,7 +24,7 @@ export function contentSecurityPolicy(): Plugin {
       // After all other plugins, so that the hashes match the scripts as they are published.
       order: 'post',
       handler: (html) => {
-        if (!html.includes(CHARSET_TAG)) throw new Error('No place for the policy in index.html');
+        if (!html.includes(CHARSET_TAG)) throw new Error('A page has no place for the policy');
         const tag = `<meta http-equiv="Content-Security-Policy" content="${policy(html, env)}" />`;
         return html.replace(CHARSET_TAG, `${CHARSET_TAG}\n    ${tag}`);
       },
@@ -46,7 +46,8 @@ function policy(html: string, env: Record<string, string | undefined>): string {
     'style-src': ["'self'", "'unsafe-inline'"],
     // Vite puts small files into the stylesheet, among them one of the math fonts.
     'font-src': ["'self'", 'data:'],
-    'img-src': ["'self'", 'data:', 'blob:'],
+    // The profile picture of users who sign in with Google.
+    'img-src': ["'self'", 'data:', 'blob:', 'https://lh3.googleusercontent.com'],
     // OpenRouter hands out the key when the user connects their account.
     'connect-src': ["'self'", ...ownServers, 'https://openrouter.ai'],
     'object-src': ["'none'"],

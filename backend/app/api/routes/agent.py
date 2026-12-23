@@ -17,9 +17,15 @@ router = APIRouter()
 async def create_run(
     run: RunRequestDep, caller: CallerDep, services: ServicesDep, own_keys: OwnKeysDep
 ) -> EventSourceResponse:
-    is_guest = isinstance(caller, Guest)
-    chain = services.gateway.open_chain(run.model, own_keys.by_account, is_guest=is_guest)
-    events = services.runner.start(run, chain, misses_own_keys=own_keys.is_incomplete)
+    user_id = None if isinstance(caller, Guest) else caller.id
+    chain = services.gateway.open_chain(run.model, own_keys.by_account, is_guest=user_id is None)
+    record = services.run_ledger.open(chain, user_id)
+    # Checks the request, so an invalid one does not use up the allowance. The work begins when the
+    # events are read.
+    events = services.runner.start(
+        run, chain, misses_own_keys=own_keys.is_incomplete, on_end=record.finish
+    )
+    await record.reserve()
     return EventSourceResponse(_frames(events))
 
 

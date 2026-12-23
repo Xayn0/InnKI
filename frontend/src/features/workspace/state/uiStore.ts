@@ -10,7 +10,7 @@ export type WorkspaceDialog =
   | { type: 'quick-open' }
   | { type: 'settings'; section: SettingsSection }
   | { type: 'sign-in' }
-  | { type: 'sign-out-unsaved' }
+  | { type: 'sign-out-unsaved'; place: 'here' | 'everywhere' }
   | { type: 'delete'; item: LibraryItem }
   | { type: 'move'; item: LibraryItem };
 

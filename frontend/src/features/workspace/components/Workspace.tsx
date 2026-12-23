@@ -5,6 +5,7 @@ import { useAuth } from '@/features/auth';
 import { cn } from '@/shared/lib/cn';
 import { useWorkspaceShortcuts } from '../actions/useWorkspaceShortcuts';
 import { startWorkspace } from '../lifecycle/startWorkspace';
+import { useReturnToSettings } from '../lifecycle/useReturnToSettings';
 import { useLibraryStore } from '../state/libraryStore';
 import { useIsCompactScreen, usePanelStore } from '../state/panelStore';
 import { AssistantDock } from './AssistantDock';
@@ -26,6 +27,7 @@ export function Workspace() {
   useWorkspaceShortcuts();
 
   const status = useLibraryStore((s) => s.status);
+  useReturnToSettings(status === 'ready');
   const isCompact = useIsCompactScreen();
   const isCovered = usePanelStore((s) => isCompact && s.drawer === 'sidebar');
   const panelRooms = usePanelRooms();

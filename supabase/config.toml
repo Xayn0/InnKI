@@ -1,14 +1,74 @@
 # Settings for the hosted Supabase project. `supabase config push` changes only the properties
-# declared here; everything else keeps its hosted value. See README.md.
+# declared here; everything else keeps its hosted value. It needs four environment variables, see
+# README.md. Never push without them.
 project_id = "InnKI"
 
 [auth]
 site_url = "https://xayn0.github.io/InnKI/"
 additional_redirect_urls = ["https://xayn0.github.io/InnKI/**", "http://localhost:5173/**"]
+enable_signup = true
+enable_anonymous_sign_ins = false
+enable_manual_linking = false
+# Access tokens last an hour, and cannot be taken back in the meantime. Each refresh token works
+# once; using an old one again ends the session, because it may have been stolen.
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+# Length is what makes a password strong. Rules about digits and symbols are left out on purpose, as
+# NIST SP 800-63B recommends. The app names the same number (MIN_PASSWORD_LENGTH).
 minimum_password_length = 8
+
+# Per IP address and 5 minutes, except for emails: those are per hour for the whole project. Gmail
+# allows about 500 a day.
+[auth.rate_limit]
+sign_in_sign_ups = 30
+token_verifications = 30
+token_refresh = 150
+email_sent = 30
 
 [auth.email]
 enabled = true
-# Off for the MVP: the built-in mailer only delivers to members of the Supabase organization, so
-# confirmation emails would never reach real users. README.md explains how to turn it back on.
-enable_confirmations = false
+# Google sign-in joins the account that has the same address. Without confirmation, someone could
+# register another person's address first, and that person would later sign in to their account.
+enable_confirmations = true
+double_confirm_changes = true
+# A new password needs a sign-in from the last 24 hours.
+secure_password_change = true
+max_frequency = "1m0s"
+otp_expiry = 3600
+
+[auth.email.smtp]
+enabled = true
+host = "smtp.gmail.com"
+port = 465
+user = "env(SUPABASE_AUTH_SMTP_USER)"
+pass = "env(SUPABASE_AUTH_SMTP_PASS)"
+admin_email = "env(SUPABASE_AUTH_SMTP_USER)"
+sender_name = "InnKI"
+
+[auth.email.template.confirmation]
+subject = "Confirm your email address for InnKI"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Reset your InnKI password"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.email_change]
+subject = "Confirm the new email address for InnKI"
+content_path = "./supabase/templates/email_change.html"
+
+[auth.email.notification.email_changed]
+enabled = true
+subject = "Your InnKI email address was changed"
+content_path = "./supabase/templates/email_changed.html"
+
+[auth.email.notification.password_changed]
+enabled = true
+subject = "Your InnKI password was changed"
+content_path = "./supabase/templates/password_changed.html"
+
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_GOOGLE_SECRET)"

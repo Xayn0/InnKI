@@ -115,8 +115,15 @@ More examples the AI must handle well:
 
 ### Accounts
 - **Guest mode** needs no sign-up. Drafts are saved locally in the browser (IndexedDB).
-- **Sign in** (email + password via Supabase) to sync drafts and PDFs across devices.
+- **Sign in** with Google, or with email and password, to sync drafts and PDFs across devices.
   Offer to import local drafts on first sign-in.
+- Email addresses are confirmed, and a forgotten password is replaced through a link in an email.
+- **Plans** limit the AI answers per month and the space for files. The settings show what is used. At the
+  limit, the assistant says when it renews and offers to connect an AI account of one's own. There are no
+  payments yet, so nothing in the app names a price or offers an upgrade.
+- **The user's data is theirs**: they can download everything in one file that is readable without InnKI and
+  can be opened again, sign out on all devices, and delete the account with all that belongs to it.
+- A privacy page and terms say in plain words what is stored, where, and what the operator can see.
 
 ## Non-goals for the MVP
 Real-time collaboration, automatic handwriting recognition while writing, shape recognition,

@@ -1,6 +1,7 @@
 """Composition root: builds every dependency once and wires the HTTP app (Factory)."""
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -15,7 +16,7 @@ from app.agent.tools.registry import create_registries
 from app.api.body_limit import BodyLimitMiddleware
 from app.api.deps import Services
 from app.api.error_handlers import register_error_handlers
-from app.api.routes import agent, credentials, health, models, own_models
+from app.api.routes import account, agent, credentials, health, models, own_models
 from app.api.run_upload import MAX_CONCURRENT_UPLOADS
 from app.core.auth import TokenVerifier
 from app.core.config import Settings
@@ -28,6 +29,11 @@ from app.llm.accounts import Account
 from app.llm.budget import DailyBudget
 from app.llm.gateway import ModelGateway
 from app.sandbox import Sandbox
+from app.users.accounts import AccountService
+from app.users.run_ledger import RunLedger
+from app.users.server_access import ServerAccess
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
@@ -69,7 +75,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         ],
         expose_headers=["Retry-After"],
     )
-    for module in (health, models, own_models, agent, credentials):
+    for module in (health, models, own_models, agent, credentials, account):
         app.include_router(module.router, prefix="/api")
     return app
 
@@ -77,6 +83,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 def build_services(settings: Settings) -> Services:
     supabase_http = httpx.AsyncClient(timeout=5.0)
     sandbox = Sandbox()
+    server_access = _server_access(settings, supabase_http)
     return Services(
         settings=settings,
         gateway=ModelGateway(server_keys(settings), DailyBudget(settings.daily_budget_usd)),
@@ -95,6 +102,8 @@ def build_services(settings: Settings) -> Services:
             TokenVerifier(settings.supabase_url, supabase_http) if settings.supabase_url else None
         ),
         vault=_vault(settings, supabase_http),
+        accounts=_accounts(settings, supabase_http, server_access),
+        run_ledger=RunLedger(server_access),
     )
 
 
@@ -105,6 +114,21 @@ def server_keys(settings: Settings) -> dict[Account, str]:
         "groq": settings.groq_api_key,
     }
     return {account: key.get_secret_value() for account, key in keys.items() if key}
+
+
+def _server_access(settings: Settings, http: httpx.AsyncClient) -> ServerAccess | None:
+    if settings.supabase_url and settings.supabase_secret_key:
+        return ServerAccess(settings.supabase_url, settings.supabase_secret_key, http)
+    if settings.app_env == "production":
+        logger.warning("SUPABASE_SECRET_KEY is not set: AI runs are neither recorded nor limited")
+    return None
+
+
+def _accounts(
+    settings: Settings, http: httpx.AsyncClient, server_access: ServerAccess | None
+) -> AccountService | None:
+    url, anon_key = settings.supabase_url, settings.supabase_anon_key
+    return AccountService(url, anon_key, http, server_access) if url and anon_key else None
 
 
 def _vault(settings: Settings, http: httpx.AsyncClient) -> CredentialVault | None:

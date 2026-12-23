@@ -2,6 +2,7 @@
 import { lazy, Suspense } from 'react';
 import { AuthDialog } from '@/features/auth';
 import { assertNever } from '@/shared/lib/assert';
+import { flushSessions } from '../../sessions/sessionStore';
 import { useUiStore, type WorkspaceDialog } from '../../state/uiStore';
 import { DeleteDialog } from './DeleteDialog';
 import { SignOutUnsavedDialog } from './SignOutUnsavedDialog';
@@ -31,9 +32,9 @@ function renderDialog(dialog: WorkspaceDialog, onClose: () => void) {
     case 'settings':
       return <SettingsDialog section={dialog.section} onClose={onClose} />;
     case 'sign-in':
-      return <AuthDialog open onOpenChange={onClose} />;
+      return <AuthDialog open onOpenChange={onClose} beforeLeaving={flushSessions} />;
     case 'sign-out-unsaved':
-      return <SignOutUnsavedDialog onClose={onClose} />;
+      return <SignOutUnsavedDialog place={dialog.place} onClose={onClose} />;
     case 'delete':
       return <DeleteDialog item={dialog.item} onClose={onClose} />;
     case 'move':

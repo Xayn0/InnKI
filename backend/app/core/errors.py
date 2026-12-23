@@ -21,6 +21,16 @@ class SignInRequired(AppError):
     code = "sign_in_required"
 
 
+class ReauthenticationRequired(AppError):
+    """The user is signed in, but not recently enough for what they want to do."""
+
+    code = "reauthentication_required"
+
+
+class PlanLimitReached(AppError):
+    code = "plan_limit"
+
+
 class RateLimited(AppError):
     code = "rate_limited"
 

@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 ALGORITHMS = ["ES256", "RS256"]
 AUDIENCE = "authenticated"
+# The one entry of the `amr` claim that says nothing about who is at the keyboard.
+TOKEN_REFRESH = "token_refresh"
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,9 @@ class AuthenticatedUser:
     id: str
     # Kept to call Supabase as this user (row-level security applies). Never log it.
     access_token: str = field(repr=False)
+    # When this session last saw a password, a Google sign-in or an emailed link (Unix time). Zero
+    # if the token does not say.
+    signed_in_at: float = 0
 
 
 class TokenVerifier:
@@ -69,7 +74,9 @@ class TokenVerifier:
             raise AuthenticationError("Your session has expired. Sign in again.") from error
         except jwt.PyJWTError as error:
             raise AuthenticationError("The access token is not valid.") from error
-        return AuthenticatedUser(id=claims["sub"], access_token=token)
+        return AuthenticatedUser(
+            id=claims["sub"], access_token=token, signed_in_at=_signed_in_at(claims)
+        )
 
     async def _signing_key(self, key_id: str | None) -> jwt.PyJWK:
         if key_id not in self._keys or self._clock() - self._fetched_at > self.KEYS_TTL_S:
@@ -102,3 +109,9 @@ class TokenVerifier:
             self._is_unreachable = False
             self._fetched_at = self._clock()
             self._next_refresh_at = self._fetched_at + self.MIN_REFRESH_INTERVAL_S
+
+
+def _signed_in_at(claims: dict[str, Any]) -> float:
+    """From `amr`, the list of the ways and times the user proved who they are."""
+    proofs = [proof for proof in claims.get("amr") or () if proof["method"] != TOKEN_REFRESH]
+    return max((proof["timestamp"] for proof in proofs), default=0)

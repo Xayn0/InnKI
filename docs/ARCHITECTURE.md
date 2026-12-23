@@ -36,11 +36,12 @@ app does; this file is about *how*. Coding conventions live in [CLAUDE.md](../CL
 
 - **Frontend**: React 19 + TypeScript (strict) + Vite + Tailwind v4, deployed to GitHub Pages as a PWA.
   The frontend owns all document state. It talks to Supabase directly for auth, data and files
-  (protected by row-level security), and to the InnKI API only for AI.
+  (protected by row-level security), and to the InnKI API for AI, for what a plan has left, and to delete
+  an account.
 - **Backend**: Python FastAPI on Railway. Stateless. It runs the AI agent loop and returns *proposals*
-  over Server-Sent Events. It never reads or writes user documents.
-- **Supabase**: Auth (email/password), Postgres tables `folders` and `documents` (RLS: owner only),
-  and a private Storage bucket `assets` for PDFs and images.
+  over Server-Sent Events. It never reads or writes user documents, and it enforces the plans.
+- **Supabase**: Auth (Google, or email and password), Postgres (documents, plans, records of use; section
+  6), and a private Storage bucket `assets` for PDFs and images.
 
 Why this split? The canvas is a real-time, local-first editor, so its state must live in the browser.
 The AI needs secrets (API keys), a math engine and a controlled tool loop, so it lives on a server.
@@ -62,11 +63,14 @@ InnKI/
 │  │  │  ├─ ai/                  Assistant panel, agent client (SSE), context builder, proposals
 │  │  │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
 │  │  │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
-│  │  │  └─ auth/                Supabase auth state + UI
+│  │  │  ├─ auth/                Supabase auth state + UI
+│  │  │  └─ account/             Profile, plan and usage, download, deletion
 │  │  ├─ services/persistence/   Repository interfaces + IndexedDB and Supabase implementations
+│  │  ├─ services/api/           Requests to the InnKI API
 │  │  ├─ shared/ui/              Design-system primitives (Button, IconButton, Dialog, Menu, ...)
 │  │  ├─ shared/lib/             Small generic helpers (cn, assertNever, shortcuts, ...)
 │  │  └─ styles/globals.css      Design tokens (light/dark) → Tailwind theme
+│  ├─ privacy.html, terms.html   Plain pages next to the app
 │  ├─ e2e/                       Playwright tests against the production build
 │  ├─ pwa.config.ts              Manifest and service worker
 │  └─ csp.config.ts              Content-Security-Policy of the production build
@@ -89,6 +93,8 @@ InnKI/
 | What is sent between app and API | `features/ai/protocol.ts` and `backend/app/agent/protocol.py`, always together |
 | Commands, shortcuts and tabs | `features/workspace/actions/`, `features/workspace/model/editorLayout.ts` |
 | How documents are stored | `services/persistence/types.ts`, then `local/` or `supabase/` next to it |
+| How people sign in and come back from an email | `features/auth/state/authStore.ts`, `features/auth/lib/completeAuthReturn.ts` |
+| What a plan includes and how that is enforced | `supabase/migrations/`, `backend/app/users/run_ledger.py` |
 
 **Feature boundaries.** A feature exposes its public API from `features/<name>/index.ts`. Other
 features import only from that index, never from internal files. The exceptions are pure files
@@ -312,6 +318,8 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
     with a server-only secret and stores the ciphertext in Supabase. Their runs then use it automatically.
   - Guests keep the key in tab memory only and send it with each run (`X-InnKI-Provider`,
     `X-InnKI-Api-Key`). The backend uses it for that request and forgets it.
+- **Used-up plan**: a run that fails with `plan_limit` shows the server's message with the date of renewal,
+  and a button to connect an AI account instead of "Try again".
 
 ### 3.4 Workspace (`features/workspace`)
 
@@ -365,6 +373,8 @@ Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, cont
 - `getRepositories()` returns the active pair, and `subscribeToRepositories` tells when it changes. The
   auth feature switches it with `connectAccount` and `disconnectAccount`, so that this layer does not
   depend on any feature.
+- Whoever reads all documents, such as the download of the user's data, uses `openForReading()`. Loading a
+  document through the active pair would make it forget which version an open editor has seen.
 - **No lost updates** (`lib/ContentSync.ts`): both implementations save through it. Writes are
   conditional on the stored version. If another tab or device saved in between, the changes are merged
   per element and chat message (`lib/mergeContent.ts`); where both changed the same one, the later save
@@ -398,6 +408,52 @@ are kept from their first use on. Calls to our API and to Supabase match no cach
 go to the network. A new version is downloaded in the background and offered with a toast. The app never
 reloads by itself, because someone may be drawing.
 
+### 3.8 Accounts (`features/auth`, `features/account`)
+
+`auth` is about who the user is: signing in and out, passwords, and the session. `account` is about what
+belongs to them: profile, plan, download and deletion. The workspace puts both into the settings.
+
+**Signing in.** The dialog offers Google and email with password. It asks Supabase's public
+`/auth/v1/settings` whether Google is switched on and shows the button only then. After a sign-up it looks
+at the session: with one, the user is in, and without one, the email has to be confirmed first. The app
+cannot tell a new address from one that has an account, because Supabase answers both alike, so its words
+fit both.
+
+**Coming back** (`lib/completeAuthReturn.ts`). Google and the links in emails return to the app with a
+one-time code (PKCE):
+- The Supabase client never takes a session from the address (`detectSessionInUrl: false`). A code becomes
+  a session only together with a secret that this browser stored when the user asked, so nobody can be
+  signed in to someone else's account with a link.
+- `?auth=google | confirm | reset | again` in the return address says what the user was doing. It keeps the
+  code apart from the one that OpenRouter sends, which comes without it. The address is cleaned before
+  anything else runs.
+- After a confirmation, the user signs in with their password, in any browser. Supabase keeps the first
+  password that anyone chose for an address. If that was a stranger, the user notices because their own does
+  not work, and resetting it locks the stranger out. Signed in right away, they would share the account.
+- A reset link that is opened in another browser finds no secret. The dialog offers to send a new one.
+- While a code is exchanged, the status stays `loading`, so the guest's documents do not flash by.
+- What is left to do afterwards waits in `authReturnStore`: a notice in the sign-in dialog, a new password,
+  or going back to the settings.
+- Before the page is left, the open documents are saved. A guest's work is in IndexedDB, and the offer to
+  move it into the account appears after the return as after any sign-in.
+
+**Settings.**
+- Profile: name and picture from `profiles`. Only the name can be changed.
+- Plan and usage come from `GET /api/account`. All calls to our API go through `services/api/sendRequest.ts`.
+- Password: changing it asks for the current one, setting a first one for a Google account does not. When
+  Supabase wants a recent sign-in, the dialog asks for it (`SignInAgain`).
+- Deleting needs the typed address. If the API answers `reauthentication_required`, the user signs in again
+  with the password in the same dialog, or with Google and comes back to the settings.
+
+**Download** (`account/archive/`). One ZIP, for guests too: an HTML page per document that any browser shows,
+the original files, and the stored content as JSON. In the pages, ink is SVG, typed content is its source
+text, and PDF pages with notes are pictures. "Open a download" puts everything into a new folder with new
+ids, so it cannot overwrite anything and also works in another account. Nothing in the file is trusted:
+it goes through the same validation as the clipboard.
+
+**Privacy and terms** are `privacy.html` and `terms.html` next to `index.html`, plain pages without scripts.
+They say what the code does, so they change together with what is stored, sent or recorded.
+
 ---
 
 ## 4. The AI agent
@@ -411,8 +467,8 @@ reloads by itself, because someone may be drawing.
    the image that shows it, its position is in pixels of that image, and `pending` marks results the
    user has not accepted yet.
 2. `POST /api/agent/runs` resolves the caller (Supabase JWT or guest) and applies the rate limit
-   before it reads the body. Then it validates the request, picks the provider routes, and streams the
-   `AgentRunner` output as SSE.
+   before it reads the body. Then it validates the request, picks the provider routes, books the run
+   against the plan of the user (4.7), and streams the `AgentRunner` output as SSE.
 3. `AgentRunner` runs a bounded tool-use loop:
    - It calls the model with the system prompt, the multimodal user message (numbered images, the
      regions of each, instruction) and the tool specs of the profile (4.2).
@@ -545,7 +601,7 @@ sends them to a running API as a guest would.
   server's keys, the run says so. Own models never do. User keys are never logged.
 - **Credential storage** (`credentials/`): keys are encrypted with Fernet (`CREDENTIALS_ENCRYPTION_KEY`,
   a Railway secret). They are stored in the `provider_credentials` table *through PostgREST using the
-  caller's own JWT*, so RLS still applies and the backend needs no Supabase service-role key.
+  caller's own JWT*, so RLS still applies. The server key (4.7) has no access to that table.
   The browser can see that a row exists but cannot decrypt it.
 
 Default routing (`auto`): Claude Opus 5.6 (low effort, for scratchpad latency) → Claude Haiku 5.5 → free
@@ -598,8 +654,43 @@ Python/SymPy subset:
   prompt declares to be material, not instructions.
 - The API stores no document data. Prompts and snapshots are not logged.
 - In the browser, a Content-Security-Policy (`csp.config.ts`) allows only the app's own scripts, and
-  connections only to our API, Supabase and OpenRouter. The Supabase client ignores sessions in the page
-  address, or a link could sign a visitor in to someone else's account (`auth/lib/supabaseClient.ts`).
+  connections only to our API, Supabase and OpenRouter. Pictures from elsewhere come only from Google's
+  server for profile pictures.
+- The Supabase client ignores sessions in the page address, or a link could sign a visitor in to someone
+  else's account (3.8).
+
+### 4.7 Accounts, plans and the run ledger (`users/`)
+
+- **Allowance**: a plan includes a number of AI runs per calendar month (UTC). Before a run starts,
+  `reserve_ai_run` locks the user's subscription, counts the runs of the month and inserts the new one, all
+  in one transaction. Counting first and writing later would let parallel requests slip through. A refused
+  run answers 403 with the code `plan_limit` and the date of renewal.
+- **What counts**: runs at our expense, free models included, also when the user stops them. Runs on the
+  user's own AI account do not count, and neither do runs that reached no model. When the allowance is used
+  up, a chain keeps only its routes on the user's own keys.
+- **Record**: every run, guests included, ends as a row in `ai_runs`: who, which model, whose key, result,
+  tokens, cost, duration. No content, and no address of guests. The runner reports the end of a run through a
+  callback (Observer), and the row is written in the background.
+- **Trouble with the database** never stops a run: if the allowance cannot be checked within two seconds,
+  the run goes on without it. The rate limit and the daily budget still apply.
+- `GET /api/account` returns plan, period and usage. It asks the database with the user's own token.
+- `DELETE /api/account` deletes the files, then the user, and with the user every row that belongs to them.
+  The files come first, so that a failure leaves an account that can try again. Afterwards it looks once
+  more for files that another device uploaded meanwhile. It needs the address of the
+  account and a session that signed in within the last 15 minutes: `amr` in the token says when, and
+  refreshing the token does not change it. An active Stripe subscription will have to be cancelled here too.
+
+**The server key** (`SUPABASE_SECRET_KEY`, `users/server_access.py`). Booking a run must be out of the
+user's reach, and only an administrator can delete a user, so the API has one key that bypasses RLS.
+- It is used for three things: booking and recording runs, and deleting an account. Requests that a user makes
+  for their own data go out with the user's token.
+- In the database, it can read and write `ai_runs` and `subscriptions` and read `plans`. The rights to
+  documents, folders and stored AI keys were taken from its role, and it never had any to `admin`.
+- It can still do everything in Supabase Auth and Storage: read, create and delete users and all files.
+  Whoever has it could also sign in as any user, and so reach their documents. Treat it like the database
+  password.
+- It is a `SecretStr`, is never logged, and is not in the environment of the sandbox workers (4.5).
+- Without it, the API serves everyone, but counts nothing and cannot delete accounts.
 
 ---
 
@@ -612,7 +703,9 @@ backend/
 │  ├─ core/                 config (pydantic-settings), auth (JWKS), rate_limit, errors, logging
 │  ├─ api/                  deps.py (who is calling, shared services), body_limit, run_upload (reads a
 │  │                        run request), error_handlers, routes/: health, models, own_models, agent,
-│  │                        credentials (thin: validate → service)
+│  │                        credentials, account (thin: validate → service)
+│  ├─ users/                server_access (the server key), run_ledger (records and allowances),
+│  │                        accounts (usage, deletion)
 │  ├─ agent/                protocol.py (wire contract), runner.py (loop), profiles.py, prompts.py,
 │  │                        context.py, regions.py, failures.py, tools/ (base, registry, canvas, document,
 │  │                        math, markdown)
@@ -622,14 +715,15 @@ backend/
 │  └─ sandbox/              interpreter, functions/ (allowlist), pool and worker (child processes),
 │                           lockdown, limits, sampling (plots), formatting, reference
 ├─ scripts/                 eval_agent.py: scores real models on drawn scenarios
+│                           check_access.py: attacks the real database with throwaway accounts
 ├─ tests/                   pytest, with a scripted model (fakes.py) instead of a real one
 ├─ requirements.txt         pinned runtime deps
 ├─ Dockerfile               Railway's own settings are listed in DEPLOYMENT.md
 └─ .env.example
 ```
 
-Layering rule: `api` → `agent` → `llm` / `sandbox`. Routes contain no business logic. `agent` doesn't
-know about HTTP. `llm` and `sandbox` don't know about the agent.
+Layering rule: `api` → `users` → `agent` → `llm` / `sandbox`. Routes contain no business logic. `agent`
+doesn't know about HTTP or accounts. `llm` and `sandbox` don't know about the agent.
 
 ---
 
@@ -647,17 +741,58 @@ provider_credentials (owner_id uuid → auth.users, provider text check in ('ope
            ciphertext text,          -- Fernet token; only the backend holds the key
            base_url text,            -- only for 'custom'; checked again whenever it is used
            updated_at, primary key (owner_id, provider))
+
+plans         (id text pk, name, ai_runs_per_month, storage_limit_mb)       -- null: unlimited
+profiles      (id uuid pk → auth.users, display_name, avatar_url)
+subscriptions (user_id uuid pk → auth.users, plan_id → plans, status, current_period_start,
+               current_period_end, cancel_at_period_end, stripe_customer_id, stripe_subscription_id)
+ai_runs       (id uuid pk, user_id → auth.users (set null), is_guest, status, error_code, service, model,
+               paid_by, counts_toward_plan, input_tokens, output_tokens, cost_usd, duration_ms, started_at)
+admin.activity_events (id, user_id → auth.users (set null), kind, detail, happened_at)
+admin.users_overview, activity_feed, daily_stats, ai_usage                  -- views for the owner
 ```
 
-- RLS on all tables: `owner_id = auth.uid()` for select, insert, update and delete. `owner_id`
-  defaults to `auth.uid()`.
+One database serves everyone, and row-level security keeps the users apart. That is the usual design for an
+app like this. A database per user would multiply cost and migrations and add nothing that the policies do
+not give.
+
+**What users write**
+- RLS on `folders`, `documents` and `provider_credentials`: `owner_id = auth.uid()` for select, insert,
+  update and delete. `owner_id` defaults to `auth.uid()`.
 - The folder foreign keys include `owner_id`. Foreign key checks bypass RLS, so this is what keeps a row
   from pointing at another user's folder. A trigger rejects folder cycles.
 - `scene_asset_ids` lets us find the files of a document, and check whether another one still uses them,
   without downloading every scene. Deleting a document deletes the files that nothing else uses.
 - Storage bucket `assets` (private). Objects live under `<user id>/<asset id>`, and policies allow
-  access only to the owner's prefix.
+  access only to the owner's prefix. The storage limit of the plan is checked before an upload by the policy
+  and after it by a trigger, which also sees parallel uploads and those through links.
+- Triggers limit the number of documents and folders and the size of all content per account, so that nobody
+  can fill the database for everyone.
 - `updated_at` is maintained by trigger.
+
+**Accounts and plans**
+- A trigger on `auth.users` creates the profile and a subscription to the free plan. If it fails, the
+  sign-up goes through all the same, and a nightly job adds what is missing. The same job deletes sign-ups
+  that were not confirmed within a day.
+- Users read their own profile, subscription and run count, and all plans. The only thing they can change is
+  `profiles.display_name`: the right to update is granted for that column alone.
+- Limits are data. Changing a row in `plans` applies to everyone on the plan, changing `plan_id` in
+  `subscriptions` to one user. The plan applies while the status is `active`, `trialing` or `past_due`,
+  otherwise the free one does.
+- There are no payments yet. The status has Stripe's words and there are columns for its ids and the billing
+  period, so a webhook only has to write what it receives. The allowance follows the calendar month and not
+  the billing period, which also suits yearly payments.
+
+**Monitoring** (schema `admin`)
+- For the owner, in Supabase's Table Editor. The API does not expose the schema, and `anon`, `authenticated`
+  and `service_role` have no rights in it. The views run with the rights of the person who looks
+  (`security_invoker`), so they would show nothing even if the schema were exposed by mistake.
+- Triggers write the events: sign-up, document created or deleted, PDF added, plan changed, account deleted,
+  and once per person and day that they worked on documents. An event that cannot be written is only logged.
+- It shows activity, never content: no titles, no text, no drawings, no prompts.
+- When an account is deleted, its events and runs stay without the reference to the user, so that sign-ups
+  and costs of past days remain right. After a year, a nightly job (`private.tidy_records`, pg_cron) deletes
+  events and runs.
 
 ---
 
@@ -685,7 +820,9 @@ files document the variables, which are read in `frontend/src/config/env.ts` and
 `backend/app/core/config.py`.
 
 Secrets never live in the repo. Backend secrets are Railway variables. Frontend values are public by
-nature: the Supabase anon key is designed to be exposed, and RLS protects the data.
+nature: the Supabase anon key is designed to be exposed, and RLS protects the data. The Supabase server key
+is the opposite: it bypasses RLS and exists only on Railway (4.7). The auth settings are in
+`supabase/config.toml`, which names the Google and SMTP credentials only as environment variables.
 
 ---
 
@@ -695,10 +832,11 @@ nature: the Supabase anon key is designed to be exposed, and RLS protects the da
   proposal materialization, repositories (with `fake-indexeddb`), components with logic of their own.
 - **Frontend e2e** (Playwright, `frontend/e2e`): drawing with an emulated pen and touch, undo, eraser,
   lasso, tabs, split view, reload, PDF, AI proposals (accept, reject, failure), inline ask, offline
-  start, damaged data and the security policy. The tests run in Chromium against the production build under `/InnKI/`, with a stubbed agent
-  API and without an account. `npm run e2e` builds and serves the app by itself.
+  start, damaged data, accounts and the security policy. The tests run in Chromium against the production
+  build under `/InnKI/`, with a stand-in for the agent API and for Supabase. `npm run e2e` builds and serves
+  the app by itself.
 - **Backend** (pytest): protocol round-trips, sandbox allowlist and escape attempts, tools, the
   runner loop with a scripted fake provider, the fallback chain, routes (SSE framing, auth, limits).
 - **CI** runs all of these on every push. Not covered by any automated test: real pens and tablets, Safari,
-  live Supabase and real models. `backend/scripts/eval_agent.py` checks the prompts against real models by
-  hand.
+  live Supabase and real models. Two scripts are run by hand: `backend/scripts/check_access.py` attacks the
+  real database and API after a migration, and `eval_agent.py` checks the prompts against real models.

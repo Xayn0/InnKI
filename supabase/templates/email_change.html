@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <body style="font-family: system-ui, sans-serif; font-size: 16px; line-height: 1.5">
+    <p>
+      The address of your InnKI account is to change
+      from {{ .Email }} to {{ .NewEmail }}. Please confirm it:
+    </p>
+    <p><a href="{{ .ConfirmationURL }}">Confirm the change</a></p>
+    <p>
+      The link works once, for one hour. We send one to both addresses, and the change needs both.
+      If you did not ask for it, ignore this email and change your password.
+    </p>
+    <p>InnKI</p>
+  </body>
+</html>

@@ -5,18 +5,22 @@ import { TooltipProvider } from '@/shared/ui';
 import { AuthFailure } from '../lib/authFailure';
 import type { AuthApi } from '../model/types';
 import { authStore } from '../state/authStore';
+import { useSignInMethodsStore } from '../state/signInMethodsStore';
 import { AuthDialog } from './AuthDialog';
 
 const signIn = vi.fn<AuthApi['signIn']>();
 const signUp = vi.fn<AuthApi['signUp']>();
+const signInWithGoogle = vi.fn<AuthApi['signInWithGoogle']>();
 const onOpenChange = vi.fn();
+const beforeLeaving = vi.fn(async () => {});
 
 beforeEach(() => {
   vi.resetAllMocks();
-  authStore.setState({ status: 'signed-out', user: null, signIn, signUp });
+  authStore.setState({ status: 'signed-out', user: null, signIn, signUp, signInWithGoogle });
+  useSignInMethodsStore.setState({ google: true });
   render(
     <TooltipProvider>
-      <AuthDialog open onOpenChange={onOpenChange} />
+      <AuthDialog open onOpenChange={onOpenChange} beforeLeaving={beforeLeaving} />
     </TooltipProvider>,
   );
 });
@@ -61,4 +65,37 @@ it('asks to confirm the email when the project requires it', async () => {
   await userEvent.type(screen.getByLabelText('Password'), 'long enough{Enter}');
 
   expect(await screen.findByRole('dialog', { name: 'Confirm your email' })).toBeInTheDocument();
+});
+
+it('asks to confirm the email when someone signs in too early', async () => {
+  signIn.mockRejectedValue(new AuthFailure('Confirm first.', { code: 'email_not_confirmed' }));
+  await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com');
+  await userEvent.type(screen.getByLabelText('Password'), 'correct horse{Enter}');
+
+  expect(await screen.findByRole('dialog', { name: 'Confirm your email' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Send again' })).toBeEnabled();
+});
+
+it('saves the open work before it leaves for Google', async () => {
+  await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+
+  expect(signInWithGoogle).toHaveBeenCalledWith('google');
+  expect(beforeLeaving.mock.invocationCallOrder[0]).toBeLessThan(
+    signInWithGoogle.mock.invocationCallOrder[0] ?? 0,
+  );
+});
+
+it('says when Google cannot be reached, and lets the user try again', async () => {
+  signInWithGoogle.mockRejectedValue(new AuthFailure('You are offline.'));
+  await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('You are offline.');
+  expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
+});
+
+it('tells password managers what each password is', async () => {
+  expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'username');
+  expect(screen.getByLabelText('Password')).toHaveAttribute('autocomplete', 'current-password');
+  await userEvent.click(screen.getByRole('button', { name: 'Create an account' }));
+  expect(screen.getByLabelText('Password')).toHaveAttribute('autocomplete', 'new-password');
 });

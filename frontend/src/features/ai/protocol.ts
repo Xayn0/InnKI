@@ -223,6 +223,7 @@ export type RunErrorCode =
   | 'no_answer'
   | 'no_credit'
   | 'no_model'
+  | 'plan_limit'
   | 'rate_limited'
   | 'step_limit'
   | 'time_limit';

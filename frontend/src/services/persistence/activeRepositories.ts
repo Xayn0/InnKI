@@ -20,6 +20,8 @@ import type { DocumentContent, DocumentMeta, Repositories } from './types';
 
 const local = createLocalRepositories();
 let active: Repositories = local;
+/** Opens the active repositories a second time. */
+let openAgain: () => Repositories = createLocalRepositories;
 const listeners = new Set<() => void>();
 
 /** The repositories for the current auth state. Look them up when needed instead of caching. */
@@ -43,13 +45,31 @@ export function useRepositories(): Repositories {
 
 /** Switches to the account of the user `client` is signed in as. */
 export function connectAccount(client: SupabaseClient<Database>, userId: string): void {
-  const assets = new SupabaseAssetStore(client, userId);
-  activate({ mode: 'cloud', assets, workspace: new SupabaseWorkspaceRepository(client, assets) });
+  const open = (): Repositories => {
+    const assets = new SupabaseAssetStore(client, userId);
+    return { mode: 'cloud', assets, workspace: new SupabaseWorkspaceRepository(client, assets) };
+  };
+  openAgain = open;
+  activate(open());
 }
 
 /** Switches back to the documents stored in this browser. */
 export function disconnectAccount(): void {
+  openAgain = createLocalRepositories;
   if (active !== local) activate(local);
+}
+
+/**
+ * The same data through repositories of its own, for reading all of it. Loading a document through the
+ * active ones would make them forget which version an open editor has seen.
+ */
+export function openForReading(): Repositories {
+  return openAgain();
+}
+
+/** Makes the app reload its lists, after documents were added without it. */
+export function announceNewDocuments(): void {
+  activate({ ...active });
 }
 
 /** Guest documents that are still stored in this browser, whoever is signed in. */
@@ -71,11 +91,12 @@ export async function importDocumentsFromDevice(
   try {
     return await importLocalDocuments(local, account, documentIds, onProgress);
   } finally {
-    // A new object makes subscribers reload, even after a partial import.
-    if (active === account) activate({ ...account });
+    // Also after a partial import.
+    if (active === account) announceNewDocuments();
   }
 }
 
+/** Subscribers notice the change because the object is a new one. */
 function activate(repositories: Repositories): void {
   active = repositories;
   for (const listener of listeners) listener();

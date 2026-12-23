@@ -32,6 +32,10 @@ test('the installed app starts and saves without a network', async ({ page, cont
   await expectSavedElements(page, EXAMPLE_ELEMENTS + 1);
   await page.reload();
   await expectInk(page, ON_STROKE);
+
+  // The service worker answers with this page and not with the app.
+  await page.goto('./privacy.html');
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible();
 });
 
 test('answers of the API are never stored', async ({ page }) => {

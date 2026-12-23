@@ -24,6 +24,8 @@ from app.credentials.vault import CredentialVault
 from app.llm.accounts import SERVICES, OwnKeys, account_key
 from app.llm.gateway import ModelGateway
 from app.sandbox import Sandbox
+from app.users.accounts import AccountService
+from app.users.run_ledger import RunLedger
 
 
 @dataclass(frozen=True)
@@ -45,8 +47,11 @@ class Services:
     # None when Supabase is not configured; the server then only knows guests.
     verifier: TokenVerifier | None
     vault: CredentialVault | None
+    accounts: AccountService | None
+    run_ledger: RunLedger
 
     async def aclose(self) -> None:
+        await self.run_ledger.aclose()
         await self.sandbox.aclose()
         await self.gateway.aclose()
         await self.supabase_http.aclose()
@@ -85,7 +90,7 @@ CallerDep = Annotated[Caller, Depends(get_caller)]
 
 def get_user(caller: CallerDep) -> AuthenticatedUser:
     if isinstance(caller, Guest):
-        raise SignInRequired("Sign in to store a key.")
+        raise SignInRequired("This needs an account. Sign in first.")
     return caller
 
 
@@ -99,6 +104,15 @@ def get_vault(services: ServicesDep) -> CredentialVault:
 
 
 VaultDep = Annotated[CredentialVault, Depends(get_vault)]
+
+
+def get_accounts(services: ServicesDep) -> AccountService:
+    if services.accounts is None:
+        raise ServiceUnavailable("This server does not support accounts.")
+    return services.accounts
+
+
+AccountsDep = Annotated[AccountService, Depends(get_accounts)]
 
 
 def limit_runs(caller: CallerDep, services: ServicesDep) -> None:

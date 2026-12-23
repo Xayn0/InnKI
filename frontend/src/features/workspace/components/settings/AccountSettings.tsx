@@ -1,15 +1,44 @@
-import { useState } from 'react';
+import {
+  DataSection,
+  DeleteAccountSection,
+  PlanSection,
+  ProfileSection,
+  SignInSection,
+} from '@/features/account';
 import { useAuth } from '@/features/auth';
+import { LEGAL_PAGES } from '@/shared/lib/legalPages';
 import { Button, SettingsRow } from '@/shared/ui';
 import { flushSessions } from '../../sessions/sessionStore';
 import { useUiStore } from '../../state/uiStore';
-import { useStorageStatus } from '../useStorageStatus';
+import { SignOutSection } from './SignOutSection';
 
 export function AccountSettings() {
-  const { user, isAvailable } = useAuth();
-  const openDialog = useUiStore((s) => s.openDialog);
+  const { user } = useAuth();
+  return (
+    <>
+      {user ? (
+        <>
+          <ProfileSection email={user.email} />
+          <PlanSection />
+          <SignInSection user={user} saveDocuments={flushSessions} />
+          <DataSection user={user} saveDocuments={flushSessions} />
+          <SignOutSection />
+          <DeleteAccountSection user={user} saveDocuments={flushSessions} />
+        </>
+      ) : (
+        <>
+          <GuestSection />
+          <DataSection user={null} saveDocuments={flushSessions} />
+        </>
+      )}
+      <LegalLinks />
+    </>
+  );
+}
 
-  if (user) return <SignedInAccount email={user.email} />;
+function GuestSection() {
+  const { isAvailable } = useAuth();
+  const openDialog = useUiStore((s) => s.openDialog);
   return (
     <SettingsRow
       title="Saved in this browser only"
@@ -28,28 +57,17 @@ export function AccountSettings() {
   );
 }
 
-function SignedInAccount({ email }: { email: string }) {
-  const { signOut } = useAuth();
-  const { label } = useStorageStatus();
-  const openDialog = useUiStore((s) => s.openDialog);
-  const [isSigningOut, setIsSigningOut] = useState(false);
-
-  // Everything is saved first: without the account, nothing can be written to it any more.
-  const saveAndSignOut = async () => {
-    setIsSigningOut(true);
-    const unsaved = await flushSessions();
-    if (unsaved.length > 0) openDialog({ type: 'sign-out-unsaved' });
-    else await signOut();
-  };
-
+function LegalLinks() {
+  const linkClass =
+    'rounded-sm text-fg-muted underline hover:text-fg pointer-coarse:inline-flex pointer-coarse:h-10 pointer-coarse:items-center';
   return (
-    <SettingsRow
-      title={email}
-      description={`${label}. Your drafts and PDFs open on every device you sign in on.`}
-    >
-      <Button loading={isSigningOut} onClick={() => void saveAndSignOut()}>
-        Sign out
-      </Button>
-    </SettingsRow>
+    <p className="flex gap-4 py-3 text-xs">
+      <a href={LEGAL_PAGES.privacy} target="_blank" rel="noreferrer" className={linkClass}>
+        Privacy
+      </a>
+      <a href={LEGAL_PAGES.terms} target="_blank" rel="noreferrer" className={linkClass}>
+        Terms
+      </a>
+    </p>
   );
 }

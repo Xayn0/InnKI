@@ -9,7 +9,7 @@ import asyncio
 import logging
 import time
 import uuid
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Literal, get_args
@@ -72,19 +72,42 @@ class RunLimits:
     total_seconds: float = 300
 
 
+RunStatus = Literal["completed", "failed", "cancelled"]
+
+
+@dataclass(frozen=True)
+class RunReport:
+    """How a run ended, for whoever keeps records. Says nothing about its content."""
+
+    status: RunStatus
+    error_code: str | None
+    usage: TokenUsage
+    seconds: float
+
+
+OnRunEnd = Callable[[RunReport], None]
+
+
 class AgentRunner:
     def __init__(self, registries: Mapping[Profile, ToolRegistry], limits: RunLimits) -> None:
         self._registries = registries
         self._limits = limits
 
     def start(
-        self, request: AgentRunRequest, chain: FallbackChain, *, misses_own_keys: bool = False
+        self,
+        request: AgentRunRequest,
+        chain: FallbackChain,
+        *,
+        misses_own_keys: bool = False,
+        on_end: OnRunEnd | None = None,
     ) -> AgentEvents:
         """Check the request now (raises InvalidRequest) and return the run's event stream.
 
         The stream starts with `run.started` and ends with `run.completed` or `run.failed`. While
         no model has started yet, the only events are waiting notices and a final `run.failed`.
         Closing it stops all work. `misses_own_keys`: the user has saved keys that `chain` may lack.
+        `on_end` is called however the run ends. That can be in the middle of a cancellation, so it
+        must neither wait nor fail.
         """
         check_canvas(request.canvas)
         run = _Run(
@@ -99,6 +122,7 @@ class AgentRunner:
             ),
             reading_label=_reading_label(request),
             limits=self._limits,
+            on_end=on_end,
         )
         return run.events()
 
@@ -124,6 +148,7 @@ class _Run:
         context: ToolContext,
         reading_label: str,
         limits: RunLimits,
+        on_end: OnRunEnd | None,
     ) -> None:
         self._id = f"run-{uuid.uuid4().hex[:12]}"
         self._tools = tools
@@ -135,6 +160,7 @@ class _Run:
         self._context = context
         self._reading_label = reading_label
         self._limits = limits
+        self._on_end = on_end
         self._compute_seconds = 0.0
         self._usage = TokenUsage()
         # Content of the proposals made so far.
@@ -145,36 +171,40 @@ class _Run:
 
     async def events(self) -> AgentEvents:
         started_at = time.monotonic()
-        outcome = "cancelled"
+        status: RunStatus = "cancelled"
+        error_code: str | None = None
         try:
             async with aclosing(self._loop()) as events:
                 async for event in _until_deadline(events, self._limits.total_seconds):
                     yield event
-            outcome = "completed"
+            status = "completed"
             yield RunCompleted(
                 usage=Usage(
                     input_tokens=self._usage.input_tokens, output_tokens=self._usage.output_tokens
                 )
             )
         except _Stopped as stop:
-            outcome = stop.error.code
+            status, error_code = "failed", stop.error.code
             yield RunFailed(error=stop.error)
         except Exception:
-            outcome = failures.INTERNAL.code
+            status, error_code = "failed", failures.INTERNAL.code
             logger.exception("Run %s crashed", self._id)
             yield RunFailed(error=failures.INTERNAL)
         finally:
             route = self._chain.pinned
+            seconds = time.monotonic() - started_at
             logger.info(
                 "Run %s %s: model=%s tokens=%d+%d cached=%d seconds=%.1f",
                 self._id,
-                outcome,
+                error_code or status,
                 route.spec.model if route else None,
                 self._usage.input_tokens,
                 self._usage.output_tokens,
                 self._usage.cache_read_tokens,
-                time.monotonic() - started_at,
+                seconds,
             )
+            if self._on_end:
+                self._on_end(RunReport(status, error_code, self._usage, seconds))
 
     async def _loop(self) -> AgentEvents:
         for step in range(self._limits.steps):

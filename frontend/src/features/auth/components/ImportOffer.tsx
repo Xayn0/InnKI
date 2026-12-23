@@ -11,6 +11,7 @@ import {
 import { Button, Dialog, DialogClose, DialogContent, DialogFooter } from '@/shared/ui';
 import { declineImports, getDeclinedImports } from '../lib/declinedImports';
 import { countDocuments, runImport } from '../lib/runImport';
+import { useAuthReturnStore } from '../state/authReturnStore';
 import { useAuth } from '../useAuth';
 
 interface ImportOfferProps {
@@ -20,8 +21,10 @@ interface ImportOfferProps {
 
 export function ImportOffer(props: ImportOfferProps) {
   const { user } = useAuth();
+  // One dialog at a time: after a reset link, the new password comes first.
+  const isBusy = useAuthReturnStore((s) => s.followUp !== null);
   // The key discards an open offer when another user signs in.
-  return user && <ImportOfferDialog key={user.id} userId={user.id} {...props} />;
+  return user && !isBusy && <ImportOfferDialog key={user.id} userId={user.id} {...props} />;
 }
 
 function ImportOfferDialog({ userId, isWorthMoving }: ImportOfferProps & { userId: string }) {

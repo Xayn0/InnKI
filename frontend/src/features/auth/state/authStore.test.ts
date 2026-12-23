@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getRepositories, type Database } from '@/services/persistence';
 import { createAuthStore } from './authStore';
 
-const USER = { id: '6f0c8f0e-2f0a-4c43-9d0a-0a3d8f0c1b11', email: 'ada@example.com' };
+const ACCOUNT = { id: '6f0c8f0e-2f0a-4c43-9d0a-0a3d8f0c1b11', email: 'ada@example.com' };
+const USER = { ...ACCOUNT, hasPassword: true, hasGoogle: false };
 /** Fresh for every test: clients with the same key share their session across tabs. */
 let storageKey: string;
 
@@ -12,7 +13,7 @@ const server = vi.fn<(path: string) => Response>();
 
 function createTestStore() {
   const client = createClient<Database>('http://supabase.test', 'publishable-key', {
-    auth: { storageKey },
+    auth: { storageKey, flowType: 'pkce', detectSessionInUrl: false },
     global: {
       fetch: async (input) => {
         const { pathname, search } = new URL(input instanceof Request ? input.url : input);
@@ -30,7 +31,7 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-function session(expiresInSeconds: number) {
+function session(expiresInSeconds: number, account: object = {}) {
   const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
   const encode = (part: object) => btoa(JSON.stringify(part)).replace(/=+$/, '');
   return {
@@ -39,7 +40,14 @@ function session(expiresInSeconds: number) {
     token_type: 'bearer',
     expires_in: expiresInSeconds,
     expires_at: expiresAt,
-    user: { ...USER, aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '' },
+    user: {
+      ...ACCOUNT,
+      aud: 'authenticated',
+      app_metadata: { providers: ['email'] },
+      user_metadata: {},
+      created_at: '',
+      ...account,
+    },
   };
 }
 
@@ -78,7 +86,7 @@ describe('authStore', () => {
     server.mockImplementation(() => {
       throw new TypeError('Failed to fetch');
     });
-    await store.getState().signOut();
+    await store.getState().signOut('here');
     expect(store.getState()).toMatchObject({ status: 'signed-out', user: null });
     expect(getRepositories().mode).toBe('local');
   });
@@ -106,6 +114,49 @@ describe('authStore', () => {
 
     expect(store.getState().status).toBe('signed-out');
     expect(localStorage.getItem(storageKey)).not.toBeNull();
+  });
+
+  it('stays signed in when signing out everywhere fails', async () => {
+    localStorage.setItem(storageKey, JSON.stringify(session(3600)));
+    const store = createTestStore();
+    await settled(store);
+    server.mockImplementation(() => json(503, {}));
+
+    await expect(store.getState().signOut('everywhere')).rejects.toThrow('could not be reached');
+    expect(store.getState().status).toBe('signed-in');
+  });
+
+  it('does not show the guest while the code from Google is exchanged', async () => {
+    localStorage.setItem(`${storageKey}-code-verifier`, JSON.stringify('the-secret'));
+    const google = { app_metadata: { providers: ['google'] } };
+    server.mockImplementation(() => json(200, session(3600, google)));
+    const store = createTestStore();
+    const seen: string[] = [];
+    store.subscribe(({ status }) => seen.push(status));
+
+    await store.getState().finishSignIn('the-code');
+
+    expect(seen).toEqual(['signed-in']);
+    expect(store.getState().user).toMatchObject({ hasGoogle: true, hasPassword: false });
+  });
+
+  it('refuses a code that this browser did not ask for', async () => {
+    const store = createTestStore();
+    await expect(store.getState().finishSignIn('from-an-attacker')).rejects.toThrow();
+    expect(store.getState().status).toBe('signed-out');
+    expect(server).not.toHaveBeenCalled();
+  });
+
+  it('knows that an account which began with Google has a password by now', async () => {
+    const google = { app_metadata: { providers: ['google'] } };
+    localStorage.setItem(storageKey, JSON.stringify(session(3600, google)));
+    const store = createTestStore();
+    await settled(store);
+    const { user } = session(3600, { ...google, user_metadata: { has_password: true } });
+    server.mockImplementation(() => json(200, user));
+
+    await store.getState().setPassword('correct horse');
+    expect(store.getState().user).toMatchObject({ hasGoogle: true, hasPassword: true });
   });
 
   it('stays signed out after sign-up when the email must be confirmed', async () => {

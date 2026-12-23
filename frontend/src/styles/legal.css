@@ -1,0 +1,90 @@
+/*
+ * The privacy and terms pages next to the app (privacy.html, terms.html). They are plain documents
+ * without scripts, so they follow the system's theme and need only a few of the tokens in globals.css.
+ */
+:root {
+  color-scheme: light dark;
+  --surface: #fcfbf9;
+  --fg: #35332e;
+  --fg-muted: #65625a;
+  --accent: #2a6cb5;
+  --border: rgb(62 57 46 / 0.15);
+
+  @media (prefers-color-scheme: dark) {
+    --surface: #232220;
+    --fg: #e6e3dc;
+    --fg-muted: #afaba2;
+    --accent: #7bb0e2;
+    --border: rgb(250 245 232 / 0.14);
+  }
+}
+
+body {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+  background: var(--surface);
+  color: var(--fg);
+  font:
+    1rem/1.6 ui-sans-serif,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Helvetica,
+    Arial,
+    sans-serif;
+  text-wrap: pretty;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+nav {
+  display: flex;
+  gap: 1.25rem;
+}
+
+/* Easy to hit with a finger. */
+nav a {
+  padding: 0.5rem 0;
+}
+
+h1 {
+  margin: 1.5rem 0 0.25rem;
+  font-size: 1.75rem;
+  line-height: 1.25;
+}
+
+h2 {
+  margin: 2.25rem 0 0.5rem;
+  font-size: 1.2rem;
+  line-height: 1.35;
+}
+
+h1 + p {
+  margin-top: 0;
+  color: var(--fg-muted);
+}
+
+li + li {
+  margin-top: 0.4rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
