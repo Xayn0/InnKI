@@ -22,9 +22,11 @@ Open the project in the [Supabase dashboard](https://supabase.com/dashboard/proj
 | `ai_usage` | Which AI models answered in the last 30 days, how often they failed and what they cost |
 | `shared_notes` | Documents and conversations of the people who allow you to read them right now, see below |
 | `pro_waitlist` | Who wants one email when Pro is available, and since when |
+| `reading_answers` | Proof: every answer to the question about reading notes, with its time and the version of the text. It is the last resort in a dispute, nothing to look at otherwise |
 
-They are read-only. All but `shared_notes` show activity, never what someone wrote. Days begin at midnight UTC. Entries are
-deleted after a year. When someone deletes their account, its entries stay as "A former user".
+They are read-only. All but `shared_notes` show activity, never what someone wrote. Days begin at midnight
+UTC. Records of activity are deleted after a year. When someone deletes their account, they stay as "A former
+user", and `reading_answers` forgets that person.
 
 ## Read notes that people share
 
@@ -46,8 +48,13 @@ What the users were told binds you:
   said no. Open one there only if its owner asks for help with it, if the law requires it, or if a fault or
   misuse cannot be dealt with in any other way.
 - Use the notes only to find problems and improve InnKI. Do not pass them on, do not train AI with them, and do
-  not paste them into an AI service. Do not try to find out who a person is.
-- **Delete the folder `shared-notes/` when you have read it.** It is not in Git, and each run replaces it.
+  not paste them into an AI service. That includes AI coding agents: do not let one work in this repository
+  while the folder `shared-notes/` exists, and never let one query the rows of users. Do not try to find out
+  who a person is.
+- **Run the command again right before you read,** so that the notes of people who said no in the meantime
+  are gone. Each run replaces the folder.
+- **Delete the folder `shared-notes/` when you have read it,** and empty the recycle bin. It is not in Git.
+  Keep it out of folders that a cloud service copies, such as OneDrive.
 - When the question should say something new, change it in `frontend/src/features/account/lib/readingText.ts`,
   raise its number there and in the view (a new migration), and change the privacy page. Everyone is asked
   again.

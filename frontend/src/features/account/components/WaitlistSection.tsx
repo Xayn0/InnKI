@@ -3,8 +3,14 @@ import type { AuthUser } from '@/features/auth';
 import { Button, SettingsRow, toast } from '@/shared/ui';
 import { joinWaitlist, leaveWaitlist, useWaitlist } from '../state/waitlistStore';
 
+interface WaitlistSectionProps {
+  user: AuthUser;
+  /** Then there is nothing to join any more, but there may still be a list to leave. */
+  hasPro: boolean;
+}
+
 /** Takes the place of an upgrade, which does not exist yet. It promises nothing but one email. */
-export function WaitlistSection({ user }: { user: AuthUser }) {
+export function WaitlistSection({ user, hasPro }: WaitlistSectionProps) {
   const waitlist = useWaitlist();
   const [isSaving, setIsSaving] = useState(false);
   const isOnList = waitlist.status === 'ready' && waitlist.value !== null;
@@ -18,6 +24,7 @@ export function WaitlistSection({ user }: { user: AuthUser }) {
     }
   };
 
+  if (hasPro && !isOnList) return null;
   return (
     <SettingsRow
       title="Pro is planned"

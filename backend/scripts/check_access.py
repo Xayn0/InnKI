@@ -40,6 +40,7 @@ ADMIN_VIEWS = (
     "daily_stats",
     "ai_usage",
     "activity_events",
+    "reading_answers",
     "shared_notes",
     "pro_waitlist",
 )

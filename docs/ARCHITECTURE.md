@@ -773,6 +773,7 @@ ai_runs       (id uuid pk, user_id → auth.users (set null), is_guest, status, 
 reading_permissions (user_id uuid pk → auth.users, is_granted, text_version, answered_at,
                pseudonym)        -- the last two are filled in by the database
 pro_waitlist  (user_id uuid pk → auth.users, joined_at)
+admin.reading_answers (id, user_id → auth.users, is_granted, text_version, answered_at)
 admin.activity_events (id, user_id → auth.users (set null), kind, detail, happened_at)
 admin.users_overview, activity_feed, daily_stats, ai_usage, shared_notes, pro_waitlist   -- views for the owner
 ```
@@ -826,6 +827,8 @@ not give.
 - `admin.shared_notes` shows the documents of those who agree right now to the present text. It is a view, so
   taking the permission back works at once. It names people by a random pseudonym that is stored with the
   answer. Folders, files, names and addresses are not in it.
+- A trigger copies every answer to `admin.reading_answers`, because we have to be able to prove a permission
+  after it was taken back. When that fails, a yes is refused and a no still counts.
 - Strokes cannot be read in a table, so `npm run shared-notes` (`frontend/scripts/exportSharedNotes.ts`) turns
   the view into web pages with the code of the download (3.8). It asks the database through the Supabase CLI
   as the owner of the project, and needs no key. Contents are checked like any other foreign data, and the
@@ -869,11 +872,11 @@ is the opposite: it bypasses RLS and exists only on Railway (4.7). The auth sett
 - **Frontend unit** (Vitest): geometry, placement, clustering, commands/history, SSE parser,
   proposal materialization, repositories (with `fake-indexeddb`), components with logic of their own.
 - **Frontend e2e** (Playwright, `frontend/e2e`): drawing with an emulated pen and touch, undo, eraser,
-  lasso, tabs, split view, reload, PDF, AI proposals (accept, reject, failure), inline ask, offline
-  start, damaged data, accounts, the question about reading notes, the waitlist, the notice before the first
-  question and the security policy. The notice counts as read and the question as answered in all other tests. The tests run in Chromium against the production
-  build under `/InnKI/`, with a stand-in for the agent API and for Supabase. `npm run e2e` builds and serves
-  the app by itself.
+  lasso, tabs, split view, reload, PDF, AI proposals (accept, reject, failure), inline ask, offline start,
+  damaged data, accounts, the question about reading notes, the waitlist, the notice before the first
+  question and the security policy. The notice counts as read and the question as answered in all other
+  tests. The tests run in Chromium against the production build under `/InnKI/`, with a stand-in for the
+  agent API and for Supabase. `npm run e2e` builds and serves the app by itself.
 - **Backend** (pytest): protocol round-trips, sandbox allowlist and escape attempts, tools, the
   runner loop with a scripted fake provider, the fallback chain, routes (SSE framing, auth, limits).
 - **CI** runs all of these on every push. Not covered by any automated test: real pens and tablets, Safari,

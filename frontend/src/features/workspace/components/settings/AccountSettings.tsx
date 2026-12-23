@@ -46,7 +46,7 @@ function GuestSection() {
       title="Saved in this browser only"
       description={
         isAvailable
-          ? 'Clearing the browser’s data deletes your drafts. Sign in to keep them safe and open them on every device.'
+          ? 'Clearing the browser’s data deletes your drafts. Sign in to keep them in an account and open them on every device.'
           : 'Clearing the browser’s data deletes your drafts. This version of InnKI has no accounts.'
       }
     >

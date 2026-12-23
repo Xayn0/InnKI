@@ -37,13 +37,13 @@ function answer({ pathname }: URL, init: RequestInit = {}): Response {
   return Response.json(rows[table] ? [rows[table]] : []);
 }
 
-function show(surface: 'question' | 'settings') {
+function show(surface: 'question' | 'settings', hasPro = false) {
   const { user } = auth;
   if (!user) throw new Error('Nobody is signed in.');
   const settings = (
     <>
       <ReadingSection user={user} />
-      <WaitlistSection user={user} />
+      <WaitlistSection user={user} hasPro={hasPro} />
     </>
   );
   return render(
@@ -144,4 +144,12 @@ it('joins the waitlist and leaves it again', async () => {
   await click('Leave the waitlist');
   expect(await screen.findByRole('button', { name: 'Join the waitlist' })).toBeEnabled();
   expect(database.rows?.pro_waitlist).toBeUndefined();
+});
+
+it('lets people who have Pro by now leave the waitlist, but not join it', async () => {
+  database.rows = { pro_waitlist: { joined_at: 'now' } };
+  show('settings', true);
+  await userEvent.click(await screen.findByRole('button', { name: 'Leave the waitlist' }));
+  await waitFor(() => expect(screen.queryByText('Pro is planned')).not.toBeInTheDocument());
+  expect(database.rows.pro_waitlist).toBeUndefined();
 });

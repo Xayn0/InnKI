@@ -124,8 +124,9 @@ More examples the AI must handle well:
 - Email addresses are confirmed, and a forgotten password is replaced through a link in an email.
 - **Plans** limit the AI answers per month and the space for files. The settings show what is used. At the
   limit, the assistant says when it renews and offers to connect an AI account of one's own. There are no
-  payments, so nothing in the app names a price or offers an upgrade. Instead, there is a **waitlist for Pro**:
-  join or leave it in the settings, and get one email when Pro is available. No promises about dates or features.
+  payments, so nothing in the app names a price or offers an upgrade. Instead, there is a **waitlist for
+  Pro**: join or leave it in the settings, and get one email when Pro is available. No promises about dates
+  or features.
 - **May the developer read my notes?** is asked once after the first sign-in, with two equal answers. The app
   works the same either way, and the answer can be changed in the settings at any time. Uploaded files are
   never included, and the developer sees a random name instead of the person.

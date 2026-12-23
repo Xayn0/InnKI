@@ -8,9 +8,19 @@ import { WaitlistSection } from './WaitlistSection';
 
 const PRO_PLAN = 'pro';
 
-/** The plan, with this month's answers of the assistant and the space that files take up. */
+/** The plan and the waitlist, which can be left even when the plan cannot be loaded. */
 export function PlanSection({ user }: { user: AuthUser }) {
-  const { state, reload } = useUsage();
+  const usage = useUsage();
+  const hasPro = usage.state.status === 'ready' && usage.state.usage.plan.id === PRO_PLAN;
+  return (
+    <>
+      <PlanState {...usage} />
+      <WaitlistSection user={user} hasPro={hasPro} />
+    </>
+  );
+}
+
+function PlanState({ state, reload }: ReturnType<typeof useUsage>) {
   switch (state.status) {
     case 'loading':
       return (
@@ -27,15 +37,11 @@ export function PlanSection({ user }: { user: AuthUser }) {
         </SettingsRow>
       );
     case 'ready':
-      return (
-        <>
-          <Plan usage={state.usage} />
-          {state.usage.plan.id !== PRO_PLAN && <WaitlistSection user={user} />}
-        </>
-      );
+      return <Plan usage={state.usage} />;
   }
 }
 
+/** This month's answers of the assistant and the space that files take up. */
 function Plan({ usage: { plan, period, aiRuns, storage } }: { usage: AccountUsage }) {
   return (
     <div className="py-3">
