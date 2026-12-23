@@ -81,10 +81,7 @@ export function InlineAskPopover({
           />
         ) : (
           <div className="flex flex-col gap-2">
-            <QuickActions
-              disabled={isRunning}
-              onRun={({ instruction, mode }) => ask(instruction, mode)}
-            />
+            <QuickActions onRun={ask} hasSelection disabled={isRunning} />
             <AskField
               ref={fieldRef}
               value={text}

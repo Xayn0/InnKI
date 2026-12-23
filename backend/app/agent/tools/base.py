@@ -26,6 +26,8 @@ class ToolOutcome:
     label: str
     detail: str | None = None
     proposal: CanvasProposal | None = None
+    # What the user should know about it. Goes to the chat.
+    remark: str | None = None
     # The model declared the request complete, so the run can end without asking it again.
     completes_request: bool = False
 
@@ -49,25 +51,30 @@ class RegionTarget(BaseModel):
 
     region: str | None = Field(
         default=None,
-        description="Id of the region this belongs to, as listed. Omit on an empty canvas.",
+        description="Id of the region this belongs to, as listed. Omit if image 1 has none.",
     )
     box: PixelRect | None = Field(
         default=None,
-        description="Only the part of the region that is meant, in image pixels: one line of "
-        "several, one exercise on a PDF page. Omit for the whole region.",
+        description="Only the part of the region that is meant, in pixels of the image it is "
+        "listed under: one line of several, one exercise on a PDF page. Omit for the whole region.",
     )
 
     def resolve(self, regions: RegionIndex) -> Anchor:
-        region = require_region(regions, self.region) if self.region else regions.only_candidate()
-        if region is None:
-            if regions.ids:
+        if self.region:
+            region = require_region(regions, self.region)
+        else:
+            candidates = regions.candidates()
+            if not candidates:
+                return Anchor(rect=self.box)
+            if len(candidates) > 1:
                 raise ToolInputError(f"`region` is missing. {regions.describe_ids()}")
-            return Anchor(rect=self.box)
+            [region] = candidates
         if self.box and not regions.is_inside(self.box, region):
             r = region.rect
             raise ToolInputError(
                 f"`box` is not inside region '{region.id}', which spans x {r.x:.0f} to "
-                f"{r.x + r.width:.0f} and y {r.y:.0f} to {r.y + r.height:.0f} in image pixels."
+                f"{r.x + r.width:.0f} and y {r.y:.0f} to {r.y + r.height:.0f} in pixels of "
+                f"image {region.image + 1}."
             )
         return Anchor(region_id=region.id, rect=self.box)
 

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useStore } from 'zustand';
 import { useRichText } from '@/features/blocks';
 import { isOnPage, pdfPages } from '../engine/displayList';
 import { inkCssColor } from '../engine/palette';
@@ -18,6 +19,8 @@ export function TextEditorField({ element }: { element: TextElement }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(element.text);
+  const viewport = useStore(view, (state) => state.viewport);
+  const openedIn = useRef(viewport);
   // Loads KaTeX while the user types, so that a formula is measured as it will be shown.
   useRichText();
 
@@ -35,12 +38,13 @@ export function TextEditorField({ element }: { element: TextElement }) {
     field?.setSelectionRange(field.value.length, field.value.length);
   }, []);
 
-  // Keeps the text in view while it grows.
+  // Keeps the text in view while it grows, and when the on-screen keyboard opens.
   useLayoutEffect(() => {
     const frame = frameRef.current;
-    if (!frame || text === element.text) return;
+    const isUnchanged = text === element.text && viewport === openedIn.current;
+    if (!frame || isUnchanged) return;
     camera.reveal({ ...element, width: frame.offsetWidth, height: frame.offsetHeight });
-  }, [text, element, camera]);
+  }, [text, viewport, element, camera]);
 
   const handleKeyDown = (event: KeyboardEvent) => {
     const isDone =

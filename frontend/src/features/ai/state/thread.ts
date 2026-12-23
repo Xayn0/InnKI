@@ -9,6 +9,7 @@ import type { StoredChatMessage } from '@/services/persistence/types';
 import { assertNever } from '@/shared/lib/assert';
 import { truncate } from '@/shared/lib/truncate';
 import type { Failure } from '../api/AssistantError';
+import { isDocument, type PendingProposal } from '../proposals/PendingProposal';
 import { LIMITS, type AgentEvent, type AgentMode, type ChatTurn, type ModelRef } from '../protocol';
 
 export interface Activity {
@@ -36,6 +37,8 @@ export type AssistantMessage = ({ status: 'running' } | Outcome) & {
   activities: Activity[];
   /** How many changes this answer proposed for the canvas. */
   changeCount: number;
+  /** How many new documents it proposed. */
+  documentCount: number;
   /** What the user asked for. Unknown for answers loaded from a saved document. */
   request?: { mode: AgentMode; model: string };
   /** The model that answered, which can differ from the requested one. */
@@ -63,6 +66,7 @@ export function newExchange(
       status: 'running',
       activities: [],
       changeCount: 0,
+      documentCount: 0,
       request,
     },
   ];
@@ -107,6 +111,15 @@ export function applyEvent(answer: AssistantMessage, event: AgentEvent): Assista
     default:
       return assertNever(event);
   }
+}
+
+export function countProposal(
+  answer: AssistantMessage,
+  proposal: PendingProposal,
+): AssistantMessage {
+  return isDocument(proposal)
+    ? { ...answer, documentCount: answer.documentCount + 1 }
+    : { ...answer, changeCount: answer.changeCount + 1 };
 }
 
 export function finishAnswer(answer: AssistantMessage, outcome: Outcome): AssistantMessage {
@@ -155,8 +168,10 @@ export function toHistory(thread: readonly ThreadMessage[]): ChatTurn[] {
     .map(({ role, text }) => ({ role, text: truncate(text, LIMITS.turnText) }));
 }
 
-function isWorthKeeping({ status, text, changeCount }: AssistantMessage): boolean {
-  return status === 'done' || (status !== 'running' && (text !== '' || changeCount > 0));
+function isWorthKeeping(answer: AssistantMessage): boolean {
+  const { status, text, changeCount, documentCount } = answer;
+  const hasSubstance = text !== '' || changeCount > 0 || documentCount > 0;
+  return status === 'done' || (status !== 'running' && hasSubstance);
 }
 
 /**
@@ -178,5 +193,14 @@ export function mergeThreads(
 
 function fromStored({ id, role, text, createdAt }: StoredChatMessage): ThreadMessage {
   if (role === 'user') return { role, id, createdAt, text };
-  return { role, id, createdAt, text, status: 'done', activities: [], changeCount: 0 };
+  return {
+    role,
+    id,
+    createdAt,
+    text,
+    status: 'done',
+    activities: [],
+    changeCount: 0,
+    documentCount: 0,
+  };
 }

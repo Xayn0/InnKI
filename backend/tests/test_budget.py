@@ -7,7 +7,15 @@ import pytest
 from app.llm.base import LLMError
 from app.llm.budget import DailyBudget, MeteredProvider, cost_usd
 from app.llm.catalog import HAIKU, OPUS, Price
-from app.llm.types import ModelRequest, TextDelta, TextPart, TokenUsage, TurnStarted, UserMessage
+from app.llm.types import (
+    ImagePart,
+    ModelRequest,
+    TextDelta,
+    TextPart,
+    TokenUsage,
+    TurnStarted,
+    UserMessage,
+)
 from tests.fakes import ScriptedProvider, turn
 
 # A scripted turn uses 100 + 10 tokens, so it costs 110 of these dollars. The estimate charged at
@@ -76,6 +84,20 @@ async def test_a_run_in_progress_already_counts():
     async for _ in events:
         pass
     assert not budget.is_spent
+
+
+async def test_every_image_counts_in_the_estimate():
+    async def is_spent_during(images: int) -> bool:
+        parts = (ImagePart("image/png", "aW1n"),) * images
+        request = ModelRequest("m", 100, None, "system", (UserMessage(parts),), ())
+        budget = DailyBudget(limit_usd=14_000)
+        events = MeteredProvider(ScriptedProvider(turn("a")), PRICE, budget).stream(request)
+        await anext(events)
+        await events.aclose()
+        return budget.is_spent
+
+    assert not await is_spent_during(images=1)
+    assert await is_spent_during(images=6)
 
 
 async def test_an_interrupted_turn_is_charged_and_a_refused_one_is_not():

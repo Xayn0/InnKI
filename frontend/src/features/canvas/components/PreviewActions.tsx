@@ -72,9 +72,10 @@ export function PreviewActions({ render }: PreviewActionsProps) {
 
 /** What the controls belong to. A proposal that only erases belongs to what it erases. */
 function findSubject(
-  { elements, replacesIds }: PreviewItem,
+  { elements, replacesIds, area }: PreviewItem,
   scene: SceneData,
 ): { target: Rect | null; note?: Rect } {
+  if (area) return { target: area };
   const [first] = elements;
   if (first?.type === 'annotation') {
     return { target: markBounds(first), note: noteBounds(first) ?? undefined };

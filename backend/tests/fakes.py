@@ -3,6 +3,7 @@
 import base64
 import json
 from collections.abc import AsyncGenerator, Sequence
+from dataclasses import replace
 from typing import Any
 
 from app.agent.protocol import AgentRunRequest
@@ -11,13 +12,17 @@ from app.llm.catalog import FREE, CatalogModel
 from app.llm.chain import FallbackChain, Route
 from app.llm.types import (
     AssistantMessage,
+    Message,
     ModelRequest,
+    Prompt,
+    PromptSize,
     StopReason,
     StreamEvent,
     TextDelta,
     TokenUsage,
     ToolCall,
     ToolCallStarted,
+    ToolSpec,
     TurnFinished,
     TurnStarted,
 )
@@ -69,11 +74,19 @@ class ScriptedProvider:
             raise
 
 
-def chain_of(*providers: ScriptedProvider, own_key: bool = False) -> FallbackChain:
+def prompts(*messages: Message, tools: Sequence[ToolSpec] = ()) -> dict[PromptSize, Prompt]:
+    """The same prompt for every route."""
+    prompt = Prompt("Be exact.", tuple(tools), messages)
+    return {"full": prompt, "short": prompt}
+
+
+def chain_of(
+    *providers: ScriptedProvider, own_key: bool = False, prompt_size: PromptSize = "full"
+) -> FallbackChain:
     """A chain with one route per provider, on models named model-0, model-1, ..."""
     routes = []
     for i, provider in enumerate(providers):
-        spec = FREE.routes[0]
+        spec = replace(FREE.routes[0], prompt_size=prompt_size)
         model = CatalogModel(f"model-{i}", f"Model {i}", "fast", (spec,))
         routes.append(Route(model, spec, provider, uses_own_key=own_key and i == 0))
     return FallbackChain(routes)
@@ -107,17 +120,23 @@ class FakeMathEngine:
 PNG_BASE64 = base64.b64encode(b"\x89PNG\r\n\x1a\n fake pixels").decode()
 
 
+SNAPSHOT = {
+    "imageBase64": PNG_BASE64,
+    "mediaType": "image/png",
+    "widthPx": 1200,
+    "heightPx": 800,
+}
+
+
 def run_payload(**overrides: Any) -> dict[str, Any]:
-    """A valid request as the client sends it: one handwritten region, one block, one PDF page."""
+    """A valid request as the client sends it: one handwritten region and one block, both in view.
+
+    Without a `version`, it is one of the first apps.
+    """
     canvas = {
         "documentTitle": "Homework",
         "focus": "viewport",
-        "snapshot": {
-            "imageBase64": PNG_BASE64,
-            "mediaType": "image/png",
-            "widthPx": 1200,
-            "heightPx": 800,
-        },
+        "snapshot": {**SNAPSHOT},
         "regions": [
             {
                 "id": "ink-1",
@@ -147,3 +166,21 @@ def run_payload(**overrides: Any) -> dict[str, Any]:
 
 def run_request(**overrides: Any) -> AgentRunRequest:
     return AgentRunRequest.model_validate(run_payload(**overrides))
+
+
+def document_canvas() -> dict[str, Any]:
+    """The canvas of a document in three images. The user sees the first."""
+    return {
+        "snapshot": {**SNAPSHOT},
+        "moreSnapshots": [{**SNAPSHOT, "widthPx": 700}, {**SNAPSHOT, "widthPx": 800}],
+        "regions": [
+            region("ink-1", image=0, x=100),
+            region("block-2", image=1, x=500, kind="block", content="$y = 1$"),
+            region("ink-3", image=1, x=20),
+        ],
+    }
+
+
+def region(id_: str, *, image: int, x: float, kind: str = "ink", **fields: Any) -> dict[str, Any]:
+    rect = {"x": x, "y": 100, "width": 200, "height": 50}
+    return {"id": id_, "kind": kind, "image": image, "rect": rect, **fields}

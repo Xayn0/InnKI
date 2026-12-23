@@ -22,73 +22,142 @@ const NEIGHBORHOOD = 7;
 
 /** The clusters in reading order: top to bottom, then left to right. */
 export function clusterStrokes(strokes: StrokeElement[]): InkCluster[] {
-  const writingSizes = strokes.map((stroke) => writingSizeAround(stroke, strokes));
-  const belongTogether = (i: number, j: number, a: Rect, b: Rect) => {
-    const symbol = ((writingSizes[i] ?? 0) + (writingSizes[j] ?? 0)) / 2;
-    const dx = Math.max(0, b.x - rectRight(a), a.x - rectRight(b));
-    const dy = Math.max(0, b.y - rectBottom(a), a.y - rectBottom(b));
-    return Math.hypot(dx / HORIZONTAL_REACH, dy / VERTICAL_REACH) <= symbol;
-  };
+  const rows = new RowIndex(strokes);
+  const symbolSizes = strokes.map((stroke) => writingSizeAround(stroke, rows));
+  const largest = symbolSizes.reduce((max, size) => Math.max(max, size), 0);
+  const groups = connectedGroups(strokes.length, (i, visit) => {
+    // Here and below, all indices are positions in `strokes`.
+    const stroke = strokes[i]!;
+    const size = symbolSizes[i]!;
+    const reach = (VERTICAL_REACH * (size + largest)) / 2;
+    rows.visitAround(
+      stroke,
+      () => reach,
+      (other, j) => {
+        if (areConnected(stroke, other, (size + symbolSizes[j]!) / 2)) visit(j);
+      },
+    );
+  });
 
-  const groups = connectedGroups(strokes, belongTogether);
   return inReadingOrder(
     groups.flatMap((members) => {
-      const bounds = rectUnion(members);
-      return bounds ? [{ elementIds: members.map((member) => member.id), bounds }] : [];
+      const elements = members.map((index) => strokes[index]!);
+      const bounds = rectUnion(elements);
+      return bounds ? [{ elementIds: elements.map(({ id }) => id), bounds }] : [];
     }),
   );
+}
+
+function areConnected(a: Rect, b: Rect, symbolSize: number): boolean {
+  const dx = Math.max(0, b.x - rectRight(a), a.x - rectRight(b));
+  const dy = Math.max(0, b.y - rectBottom(a), a.y - rectBottom(b));
+  return Math.hypot(dx / HORIZONTAL_REACH, dy / VERTICAL_REACH) <= symbolSize;
 }
 
 /**
  * Typical symbol size near a stroke: the median over its closest neighbors. The median ignores
  * the odd ones out, such as the dot of an "i" or a long fraction bar.
  */
-function writingSizeAround(stroke: StrokeElement, strokes: readonly StrokeElement[]): number {
+function writingSizeAround(stroke: StrokeElement, rows: RowIndex): number {
   const nearest: Array<{ distance: number; size: number }> = [];
-  for (const other of strokes) {
+  const farthest = () => nearest[NEIGHBORHOOD - 1]?.distance ?? Infinity;
+  rows.visitAround(stroke, farthest, (other) => {
     const distance = other === stroke ? -1 : rectDistance(stroke, other);
-    const last = nearest[NEIGHBORHOOD - 1];
-    if (last && distance >= last.distance) continue;
+    if (distance >= farthest()) return;
     const position = nearest.findIndex((entry) => distance < entry.distance);
     const entry = { distance, size: Math.max(other.width, other.height) };
     nearest.splice(position === -1 ? nearest.length : position, 0, entry);
     nearest.length = Math.min(nearest.length, NEIGHBORHOOD);
-  }
+  });
   const sizes = nearest.map((entry) => entry.size).toSorted((a, b) => a - b);
   return sizes[Math.floor(sizes.length / 2)] ?? 0;
 }
 
-/** Connected components: everything reachable through pairs that belong together. */
-function connectedGroups<T>(
-  items: readonly T[],
-  connected: (i: number, j: number, a: T, b: T) => boolean,
-): T[][] {
-  const unvisited = new Set(items.keys());
-  const groups: T[][] = [];
-  for (const start of items.keys()) {
-    if (!unvisited.delete(start)) continue;
+/**
+ * Strokes sorted from top to bottom, to look only at those near a given one. Comparing every pair
+ * would freeze a tablet for seconds once a document has a few thousand strokes.
+ */
+class RowIndex {
+  /** `lowest` is how far down the strokes up to and including this one reach. */
+  private readonly entries: Array<{ stroke: StrokeElement; index: number; lowest: number }>;
+  private readonly positions: ReadonlyMap<StrokeElement, number>;
+
+  constructor(strokes: readonly StrokeElement[]) {
+    let lowest = -Infinity;
+    this.entries = strokes
+      .map((stroke, index) => ({ stroke, index }))
+      .toSorted((a, b) => a.stroke.y - b.stroke.y)
+      .map((entry) => {
+        lowest = Math.max(lowest, rectBottom(entry.stroke));
+        return { ...entry, lowest };
+      });
+    this.positions = new Map(this.entries.map(({ stroke }, position) => [stroke, position]));
+  }
+
+  /**
+   * Visits `stroke` itself and all strokes that are at most `reach()` above or below it, and maybe
+   * some more. The reach may shrink in the meantime.
+   */
+  visitAround(
+    stroke: StrokeElement,
+    reach: () => number,
+    visit: (other: StrokeElement, index: number) => void,
+  ): void {
+    const start = this.positions.get(stroke) ?? 0;
+    for (let position = start; ; position += 1) {
+      const entry = this.entries[position];
+      if (!entry || entry.stroke.y - rectBottom(stroke) > reach()) break;
+      visit(entry.stroke, entry.index);
+    }
+    for (let position = start - 1; ; position -= 1) {
+      const entry = this.entries[position];
+      if (!entry || stroke.y - entry.lowest > reach()) break;
+      visit(entry.stroke, entry.index);
+    }
+  }
+}
+
+/**
+ * Connected components of the numbers below `count`: everything reachable from one to the next.
+ * `visitConnected` reports the neighbors of a number.
+ */
+function connectedGroups(
+  count: number,
+  visitConnected: (index: number, visit: (neighbor: number) => void) => void,
+): number[][] {
+  const visited = new Set<number>();
+  const groups: number[][] = [];
+  for (let start = 0; start < count; start += 1) {
+    if (visited.has(start)) continue;
+    visited.add(start);
     const group = [start];
     for (const current of group) {
-      for (const candidate of unvisited) {
-        // Both are valid indices of `items`.
-        if (connected(current, candidate, items[current]!, items[candidate]!)) {
-          unvisited.delete(candidate);
-          group.push(candidate);
-        }
-      }
+      visitConnected(current, (neighbor) => {
+        if (visited.has(neighbor)) return;
+        visited.add(neighbor);
+        group.push(neighbor);
+      });
     }
-    groups.push(group.toSorted((a, b) => a - b).map((index) => items[index]!));
+    groups.push(group.toSorted((a, b) => a - b));
   }
   return groups;
 }
 
 /** Rows from top to bottom, and left to right within a row. */
-function inReadingOrder<T extends { bounds: Rect }>(clusters: T[]): T[] {
-  const rows: Array<{ bounds: Rect; clusters: T[] }> = [];
-  for (const cluster of clusters.toSorted((a, b) => a.bounds.y - b.bounds.y)) {
+export function inReadingOrder<T extends { bounds: Rect }>(items: readonly T[]): T[] {
+  return groupIntoRows(items, ({ bounds }) => bounds).flatMap((row) =>
+    row.toSorted((a, b) => a.bounds.x - b.bounds.x),
+  );
+}
+
+/** Things that are next to each other rather than below each other, such as a line of writing. */
+export function groupIntoRows<T>(items: readonly T[], boundsOf: (item: T) => Rect): T[][] {
+  const rows: Array<{ bottom: number; items: T[] }> = [];
+  for (const item of items.toSorted((a, b) => boundsOf(a).y - boundsOf(b).y)) {
+    const bounds = boundsOf(item);
     const row = rows.at(-1);
-    if (row && rectCenter(cluster.bounds).y < rectBottom(row.bounds)) row.clusters.push(cluster);
-    else rows.push({ bounds: cluster.bounds, clusters: [cluster] });
+    if (row && rectCenter(bounds).y < row.bottom) row.items.push(item);
+    else rows.push({ bottom: rectBottom(bounds), items: [item] });
   }
-  return rows.flatMap((row) => row.clusters.toSorted((a, b) => a.bounds.x - b.bounds.x));
+  return rows.map((row) => row.items);
 }

@@ -6,8 +6,8 @@ export function ThreadIntro({ documentId }: { documentId: string }) {
   return (
     <div className="pt-1 text-sm">
       <p className="px-2 text-pretty text-fg-muted">
-        Write on the canvas, then ask. The result appears next to your work, and you decide whether
-        it stays.
+        I can read your handwriting, everywhere on this canvas. Ask me about it, or tell me what to
+        add. You decide what stays.
       </p>
       <h3 className="mt-5 mb-1 px-2 font-medium">Things to ask</h3>
       <ul>

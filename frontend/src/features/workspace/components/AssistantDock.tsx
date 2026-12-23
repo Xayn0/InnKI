@@ -10,7 +10,7 @@ export function AssistantDock() {
   const setPanelOpen = usePanelStore((s) => s.setPanelOpen);
 
   return (
-    <div className="h-full bg-surface pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+    <div className="h-full bg-surface pt-[env(safe-area-inset-top)]">
       <AssistantPanel
         documentId={title === undefined ? null : documentId}
         documentTitle={title ?? ''}

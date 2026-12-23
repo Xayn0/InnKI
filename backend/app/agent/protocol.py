@@ -2,9 +2,9 @@
 
 Mirrors ``frontend/src/features/ai/protocol.ts`` exactly. Change both files together.
 
-The server only ever sees *snapshot pixels*: (0, 0) is the top-left corner of the snapshot
-image in the request. The client maps pixels back to canvas coordinates. The server never
-mutates documents. It streams ``proposal`` events that the user accepts or rejects.
+The server only ever sees *snapshot pixels*: (0, 0) is the top-left corner of the image that a
+region belongs to (``ContextRegion.image``). The client maps pixels back to canvas coordinates. The
+server never mutates documents. It streams ``proposal`` events that the user accepts or rejects.
 
 JSON keys are camelCase on the wire; Python attributes are snake_case.
 """

@@ -9,11 +9,11 @@ from app.llm.catalog import MODELS
 from app.llm.chain import FallbackChain, NoRouteAvailable
 from app.llm.gateway import ModelGateway
 from app.llm.types import TextDelta, TurnStarted, Waiting
-from tests.fakes import ScriptedProvider, chain_of, turn
+from tests.fakes import ScriptedProvider, chain_of, prompts, turn
 
 
 async def answer(chain: FallbackChain) -> str:
-    events = chain.stream("system", [], [])
+    events = chain.stream(prompts())
     return "".join([event.text async for event in events if isinstance(event, TextDelta)])
 
 
@@ -75,7 +75,7 @@ async def test_a_busy_provider_gets_the_time_it_asks_for_and_the_wait_is_announc
     limited = LLMError("rate_limited", 429, retry_after_s=40)
     chain = chain_of(ScriptedProvider([limited], turn("one"), turn("two")))
 
-    events = [event async for event in chain.stream("system", [], [])]
+    events = [event async for event in chain.stream(prompts())]
 
     assert events[:2] == [Waiting(40), TurnStarted()]
     assert await answer(chain) == "two"

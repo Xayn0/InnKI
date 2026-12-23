@@ -18,8 +18,15 @@ from app.agent.tools.registry import create_registries
 from app.core.errors import InvalidRequest
 from app.llm.base import LLMError
 from app.llm.chain import FallbackChain
-from app.llm.types import TextDelta, ToolResultsMessage, TurnStarted
-from tests.fakes import FakeMathEngine, ScriptedProvider, chain_of, run_request, turn
+from app.llm.types import ImagePart, TextDelta, ToolResultsMessage, TurnStarted
+from tests.fakes import (
+    FakeMathEngine,
+    ScriptedProvider,
+    chain_of,
+    document_canvas,
+    run_request,
+    turn,
+)
 
 COMPUTE = ("compute", {"expression": "2 + 2", "purpose": "the sum"})
 WRITE = ("write_on_canvas", {"markdown": "Result", "region": "ink-1", "done": True})
@@ -352,6 +359,63 @@ async def test_ask_mode_offers_no_way_to_touch_the_canvas():
     await collect(chain_of(provider), run_request(mode="ask"))
 
     assert [tool.name for tool in provider.requests[0].tools] == ["compute"]
+
+
+REWORK_TOOLS = {"replace_regions", "create_canvas"}
+
+
+@pytest.mark.parametrize(
+    ("version", "prompt_size", "can_rework"),
+    [(1, "full", False), (2, "full", True), (2, "short", False), (3, "full", True)],
+)
+async def test_only_new_apps_and_long_prompts_get_the_tools_that_rework_a_document(
+    version, prompt_size, can_rework
+):
+    provider = ScriptedProvider(turn("Hello"))
+    chain = chain_of(provider, prompt_size=prompt_size)
+
+    await collect(chain, run_request(version=version))
+
+    [request] = provider.requests
+    assert ({tool.name for tool in request.tools} >= REWORK_TOOLS) is can_rework
+    assert (not REWORK_TOOLS & {tool.name for tool in request.tools}) is not can_rework
+    assert all((name in request.system) is can_rework for name in REWORK_TOOLS)
+
+
+async def test_a_mistake_found_while_tidying_is_told_in_the_chat():
+    def replace(region: str, mistake: str) -> tuple[str, dict]:
+        return "replace_regions", {"regions": [region], "markdown": "x", "mistakes": [mistake]}
+
+    calls = [replace("ink-1", "Line 2 is wrong."), replace("block-7", "2 + 2 is 4.")]
+    provider = ScriptedProvider(turn(calls=calls), turn())
+
+    events = await collect(chain_of(provider), run_request(version=2))
+
+    chat = "".join(event.text for event in events if isinstance(event, MessageDelta))
+    assert chat == "Line 2 is wrong.\n\n2 + 2 is 4."
+    proposals = [event.proposal for event in events if isinstance(event, ProposalEvent)]
+    assert all("mistakes" not in proposal.to_wire() for proposal in proposals)
+
+
+async def test_an_old_app_never_receives_a_proposal_it_does_not_know():
+    replace = ("replace_regions", {"regions": ["ink-1"], "markdown": "x", "mistakes": []})
+    provider = ScriptedProvider(turn(calls=[replace]), turn("Not possible."))
+
+    events = await collect(chain_of(provider), run_request(version=1))
+
+    assert not [event for event in events if isinstance(event, ProposalEvent)]
+    assert "There is no tool 'replace_regions'" in tool_results(provider, step=1)[0][0]
+
+
+async def test_a_short_prompt_stays_short_in_every_step():
+    provider = ScriptedProvider(turn(calls=[COMPUTE]), turn("4"))
+    request = run_request(version=2, canvas=document_canvas())
+
+    await collect(chain_of(provider, prompt_size="short"), request)
+
+    for request in provider.requests:
+        images = [part for part in request.messages[0].parts if isinstance(part, ImagePart)]
+        assert len(images) == 1
 
 
 async def test_closing_the_stream_closes_the_model_call():

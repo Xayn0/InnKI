@@ -185,6 +185,70 @@ describe('edits', () => {
   });
 });
 
+describe('replacements', () => {
+  const replace: CanvasProposal = {
+    id: 'p',
+    kind: 'replace',
+    regionIds: ['ink-1', 'ink-2'],
+    markdown: 'clean',
+  };
+  const SMALL = { width: 200, height: 90 };
+
+  async function materializeReplacement(...args: Parameters<typeof materialize>) {
+    const pending = await materialize(...args);
+    if (pending?.kind !== 'replace') throw new Error('Expected a replacement');
+    return pending;
+  }
+
+  it('go where the original is and remember all of it', async () => {
+    const { element, target } = await materializeReplacement(replace, scene, [], SMALL);
+    expect(element).toMatchObject({ x: 100, y: 100, ...SMALL });
+    expect(target.map(({ id }) => id)).toEqual(['line-1', 'line-2']);
+  });
+
+  it('go as close as possible when they need more room than there is', async () => {
+    const next = stroke('next', rect(100, 200, 200, 30));
+    const { element } = await materializeReplacement(
+      replace,
+      sceneOf(...Object.values(scene.elements), next),
+      [],
+      { width: 200, height: 160 },
+    );
+    expect(rectsIntersect(element, next)).toBe(false);
+    expect(rectDistance(element, rect(100, 100, 200, 90))).toBeLessThan(40);
+  });
+
+  it('do not cover what lies between the pieces of the original', async () => {
+    const drawing = stroke('drawing', rect(120, 130, 100, 30));
+    const { element } = await materializeReplacement(
+      replace,
+      sceneOf(...Object.values(scene.elements), drawing),
+      [],
+      SMALL,
+    );
+    expect(rectsIntersect(element, drawing)).toBe(false);
+  });
+
+  it('stay on a PDF page unless they would hide more of its print', async () => {
+    const sheet = page('page', rect(0, 0, 800, 1000));
+    const onPage = sceneOf(sheet, ...Object.values(scene.elements));
+    const fitting = await materializeReplacement(replace, onPage, [], SMALL);
+    expect(fitting.element).toMatchObject({ x: 100, y: 100 });
+    const large = await materializeReplacement(replace, onPage, [], { width: 200, height: 300 });
+    expect(rectsIntersect(large.element, sheet)).toBe(false);
+  });
+
+  it('take the place of an earlier proposal for the same work', async () => {
+    const first = await materializeReplacement(replace, scene, [], SMALL);
+    const second = await materializeReplacement(replace, scene, [first], SMALL);
+    expect(second.element).toMatchObject({ x: 100, y: 100 });
+  });
+
+  it('become new blocks when the original is gone', async () => {
+    expect(await materialize(replace, sceneOf())).toMatchObject({ kind: 'add' });
+  });
+});
+
 describe('erasing', () => {
   it('covers all strokes of a region, but never PDF pages', async () => {
     const withPage = sceneOf(page('page', rect(0, 0, 800, 1000)), stroke('line-1', LINE_1));

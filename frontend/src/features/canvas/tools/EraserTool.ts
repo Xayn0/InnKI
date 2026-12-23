@@ -51,6 +51,10 @@ export class EraserTool implements Tool {
     this.onPointerCancel();
   }
 
+  onPointerInterrupted(): void {
+    this.onPointerUp();
+  }
+
   onPointerCancel(): void {
     this.touched = new Set();
     this.context.view.setState({ interaction: IDLE });

@@ -9,7 +9,7 @@ https://platform.claude.com/docs/en/about-claude/pricing, https://openrouter.ai/
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from app.llm.types import Effort
+from app.llm.types import Effort, PromptSize
 
 # Who gets billed. A user can bring their own key for the first two.
 Account = Literal["anthropic", "openrouter", "groq"]
@@ -37,6 +37,7 @@ class RouteSpec:
     effort: Effort | None = None
     # Includes thinking. Generous, because running out means the answer is lost.
     max_tokens: int = 16_000
+    prompt_size: PromptSize = "full"
 
 
 # Some models cost more per token once the prompt is longer than this.
@@ -132,8 +133,9 @@ FREE = CatalogModel(
         RouteSpec("openrouter", "nvidia/nemotron-3.5-super-vl:free", max_tokens=8_000),
         RouteSpec("openrouter", "google/gemma-4-26b-a4b-it:free", max_tokens=8_000),
         # Usually up, but the free tier allows about one model call per minute for this whole
-        # server: 7000 input and 1000 output tokens. Asking for more output is refused outright.
-        RouteSpec("groq", "qwen/qwen3.8-27b", effort="low", max_tokens=1_000),
+        # server: 7000 input tokens, 2048 of them for each image, and 1000 output tokens. A request
+        # for more is refused outright.
+        RouteSpec("groq", "qwen/qwen3.8-27b", effort="low", max_tokens=1_000, prompt_size="short"),
     ),
 )
 

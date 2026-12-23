@@ -23,6 +23,18 @@ describe('homeCamera', () => {
     }
   });
 
+  it('opens a long column at its top, readable instead of showing all of it', () => {
+    const phone = { width: 390, height: 700 };
+    const sections = Array.from({ length: 6 }, (_, index) =>
+      blockOf(`section-${index}`, { x: 0, y: index * 300, width: 320, height: 250 }),
+    );
+    const camera = homeCamera(sceneOf(...sections), phone);
+    const first = worldRectToScreen(camera, { x: 0, y: 0, width: 320, height: 250 });
+    expect(first.width).toBeGreaterThan(300);
+    expect(first.x).toBeGreaterThan(0);
+    expect(first.y).toBeCloseTo(76);
+  });
+
   it('opens a PDF at the top of its first page, readable instead of showing all pages', () => {
     const pages = Array.from({ length: 30 }, (_, index) =>
       pageOf(`page-${index}`, { x: 0, y: index * 1100, width: 816, height: 1056 }),

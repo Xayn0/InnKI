@@ -48,7 +48,7 @@ export function SidePanel({ panel, side, label, children }: SidePanelProps) {
         side === 'left' ? 'pl-[env(safe-area-inset-left)]' : 'pr-[env(safe-area-inset-right)]',
         isDrawer
           ? [
-              'fixed inset-y-0 z-40 w-88 max-w-[calc(100vw-3rem)]',
+              'fixed top-(--visible-top) z-40 h-(--visible-height) w-88 max-w-[calc(100vw-3rem)]',
               // Vertical swipes scroll; horizontal ones reach useSwipeToClose. Scroll areas do not
               // inherit the setting.
               'touch-pan-y [&_.overflow-y-auto]:touch-pan-y',

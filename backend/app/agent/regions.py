@@ -1,4 +1,10 @@
-"""Lookup over the regions of one request's canvas: what the agent is allowed to refer to."""
+"""Lookup over the regions of one request's canvas: what the agent is allowed to refer to.
+
+A region's rectangle is in pixels of the image that shows it, so naming the region also settles
+which image a box belongs to.
+"""
+
+from collections.abc import Sequence
 
 from app.agent.protocol import CanvasContext, ContextRegion, PixelRect
 
@@ -9,19 +15,16 @@ class RegionIndex:
 
     def __init__(self, canvas: CanvasContext) -> None:
         self._regions = {region.id: region for region in canvas.regions}
-
-    @property
-    def ids(self) -> list[str]:
-        return list(self._regions)
+        self._replaced: set[str] = set()
 
     def find(self, region_id: str) -> ContextRegion | None:
         return self._regions.get(region_id.strip())
 
-    def only_candidate(self) -> ContextRegion | None:
-        """The region that must be meant when none is named: the only one, or the only selected."""
-        regions = list(self._regions.values())
-        candidates = [region for region in regions if region.selected] or regions
-        return candidates[0] if len(candidates) == 1 else None
+    def candidates(self) -> Sequence[ContextRegion]:
+        """What can be meant when no region is named: the selected ones, or else all in view."""
+        regions = self._regions.values()
+        selected = [region for region in regions if region.selected]
+        return selected or [region for region in regions if region.image == 0]
 
     def describe_ids(self) -> str:
         if not self._regions:
@@ -37,3 +40,13 @@ class RegionIndex:
             outer.x - slack <= center_x <= outer.x + outer.width + slack
             and outer.y - slack <= center_y <= outer.y + outer.height + slack
         )
+
+    def claim_for_replacement(self, region_ids: Sequence[str]) -> list[str]:
+        """Reserve regions for one replacement. Returns those that another one already has.
+
+        If two replacements shared a region, accepting one and rejecting the other would lose work.
+        """
+        taken = [region_id for region_id in region_ids if region_id in self._replaced]
+        if not taken:
+            self._replaced.update(region_ids)
+        return taken

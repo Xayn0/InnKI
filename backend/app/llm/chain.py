@@ -8,7 +8,7 @@ that is busy is waited for, unless it already wrote a part of this turn.
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 
@@ -17,8 +17,9 @@ from app.llm.catalog import CatalogModel, RouteSpec
 from app.llm.types import (
     Message,
     ModelRequest,
+    Prompt,
+    PromptSize,
     StreamEvent,
-    ToolSpec,
     TurnStarted,
     Waiting,
 )
@@ -72,9 +73,11 @@ class FallbackChain:
         return [FailedRoute(route, error) for route, error in self._errors.items()]
 
     async def stream(
-        self, system: str, messages: Sequence[Message], tools: Sequence[ToolSpec]
+        self, prompts: Mapping[PromptSize, Prompt], steps: Sequence[Message] = ()
     ) -> ChainEvents:
         """Stream one model turn. `pinned` is set by the time TurnStarted is yielded.
+
+        `steps` are the messages since the prompt: what the model did in this run and the results.
 
         TurnStarted comes again when a route accepted the request but had to be asked once more.
         Raises NoRouteAvailable when no route starts, and LLMError when the pinned route fails.
@@ -87,7 +90,7 @@ class FallbackChain:
                 yield Waiting(pause)
                 await asyncio.sleep(pause)
             for route in candidates:
-                request = _request(route.spec, system, messages, tools)
+                request = _request(route.spec, prompts[route.spec.prompt_size], steps)
                 try:
                     async with aclosing(self._attempt(route, request)) as events:
                         async for event in events:
@@ -134,14 +137,12 @@ class FallbackChain:
             raise LLMError("unavailable") from error
 
 
-def _request(
-    spec: RouteSpec, system: str, messages: Sequence[Message], tools: Sequence[ToolSpec]
-) -> ModelRequest:
+def _request(spec: RouteSpec, prompt: Prompt, steps: Sequence[Message]) -> ModelRequest:
     return ModelRequest(
         model=spec.model,
         max_tokens=spec.max_tokens,
         effort=spec.effort,
-        system=system,
-        messages=tuple(messages),
-        tools=tuple(tools),
+        system=prompt.system,
+        messages=(*prompt.messages, *steps),
+        tools=prompt.tools,
     )

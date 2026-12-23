@@ -174,8 +174,9 @@ canvas never imports pdf.js.
 **Input** (`engine/input`). A `PointerRouter` classifies every pointer:
 - What the user has written is never thrown away. A stroke that the system interrupts
   (`pointercancel`, common on tablets) is kept as far as it got.
-- `pen`: draws with the active tool. The eraser end switches to the eraser. The button on the side
-  does nothing, because it is easily pressed by accident.
+- `pen`: draws with the active tool. The eraser end and the side button erase, also when the
+  button is pressed in the middle of a stroke. So does the right mouse button, which is how some
+  drivers report the side button.
 - `touch`: one finger draws if finger drawing is on, and pans if it is off. The first contact of a pen
   switches it off once; the user can turn it back on. Two fingers pan and pinch-zoom, unless the
   first has already started to write: then the second is the resting hand and is ignored. Two- and
@@ -183,7 +184,8 @@ canvas never imports pdf.js.
   every touch is ignored as a resting hand (palm rejection).
 - `mouse`: left button uses the active tool, middle button or space+drag pans, the wheel pans,
   and ctrl/⌘ + wheel or a trackpad pinch zooms.
-- Coalesced events (`getCoalescedEvents`) give full-resolution ink; predicted events reduce latency.
+- Coalesced events (`getCoalescedEvents`) give full-resolution ink. Predicted events are
+  not used: in fast handwriting they are wrong at every turn and flicker around the tip.
 
 **Tools** (Strategy pattern, `tools/`). Each tool implements one interface
 (`onPointerDown / Move / Up / Cancel`, cursor) and turns pointer input into previews and commands:
@@ -192,7 +194,8 @@ canvas never imports pdf.js.
 
 **Layout intelligence** (`layout/`, pure functions with unit tests):
 - `clusterStrokes(strokes)` groups nearby strokes into *ink regions* (`ink-1`, `ink-2`, … in reading
-  order). These are what the AI "sees" as addressable things.
+  order). These are what the AI "sees" as addressable things. It compares only strokes at a similar
+  height, because it runs over the whole document for every question.
 - `findPlacement({ anchor, size, obstacles, preferred, viewport })` returns a top-left position for
   new content. It tries the preferred side first, then the others, sliding along each side at
   increasing distances. It rejects any candidate that overlaps an obstacle (inflated by a gap), and
@@ -201,13 +204,15 @@ canvas never imports pdf.js.
   guarantees the geometry.
 
 **Where a document opens** (`model/homeCamera.ts`). A saved camera is restored. Otherwise a draft shows
-all of its content, and a PDF the top of its first page at the width of the pane. A PDF at page width
-stays at page width when its pane is resized, for example by opening the assistant.
+all of its content, and a PDF the top of its first page at the width of the pane. A draft that is one
+long column, such as a summary by the AI, also starts at its top instead of being zoomed out. A PDF at
+page width stays at page width when its pane is resized, for example by opening the assistant.
 
 **Snapshots** (`snapshot/`). `renderSnapshot(region, { maxSidePx })` renders ink, PDF pages and images to
 an offscreen canvas, always as dark ink on plain white: legible for the model, whatever the theme.
 Blocks become outlines labeled with their id (their text goes to the AI separately), typed text is
-drawn as its source. The longest side is capped at 1568 px, a good size for Claude's vision.
+drawn as its source. The longest side is capped at 1568 px, a good size for Claude's vision. The
+outlines of strokes that were never on screen are computed in short slices, so that the pen keeps working.
 
 **Validation** (`model/validation.ts`). Canvas data from outside the running app, which means the
 clipboard and stored documents, is checked element by element. Broken elements are dropped, so that one
@@ -239,20 +244,29 @@ typed content wait for it. If it cannot be loaded, the source text is shown.
 ### 3.3 AI assistant (`features/ai`)
 
 ```
-User instruction ─▶ buildCanvasContext ─▶ streamAgentRun (POST + SSE) ─▶ AgentEvents
+User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─▶ AgentEvents
                       │ focus = selection or viewport     ├─ message.delta → thread
-                      │ snapshot (≤1568 px)              ├─ activity      → activity log
+                      │ 1 + up to 5 images (≤1568 px)    ├─ activity      → activity log
                       │ regions: ink clusters, blocks,   └─ proposal      → materialize → preview
                       │          text, PDF pages (pixels)                     │
                       └─ mapping: pixels ↔ world (stays client-side)          ▼
                                                               ✓ accept → execute(AddElements…)
+                                                                         or create a document
                                                               ✗ reject → drop the preview
 ```
 
-- **Context builder**: picks the focus (lasso selection, padded, else the viewport), takes a
-  snapshot, and lists regions in *snapshot pixel* coordinates. Ink clusters get ids `ink-N`;
-  blocks and text use their element ids and include their source text. The pixel↔world mapping
-  never leaves the client, so the server reasons purely in image space.
+- **Context builder** (`context/`): the AI gets to read the whole document. `findRegions` lists what is
+  on it: ink clusters get ids `ink-N`; blocks and text use their element ids and include their source
+  text. `planImages` (pure) decides on the pictures:
+  - The first one is what the user means: the lasso selection with its surroundings, else what is on
+    screen, else the nearest work. Writing that the edge of the screen cuts off is completed.
+  - Up to five more follow the rest of the content, in reading order. Empty paper is left out, and no
+    region is divided between two of them.
+  - How much paper fits into one picture depends on the size of the writing, so that every letter keeps
+    at least 14 px. A document that does not fit is shown from the user's position outwards, and the
+    request says that it is not complete. The same happens when rendering takes longer than 4 seconds.
+  - Each region belongs to one image and is described in the pixels of that image. The pixel↔world
+    mappings never leave the client, so the server reasons purely in image space.
 - **Agent client**: `fetch` with a streaming body and a small SSE parser (`EventSource` cannot POST).
   It sends the Supabase access token when signed in, plus the user's own provider key when they
   connected one. Runs are abortable (a Stop button).
@@ -260,7 +274,13 @@ User instruction ─▶ buildCanvasContext ─▶ streamAgentRun (POST + SSE) �
   `plot` become `BlockElement`s: their size comes from `sizeBlock`, and their position from
   `findPlacement` (anchor = the referenced region, obstacles = everything in the scene plus earlier
   ghosts). `annotate` becomes an `AnnotationElement` over the target. `edit` replaces a block's
-  content. `erase` marks elements for removal.
+  content. `erase` marks elements for removal. `replace` puts a block in the place of its originals,
+  which are often handwriting, or as close as possible when it needs more room and would cover other
+  work. A button switches between the two for comparison, and accepting is one undo step.
+- **New documents**: a `document` proposal has no place on the canvas. It waits among the pending changes
+  and is shown as a card in the thread. Documents belong to the workspace, so the workspace registers the
+  function that creates one with `setDocumentCreator` when the app starts (dependency inversion). It is
+  called from the card, from "Accept all" and by auto-accept, also while no panel is open.
 - **Runs** (`run/`) belong to a document, not to a component: a run goes on while the panel is closed
   or another tab is in front. A result that lands off screen is brought into view, unless the user is
   writing at that moment; then a toast offers to show it.
@@ -268,9 +288,10 @@ User instruction ─▶ buildCanvasContext ─▶ streamAgentRun (POST + SSE) �
   are worked out again whenever the scene changes, so a mark follows ink that was moved. Accepting
   executes a command on the canvas (undoable). Accept all is one `BatchCommand`.
 - **Stores**: `assistantStore` holds the thread, pending changes and unsent text of each document.
-  Preferences (model, mode, auto-accept) are remembered in the browser. Auto-accept covers new content;
-  edits and erasures always wait for the user, because a text in a PDF could talk the model into them. Of a thread, only the text of
-  finished exchanges is saved with the document; pending changes are gone after a reload.
+  Preferences (model, mode, auto-accept) are remembered in the browser. Auto-accept covers new content
+  and new documents. Edits, replacements and erasures always wait for the user, because a text in a PDF
+  could talk the model into them. Of a thread, only the text of finished exchanges is saved with the
+  document; pending changes are gone after a reload.
 - **Credentials ("bring your own AI")**: "Connect OpenRouter" uses OpenRouter's OAuth PKCE flow to
   get a key owned and paid for by the user. "Paste a key" (OpenRouter or Anthropic) is the manual
   alternative. Keys are **never written to browser storage**, as OpenRouter's rules require:
@@ -313,6 +334,12 @@ State is split by how it changes and how long it lives (`state/`):
   open at a time. Below 1024 px, they become drawers and one editor group is shown. The canvas makes room
   for the open assistant, except on phones, where the assistant steps aside as soon as a result is on the
   canvas.
+- **On-screen keyboard**: the app stays above it. Android makes the page smaller (`interactive-widget` in
+  `index.html`). Safari does not, so there `shared/lib/followVisibleViewport.ts` measures the free part of
+  the screen, and the layout uses it through `--visible-top` and `--visible-height`.
+- **The assistant's documents** (`actions/createProposedDraft.ts`) become drafts in the folder of the
+  document the user asked about, one block per section. A draft that the user accepts opens in a tab; one
+  that auto-accept creates is announced in a toast, because the user may be writing.
 
 ### 3.5 Persistence (`services/persistence`)
 
@@ -363,19 +390,22 @@ reloads by itself, because someone may be drawing.
 
 ### 4.1 Request lifecycle
 
-1. The client sends `AgentRunRequest`: instruction, mode (`agent` or `ask`), model, recent thread,
-   and `CanvasContext` (snapshot + regions + optional PDF text).
+1. The client sends `AgentRunRequest`: protocol version, instruction, mode (`agent` or `ask`), model,
+   recent thread, and `CanvasContext`: the main snapshot (what the user looks at or selected), up to
+   five more with the rest of the document, whether that is all of it, the regions, and optional PDF
+   text. Every region names the image that shows it, and its position is in pixels of that image.
 2. `POST /api/agent/runs` resolves the caller (Supabase JWT or guest) and applies the rate limit
    before it reads the body. Then it validates the request, picks the provider routes, and streams the
    `AgentRunner` output as SSE.
 3. `AgentRunner` runs a bounded tool-use loop:
-   - It calls the model with the system prompt, the multimodal user message (snapshot image +
-     region list + instruction) and the tool specs for the mode.
+   - It calls the model with the system prompt, the multimodal user message (numbered images, the
+     regions of each, instruction) and the tool specs of the profile (4.2).
    - It streams text deltas as `message.delta`.
    - For each tool call, it validates the arguments (Pydantic). Invalid calls get an error result,
      so the model can repair them. Valid calls are executed:
      - Canvas tools (`write_on_canvas`, `draw_graph`, `plot_function`, `annotate`, `edit_block`,
-       `erase`) emit a `proposal` event and tell the model "proposed, pending user approval".
+       `erase`, `replace_regions`, `create_canvas`) emit a `proposal` event and tell the model
+       "proposed, pending user approval".
      - `compute` runs exact math in the sandbox and returns the result to the model.
      - Each execution emits `activity` events, which become the progress rows in the panel.
    - It stops when the model makes no more tool calls, or marks its proposals as the complete
@@ -398,22 +428,42 @@ reloads by itself, because someone may be drawing.
 | `annotate` | Circle, underline, arrow, highlight, check or cross on a region, with a short note | proposal `annotate` |
 | `edit_block` | Replace the content of an existing block, and its title if a new one is given | proposal `edit` |
 | `erase` | Remove regions (only when asked) | proposal `erase` |
+| `replace_regions` | Put a typeset version in the place of regions, handwriting included. One call per coherent piece | proposal `replace` |
+| `create_canvas` | A new draft with a title and sections, next to the current one | proposal `document` |
 | `compute` | Exact evaluation: SymPy algebra/calculus/matrices, combinatorics, sequences | text result to the model |
 
-In `ask` mode only `compute` is available, and the answer goes to the chat.
+A **profile** (`agent/profiles.py`) decides which prompt and tools a model gets:
+
+| Profile | For | Tools |
+|---|---|---|
+| `agent` | agent mode | all |
+| `agent-basic` | agent mode in apps older than protocol version 2, which do not understand the two newest proposals, and on routes with a short prompt (4.4) | all but `replace_regions` and `create_canvas` |
+| `ask` | ask mode; the answer goes to the chat | `compute` |
+
+Tidying up must not lose anything the user wrote:
+- `replace_regions` refuses PDF pages and pictures, and a region that another call of the run already
+  replaced. Otherwise, accepting one proposal and rejecting the other would lose a part of it.
+- The model copies mistakes as they are and reports them in a required field of the call, which the
+  runner shows in the chat. As a mere rule in the prompt, Haiku never did so. Even now it reports only
+  some of them, so a tidied page is not a checked one.
 
 ### 4.3 Prompts (`agent/prompts.py`)
 
-There is one system prompt per mode. The rules that shape the product:
+There is one system prompt per profile. The rules that shape the product:
+- "This", "here" and "the screen" are the main image. The others are the rest of the document, used for
+  requests about all of it and when the answer is not on the screen.
+- If the document is not shown completely, the model says so instead of guessing.
 - The title of a block says what was read, for example "Subsets of S = {1, 2, 3, 4}", so that a
   misreading shows at a glance.
 - Results that cannot be verified at a glance go through `compute`. The model never guesses.
-- Results go on the canvas and are not repeated in the chat. Questions are answered in the chat.
+- Results go on the canvas and are not repeated in the chat. Questions and summaries are answered in the
+  chat, unless the user wants a summary on the canvas or on a new one.
 - A result belongs to a region and a side of it. The model picks both; the client works out the position.
 - When checking work, only the first wrong line is marked, with the right value in a short note.
 
 After changing a prompt or a tool description, run `python -m scripts.eval_agent` in `backend/`. It lets
-a real model work on drawn scenarios and scores the results, so it uses AI quota.
+a real model work on drawn scenarios and scores the results, so it uses AI quota. With `--server`, it
+sends them to a running API as a guest would.
 
 ### 4.4 Providers and fallback (`llm/`)
 
@@ -428,10 +478,18 @@ a real model work on drawn scenarios and scores the results, so it uses AI quota
   list of *routes* (provider + provider-specific model name). `auto` maps to the best available model.
 - **ModelGateway** (`llm/gateway.py`, Factory): builds the routes a caller may use, their own keys
   first, and hands them to a chain. One chain serves one run.
+- **Prompt sizes**: a run has its opening (system prompt, tools, messages) in two sizes, and each route
+  says which one it takes. The free Groq account reads at most 7,000 tokens per minute, 2,048 of them
+  per image, so it gets the short one: the main image with its regions, the `agent-basic` profile, and
+  the note that the document is incomplete.
+- **Prompt caching** (Claude): one breakpoint after the system prompt and tools, which all runs share,
+  and one at the end of the conversation, so later steps read the images from the cache. A breakpoint
+  per image would not help: the chat history comes before the images, so the next run differs there.
 - **Who pays**: the server's keys serve only `auto` and `free`. Every other model needs the caller's own
   key; without one, `GET /api/models` reports it as unavailable and a run says to connect an account.
 - **Daily budget** (`llm/budget.py`): what all callers together spend on the server's keys is limited
-  per day (`DAILY_BUDGET_USD`, UTC), counted from the prices in the catalog and the tokens used.
+  per day (`DAILY_BUDGET_USD`, UTC), counted from the prices in the catalog and the tokens used. A
+  running turn counts with an estimate that includes every image.
   `MeteredProvider` wraps each paid route and refuses new runs once the budget is spent, so the chain
   moves on to the free models. The count is in memory and starts again with the process.
 - **FallbackChain** (Chain of Responsibility): tries routes in order. It skips providers without
@@ -480,9 +538,9 @@ Python/SymPy subset:
 - CORS allows only the app's origins.
 - Rate limiting (token bucket) per user id, or per IP for guests. Limits are configurable. A refused
   request is never parsed.
-- Only a run request may be large (12 MB). At most 8 are read at a time, each within 45 seconds, and
-  one with a huge number of JSON values is refused before parsing (`api/run_upload.py`). Snapshots are
-  capped in pixels and bytes.
+- Only a run request may be large (12 MB for all images together). At most 8 are read at a time, each
+  within 45 seconds, and one with a huge number of JSON values is refused before parsing
+  (`api/run_upload.py`). Snapshots are capped in number, pixels and bytes.
 - Of the chat history, the latest 60,000 characters are used. Older turns are dropped.
 - JWTs are verified against Supabase JWKS (asymmetric keys). An invalid token returns 401; no token
   means guest. While Supabase cannot be reached, tokens signed with a cached key are still accepted.

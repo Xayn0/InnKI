@@ -36,13 +36,19 @@ Done = Annotated[
 
 
 def proposed(
-    proposal: CanvasProposal, *, done: bool, label: str, detail: str | None = None
+    proposal: CanvasProposal,
+    *,
+    done: bool,
+    label: str,
+    detail: str | None = None,
+    remark: str | None = None,
 ) -> ToolOutcome:
     return ToolOutcome(
         reply="Proposed. The user sees it now, so do not make it again or describe it.",
         label=label,
         detail=detail,
         proposal=proposal,
+        remark=remark,
         completes_request=done,
     )
 

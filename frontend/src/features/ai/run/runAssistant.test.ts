@@ -12,6 +12,7 @@ import { useSettingsStore } from '../state/settingsStore';
 import type { AssistantMessage } from '../state/thread';
 import { block, openScene, rect, sceneOf, stroke } from '../testing/fixtures';
 import { onChangePlaced } from './changePlaced';
+import { setDocumentCreator, type CreateDocument } from './documentCreator';
 import { rejectPending } from './pendingChanges';
 import {
   forgetDocument,
@@ -87,9 +88,10 @@ describe('runAssistant', () => {
     const run = runAssistant(question);
     await requestArrives();
     expect(requests[0]).toMatchObject({
+      version: 2,
       instruction: 'List the subsets',
       model: 'auto',
-      canvas: { documentTitle: 'Sets', regions: [{ id: 'ink-1', kind: 'ink' }] },
+      canvas: { documentTitle: 'Sets', regions: [{ id: 'ink-1', kind: 'ink', image: 0 }] },
     });
     expect(JSON.stringify(requests[0])).not.toContain('worldRect');
     send({ type: 'run.completed' });
@@ -117,7 +119,7 @@ describe('runAssistant', () => {
     expect(getSession(DOC).pending).toEqual([]);
   });
 
-  it('still asks before erasing or editing with auto-accept', async () => {
+  it('still asks before erasing, editing or replacing with auto-accept', async () => {
     useSettingsStore.setState({ autoAccept: true });
     canvas.close();
     canvas = openScene(
@@ -132,10 +134,14 @@ describe('runAssistant', () => {
       type: 'proposal',
       proposal: { id: 'p2', kind: 'edit', blockId: 'b', markdown: 'new' },
     });
+    send({
+      type: 'proposal',
+      proposal: { id: 'p3', kind: 'replace', regionIds: ['ink-1'], markdown: 'clean' },
+    });
     send({ type: 'run.completed' });
     await run;
     expect(canvas.store.getState().scene).toBe(before);
-    expect(getSession(DOC).pending.map(({ kind }) => kind)).toEqual(['erase', 'edit']);
+    expect(getSession(DOC).pending.map(({ kind }) => kind)).toEqual(['erase', 'edit', 'replace']);
   });
 
   it('goes on while the tab of the document is closed', async () => {
@@ -203,6 +209,68 @@ describe('runAssistant', () => {
       { role: 'user', text: 'List the subsets' },
       { role: 'assistant', text: 'Done.' },
     ]);
+  });
+});
+
+it('shows a remark about the changes when the panel is closed', async () => {
+  const run = runAssistant(question);
+  await requestArrives();
+  send(write);
+  send({ type: 'message.delta', text: 'Your third line is wrong. I kept it.' });
+  send({ type: 'run.completed' });
+  await run;
+  const messages = useToastStore.getState().toasts.map(({ message }) => message);
+  expect(messages).toEqual(['Your third line is wrong. I kept it.']);
+});
+
+describe('new documents', () => {
+  const sections = [{ markdown: 'All subsets' }];
+  const propose = {
+    type: 'proposal',
+    proposal: { id: 'd1', kind: 'document', title: 'Summary', sections },
+  } satisfies AgentEvent;
+  const create = vi.fn<CreateDocument>();
+
+  async function finishRun() {
+    const run = runAssistant(question);
+    await requestArrives();
+    send(propose);
+    send({ type: 'run.completed' });
+    await run;
+  }
+
+  beforeEach(() => {
+    create.mockReset().mockResolvedValue(true);
+    setDocumentCreator(create);
+  });
+
+  it('wait for the user, who hears about them when the panel is closed', async () => {
+    const listener = vi.fn();
+    const stop = onChangePlaced(listener);
+    await finishRun();
+    stop();
+    expect(create).not.toHaveBeenCalled();
+    // The panel must not step aside: that is where the document can be read.
+    expect(listener).not.toHaveBeenCalled();
+    expect(lastAnswer()).toMatchObject({ changeCount: 0, documentCount: 1 });
+
+    const [toast] = useToastStore.getState().toasts;
+    expect(toast?.message).toBe('New draft: “Summary”');
+    toast?.action?.onClick();
+    await vi.waitFor(() => expect(getSession(DOC).pending).toEqual([]));
+    expect(create).toHaveBeenCalledWith(
+      { title: 'Summary', sections },
+      { documentId: DOC, isAutomatic: false },
+    );
+  });
+
+  it('are created right away with auto-accept', async () => {
+    useSettingsStore.setState({ autoAccept: true });
+    await finishRun();
+    expect(create.mock.calls[0]?.[1]).toEqual({ documentId: DOC, isAutomatic: true });
+    await vi.waitFor(() => expect(getSession(DOC).pending).toEqual([]));
+    // The workspace says where the document is, so there is nothing to add.
+    expect(useToastStore.getState().toasts).toEqual([]);
   });
 });
 

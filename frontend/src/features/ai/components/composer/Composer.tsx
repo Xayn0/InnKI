@@ -1,5 +1,6 @@
 import { useCanvasStatus } from '../../hooks/useCanvasStatus';
-import type { QuickAction } from '../../lib/quickActions';
+import { isDocument } from '../../proposals/PendingProposal';
+import type { AgentMode } from '../../protocol';
 import { runAssistant, stopAssistant } from '../../run/runAssistant';
 import { updateSession, useIsRunning, useSession } from '../../state/assistantStore';
 import { openAssistantSettings } from '../../state/settingsDialogStore';
@@ -18,7 +19,7 @@ interface ComposerProps {
 /** The box to ask in, with what the question is about and how it will be answered. */
 export function Composer({ documentId, documentTitle }: ComposerProps) {
   const draft = useSession(documentId, (session) => session.draft);
-  const hasPending = useSession(documentId, ({ pending }) => pending.length > 0);
+  const hasPendingBar = useSession(documentId, ({ pending }) => !pending.every(isDocument));
   const isRunning = useIsRunning(documentId);
   const mode = useSettingsStore((state) => state.mode);
   const canvas = useCanvasStatus(documentId);
@@ -28,14 +29,18 @@ export function Composer({ documentId, documentTitle }: ComposerProps) {
     setDraft('');
     void runAssistant({ documentId, documentTitle, instruction: draft.trim() });
   };
-  const runAction = ({ instruction, mode: actionMode }: QuickAction) =>
+  const runAction = (instruction: string, actionMode?: AgentMode) =>
     void runAssistant({ documentId, documentTitle, instruction, mode: actionMode });
 
   return (
     <div className="flex flex-col gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       {/* Pending changes come first: their bar takes the place of the quick actions. */}
-      {!hasPending && (
-        <QuickActions onRun={runAction} disabled={isRunning || !hasContent(canvas)} />
+      {!hasPendingBar && (
+        <QuickActions
+          onRun={runAction}
+          hasSelection={canvas === 'selection'}
+          disabled={isRunning || !hasContent(canvas)}
+        />
       )}
       <AskField
         value={draft}
@@ -43,7 +48,7 @@ export function Composer({ documentId, documentTitle }: ComposerProps) {
         onSend={send}
         onStop={() => stopAssistant(documentId)}
         isRunning={isRunning}
-        placeholder={mode === 'agent' ? 'What should appear on the canvas?' : 'Ask a question'}
+        placeholder={mode === 'agent' ? 'Ask, or say what to write' : 'Ask about your notes'}
         header={<ContextChip status={canvas} />}
         footer={
           <>

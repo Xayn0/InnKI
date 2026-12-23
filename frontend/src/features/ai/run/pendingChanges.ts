@@ -6,27 +6,51 @@
  */
 import { getCanvas, type CanvasHandle, type SceneData } from '@/features/canvas';
 import { proposalArea } from '../proposals/footprint';
-import type { PendingProposal } from '../proposals/PendingProposal';
-import { toAcceptCommand, toPreviewItem } from '../proposals/resolveProposal';
+import {
+  changedElementIds,
+  changesAnyOf,
+  isDocument,
+  type PendingDocument,
+  type PendingProposal,
+} from '../proposals/PendingProposal';
+import { isObsolete, toAcceptCommand, toPreviewItem } from '../proposals/resolveProposal';
 import { getSession, updateSession } from '../state/assistantStore';
+import { createDocument } from './documentCreator';
 import { followCanvas } from './followCanvas';
 
 export function addPending(documentId: string, proposal: PendingProposal): void {
   const { pending } = getSession(documentId);
-  // A second edit of the same block replaces the first, whose content it was based on.
-  const others = pending.filter(
-    (other) =>
-      !(proposal.kind === 'edit' && other.kind === 'edit' && other.blockId === proposal.blockId),
-  );
+  // A second new version of the same work takes the place of the first. Both would show it twice.
+  const ids = changedElementIds(proposal);
+  const others = pending.filter((other) => !changesAnyOf(other, ids));
   setPending(documentId, [...others, proposal]);
 }
 
-/** Accepts one proposal, or all of them. This is a single undo step. */
-export function acceptPending(documentId: string, proposalId?: string): void {
-  const canvas = getCanvas(documentId);
-  if (!canvas) return;
+/**
+ * Accepts one proposal, or all of them. Whatever changes the canvas is a single undo step. Resolves
+ * once the new documents among them are created, too.
+ */
+export async function acceptPending(
+  documentId: string,
+  proposalId?: string,
+  { isAutomatic = false } = {},
+): Promise<void> {
   const { pending } = getSession(documentId);
   const accepted = pending.filter(({ id }) => proposalId === undefined || id === proposalId);
+  acceptChanges(
+    documentId,
+    accepted.filter((proposal) => !isDocument(proposal)),
+  );
+  // One after the other, so that each new title takes the earlier ones into account.
+  for (const document of accepted.filter(isDocument)) {
+    await acceptDocument(documentId, document, isAutomatic);
+  }
+}
+
+function acceptChanges(documentId: string, accepted: readonly PendingProposal[]): void {
+  const canvas = getCanvas(documentId);
+  if (!canvas || accepted.length === 0) return;
+  const { pending } = getSession(documentId);
   const command = toAcceptCommand(accepted, canvas.getScene());
 
   // The ghosts go first, so that content never shows twice.
@@ -37,12 +61,51 @@ export function acceptPending(documentId: string, proposalId?: string): void {
   if (command) canvas.execute(command);
 }
 
-/** Rejects one proposal, or all of them. */
+/** The documents being created right now, because a second tap must not create another copy. */
+const documentsInProgress = new Set<string>();
+
+async function acceptDocument(
+  documentId: string,
+  { id, title, sections }: PendingDocument,
+  isAutomatic: boolean,
+): Promise<void> {
+  if (documentsInProgress.has(id)) return;
+  documentsInProgress.add(id);
+  try {
+    const isCreated = await createDocument({ title, sections }, { documentId, isAutomatic });
+    // Otherwise it stays, so that the user can try again.
+    if (isCreated) rejectPending(documentId, id);
+  } finally {
+    documentsInProgress.delete(id);
+  }
+}
+
+/** The latest new document that nobody has decided about. With auto-accept, there is none. */
+export function undecidedDocument(documentId: string): PendingDocument | undefined {
+  return getSession(documentId)
+    .pending.filter(isDocument)
+    .findLast(({ id }) => !documentsInProgress.has(id));
+}
+
+/** Takes one proposal off the list, or all of them. */
 export function rejectPending(documentId: string, proposalId?: string): void {
   const { pending } = getSession(documentId);
   setPending(
     documentId,
     pending.filter(({ id }) => proposalId !== undefined && id !== proposalId),
+  );
+}
+
+/** Switches between a clean version and the original it would replace, to compare them. */
+export function toggleOriginal(documentId: string, proposalId: string): void {
+  const { pending } = getSession(documentId);
+  setPending(
+    documentId,
+    pending.map((proposal) =>
+      proposal.id === proposalId && proposal.kind === 'replace'
+        ? { ...proposal, showsOriginal: !proposal.showsOriginal }
+        : proposal,
+    ),
   );
 }
 
@@ -67,11 +130,9 @@ function showGhosts(documentId: string): void {
   if (!canvas) return;
   const scene = canvas.getScene();
   const { pending } = getSession(documentId);
-  const ghosts = pending.map((proposal) => toPreviewItem(proposal, scene));
-  if (ghosts.includes(null)) {
-    updateSession(documentId, { pending: pending.filter((_, index) => ghosts[index] !== null) });
-  }
-  canvas.setPreview(ghosts.filter((ghost) => ghost !== null));
+  const current = pending.filter((proposal) => !isObsolete(proposal, scene));
+  if (current.length < pending.length) updateSession(documentId, { pending: current });
+  canvas.setPreview(current.flatMap((proposal) => toPreviewItem(proposal, scene) ?? []));
 }
 
 const updaters = new Map<string, () => void>();

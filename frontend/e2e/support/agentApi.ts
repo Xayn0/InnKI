@@ -8,11 +8,14 @@ const HEADERS = { 'access-control-allow-origin': '*' };
 
 /** The parts of an AgentRunRequest that the tests look at, see src/features/ai/protocol.ts. */
 export interface RunRequest {
+  version: number;
   instruction: string;
   canvas: {
     documentTitle: string;
     focus: 'selection' | 'viewport';
-    regions: Array<{ id: string; kind: string; selected: boolean }>;
+    moreSnapshots: object[];
+    isComplete: boolean;
+    regions: Array<{ id: string; kind: string; image: number; selected: boolean }>;
     pdfText?: string;
   };
 }
@@ -52,4 +55,28 @@ export function run(text: string, ...proposals: object[]): RunEvent[] {
     { type: 'message.delta', text },
     { type: 'run.completed' },
   ];
+}
+
+/** Puts one clean block in the place of everything on the canvas. */
+export function proposeCleanVersion({ canvas }: RunRequest): RunEvent[] {
+  return run('', {
+    id: 'clean',
+    kind: 'replace',
+    regionIds: canvas.regions.map(({ id }) => id),
+    title: 'Clean version',
+    markdown: '$x^2 + 1$',
+  });
+}
+
+/** Writes a summary in a new draft. */
+export function proposeSummary(): RunEvent[] {
+  return run('', {
+    id: 'summary',
+    kind: 'document',
+    title: 'Summary',
+    sections: [
+      { title: 'What it says', markdown: 'Two lines' },
+      { title: 'Formula', markdown: '$$x^2 + 1$$' },
+    ],
+  });
 }

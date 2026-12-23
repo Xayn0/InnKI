@@ -11,14 +11,17 @@ import { truncate } from '@/shared/lib/truncate';
 import { toast } from '@/shared/ui';
 import type { AssistantMessage } from '../state/thread';
 import { isAnswerVisible } from './answerViews';
+import { acceptPending, undecidedDocument } from './pendingChanges';
 
 /** Content counts as seen when at least this share of it is on screen. */
 const MIN_VISIBLE = 0.95;
 /** Zoomed out farther than this, handwriting and formulas are hard to read. */
 const MIN_ZOOM = 0.5;
 const MAX_TOAST_LENGTH = 240;
-/** Up to this length, the text next to changes on the canvas only sums them up. */
-const MAX_SUMMARY_LENGTH = 160;
+/** For notices that have to be read before the user can act on them. */
+const LONG_TOAST_MS = 12_000;
+/** Up to this length, the text next to changes on the canvas is a remark about them. */
+const MAX_REMARK_LENGTH = 160;
 
 export interface PlacedResult {
   area: Rect;
@@ -81,17 +84,30 @@ export function announceAnswer(
   answer: AssistantMessage,
 ): void {
   if (isAnswerVisible(documentId)) return;
-  const { text, changeCount } = answer;
+  const { text, changeCount, documentCount } = answer;
   const id = `assistant-answer-${documentId}`;
-  const isOnlySummary = changeCount > 0 && text.length <= MAX_SUMMARY_LENGTH;
+  // Next to a result, the model only says what the user has to know, such as a mistake that it left
+  // in while cleaning up.
+  const isRemark =
+    changeCount + documentCount > 0 && text !== '' && text.length <= MAX_REMARK_LENGTH;
+  const document = undecidedDocument(documentId);
   if (answer.status === 'failed') {
     const { message } = answer.failure;
     toast.error('The assistant could not finish', { id, description: message });
-  } else if (text && !isOnlySummary) {
+  } else if (documentCount > 0 && document) {
+    toast.info(`New draft: “${document.title}”`, {
+      id,
+      description: text ? shorten(text) : 'Open the assistant to read it first.',
+      action: { label: 'Create', onClick: () => void acceptPending(documentId, document.id) },
+      duration: LONG_TOAST_MS,
+    });
+  } else if (text && !isRemark) {
     const description = shorten(text);
-    toast.info('The assistant answered in the chat', { id, description, duration: 12_000 });
+    toast.info('The assistant answered in the chat', { id, description, duration: LONG_TOAST_MS });
   } else if (changeCount > 0 && !getCanvas(documentId)) {
-    toast.info(`The result is ready in “${documentTitle}”`, { id });
+    toast.info(`The result is ready in “${documentTitle}”`, { id, description: text });
+  } else if (isRemark) {
+    toast.info(text, { id, duration: LONG_TOAST_MS });
   }
 }
 

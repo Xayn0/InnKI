@@ -1,14 +1,17 @@
 /** Lists what the AI can refer to: clusters of handwriting, blocks, text, marks, pages, images. */
 import {
   clusterStrokes,
-  rectsIntersect,
+  groupIntoRows,
+  rectBottom,
+  rectUnion,
   sceneElements,
   type CanvasElement,
   type ElementId,
   type Rect,
   type SceneData,
+  type StrokeElement,
 } from '@/features/canvas';
-import { LIMITS, type ContextRegionKind } from '../protocol';
+import type { ContextRegionKind } from '../protocol';
 import { describeElement } from './describeElement';
 
 /** A region in world coordinates, with the elements it consists of. */
@@ -18,28 +21,31 @@ export interface CanvasRegion {
   elementIds: ElementId[];
   bounds: Rect;
   selected: boolean;
-  /** Source text. Absent for handwriting and images, which the AI reads from the snapshot. */
+  /** Source text. Absent for handwriting and images, which the AI reads from the picture. */
   content?: string;
 }
 
-/** All regions that overlap `area`, selected ones first. */
+/**
+ * All regions of a document, selected ones first, handwriting in reading order. Handwriting that is
+ * taller than `maxHeight` becomes several regions, so that each of them fits into one picture.
+ */
 export function findRegions(
   scene: SceneData,
   selection: readonly ElementId[],
-  area: Rect,
+  maxHeight: number,
 ): CanvasRegion[] {
   const selectedIds = new Set(selection);
   const isSelected = (element: CanvasElement) => selectedIds.has(element.id);
-  const visible = sceneElements(scene).filter((element) => rectsIntersect(element, area));
+  const elements = sceneElements(scene);
 
   // Selected strokes are clustered on their own: "this" is exactly what the user lassoed, even
   // when it is one line out of a dense paragraph.
-  const strokes = visible.filter((element) => element.type === 'stroke');
-  const clusters = [
-    ...clusterStrokes(strokes.filter(isSelected)),
-    ...clusterStrokes(strokes.filter((stroke) => !isSelected(stroke))),
-  ];
-  const inkRegions = clusters.map(({ elementIds, bounds }, index): CanvasRegion => ({
+  const strokes = elements.filter((element) => element.type === 'stroke');
+  const writing = [
+    strokes.filter(isSelected),
+    strokes.filter((stroke) => !isSelected(stroke)),
+  ].flatMap((group) => findWriting(group, maxHeight));
+  const inkRegions = writing.map(({ elementIds, bounds }, index): CanvasRegion => ({
     id: `ink-${index + 1}`,
     kind: 'ink',
     elementIds,
@@ -47,7 +53,7 @@ export function findRegions(
     selected: elementIds.some((id) => selectedIds.has(id)),
   }));
 
-  const otherRegions = visible.flatMap((element): CanvasRegion[] => {
+  const otherRegions = elements.flatMap((element): CanvasRegion[] => {
     if (element.type === 'stroke') return [];
     return [
       {
@@ -61,9 +67,39 @@ export function findRegions(
     ];
   });
 
-  return [...inkRegions, ...otherRegions]
-    .toSorted((a, b) => Number(b.selected) - Number(a.selected))
-    .slice(0, LIMITS.regions);
+  return [...inkRegions, ...otherRegions].toSorted(
+    (a, b) => Number(b.selected) - Number(a.selected),
+  );
+}
+
+type Writing = Pick<CanvasRegion, 'elementIds' | 'bounds'>;
+
+function findWriting(strokes: StrokeElement[], maxHeight: number): Writing[] {
+  const byId = new Map(strokes.map((stroke) => [stroke.id, stroke]));
+  return clusterStrokes(strokes).flatMap((cluster) => {
+    if (cluster.bounds.height <= maxHeight) return [cluster];
+    const members = cluster.elementIds.flatMap((id) => byId.get(id) ?? []);
+    return splitBetweenLines(members, maxHeight);
+  });
+}
+
+/** Divides a long text into pieces no taller than `maxHeight`, and never within a line. */
+function splitBetweenLines(strokes: StrokeElement[], maxHeight: number): Writing[] {
+  const pieces: StrokeElement[][] = [];
+  let top = -Infinity;
+  for (const line of groupIntoRows(strokes, (stroke) => stroke)) {
+    const bounds = rectUnion(line);
+    if (bounds && rectBottom(bounds) - top <= maxHeight) {
+      pieces.at(-1)?.push(...line);
+    } else {
+      pieces.push(line);
+      top = bounds?.y ?? top;
+    }
+  }
+  return pieces.flatMap((piece) => {
+    const bounds = rectUnion(piece);
+    return bounds ? [{ elementIds: piece.map(({ id }) => id), bounds }] : [];
+  });
 }
 
 function boundsOf({ x, y, width, height }: Rect): Rect {

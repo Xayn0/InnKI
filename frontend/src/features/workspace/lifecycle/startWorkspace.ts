@@ -1,10 +1,11 @@
 /**
  * Starts everything that runs for as long as the app is open: loading the workspace, following
- * sign-in and sign-out, ending unused sessions, making room for the assistant's results and saving
- * before the page goes away.
+ * sign-in and sign-out, ending unused sessions, creating the assistant's documents, making room for
+ * its results and saving before the page goes away.
  */
-import { onChangePlaced } from '@/features/ai';
+import { onChangePlaced, setDocumentCreator } from '@/features/ai';
 import { subscribeToRepositories } from '@/services/persistence';
+import { createProposedDraft } from '../actions/createProposedDraft';
 import {
   endUnusedSessions,
   flushSessions,
@@ -33,6 +34,7 @@ export function startWorkspace(): void {
     endUnusedSessions();
   });
 
+  setDocumentCreator(createProposedDraft);
   onChangePlaced((documentId) => {
     if (documentId === selectFocusedDocumentId(useEditorStore.getState())) uncoverCanvas();
   });

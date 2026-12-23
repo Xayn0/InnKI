@@ -12,20 +12,22 @@ import type {
   Point,
   Size,
 } from '@/features/canvas/model/types';
+import type { DocumentSection } from '../protocol';
 
-/** An element that a mark belongs to, and where it was when the mark was made. */
-export interface MarkedElement extends Point {
+/** An element that a proposal is about, and where it was when the proposal was made. */
+export interface TargetElement extends Point {
   id: ElementId;
 }
 
-export type PendingProposal =
+/** A change of the canvas that the user asked about. */
+export type PendingChange =
   | { id: string; kind: 'add'; element: BlockElement }
   | {
       id: string;
       kind: 'mark';
       element: AnnotationElement;
       /** Empty when the mark is on a spot without elements, such as a line on a PDF page. */
-      target: MarkedElement[];
+      target: TargetElement[];
     }
   | {
       id: string;
@@ -38,4 +40,39 @@ export type PendingProposal =
       /** Takes the block's place if the user deletes it before accepting. */
       replacement: BlockElement;
     }
+  | {
+      id: string;
+      kind: 'replace';
+      element: BlockElement;
+      /** What the element replaces, handwriting included. */
+      target: TargetElement[];
+      /** The user compares: only the original is visible for now. */
+      showsOriginal: boolean;
+    }
   | { id: string; kind: 'erase'; elementIds: ElementId[] };
+
+/** A new draft next to the current one. It has no place on this canvas. */
+export interface PendingDocument {
+  id: string;
+  kind: 'document';
+  title: string;
+  sections: DocumentSection[];
+}
+
+export type PendingProposal = PendingChange | PendingDocument;
+
+export function isDocument(proposal: PendingProposal): proposal is PendingDocument {
+  return proposal.kind === 'document';
+}
+
+/** Whether a proposal would put a new version in the place of one of these elements. */
+export function changesAnyOf(proposal: PendingProposal, ids: readonly ElementId[]): boolean {
+  return changedElementIds(proposal).some((id) => ids.includes(id));
+}
+
+/** The elements that a proposal has a new version of. */
+export function changedElementIds(proposal: PendingProposal): ElementId[] {
+  if (proposal.kind === 'edit') return [proposal.blockId];
+  if (proposal.kind === 'replace') return proposal.target.map(({ id }) => id);
+  return [];
+}

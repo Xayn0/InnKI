@@ -28,7 +28,7 @@ export function Workspace() {
 
   if (status === 'failed') return <WorkspaceFailure />;
   return (
-    <div className="flex h-dvh overflow-hidden bg-surface">
+    <div className="fixed inset-x-0 top-(--visible-top) flex h-(--visible-height) overflow-hidden bg-surface">
       <SidePanel panel="sidebar" side="left" label="Sidebar">
         <Sidebar />
       </SidePanel>

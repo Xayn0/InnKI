@@ -21,6 +21,8 @@ export function ShowAssistantButton() {
       >
         {isRunning ? <Spinner /> : <Sparkles aria-hidden />}
         <span className="max-sm:hidden">Assistant</span>
+        {/* On phones there is only room for a short name, and not next to the number of changes. */}
+        {pendingCount === 0 && <span className="sm:hidden">Ask AI</span>}
         {pendingCount > 0 && (
           <span className="min-w-4.5 rounded-full bg-ai px-1 text-xs leading-4.5 text-ai-fg tabular-nums">
             {pendingCount}

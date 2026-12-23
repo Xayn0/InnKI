@@ -14,7 +14,7 @@ from app.api import run_upload
 from app.core.auth import TokenVerifier
 from app.core.errors import ServiceUnavailable
 from app.core.logging import SafeFormatter
-from tests.fakes import ScriptedProvider, run_payload, turn
+from tests.fakes import SNAPSHOT, ScriptedProvider, run_payload, turn
 
 
 def signed_in(token: str) -> dict[str, str]:
@@ -170,6 +170,15 @@ async def test_users_are_limited_by_account(make_client, supabase):
     responses = [await run(client, signed_in(token)) for token in users]
 
     assert [response.status_code for response in responses] == [200, 200, 429]
+
+
+@pytest.mark.parametrize(("others", "status"), [(5, 200), (6, 422)])
+async def test_a_document_can_come_in_six_images(client, others, status):
+    canvas = {"moreSnapshots": [{**SNAPSHOT}] * others, "isComplete": False}
+
+    response = await client.post("/api/agent/runs", json=run_payload(version=2, canvas=canvas))
+
+    assert response.status_code == status
 
 
 @pytest.mark.parametrize("chunked", [False, True])

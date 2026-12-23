@@ -66,6 +66,19 @@ class ToolSpec:
     input_schema: dict[str, Any]
 
 
+# Free services limit how much they read, so a run has its opening in two sizes.
+PromptSize = Literal["full", "short"]
+
+
+@dataclass(frozen=True)
+class Prompt:
+    """How every model call of a run begins. The messages of its later steps follow."""
+
+    system: str
+    tools: tuple[ToolSpec, ...]
+    messages: tuple[Message, ...]
+
+
 @dataclass(frozen=True)
 class ModelRequest:
     """One model call. `model`, `max_tokens` and `effort` come from the route that is used."""

@@ -1,7 +1,7 @@
 /** What users do with documents and folders. Failures are reported here, so nothing rejects. */
 import { createEmptyScene, type SceneData } from '@/features/canvas/model/types';
 import { importPdf } from '@/features/pdf';
-import { getRepositories, type DocumentContent } from '@/services/persistence';
+import { getRepositories, type DocumentContent, type DocumentMeta } from '@/services/persistence';
 import { toast } from '@/shared/ui';
 import { errorMessage } from '../lib/errorMessage';
 import { uniqueName, type LibraryItem } from '../model/library';
@@ -12,17 +12,30 @@ import { usePanelStore } from '../state/panelStore';
 import { useUiStore } from '../state/uiStore';
 
 export async function createDraft(folderId: string | null = null): Promise<void> {
-  const titles = useLibraryStore.getState().documents.map(({ title }) => title);
+  const draft = await addDraft('Untitled', folderId, async () => createEmptyScene());
+  if (draft) openInEditor(draft.id);
+}
+
+/** Creates a draft without opening it. A number is added to a title that is already taken. */
+export async function addDraft(
+  title: string,
+  folderId: string | null,
+  createScene: () => Promise<SceneData>,
+): Promise<DocumentMeta | null> {
+  let draft: DocumentMeta | null = null;
   await attempt('Could not create a draft', async () => {
-    const draft = await useLibraryStore.getState().createDocument({
+    const content = newContent(await createScene());
+    const { documents, createDocument } = useLibraryStore.getState();
+    const titles = documents.map((document) => document.title);
+    draft = await createDocument({
       kind: 'draft',
-      title: uniqueName('Untitled', titles),
+      title: uniqueName(title, titles),
       folderId,
-      content: newContent(createEmptyScene()),
+      content,
     });
     revealFolder(folderId);
-    openInEditor(draft.id);
   });
+  return draft;
 }
 
 /** Creates a folder and lets the user type its name right away. */

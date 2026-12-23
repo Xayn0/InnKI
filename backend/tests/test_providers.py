@@ -32,7 +32,7 @@ from app.llm.types import (
     TurnStarted,
     UserMessage,
 )
-from tests.fakes import FakeMathEngine, run_request
+from tests.fakes import FakeMathEngine, document_canvas, prompts, run_request
 
 QUESTION = UserMessage((ImagePart("image/png", "aW1n"), TextPart("Request: add")))
 TOOL = ToolSpec("compute", "Computes.", {"type": "object", "properties": {}})
@@ -60,7 +60,7 @@ class Upstream:
 
 
 async def collect(chain: FallbackChain, messages: list[Message]) -> list[StreamEvent]:
-    return [event async for event in chain.stream("Be exact.", messages, [TOOL])]
+    return [event async for event in chain.stream(prompts(*messages, tools=[TOOL]))]
 
 
 # ------------------------------------------- Claude ----------------------------------------------
@@ -182,6 +182,25 @@ async def test_claude_caches_the_fixed_part_and_the_conversation_so_far():
         assert "cache_control" in body["system"][-1]
         blocks = [block for message in body["messages"] for block in message["content"]]
         assert ["cache_control" in block for block in blocks].index(True) == len(blocks) - 1
+
+
+async def test_several_images_are_cached_together_for_the_next_step():
+    upstream = Upstream(
+        claude_stream("compute", '{"expression": "2 + 2", "purpose": "it"}'), claude_stream()
+    )
+    runner = AgentRunner(create_registries(FakeMathEngine()), RunLimits(steps=2))
+    request = run_request(version=2, canvas=document_canvas())
+
+    async for _ in runner.start(request, upstream.chain("claude-opus-5-6", "anthropic")):
+        pass
+
+    first, second = upstream.body(0)["messages"], upstream.body(1)["messages"]
+    assert [block["type"] for block in first[0]["content"]].count("image") == 3
+    marked = [i for i, block in enumerate(first[0]["content"]) if "cache_control" in block]
+    assert marked == [len(first[0]["content"]) - 1]
+    # The marks move on, and everything the first request cached comes again unchanged.
+    first[0]["content"][-1].pop("cache_control")
+    assert second[0] == first[0]
 
 
 async def test_a_whole_run_on_claude():
@@ -329,7 +348,7 @@ async def test_closing_the_stream_closes_the_connection(model_id: str, answer: h
     body = EndlessBody(answer.text)
     response = httpx2.Response(200, headers={"content-type": "text/event-stream"}, stream=body)
     chain = Upstream(response).chain(model_id, "openrouter")
-    events = chain.stream("Be exact.", [QUESTION], [TOOL])
+    events = chain.stream(prompts(QUESTION, tools=[TOOL]))
 
     assert await anext(events) == TurnStarted()
     assert not body.is_closed

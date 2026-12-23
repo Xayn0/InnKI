@@ -6,12 +6,13 @@ import { getCanvas } from '@/features/canvas';
 import { AssistantError, toFailure } from '../api/AssistantError';
 import { streamAgentRun } from '../api/streamAgentRun';
 import { buildRunContext } from '../context/buildRunContext';
-import type { AgentMode } from '../protocol';
+import { PROTOCOL_VERSION, type AgentMode, type AgentRunRequest } from '../protocol';
 import { dropSession, getSession, isRunning, updateSession } from '../state/assistantStore';
 import { useConnectionStore } from '../state/connectionStore';
 import { useSettingsStore } from '../state/settingsStore';
 import {
   applyEvent,
+  countProposal,
   finishAnswer,
   newExchange,
   toHistory,
@@ -62,17 +63,24 @@ export async function runAssistant(question: Question): Promise<void> {
   try {
     const canvas = getCanvas(documentId);
     if (!canvas) throw new AssistantError('no_canvas', 'Open the document and ask again.');
-    const context = await buildRunContext(canvas, documentTitle);
+    const context = await buildRunContext(canvas, documentTitle, signal);
     signal.throwIfAborted();
 
     placer = new ProposalPlacer(canvas, context, input);
-    const request = { ...asked, instruction, history: toHistory(thread), canvas: context.canvas };
+    const request: AgentRunRequest = {
+      ...asked,
+      version: PROTOCOL_VERSION,
+      instruction,
+      history: toHistory(thread),
+      canvas: context.canvas,
+    };
     const ownKey = useConnectionStore.getState().tabKey;
     for await (const event of streamAgentRun(request, { signal, ownKey })) {
-      if (event.type !== 'proposal') {
+      if (event.type === 'proposal') {
+        const placed = await placer.place(event.proposal, signal);
+        if (placed) change((current) => countProposal(current, placed));
+      } else {
         change((current) => applyEvent(current, event));
-      } else if (await placer.place(event.proposal, signal)) {
-        change((current) => ({ ...current, changeCount: current.changeCount + 1 }));
       }
       signal.throwIfAborted();
     }

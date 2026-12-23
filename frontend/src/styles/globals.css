@@ -47,6 +47,9 @@
   --paper: #ffffff;
   --paper-pattern: #dcdbd7;
   --scrim: rgb(15 15 15 / 0.4);
+  /* The part of the screen above the on-screen keyboard, see shared/lib/followVisibleViewport.ts. */
+  --visible-top: 0px;
+  --visible-height: 100dvh;
   --shadow-popover:
     0 0 0 1px rgb(15 15 15 / 0.05), 0 3px 6px rgb(15 15 15 / 0.1), 0 9px 24px rgb(15 15 15 / 0.2);
 

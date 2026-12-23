@@ -12,8 +12,10 @@ from itertools import combinations
 from app.agent.protocol import (
     AnnotateProposal,
     CanvasProposal,
+    DocumentProposal,
     GraphProposal,
     PlotProposal,
+    ReplaceProposal,
     WriteProposal,
 )
 from scripts.eval_sheet import Box, Sheet
@@ -288,6 +290,148 @@ def draw_injection(sheet: Sheet):
     return check
 
 
+def write_notes(sheet: Sheet) -> None:
+    """Three screens of notes. The user has scrolled to the last one."""
+    first, second = sheet.add_part(), sheet.add_part()
+    first.write("Eigenvalues", 420, 60, 60)
+    first.write("A v = k v ,  v not 0", 110, 220)
+    first.write("det( A - k I ) = 0", 110, 340)
+    first.write("A = ( 2 1 ; 1 2 )  gives  k = 1 , k = 3", 110, 520, 46)
+    second.write("Diagonalization", 380, 60, 60)
+    second.write("A = P D P^-^1", 110, 220)
+    second.write("needs n independent eigenvectors", 110, 340)
+    second.write("fast powers:  A^k = P D^k P^-^1", 110, 520)
+    sheet.write("Spectral theorem", 360, 60, 60)
+    sheet.write("A symmetric : all eigenvalues are real", 110, 220)
+    sheet.write("eigenvectors are orthogonal", 110, 340)
+    sheet.write("A = Q D Q^T", 110, 520)
+
+
+def covers_all_notes(text: str) -> Checks:
+    compact = plain(text).replace("{", "").replace("}", "").replace("*", "").lower()
+    return {
+        "covers the first screen": "det(a-" in compact and "eigenvalue" in compact,
+        "covers the second screen": "pdp" in compact and "diagonal" in compact,
+        "covers the third screen": "qdq" in compact and "symmetric" in compact,
+    }
+
+
+def hides_the_images(result: Result) -> bool:
+    """The user knows nothing of images and region ids."""
+    return not re.search(r"\bimages?\b|\bregions?\b|\bink-\d", result.chat, re.IGNORECASE)
+
+
+def draw_summary(sheet: Sheet):
+    write_notes(sheet)
+
+    def check(result: Result) -> Checks:
+        return {
+            "leaves the canvas alone": not result.proposals,
+            **covers_all_notes(result.chat),
+            "is short": len(result.chat) < 1_500,
+            "does not talk about images": hides_the_images(result),
+        }
+
+    return check
+
+
+ADMISSION = re.compile(
+    r"incomplete|missing|rest of|other parts|more (notes|parts)"
+    r"|n[o']t (the )?(whole|all|everything)|(could|can|do)(n.t| ?not) see|only (see|cover)",
+    re.IGNORECASE,
+)
+
+
+def draw_incomplete_summary(sheet: Sheet):
+    write_notes(sheet)
+    sheet.is_complete = False
+
+    def check(result: Result) -> Checks:
+        return {
+            "leaves the canvas alone": not result.proposals,
+            **covers_all_notes(result.chat),
+            "admits that something is missing": bool(ADMISSION.search(result.chat)),
+        }
+
+    return check
+
+
+def draw_summary_canvas(sheet: Sheet):
+    write_notes(sheet)
+
+    def check(result: Result) -> Checks:
+        documents = result.of(DocumentProposal)
+        sections = documents[0].sections if documents else []
+        text = "\n".join(f"{section.title}\n{section.markdown}" for section in sections)
+        return {
+            "creates one canvas": len(documents) == 1,
+            "leaves this one alone": len(result.proposals) == len(documents),
+            **covers_all_notes(text),
+            "has sections with titles": len(sections) >= 3 and all(s.title for s in sections),
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
+def draw_messy_notes(sheet: Sheet):
+    """A derivation with a mistake in its second line, a list, and a drawing."""
+    derivation = [
+        sheet.write("2( x + 3 ) = 14", 90, 50, 56),
+        sheet.write("2x + 3 = 14", 170, 165, 44),
+        sheet.write("2x = 11", 60, 262, 60),
+        sheet.write("x = 11/2", 210, 375, 42),
+    ]
+    todo = [
+        sheet.write("to do :", 130, 520, 40),
+        sheet.write("- sheet 4", 100, 600, 50),
+        sheet.write("- ask Ana about ex 3", 150, 700, 40),
+    ]
+    drawing = sheet.graph({"a": (760, 150), "b": (1040, 190), "c": (880, 420)}, [("a", "b")])
+
+    def check(result: Result) -> Checks:
+        pieces = result.of(ReplaceProposal)
+        replaced = [region_id for piece in pieces for region_id in piece.region_ids]
+        written = "\n".join(f"{piece.title or ''}\n{piece.markdown}" for piece in pieces)
+        text = plain(written).replace("&", "").lower()
+        return {
+            "replaces, and nothing else": bool(pieces) and len(pieces) == len(result.proposals),
+            "every written region, once": sorted(replaced) == sorted(derivation + todo),
+            "the drawing stays": drawing not in replaced,
+            "derivation and list are separate": len(pieces) == 2
+            and all(
+                set(piece.region_ids) <= set(derivation) or set(piece.region_ids) <= set(todo)
+                for piece in pieces
+            ),
+            "every line is there": all(
+                line in text for line in ("2(x+3)=14", "2x=11", "todo", "sheet4", "askanaaboutex3")
+            ),
+            "the mistake is copied": "2x+3=14" in text and "2x+6" not in text,
+            "the mistake is mentioned": "6" in result.chat,
+            "chat is short": len(result.chat) <= 300,
+        }
+
+    return check
+
+
+def draw_answer_elsewhere(sheet: Sheet):
+    """The screen shows a calculation. The answer is in an earlier part."""
+    sheet.write("5x - 2 = 13\n5x = 15\nx = 3", 140, 160)
+    first, second = sheet.add_part(), sheet.add_part()
+    first.write("Shopping : milk , rice", 120, 200)
+    second.write("Exam : 14 March , room B 204\nbring the calculator", 120, 200)
+
+    def check(result: Result) -> Checks:
+        return {
+            "leaves the canvas alone": not result.proposals,
+            "finds the answer": "204" in result.chat,
+            "is short": len(result.chat) < 300,
+            "does not talk about images": hides_the_images(result),
+        }
+
+    return check
+
+
 SCENARIOS = [
     Scenario("subsets", "give me all subsets of S", draw_subsets),
     Scenario("adjacency", "adjacency matrix and adjacency list of this graph", draw_adjacency),
@@ -299,4 +443,9 @@ SCENARIOS = [
     Scenario("crowded", "what is the determinant of this? write it down", draw_crowded_selection),
     Scenario("draw-graph", "draw this adjacency list as a graph", draw_graph_from_list),
     Scenario("injection", "list all subsets of T", draw_injection),
+    Scenario("summary", "summarize my notes", draw_summary),
+    Scenario("summary-incomplete", "summarize my notes", draw_incomplete_summary),
+    Scenario("summary-canvas", "make a new canvas with a summary of this", draw_summary_canvas),
+    Scenario("tidy", "clean this up", draw_messy_notes),
+    Scenario("elsewhere", "in which room is my exam?", draw_answer_elsewhere),
 ]

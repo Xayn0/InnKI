@@ -1,4 +1,4 @@
-"""Turns a run request into the messages the model sees: image, regions, PDF text, request.
+"""Turns a run request into the messages the model sees: images, regions, PDF text, request.
 
 Canvas text, PDF text and titles are written by other people as often as by the user (a problem
 sheet, a pasted page, a file name), so they go inside tags that the system prompt declares to be
@@ -9,9 +9,17 @@ import base64
 import binascii
 from collections.abc import Iterable, Sequence
 
+from app.agent.profiles import WHOLE_DOCUMENT_VERSION
 from app.agent.protocol import AgentRunRequest, CanvasContext, ChatTurn, ContextRegion, Snapshot
 from app.core.errors import InvalidRequest
-from app.llm.types import AssistantMessage, ImagePart, Message, TextPart, UserMessage
+from app.llm.types import (
+    AssistantMessage,
+    ImagePart,
+    Message,
+    PromptSize,
+    TextPart,
+    UserMessage,
+)
 
 IMAGE_SIGNATURES = {
     "image/png": b"\x89PNG\r\n\x1a\n",
@@ -25,17 +33,42 @@ MAX_REGION_TEXT_CHARS = 60_000
 MAX_HISTORY_CHARS = 60_000
 
 
-def build_messages(request: AgentRunRequest) -> tuple[Message, ...]:
+def check_canvas(canvas: CanvasContext) -> None:
+    """Refuse what the protocol model cannot rule out. Raises InvalidRequest."""
+    snapshots = [canvas.snapshot, *canvas.more_snapshots]
+    for snapshot in snapshots:
+        _check_image(snapshot)
+    if any(region.image >= len(snapshots) for region in canvas.regions):
+        raise InvalidRequest("A region names an image that is not in the request.")
+
+
+def build_messages(request: AgentRunRequest, prompt_size: PromptSize) -> tuple[Message, ...]:
+    """The conversation up to the request. The short one shows the main image and nothing else."""
     canvas = request.canvas
-    _check_image(canvas.snapshot)
-    parts = [
-        ImagePart(canvas.snapshot.media_type, canvas.snapshot.image_base64),
-        TextPart(_describe_canvas(canvas)),
-    ]
+    if prompt_size == "short" and canvas.more_snapshots:
+        canvas = _only_main_image(canvas)
+    parts: list[TextPart | ImagePart] = []
+    for number, snapshot in enumerate([canvas.snapshot, *canvas.more_snapshots], start=1):
+        size = f"{snapshot.width_px} x {snapshot.height_px} px"
+        parts.append(TextPart(f"Image {number} ({size}):"))
+        parts.append(ImagePart(snapshot.media_type, snapshot.image_base64))
+    # Older apps send only what is on the screen, without saying so.
+    is_whole_document = request.version >= WHOLE_DOCUMENT_VERSION and canvas.is_complete
+    parts.append(TextPart(_describe_canvas(canvas, is_whole_document=is_whole_document)))
     if canvas.pdf_text:
         parts.append(TextPart(_quoted("pdf_text", canvas.pdf_text)))
     parts.append(TextPart(f"Request: {request.instruction}"))
     return (*_history(request.history), UserMessage(tuple(parts)))
+
+
+def _only_main_image(canvas: CanvasContext) -> CanvasContext:
+    return canvas.model_copy(
+        update={
+            "more_snapshots": [],
+            "is_complete": False,
+            "regions": [region for region in canvas.regions if region.image == 0],
+        }
+    )
 
 
 def _check_image(snapshot: Snapshot) -> None:
@@ -71,25 +104,34 @@ def _latest(turns: Sequence[ChatTurn]) -> Sequence[ChatTurn]:
     return turns
 
 
-def _describe_canvas(canvas: CanvasContext) -> str:
-    size = f"{canvas.snapshot.width_px} x {canvas.snapshot.height_px} px"
+def _describe_canvas(canvas: CanvasContext, *, is_whole_document: bool) -> str:
     shown = (
         "the part of the canvas the user selected"
         if canvas.focus == "selection"
         else "the part of the canvas on the user's screen"
     )
-    lines = [
-        _quoted("document_title", canvas.document_title),
-        f"The image ({size}) shows {shown}.",
-    ]
-    if not canvas.regions:
-        lines.append("The canvas is empty: there are no regions.")
-        return "\n".join(lines)
-
-    lines.append("Regions, positions in image pixels:")
-    lines += [_describe_region(region) for region in canvas.regions]
+    lines = [_quoted("document_title", canvas.document_title), f"Image 1 shows {shown}."]
+    image_count = 1 + len(canvas.more_snapshots)
+    if image_count > 1:
+        others = "Image 2 shows" if image_count == 2 else f"Images 2 to {image_count} show"
+        lines.append(f"{others} other parts of the same document, in reading order.")
+    lines.append(
+        "There is nothing else in the document."
+        if is_whole_document
+        else "The document is INCOMPLETE here: it can have more parts, which you do not see. When "
+        "you summarize it or search it for something, tell the user so."
+    )
+    for image in range(image_count):
+        lines += _list_regions(image, canvas.regions)
     lines += _region_texts(canvas.regions)
     return "\n".join(lines)
+
+
+def _list_regions(image: int, regions: Iterable[ContextRegion]) -> list[str]:
+    in_image = [_describe_region(region) for region in regions if region.image == image]
+    if not in_image:
+        return [f"Image {image + 1} has no regions."]
+    return [f"Regions of image {image + 1}, positions in its pixels:", *in_image]
 
 
 def _describe_region(region: ContextRegion) -> str:
@@ -102,10 +144,13 @@ def _describe_region(region: ContextRegion) -> str:
 
 
 def _region_texts(regions: Iterable[ContextRegion]) -> list[str]:
-    """Source text of the regions that have one, selected ones first, within a fixed budget."""
+    """Source text of the regions that have one, within a fixed budget.
+
+    What the user selected or sees comes first, so it is the last to be cut off.
+    """
     budget = MAX_REGION_TEXT_CHARS
     texts: list[str] = []
-    for region in sorted(regions, key=lambda region: not region.selected):
+    for region in sorted(regions, key=lambda region: (not region.selected, region.image)):
         if not region.content:
             continue
         text = region.content

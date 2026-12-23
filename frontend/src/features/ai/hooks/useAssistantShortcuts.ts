@@ -19,7 +19,7 @@ export function useAssistantShortcuts(documentId: string | null): void {
       if (event.key === 'Escape' && isRunning(documentId)) {
         stopAssistant(documentId);
       } else if (matchesShortcut(event, 'Mod+Enter') && getSession(documentId).pending.length > 0) {
-        acceptPending(documentId);
+        void acceptPending(documentId);
       } else {
         return;
       }

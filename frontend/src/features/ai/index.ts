@@ -12,6 +12,14 @@ export { completeOpenRouterConnection } from './openrouter/connectOpenRouter';
 
 /** For making room for a change that the assistant has put on the canvas. */
 export { onChangePlaced } from './run/changePlaced';
+
+/** For creating the documents that the assistant proposes. */
+export {
+  setDocumentCreator,
+  type CreateDocument,
+  type DocumentOrigin,
+  type NewDocument,
+} from './run/documentCreator';
 export { forgetDocument } from './run/runAssistant';
 
 /* Thread persistence, used by the workspace's document sessions. */

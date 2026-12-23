@@ -127,3 +127,36 @@ describe('finger gestures', () => {
     expect(view.getState().camera.zoom).toBeGreaterThan(1.3);
   });
 });
+
+describe('the side button of a pen', () => {
+  function pen(type: string, x: number, buttons: number, time: number) {
+    const init = { pointerType: 'pen', pointerId: 1, clientX: x, clientY: 100, pressure: 0.5 };
+    const event = new PointerEvent(type, { ...init, buttons, bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'timeStamp', { value: time });
+    surface.dispatchEvent(event);
+  }
+
+  it.each([2, 3, 32])('erases when the pen comes down with it (buttons %i)', (buttons) => {
+    startWriting('pen');
+    fire('pointerup', 'pen', 1, 100, 100);
+    pen('pointerdown', 50, buttons, 200);
+    pen('pointermove', 60, buttons, 210);
+    pen('pointerup', 60, 0, 220);
+    expect(strokeWidths()).toHaveLength(0);
+  });
+
+  it('erases while it is held during a stroke, and writes again afterwards', () => {
+    startWriting('pen');
+    fire('pointerup', 'pen', 1, 100, 100);
+    pen('pointerdown', 300, 1, 200);
+    pen('pointermove', 400, 1, 210);
+    pen('pointermove', 60, 3, 220);
+    pen('pointermove', 50, 3, 230);
+    pen('pointermove', 500, 1, 240);
+    pen('pointermove', 600, 1, 250);
+    pen('pointerup', 600, 0, 260);
+    // The first line is erased. What was written before and after pressing the button is kept.
+    expect(strokeWidths()).toHaveLength(2);
+    for (const width of strokeWidths()) expect(width).toBeGreaterThan(98);
+  });
+});

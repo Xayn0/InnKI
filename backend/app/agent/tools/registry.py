@@ -4,10 +4,11 @@ from collections.abc import Iterable
 
 from pydantic import ValidationError
 
-from app.agent.protocol import AgentMode
+from app.agent.profiles import Profile
 from app.agent.regions import RegionIndex
 from app.agent.tools.base import Tool, ToolInputError, ToolOutcome, input_schema
 from app.agent.tools.canvas import Annotate, DrawGraph, EditBlock, Erase, WriteOnCanvas
+from app.agent.tools.document import CreateCanvas, ReplaceRegions
 from app.agent.tools.math import Compute, MathEngine, PlotFunction
 from app.llm.types import ToolCall, ToolSpec
 
@@ -42,21 +43,21 @@ class ToolRegistry:
         return await tool.run(args, regions)
 
 
-def create_registries(engine: MathEngine) -> dict[AgentMode, ToolRegistry]:
-    """The tools each mode may use. Ask mode answers in the chat, so it only gets `compute`."""
+def create_registries(engine: MathEngine) -> dict[Profile, ToolRegistry]:
+    """The tools of each profile. Ask mode answers in the chat, so it only gets `compute`."""
     compute = Compute(engine)
+    basic: list[Tool] = [
+        WriteOnCanvas(),
+        DrawGraph(),
+        PlotFunction(engine),
+        Annotate(),
+        EditBlock(),
+        Erase(),
+        compute,
+    ]
     return {
-        "agent": ToolRegistry(
-            [
-                WriteOnCanvas(),
-                DrawGraph(),
-                PlotFunction(engine),
-                Annotate(),
-                EditBlock(),
-                Erase(),
-                compute,
-            ]
-        ),
+        "agent": ToolRegistry([*basic, ReplaceRegions(), CreateCanvas()]),
+        "agent-basic": ToolRegistry(basic),
         "ask": ToolRegistry([compute]),
     }
 

@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { rectContainsRect } from '@/features/canvas';
-import { block, page, rect, sceneOf, stroke } from '../testing/fixtures';
-import { chooseView } from './chooseView';
+import { describe, expect, it, vi } from 'vitest';
+import { getCanvas, type CanvasHandle, type SceneData } from '@/features/canvas';
+import { block, openScene, rect, sceneOf, stroke } from '../testing/fixtures';
+import { buildRunContext } from './buildRunContext';
 import { findRegions } from './findRegions';
 import { toPixelRect, toVisiblePixels, toWorldRect } from './pixelMapping';
 
@@ -21,63 +21,19 @@ describe('pixel mapping', () => {
   });
 });
 
-describe('chooseView', () => {
-  const viewport = rect(0, 0, 1000, 800);
-
-  it('shows a selection with its surroundings', () => {
-    const selected = rect(300, 300, 50, 30);
-    const view = chooseView(sceneOf(stroke('a', selected)), ['a'], viewport);
-    expect(view.focus).toBe('selection');
-    expect(rectContainsRect(view.region, rect(150, 150, 350, 330))).toBe(true);
-  });
-
-  it('cuts empty paper off the viewport', () => {
-    const { focus, region } = chooseView(
-      sceneOf(stroke('a', rect(400, 300, 100, 50))),
-      [],
-      viewport,
-    );
-    expect(focus).toBe('viewport');
-    expect(region.width).toBeLessThan(500);
-    expect(rectContainsRect(viewport, region)).toBe(true);
-  });
-
-  it('shows the content when the viewport is empty but the document is not', () => {
-    const { region } = chooseView(sceneOf(stroke('a', rect(5000, 5000, 100, 50))), [], viewport);
-    expect(rectContainsRect(region, rect(5000, 5000, 100, 50))).toBe(true);
-  });
-
-  it('shows only the nearest part of a very long document', () => {
-    const pages = [page('1', rect(3000, 0, 800, 50_000))];
-    const { region } = chooseView(sceneOf(...pages), [], rect(0, 20_000, 1000, 800));
-    expect(region.height).toBeLessThanOrEqual(3000);
-    expect(region.y).toBeGreaterThan(15_000);
-    expect(region.y).toBeLessThan(21_000);
-  });
-
-  it('shows the viewport of an empty document', () => {
-    expect(chooseView(sceneOf(), [], viewport).region).toEqual(viewport);
-  });
-});
-
 describe('findRegions', () => {
-  const area = rect(0, 0, 1000, 1000);
-
   it('separates the selected strokes from the writing around them', () => {
     const line = [0, 1, 2, 3].map((i) => stroke(`s${i}`, rect(100 + i * 25, 100, 20, 30)));
-    const regions = findRegions(sceneOf(...line), ['s2', 's3'], area);
+    const regions = findRegions(sceneOf(...line), ['s2', 's3'], 1000);
     expect(regions.map(({ id, selected, elementIds }) => ({ id, selected, elementIds }))).toEqual([
       { id: 'ink-1', selected: true, elementIds: ['s2', 's3'] },
       { id: 'ink-2', selected: false, elementIds: ['s0', 's1'] },
     ]);
   });
 
-  it('includes the source text of blocks and leaves out what is not in view', () => {
-    const scene = sceneOf(
-      block('b', rect(10, 10, 100, 50), '$x = 1$'),
-      block('far', rect(5000, 10, 100, 50)),
-    );
-    expect(findRegions(scene, [], area)).toEqual([
+  it('includes the source text of blocks', () => {
+    const scene = sceneOf(block('b', rect(10, 10, 100, 50), '$x = 1$'));
+    expect(findRegions(scene, [], 1000)).toEqual([
       {
         id: 'b',
         kind: 'block',
@@ -87,5 +43,48 @@ describe('findRegions', () => {
         content: '$x = 1$',
       },
     ]);
+  });
+});
+
+describe('buildRunContext', () => {
+  const NEAR = rect(100, 100, 200, 30);
+  const FAR = rect(100, 9000, 200, 30);
+  const scene = sceneOf(stroke('near', NEAR), stroke('far', FAR));
+
+  /** Builds the context of a document whose top is on screen. */
+  async function build(content: SceneData, patch: Partial<CanvasHandle> = {}) {
+    const { close } = openScene('doc', content);
+    const canvas = getCanvas('doc');
+    if (!canvas) throw new Error('The canvas is not open.');
+    close();
+    return buildRunContext({ ...canvas, ...patch }, 'Notes');
+  }
+
+  it('sends the whole document, and each region in the pixels of its own image', async () => {
+    const { canvas, images } = await build(scene);
+    expect(canvas).toMatchObject({ focus: 'viewport', isComplete: true });
+    expect(canvas.moreSnapshots).toHaveLength(1);
+    expect(canvas.regions.map(({ id, image }) => [id, image])).toEqual([
+      ['ink-1', 0],
+      ['ink-2', 1],
+    ]);
+    const [near, far] = canvas.regions;
+    expect(toWorldRect(images[0]!, near!.rect)).toEqual(NEAR);
+    expect(toWorldRect(images[1]!, far!.rect)).toEqual(FAR);
+  });
+
+  it('admits that parts are missing when capturing them takes too long', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const { canvas } = await build(scene, {
+      renderSnapshot: async (worldRect) => {
+        now.mockReturnValue(60_000);
+        const { width: widthPx, height: heightPx } = worldRect;
+        return { imageBase64: 'aQ==', mediaType: 'image/png', worldRect, widthPx, heightPx };
+      },
+    });
+    now.mockRestore();
+    expect(canvas.moreSnapshots).toEqual([]);
+    expect(canvas.isComplete).toBe(false);
+    expect(canvas.regions.map(({ id }) => id)).toEqual(['ink-1']);
   });
 });

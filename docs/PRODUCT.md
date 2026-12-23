@@ -17,9 +17,9 @@ middle: drafts, attempts, erasing, trying again.
 1. You scribble: `S = {1, 2, 3, 4}`.
 2. You ask, by typing in the AI panel or by lassoing the scribble and tapping ✨:
    *"give me all subsets of S"*.
-3. The AI reads your handwriting from an image of the canvas, computes the answer (with a real
-   math engine when exact computation matters), and **writes the result on the canvas**, right
-   next to your work. It never covers your work and never lands far away.
+3. The AI reads your handwriting, everywhere on the canvas and not only what is on screen. It computes
+   the answer (with a real math engine when exact computation matters), and **writes the result on
+   the canvas**, right next to your work. It never covers your work and never lands far away.
 4. The result appears as a **pending change** (violet ghost with ✓ / ✗), like the inline diffs a
    coding agent proposes. Accept it, reject it, or turn on
    auto-accept for new content.
@@ -32,12 +32,19 @@ More examples the AI must handle well:
 - **"Plot this"**: it gets a function plot next to the formula.
 - **"Draw this adjacency list as a graph"**: it gets a node-link diagram.
 - **"Why is step 3 valid?"**: the AI answers in the chat (a question, so the chat is right).
+- **"Summarize my notes"**: a summary of the whole canvas in the chat.
+- **"Put a summary on a new canvas"**: a new draft with titled sections, next to the current one. You read
+  it before it is created.
+- **"Clean up my notes"**: typeset text and formulas take the place of the handwriting. You can switch
+  between the two before you accept, and one undo brings the handwriting back.
 
 ## Users and devices
 
 - **Tablets first**: iPad + Apple Pencil, Android tablets with styluses, Surface. The whole UI must
   work with touch only, with large targets on coarse pointers.
 - **Drawing tablets on a PC** (Wacom, XP-Pen, Huion over USB): pen pressure via Pointer Events.
+- **Phones**, with a finger: writing starts at once in an open draft, and from there to a result on the
+  canvas it takes two taps. The box to ask in stays above the on-screen keyboard.
 - Laptop with mouse and trackpad: fully usable, including typed text.
 - Installable as a **PWA** ("Add to Home Screen"), with a fast, offline-capable app shell.
 
@@ -46,12 +53,12 @@ More examples the AI must handle well:
 ### Ink canvas
 - Infinite canvas. Pan with a finger, two fingers, middle mouse, space+drag or the hand tool.
   Zoom with pinch, ctrl/⌘ + wheel, trackpad pinch or +/−. Zoom range 10%–800%.
-- **Pen**: pressure-sensitive, smoothed, low latency (coalesced + predicted pointer events).
+- **Pen**: pressure-sensitive, smoothed, low latency (coalesced pointer events).
   Theme-aware colors (black ink turns light on dark paper), 3 sizes.
 - **Highlighter**: translucent, drawn under the ink.
-- **Eraser**: stroke eraser. The hardware eraser end switches to it automatically.
+- **Eraser**: stroke eraser. The pen's side button (while held) and its eraser end switch to it.
 - **Ink is never lost**: only the user can remove what they wrote. Interrupted strokes, a resting
-  hand or a pressed side button must not delete anything.
+  hand must not delete anything.
 - **Lasso**: free-form selection, then move, delete, duplicate, copy, or ✨ Ask AI about the selection.
 - **Text**: tap to type (keyboard users).
 - **Palm rejection**: once a pen is detected, touch pans and zooms instead of drawing. A
@@ -79,8 +86,12 @@ More examples the AI must handle well:
   ("Reading your handwriting…", "Computing 2⁴ subsets…"), and pending-change controls
   (Accept all / Reject all).
 - **Agent mode** (default): may write on the canvas. **Ask mode**: chat only.
-- **Context chip**: "Selection" (lassoed items) or "Visible area".
-- Quick actions: *Compute*, *Check my work*, *Next step*, *Explain*.
+- **Context chip**: "Whole canvas", or "Selection" when something is lassoed. The AI always knows which
+  part is on screen. Of a document that is too long to show completely, it gets the part around that.
+- Quick actions: *Summarize*, *Clean up*, *Compute*, *Check my work*, *Next step*, *Explain*.
+- **New drafts** by the AI appear in the thread as a card to read, with Create and Discard. With
+  auto-accept they are created right away, and a notice says where. Cleaning up never happens without
+  asking, because it removes handwriting.
 - Inline ask: lasso, then ✨, then a small prompt next to the selection.
 - Model picker: **Auto** (the best model available), plus specific models.
 - **Bring your own AI**: "Connect OpenRouter" (OAuth) or paste an API key. Users then pay for their
@@ -92,7 +103,7 @@ More examples the AI must handle well:
   Offer to import local drafts on first sign-in.
 
 ## Non-goals for the MVP
-Real-time collaboration, handwriting-to-text conversion of whole pages, shape recognition,
+Real-time collaboration, automatic handwriting recognition while writing, shape recognition,
 an AI that sees other documents, native apps.
 
 ## Quality bar

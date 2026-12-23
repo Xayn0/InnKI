@@ -1,4 +1,5 @@
 /** Fillable Path2D shapes for strokes, cached because computing an outline is the slow part. */
+import { nextTask } from '@/shared/lib/nextTask';
 import { strokeOutline, type StrokeStyle } from '../model/stroke';
 import type { Point, StrokeElement } from '../model/types';
 
@@ -16,6 +17,23 @@ export function strokePath(stroke: StrokeElement): Path2D {
     pathByPoints.set(stroke.points, path);
   }
   return path;
+}
+
+/** Work goes on for this long at a time. Longer would be felt as a stutter of the pen. */
+const SLICE_MS = 10;
+
+/**
+ * Fills the cache for strokes that may never have been on screen. Thousands of them would block the
+ * page for a moment if they were painted right away, so it lets the browser handle input in between.
+ */
+export async function prepareStrokePaths(strokes: Iterable<StrokeElement>): Promise<void> {
+  let sliceEnd = performance.now() + SLICE_MS;
+  for (const stroke of strokes) {
+    strokePath(stroke);
+    if (performance.now() < sliceEnd) continue;
+    await nextTask();
+    sliceEnd = performance.now() + SLICE_MS;
+  }
 }
 
 /** Uncached version for the stroke that is being drawn. */

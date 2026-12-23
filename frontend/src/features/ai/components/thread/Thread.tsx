@@ -2,9 +2,11 @@ import { useRef } from 'react';
 import { useAnswerView } from '../../hooks/useAnswerView';
 import { useFollowEnd } from '../../hooks/useFollowEnd';
 import { firstSubstituteId } from '../../lib/substitute';
+import { isDocument } from '../../proposals/PendingProposal';
 import { retryAssistant } from '../../run/runAssistant';
 import { useSession } from '../../state/assistantStore';
 import { AssistantAnswer } from './AssistantAnswer';
+import { ProposedDocument } from './ProposedDocument';
 import { ThreadIntro } from './ThreadIntro';
 
 interface ThreadProps {
@@ -14,9 +16,10 @@ interface ThreadProps {
 
 export function Thread({ documentId, documentTitle }: ThreadProps) {
   const thread = useSession(documentId, (session) => session.thread);
+  const proposedDocuments = useSession(documentId, ({ pending }) => pending).filter(isDocument);
   const ref = useRef<HTMLDivElement>(null);
   useAnswerView(documentId, ref);
-  const { listRef, handleScroll } = useFollowEnd(ref, thread.length);
+  const { listRef, handleScroll } = useFollowEnd(ref, thread.length + proposedDocuments.length);
   const substituteId = firstSubstituteId(thread);
 
   return (
@@ -51,6 +54,11 @@ export function Thread({ documentId, documentTitle }: ThreadProps) {
             </li>
           ),
         )}
+        {proposedDocuments.map((proposal) => (
+          <li key={proposal.id}>
+            <ProposedDocument documentId={documentId} proposal={proposal} />
+          </li>
+        ))}
       </ol>
     </div>
   );

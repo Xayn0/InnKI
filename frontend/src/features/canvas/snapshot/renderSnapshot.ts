@@ -11,6 +11,7 @@ import { isMarkItem, paintMarks } from '../engine/paintMarks';
 import { isRasterItem, paintRasters } from '../engine/paintRasters';
 import { inkOnWhite } from '../engine/palette';
 import { applyProjection, type Projection } from '../engine/projection';
+import { prepareStrokePaths } from '../engine/strokePath';
 import {
   NOTE_FONT_SIZE,
   NOTE_LINE_HEIGHT,
@@ -49,10 +50,15 @@ export async function renderSnapshot(
     { camera: { x: region.x, y: region.y, zoom: 1 }, viewport: region, interaction: IDLE },
   );
   const rasters = items.filter(isRasterItem);
-  await waitForRasters(
-    rasters.map((item) => item.element),
-    scale,
-  );
+  await Promise.all([
+    waitForRasters(
+      rasters.map((item) => item.element),
+      scale,
+    ),
+    prepareStrokePaths(
+      items.flatMap(({ element }) => (element.type === 'stroke' ? [element] : [])),
+    ),
+  ]);
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -69,8 +75,11 @@ export async function renderSnapshot(
 
   // PNG keeps line art sharp and small; photos and scans would make it huge.
   const mediaType = rasters.length > 0 ? 'image/jpeg' : 'image/png';
+  const imageBase64 = await toBase64(canvas, mediaType);
+  // Safari on iPads and iPhones frees the memory of a canvas late, and there is not much of it.
+  canvas.width = 0;
   return {
-    imageBase64: await toBase64(canvas, mediaType),
+    imageBase64,
     mediaType,
     worldRect: region,
     widthPx: width,

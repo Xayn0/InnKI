@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RemoveElementsCommand, UpdateElementsCommand } from '@/features/canvas';
 import type { PendingProposal } from '../proposals/PendingProposal';
 import { getSession, useAssistantStore } from '../state/assistantStore';
 import { block, openCanvas, openScene, rect, sceneOf, stroke } from '../testing/fixtures';
-import { acceptPending, addPending, rejectPending } from './pendingChanges';
+import { setDocumentCreator, type CreateDocument } from './documentCreator';
+import { acceptPending, addPending, rejectPending, toggleOriginal } from './pendingChanges';
 
 const DOC = 'doc';
 const LINE = rect(100, 100, 200, 30);
@@ -36,6 +37,19 @@ const mark: PendingProposal = {
     ...LINE,
   },
   target: [{ id: 'line', x: LINE.x, y: LINE.y }],
+};
+const replace: PendingProposal = {
+  id: 'replace',
+  kind: 'replace',
+  element: block('clean', rect(100, 100, 200, 60), 'clean'),
+  target: [{ id: 'line', x: LINE.x, y: LINE.y }],
+  showsOriginal: false,
+};
+const newDocument: PendingProposal = {
+  id: 'document',
+  kind: 'document',
+  title: 'Summary',
+  sections: [{ title: 'Rules', markdown: '$x$' }],
 };
 const eraseBlock: PendingProposal = { id: 'erase', kind: 'erase', elementIds: ['b'] };
 
@@ -101,6 +115,99 @@ describe('pending changes', () => {
     expect(scene().order).toEqual(['line']);
     canvas.store.getState().undo();
     expect(scene()).toEqual(initial);
+  });
+});
+
+describe('replacements', () => {
+  const move = (x: number, y: number) =>
+    canvas.store
+      .getState()
+      .execute(UpdateElementsCommand.fromScene(scene(), [stroke('line', { ...LINE, x, y })]));
+
+  it('fade the original, and remove it in the same undo step that adds the clean version', () => {
+    addPending(DOC, replace);
+    expect(ghosts()).toEqual([
+      { proposalId: 'replace', elements: [replace.element], replacesIds: ['line'] },
+    ]);
+    acceptPending(DOC, 'replace');
+    expect(scene().order).toEqual(['b', 'clean']);
+
+    canvas.store.getState().undo();
+    expect(scene()).toEqual(initial);
+    expect(canvas.store.getState().canUndo).toBe(false);
+  });
+
+  it('can be compared with the original', () => {
+    addPending(DOC, replace);
+    toggleOriginal(DOC, 'replace');
+    expect(ghosts()).toMatchObject([
+      { elements: [], replacesIds: [], area: rect(100, 100, 200, 60) },
+    ]);
+    toggleOriginal(DOC, 'replace');
+    expect(ghosts()[0]?.elements).toHaveLength(1);
+  });
+
+  it('follow an original that the user moves', () => {
+    addPending(DOC, replace);
+    move(160, 90);
+    acceptPending(DOC);
+    expect(scene().elements['clean']).toMatchObject({ x: 160, y: 90 });
+  });
+
+  it('are still an answer when the original is gone', () => {
+    addPending(DOC, replace);
+    removeByUser('line');
+    acceptPending(DOC);
+    expect(scene().order).toEqual(['b', 'clean']);
+  });
+
+  it('take the place of an earlier one for the same work', () => {
+    addPending(DOC, replace);
+    addPending(DOC, { ...replace, id: 'replace-2' });
+    expect(getSession(DOC).pending.map(({ id }) => id)).toEqual(['replace-2']);
+  });
+});
+
+describe('new documents', () => {
+  const create = vi.fn<CreateDocument>();
+
+  beforeEach(() => {
+    create.mockReset().mockResolvedValue(true);
+    setDocumentCreator(create);
+  });
+
+  it('wait among the other changes without a ghost', () => {
+    addPending(DOC, newDocument);
+    addPending(DOC, add);
+    expect(getSession(DOC).pending).toHaveLength(2);
+    expect(ghosts()).toHaveLength(1);
+  });
+
+  it('are created together with the changes on the canvas', async () => {
+    addPending(DOC, add);
+    addPending(DOC, newDocument);
+    await acceptPending(DOC);
+    expect(scene().order).toContain('new');
+    expect(create.mock.calls).toEqual([
+      [
+        { title: 'Summary', sections: [{ title: 'Rules', markdown: '$x$' }] },
+        { documentId: DOC, isAutomatic: false },
+      ],
+    ]);
+    expect(getSession(DOC).pending).toEqual([]);
+  });
+
+  it('are created once, even with two taps', async () => {
+    addPending(DOC, newDocument);
+    await Promise.all([acceptPending(DOC, 'document'), acceptPending(DOC, 'document')]);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('stay when creating them fails', async () => {
+    create.mockResolvedValue(false);
+    addPending(DOC, newDocument);
+    await acceptPending(DOC);
+    expect(getSession(DOC).pending).toEqual([newDocument]);
   });
 });
 

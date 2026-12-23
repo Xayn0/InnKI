@@ -8,6 +8,8 @@ const VARIANTS = {
     'border border-border-strong bg-surface-raised text-fg hover:bg-surface-hover active:bg-surface-active',
   ghost: 'text-fg hover:bg-surface-hover active:bg-surface-active',
   danger: 'bg-danger text-danger-fg hover:bg-danger-hover',
+  /** Accepts something that the assistant has made. */
+  ai: 'bg-ai text-ai-fg hover:opacity-90',
 };
 
 const SIZES = {

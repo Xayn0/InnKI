@@ -2,6 +2,7 @@
 
 import base64
 import io
+import itertools
 import math
 import random
 from pathlib import Path
@@ -20,7 +21,9 @@ Box = tuple[int, int, int, int]  # left, top, right, bottom
 
 
 class Sheet:
-    """A page of scratch paper. Everything written on it becomes a region, like in the app."""
+    """What the user sees of their canvas. Everything written on it becomes a region, like in the
+    app. `add_part` draws the rest of the document.
+    """
 
     def __init__(self, width: int = 1200, height: int = 800, seed: int = 7) -> None:
         self._image = Image.new("RGB", (width, height), "white")
@@ -29,9 +32,20 @@ class Sheet:
         self._font_path = next(path for path in FONT_CANDIDATES if Path(path).exists())
         self.boxes: dict[str, Box] = {}
         self._selected: set[str] = set()
+        self._region_numbers = itertools.count(1)
+        self._other_parts: list[Sheet] = []
+        # Set to False for a document that is too large to show all of it.
+        self.is_complete = True
         for x in range(0, width, 32):
             for y in range(0, height, 32):
                 self._draw.point((x, y), fill=(200, 200, 205))
+
+    def add_part(self) -> "Sheet":
+        """Another part of the same document, shown in an image of its own. Add in reading order."""
+        part = Sheet(*self._image.size, seed=self._random.randrange(1000))
+        part._region_numbers = self._region_numbers
+        self._other_parts.append(part)
+        return part
 
     # ---------------------------------------- Drawing -------------------------------------------
 
@@ -83,7 +97,7 @@ class Sheet:
 
     def region(self, boxes: list[Box], *, selected: bool = False) -> str:
         """Group what was drawn in these boxes into one ink region."""
-        region_id = f"ink-{len(self.boxes) + 1}"
+        region_id = f"ink-{next(self._region_numbers)}"
         self.boxes[region_id] = (
             min(box[0] for box in boxes),
             min(box[1] for box in boxes),
@@ -128,30 +142,47 @@ class Sheet:
 
     # ---------------------------------------- Request -------------------------------------------
 
-    def png(self) -> bytes:
+    def pngs(self) -> list[bytes]:
+        """The images in the order of the request."""
+        return [sheet._png() for sheet in (self, *self._other_parts)]
+
+    def canvas(self) -> dict:
+        """The canvas part of a run request, as the client would send it."""
+        sheets = (self, *self._other_parts)
+        snapshot, *more_snapshots = [sheet._snapshot() for sheet in sheets]
+        return {
+            "documentTitle": "Scratch",
+            "focus": "selection" if self._selected else "viewport",
+            "snapshot": snapshot,
+            "moreSnapshots": more_snapshots,
+            "isComplete": self.is_complete,
+            "regions": [
+                region for image, sheet in enumerate(sheets) for region in sheet._regions(image)
+            ],
+        }
+
+    def _png(self) -> bytes:
         buffer = io.BytesIO()
         self._image.save(buffer, "PNG")
         return buffer.getvalue()
 
-    def canvas(self) -> dict:
-        """The canvas part of a run request, as the client would send it."""
+    def _snapshot(self) -> dict:
         width, height = self._image.size
         return {
-            "documentTitle": "Scratch",
-            "focus": "selection" if self._selected else "viewport",
-            "snapshot": {
-                "imageBase64": base64.b64encode(self.png()).decode(),
-                "mediaType": "image/png",
-                "widthPx": width,
-                "heightPx": height,
-            },
-            "regions": [
-                {
-                    "id": region_id,
-                    "kind": "ink",
-                    "rect": {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1},
-                    "selected": region_id in self._selected,
-                }
-                for region_id, (x1, y1, x2, y2) in self.boxes.items()
-            ],
+            "imageBase64": base64.b64encode(self._png()).decode(),
+            "mediaType": "image/png",
+            "widthPx": width,
+            "heightPx": height,
         }
+
+    def _regions(self, image: int) -> list[dict]:
+        return [
+            {
+                "id": region_id,
+                "kind": "ink",
+                "image": image,
+                "rect": {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1},
+                "selected": region_id in self._selected,
+            }
+            for region_id, (x1, y1, x2, y2) in self.boxes.items()
+        ]

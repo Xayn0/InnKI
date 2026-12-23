@@ -1,6 +1,12 @@
 import { expect, type Page } from '@playwright/test';
-import { run, stubAgent, type RunRequest } from './support/agentApi.ts';
-import { block, expectSavedElements, openEmptyDraft, tool } from './support/app.ts';
+import {
+  proposeCleanVersion,
+  proposeSummary,
+  run,
+  stubAgent,
+  type RunRequest,
+} from './support/agentApi.ts';
+import { block, expectInk, expectSavedElements, openEmptyDraft, tab, tool } from './support/app.ts';
 import { circle, drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
@@ -104,6 +110,88 @@ test('accepting is one undo step, and rejecting leaves nothing behind', async ({
   await page.getByRole('button', { name: 'Reject', exact: true }).first().click();
   await expect(block(page, TITLE)).toHaveCount(0);
   await expect(tool(page, 'Redo')).toBeEnabled();
+});
+
+test('cleaning up replaces the handwriting, after comparing both', async ({ page }) => {
+  await stubAgent(page, proposeCleanVersion);
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await page.getByRole('button', { name: 'Clean up', exact: true }).click();
+  const clean = block(page, 'Clean version');
+  await expect(clean).toBeVisible();
+
+  const showOriginal = page.getByRole('button', { name: 'Show the original' });
+  await showOriginal.click();
+  await expect(clean).toHaveCount(0);
+  await showOriginal.click();
+  await expect(clean).toBeVisible();
+
+  await expectSavedElements(page, 1);
+  await page.getByRole('button', { name: 'Replace', exact: true }).click();
+  await page.reload();
+  await expect(clean).toBeVisible();
+  // The drawing is gone, and the block is all there is.
+  await expectSavedElements(page, 1);
+});
+
+test('one undo brings back handwriting that was replaced', async ({ page }) => {
+  await stubAgent(page, proposeCleanVersion);
+  const before = await canvasLeft(page);
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeHidden();
+  const shift = (await canvasLeft(page)) - before;
+  const onDrawing = { x: DRAWING.center.x + shift, y: DRAWING.center.y + DRAWING.radius };
+  await page.getByRole('button', { name: 'Clean up', exact: true }).click();
+  await page.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expectInk(page, onDrawing, false);
+  await tool(page, 'Undo').click();
+  await expect(block(page, 'Clean version')).toHaveCount(0);
+  await expectInk(page, onDrawing);
+});
+
+test('a new canvas is offered in the thread, and opens in a tab', async ({ page }) => {
+  await stubAgent(page, proposeSummary);
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await ask(page, 'Put a summary on a new canvas');
+  const card = page.getByRole('article', { name: 'New draft: Summary' });
+  await card.getByRole('button', { name: 'Discard' }).click();
+  await expect(card).toHaveCount(0);
+
+  await ask(page, 'Once more');
+  await card.getByRole('button', { name: 'Create' }).click();
+  await expect(tab(page, 'Summary')).toHaveAttribute('aria-selected', 'true');
+  await expect(block(page, 'Two lines')).toBeVisible();
+  await expect(card).toHaveCount(0);
+  // The original drawing and the two sections.
+  await expectSavedElements(page, 3);
+});
+
+test('with auto-accept, a new canvas is created and the user is told where', async ({ page }) => {
+  await stubAgent(page, proposeSummary);
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await page.getByRole('button', { name: 'Assistant settings' }).click();
+  await page.getByRole('switch', { name: 'Accept new content automatically' }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await ask(page, 'Put a summary on a new canvas');
+
+  const notice = page.getByRole('region', { name: 'Notifications' });
+  await expect(notice).toContainText('Created “Summary”');
+  await expect(tab(page, 'Untitled')).toHaveAttribute('aria-selected', 'true');
+  await notice.getByRole('button', { name: 'Open' }).click();
+  await expect(tab(page, 'Summary')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('the assistant reads the whole canvas, also what is off screen', async ({ page }) => {
+  const requests = await stubAgent(page, () => run('A circle and a line.'));
+  await page.mouse.move(600, 500);
+  await page.mouse.wheel(0, 2400);
+  await drawWithPen(page, line({ x: 360, y: 450 }, { x: 480, y: 450 }));
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await ask(page, 'Summarize');
+  await expect(page.getByText('A circle and a line.')).toBeVisible();
+  const { moreSnapshots, isComplete, regions } = requests[0]?.canvas ?? {};
+  expect(moreSnapshots).toHaveLength(1);
+  expect(isComplete).toBe(true);
+  expect(regions?.map(({ image }) => image)).toEqual([0, 1]);
 });
 
 test('a question about a selection is answered right there', async ({ page }) => {

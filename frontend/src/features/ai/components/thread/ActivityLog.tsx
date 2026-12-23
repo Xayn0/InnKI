@@ -22,7 +22,7 @@ export function ActivityLog({ activities, isRunning }: ActivityLogProps) {
             activity={{
               id: 'waiting',
               status: 'running',
-              label: activities.length === 0 ? 'Looking at your canvas' : 'Thinking',
+              label: activities.length === 0 ? 'Reading your canvas' : 'Thinking',
             }}
           />
         )}

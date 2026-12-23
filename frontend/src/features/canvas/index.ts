@@ -20,7 +20,12 @@ export { createSceneStore, type SceneState, type SceneStore } from './state/scen
 export { CANVAS_SHORTCUTS } from './state/shortcuts';
 export { useToolStore } from './state/toolStore';
 
-export { clusterStrokes, type InkCluster } from './layout/clusterStrokes';
+export {
+  clusterStrokes,
+  groupIntoRows,
+  inReadingOrder,
+  type InkCluster,
+} from './layout/clusterStrokes';
 export { findPlacement, type PlacementRequest, type PlacementSide } from './layout/findPlacement';
 
 export {

@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from app.llm.base import LLMError, LLMProvider
 from app.llm.catalog import LONG_PROMPT_TOKENS, Price
 from app.llm.types import (
+    ImagePart,
     ModelRequest,
     StreamEvent,
     TextPart,
@@ -19,6 +20,10 @@ from app.llm.types import (
     TurnFinished,
     UserMessage,
 )
+
+# For estimates: the system prompt with the tools, and one snapshot of the size the app sends.
+PROMPT_TOKENS = 7_000
+TOKENS_PER_IMAGE = 2_500
 
 
 class DailyBudget:
@@ -93,12 +98,16 @@ def cost_usd(price: Price, usage: TokenUsage) -> float:
 
 
 def _typical_usage(request: ModelRequest) -> TokenUsage:
-    """A rough guess: the system prompt, tools and image, plus the text of this conversation."""
-    characters = 0
+    """A rough guess: the system prompt and tools, the images, and the text of the conversation."""
+    characters = images = 0
     for message in request.messages:
         match message:
             case UserMessage(parts):
+                images += sum(isinstance(part, ImagePart) for part in parts)
                 characters += sum(len(part.text) for part in parts if isinstance(part, TextPart))
             case ToolResultsMessage(results):
                 characters += sum(len(result.content) for result in results)
-    return TokenUsage(input_tokens=6_000 + characters // 3, output_tokens=2_000)
+    return TokenUsage(
+        input_tokens=PROMPT_TOKENS + images * TOKENS_PER_IMAGE + characters // 3,
+        output_tokens=2_000,
+    )

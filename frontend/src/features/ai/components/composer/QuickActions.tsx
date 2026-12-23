@@ -1,24 +1,30 @@
 import { Button } from '@/shared/ui';
-import { QUICK_ACTIONS, type QuickAction } from '../../lib/quickActions';
+import { QUICK_ACTIONS } from '../../lib/quickActions';
+import type { AgentMode } from '../../protocol';
 
 interface QuickActionsProps {
-  onRun: (action: QuickAction) => void;
+  onRun: (instruction: string, mode?: AgentMode) => void;
+  hasSelection: boolean;
   disabled?: boolean;
 }
 
 /** One-tap requests, so that common questions need no keyboard. */
-export function QuickActions({ onRun, disabled }: QuickActionsProps) {
+export function QuickActions({ onRun, hasSelection, disabled }: QuickActionsProps) {
   return (
-    <div className="flex flex-wrap gap-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
-      {QUICK_ACTIONS.map((action) => (
+    <div
+      // On phones it scrolls sideways, which must not close the drawer it is in.
+      data-no-swipe
+      className="flex flex-wrap gap-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]"
+    >
+      {QUICK_ACTIONS.map(({ label, instruction, selectionInstruction, mode }) => (
         <Button
-          key={action.label}
+          key={label}
           size="sm"
           disabled={disabled}
-          onClick={() => onRun(action)}
+          onClick={() => onRun((hasSelection && selectionInstruction) || instruction, mode)}
           className="flex-1 border-transparent bg-surface-hover font-normal hover:bg-surface-active focus-visible:-outline-offset-2 pointer-coarse:px-2 pointer-coarse:text-[13px]"
         >
-          {action.label}
+          {label}
         </Button>
       ))}
     </div>

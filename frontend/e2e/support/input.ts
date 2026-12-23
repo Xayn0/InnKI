@@ -63,11 +63,19 @@ export async function tapWithFingers(page: Page, points: Point[]): Promise<void>
   await session.detach();
 }
 
+export function drawWithFinger(page: Page, path: Point[]): Promise<void> {
+  return followWithFinger(page, path);
+}
+
 /**
  * Writes with a finger, or with one of the many styluses that count as one, while the side of the
  * hand comes to rest on the screen halfway through.
  */
-export async function writeWithRestingHand(page: Page, path: Point[], hand: Point): Promise<void> {
+export function writeWithRestingHand(page: Page, path: Point[], hand: Point): Promise<void> {
+  return followWithFinger(page, path, hand);
+}
+
+async function followWithFinger(page: Page, path: Point[], hand?: Point): Promise<void> {
   const session = await page.context().newCDPSession(page);
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: Point[]) =>
     session.send('Input.dispatchTouchEvent', {
@@ -76,8 +84,9 @@ export async function writeWithRestingHand(page: Page, path: Point[], hand: Poin
     });
   const halfway = Math.ceil(path.length / 2);
   for (const [index, point] of path.entries()) {
-    const lands = index === 0 || index === halfway;
-    await send(lands ? 'touchStart' : 'touchMove', index < halfway ? [point] : [point, hand]);
+    const lands = index === 0 || (hand !== undefined && index === halfway);
+    const contacts = hand && index >= halfway ? [point, hand] : [point];
+    await send(lands ? 'touchStart' : 'touchMove', contacts);
   }
   await send('touchEnd', []);
   await session.detach();

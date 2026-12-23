@@ -9,12 +9,13 @@ import {
   findPlacement,
   markBounds,
   noteSize,
-  rectBottom,
-  rectsIntersect,
+  pickElements,
+  rectUnion,
   type AnnotationElement,
   type BlockData,
   type BlockElement,
-  type PlacementRequest,
+  type CanvasElement,
+  type ElementId,
   type Point,
   type Rect,
   type SceneData,
@@ -22,30 +23,22 @@ import {
 } from '@/features/canvas';
 import { assertNever } from '@/shared/lib/assert';
 import type { RunContext } from '../context/buildRunContext';
-import type { Anchor, CanvasProposal, Placement, WidthHint } from '../protocol';
+import type { CanvasProposal, WidthHint } from '../protocol';
+import { findPosition, findRoomInPlaceOf, type Surroundings } from './blockPlacement';
 import { occupiedAreas } from './footprint';
-import type { PendingProposal } from './PendingProposal';
-import { resolveAnchor, resolveNeighbor } from './resolveAnchor';
-
-/** What is on and around the paper at one moment. */
-export interface Surroundings {
-  scene: SceneData;
-  viewport: Rect;
-  /** Screen pixels per world unit. */
-  zoom: number;
-  pending: readonly PendingProposal[];
-}
+import type { PendingProposal, TargetElement } from './PendingProposal';
+import { resolveAnchor } from './resolveAnchor';
 
 /** The user keeps writing during a run, so this is read right before something is placed. */
 type LookAround = () => Surroundings;
 
 type SizeBlock = (data: BlockData, hint?: WidthHint) => Promise<Size>;
 
+type ProposalOf<Kind extends CanvasProposal['kind']> = Extract<CanvasProposal, { kind: Kind }>;
+
 const NOTE_GAP = 12;
 /** An arrow needs some distance between the note and its target to be visible. */
 const ARROW_GAP = 40;
-/** Space for the accept and reject buttons above a ghost, in screen pixels at any zoom. */
-const CONTROLS = { width: 140, height: 50 };
 const AI_INK = 'ink.ai';
 
 /** Resolves to null when there is nothing to propose, e.g. everything to erase is gone. */
@@ -80,78 +73,43 @@ export async function materializeProposal(
       return mark(proposal, context, lookAround());
     case 'edit':
       return edit(proposal, context, lookAround, measure);
+    case 'replace':
+      return replace(proposal, context, lookAround, measure);
     case 'erase': {
-      const { scene } = lookAround();
-      const elementIds = proposal.regionIds
-        .flatMap((regionId) => context.regions.get(regionId)?.elementIds ?? [])
-        // Locked elements are the pages of a PDF, which are not the AI's to remove.
-        .filter((elementId) => scene.elements[elementId] && !scene.elements[elementId].locked);
+      const elements = removableElements(proposal.regionIds, context, lookAround().scene);
+      const elementIds = elements.map((element) => element.id);
       return elementIds.length > 0 ? { id, kind: 'erase', elementIds } : null;
+    }
+    case 'document': {
+      const { title, sections } = proposal;
+      return { id, kind: 'document', title, sections };
     }
     default:
       return assertNever(proposal);
   }
 }
 
-/* ------------------------------------------- Blocks ------------------------------------------- */
-
-function findPosition(
-  size: Size,
-  anchor: Anchor,
-  preferred: Placement,
-  context: RunContext,
-  { scene, pending, viewport, zoom }: Surroundings,
-): Point {
-  const place = resolveNeighbor(anchor, context, scene);
-  const request: PlacementRequest = {
-    anchor: place?.rect ?? startOfPaper(viewport),
-    size,
-    obstacles: occupiedAreas(scene, pending),
-    preferred,
-    viewport,
-  };
-  const position = findPlacement(request);
-
-  // Right below other content, the accept and reject buttons would cover it. Move down to leave
-  // room for them, unless something is in the way: the buttons go away, the content stays.
-  const controls = {
-    x: position.x + size.width - CONTROLS.width / zoom,
-    y: position.y - CONTROLS.height / zoom,
-    width: CONTROLS.width / zoom,
-    height: CONTROLS.height / zoom,
-  };
-  const occupied = [request.anchor, ...request.obstacles];
-  const covered = occupied.filter((area) => rectsIntersect(area, controls));
-  if (covered.length === 0) return position;
-  const lower = { ...position, y: Math.max(...covered.map(rectBottom)) + controls.height };
-  const isFree = !occupied.some((area) => rectsIntersect(area, { ...lower, ...size }));
-  return isFree ? lower : position;
-}
-
-/** On an empty canvas, results start near the top left of the screen, as on a blank sheet. */
-function startOfPaper(viewport: Rect): Rect {
-  return {
-    x: viewport.x + viewport.width * 0.1,
-    y: viewport.y + viewport.height * 0.15,
-    width: 0,
-    height: 0,
-  };
-}
-
-function newBlock(data: BlockData, size: Size, position: Point): BlockElement {
+function newBlock(data: BlockData, size: Size, { x, y }: Point): BlockElement {
   return {
     id: nanoid(),
     type: 'block',
     author: 'ai',
     createdAt: Date.now(),
     data,
-    ...position,
+    x,
+    y,
     ...size,
   };
 }
 
+function targetOf(elements: readonly CanvasElement[]): TargetElement[] {
+  return elements.map(({ id, x, y }) => ({ id, x, y }));
+}
+
+/* ---------------------------------------- New versions ---------------------------------------- */
+
 async function edit(
-  { id, blockId, markdown, title }: Extract<CanvasProposal, { kind: 'edit' }>,
+  { id, blockId, markdown, title }: ProposalOf<'edit'>,
   context: RunContext,
   lookAround: LookAround,
   measure: SizeBlock,
@@ -167,41 +125,73 @@ async function edit(
 
   const data: BlockData = { kind: 'markdown', markdown, title: title ?? block.data.title };
   const size = await measure(data, block.width > BLOCK_WIDTHS.medium ? 'wide' : 'medium');
-  const position = findRoomForNewVersion(block, size, lookAround());
+  // The user may have moved or deleted the block while its new version was measured.
+  const surroundings = lookAround();
+  const current = surroundings.scene.elements[blockId];
+  const position = current ? findRoomInPlaceOf([blockId], size, surroundings) : block;
+  const { x, y } = current ?? block;
   return {
     id,
     kind: 'edit',
     blockId,
     data,
     size,
-    offset: { x: position.x - block.x, y: position.y - block.y },
+    offset: { x: position.x - x, y: position.y - y },
     replacement: newBlock(data, size, position),
   };
 }
 
-/** The old place, unless the block grew so much that it would cover something there. */
-function findRoomForNewVersion(
-  block: BlockElement,
-  size: Size,
-  { scene, pending, viewport }: Surroundings,
-): Point {
-  const others = Object.entries(scene.elements).filter(([id]) => id !== block.id);
-  const obstacles = occupiedAreas({ ...scene, elements: Object.fromEntries(others) }, pending);
-  const inPlace = { x: block.x, y: block.y, ...size };
-  if (!obstacles.some((obstacle) => rectsIntersect(obstacle, inPlace))) return inPlace;
-  return findPlacement({
-    anchor: { x: block.x, y: block.y, width: 0, height: 0 },
-    size,
-    obstacles,
-    preferred: 'auto',
-    viewport,
-  });
+async function replace(
+  { id, regionIds, markdown, title }: ProposalOf<'replace'>,
+  context: RunContext,
+  lookAround: LookAround,
+  measure: SizeBlock,
+): Promise<PendingProposal> {
+  const data: BlockData = { kind: 'markdown', markdown, title };
+  const area = rectUnion(removableElements(regionIds, context, lookAround().scene));
+  const size = await measure(data, widthWithin(area?.width ?? 0));
+
+  const surroundings = lookAround();
+  const originals = removableElements(regionIds, context, surroundings.scene);
+  if (originals.length === 0) {
+    // The user erased the original during the run. The clean version is still what they asked for.
+    const anchor = { regionId: regionIds[0] };
+    const position = findPosition(size, anchor, 'auto', context, surroundings);
+    return { id, kind: 'add', element: newBlock(data, size, position) };
+  }
+  const originalIds = originals.map((element) => element.id);
+  const position = findRoomInPlaceOf(originalIds, size, surroundings);
+  return {
+    id,
+    kind: 'replace',
+    element: newBlock(data, size, position),
+    target: targetOf(originals),
+    showsOriginal: false,
+  };
+}
+
+/** The widest block that takes no more room than the original did. */
+function widthWithin(available: number): WidthHint {
+  if (available >= BLOCK_WIDTHS.wide) return 'wide';
+  return available >= BLOCK_WIDTHS.medium ? 'medium' : 'narrow';
+}
+
+/** What is still there of some regions, without the pages of a PDF, which are not the AI's to remove. */
+function removableElements(
+  regionIds: readonly string[],
+  context: RunContext,
+  scene: SceneData,
+): CanvasElement[] {
+  const elementIds = new Set<ElementId>(
+    regionIds.flatMap((regionId) => context.regions.get(regionId)?.elementIds ?? []),
+  );
+  return pickElements(scene, [...elementIds]).filter((element) => !element.locked);
 }
 
 /* -------------------------------------------- Marks ------------------------------------------- */
 
 function mark(
-  { id, target, style, note }: Extract<CanvasProposal, { kind: 'annotate' }>,
+  { id, target, style, note }: ProposalOf<'annotate'>,
   context: RunContext,
   { scene, pending }: Surroundings,
 ): PendingProposal | null {
@@ -209,13 +199,12 @@ function mark(
   // A mark in the wrong place is worse than none.
   if (!place) return null;
 
-  const { rect, elementIds } = place;
   const bare: AnnotationElement = {
     id: nanoid(),
     type: 'annotation',
     author: 'ai',
     createdAt: Date.now(),
-    ...rect,
+    ...place.rect,
     style,
     color: AI_INK,
   };
@@ -223,10 +212,7 @@ function mark(
     id,
     kind: 'mark',
     element: note ? withNote(bare, note, occupiedAreas(scene, pending)) : bare,
-    target: elementIds.flatMap((elementId) => {
-      const element = scene.elements[elementId];
-      return element ? [{ id: elementId, x: element.x, y: element.y }] : [];
-    }),
+    target: targetOf(pickElements(scene, place.elementIds)),
   };
 }
 

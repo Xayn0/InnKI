@@ -40,7 +40,9 @@ export function resolveAnchor(
 ): ResolvedAnchor | null {
   const region = anchor.regionId === undefined ? undefined : context.regions.get(anchor.regionId);
   const whole = region && currentPlace(region, scene);
-  const box = anchor.rect && toWorldRect(context.mapping, anchor.rect);
+  // Pixels are those of the region's image. Without a region, they can only be about the first one.
+  const image = context.images[region?.image ?? 0];
+  const box = anchor.rect && image && toWorldRect(image, anchor.rect);
 
   // With both, the box is the exact part of the region that is meant, such as one line of it.
   const isBoxUsable =
@@ -62,7 +64,8 @@ export function resolveNeighbor(
 function fallbackAnchor(context: RunContext, scene: SceneData): ResolvedAnchor | null {
   const regions = [...context.regions.values()];
   const selected = regions.filter((region) => region.selected);
-  const places = (selected.length > 0 ? selected : regions).map((r) => currentPlace(r, scene));
+  const visible = regions.filter((region) => region.image === 0);
+  const places = (selected.length > 0 ? selected : visible).map((r) => currentPlace(r, scene));
   const rect = rectUnion(places.map((place) => place.rect));
   return rect && { rect, elementIds: places.flatMap((place) => place.elementIds) };
 }

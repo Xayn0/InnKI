@@ -15,12 +15,12 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.agent import failures
-from app.agent.context import build_messages
+from app.agent.context import build_messages, check_canvas
+from app.agent.profiles import Profile, profile_for
 from app.agent.prompts import SYSTEM_PROMPTS
 from app.agent.protocol import (
     Activity,
     AgentEvent,
-    AgentMode,
     AgentRunRequest,
     ErrorInfo,
     MessageDelta,
@@ -39,6 +39,8 @@ from app.llm.base import LLMError
 from app.llm.chain import FallbackChain, NoRouteAvailable
 from app.llm.types import (
     Message,
+    Prompt,
+    PromptSize,
     TextDelta,
     TokenUsage,
     ToolCall,
@@ -67,7 +69,7 @@ class RunLimits:
 
 
 class AgentRunner:
-    def __init__(self, registries: Mapping[AgentMode, ToolRegistry], limits: RunLimits) -> None:
+    def __init__(self, registries: Mapping[Profile, ToolRegistry], limits: RunLimits) -> None:
         self._registries = registries
         self._limits = limits
 
@@ -78,16 +80,27 @@ class AgentRunner:
         no model has started yet, the only events are waiting notices and a final `run.failed`.
         Closing it stops all work.
         """
+        check_canvas(request.canvas)
         run = _Run(
-            tools=self._registries[request.mode],
+            tools=self._registries[profile_for(request, "full")],
             chain=chain,
-            system=SYSTEM_PROMPTS[request.mode],
-            messages=list(build_messages(request)),
+            prompts={
+                "full": self._prompt(request, "full"),
+                "short": self._prompt(request, "short"),
+            },
             regions=RegionIndex(request.canvas),
             reading_label=_reading_label(request),
             limits=self._limits,
         )
         return run.events()
+
+    def _prompt(self, request: AgentRunRequest, size: PromptSize) -> Prompt:
+        profile = profile_for(request, size)
+        return Prompt(
+            system=SYSTEM_PROMPTS[profile],
+            tools=self._registries[profile].specs,
+            messages=build_messages(request, size),
+        )
 
 
 class _Run:
@@ -98,8 +111,7 @@ class _Run:
         *,
         tools: ToolRegistry,
         chain: FallbackChain,
-        system: str,
-        messages: list[Message],
+        prompts: Mapping[PromptSize, Prompt],
         regions: RegionIndex,
         reading_label: str,
         limits: RunLimits,
@@ -107,8 +119,9 @@ class _Run:
         self._id = f"run-{uuid.uuid4().hex[:12]}"
         self._tools = tools
         self._chain = chain
-        self._system = system
-        self._messages = messages
+        self._prompts = prompts
+        # What the model did so far, and the results it got.
+        self._steps: list[Message] = []
         self._regions = regions
         self._reading_label = reading_label
         self._limits = limits
@@ -143,12 +156,13 @@ class _Run:
         finally:
             route = self._chain.pinned
             logger.info(
-                "Run %s %s: model=%s tokens=%d+%d seconds=%.1f",
+                "Run %s %s: model=%s tokens=%d+%d cached=%d seconds=%.1f",
                 self._id,
                 outcome,
                 route.spec.model if route else None,
                 self._usage.input_tokens,
                 self._usage.output_tokens,
+                self._usage.cache_read_tokens,
                 time.monotonic() - started_at,
             )
 
@@ -183,7 +197,7 @@ class _Run:
             if self._is_marked_done and all(run.is_proposal for run in tool_runs):
                 return
             results = ToolResultsMessage(tuple(run.result for run in tool_runs))
-            self._messages += [turn.message, results]
+            self._steps += [turn.message, results]
         raise _Stopped(failures.STEP_LIMIT)
 
     async def _model_turn(self, step: int) -> AsyncGenerator[AgentEvent | TurnFinished, None]:
@@ -194,7 +208,7 @@ class _Run:
         """
         is_reading = step == 0
         waiting: Waiting | None = None
-        stream = self._chain.stream(self._system, self._messages, self._tools.specs)
+        stream = self._chain.stream(self._prompts, self._steps)
         try:
             async with aclosing(stream) as events:
                 async for event in events:
@@ -283,6 +297,8 @@ class _Run:
         if content in self._proposed:
             # Small models sometimes repeat a call just to mark it as done.
             events = [done]
+        elif outcome.remark:
+            events.insert(0, self._say(outcome.remark))
         self._proposed.add(content)
         return _ToolRun(
             result,
@@ -290,6 +306,12 @@ class _Run:
             is_proposal=True,
             completes_request=outcome.completes_request,
         )
+
+    def _say(self, sentence: str) -> MessageDelta:
+        """Something for the chat that came with a tool call, as a paragraph of its own."""
+        text = f"\n\n{sentence}" if self._has_spoken else sentence
+        self._has_spoken = True
+        return MessageDelta(text=text)
 
     def _failed(self, step: int, call: ToolCall, reply: str, detail: str) -> "_ToolRun":
         activity = Activity(

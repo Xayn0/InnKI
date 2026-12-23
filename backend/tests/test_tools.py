@@ -4,14 +4,14 @@ import json
 
 import pytest
 
-from app.agent.protocol import CanvasProposal, PlotSeries
+from app.agent.protocol import CanvasProposal, PlotSeries, ReplaceProposal
 from app.agent.regions import RegionIndex
 from app.agent.tools.base import ToolInputError
 from app.agent.tools.markdown import clean_markdown
 from app.agent.tools.math import visible_y_range
 from app.agent.tools.registry import create_registries
 from app.llm.types import ToolCall
-from tests.fakes import FakeMathEngine, run_request
+from tests.fakes import FakeMathEngine, document_canvas, region, run_request
 
 TOOLS = create_registries(FakeMathEngine())["agent"]
 
@@ -64,6 +64,31 @@ async def test_an_unnamed_region_is_taken_from_the_selection(others):
 
 async def test_an_empty_canvas_needs_no_region():
     proposal = await propose("write_on_canvas", canvas={"regions": []}, markdown="42")
+
+    assert proposal.anchor.to_wire() == {}
+
+
+async def test_a_box_is_measured_in_the_image_of_its_region():
+    """ink-1 and ink-3 are in different images, at different places."""
+    box = {"x": 30, "y": 105, "width": 100, "height": 40}
+
+    proposal = await propose("annotate", document_canvas(), region="ink-3", box=box, style="circle")
+    assert proposal.target.region_id == "ink-3"
+
+    with pytest.raises(ToolInputError, match=r"spans x 100 to 300 .* in pixels of image 1"):
+        await propose("annotate", document_canvas(), region="ink-1", box=box, style="circle")
+
+
+async def test_an_unnamed_region_is_the_one_in_view():
+    proposal = await propose("write_on_canvas", document_canvas(), markdown="42")
+
+    assert proposal.anchor.region_id == "ink-1"
+
+
+async def test_with_nothing_in_view_a_result_goes_on_the_screen():
+    canvas = {**document_canvas(), "regions": [region("ink-3", image=1, x=0)]}
+
+    proposal = await propose("write_on_canvas", canvas, markdown="42")
 
     assert proposal.anchor.to_wire() == {}
 
@@ -172,6 +197,71 @@ async def test_erase_names_existing_regions_once():
     proposal = await propose("erase", regions=["ink-1", "ink-1"])
 
     assert proposal.region_ids == ["ink-1"]
+
+
+# ---------------------------------------- Whole document -----------------------------------------
+
+
+async def test_a_clean_version_replaces_handwriting_and_blocks():
+    proposal = await propose(
+        "replace_regions",
+        regions=["ink-1", "block-7", "ink-1"],
+        markdown="$x = 2$",
+        mistakes=[],
+    )
+
+    assert proposal.to_wire() == {
+        "id": proposal.id,
+        "kind": "replace",
+        "regionIds": ["ink-1", "block-7"],
+        "markdown": "$x = 2$",
+    }
+
+
+@pytest.mark.parametrize("kind", ["pdf-page", "image"])
+async def test_pages_and_pictures_are_never_replaced_by_text(kind):
+    canvas = {"regions": [region("ink-1", image=0, x=0), region("p1", image=0, x=0, kind=kind)]}
+
+    with pytest.raises(ToolInputError, match=r"'p1' is a .* has to stay"):
+        await propose("replace_regions", canvas, regions=["ink-1", "p1"], markdown="x", mistakes=[])
+
+
+async def test_two_replacements_cannot_share_a_region():
+    """Accepting one and rejecting the other would lose what only the second one carries over."""
+    regions = RegionIndex(run_request().canvas)
+
+    async def replace(ids: list[str], markdown: str) -> ReplaceProposal:
+        arguments = json.dumps({"regions": ids, "markdown": markdown, "mistakes": []})
+        return (await TOOLS.execute(ToolCall("1", "replace_regions", arguments), regions)).proposal
+
+    with pytest.raises(ToolInputError, match="unclosed"):
+        await replace(["ink-1"], "$x")
+    await replace(["ink-1"], "first")
+    with pytest.raises(ToolInputError, match="already replaced ink-1"):
+        await replace(["block-7", "ink-1"], "second")
+    assert (await replace(["block-7"], "third")).region_ids == ["block-7"]
+
+
+async def test_a_new_canvas_has_a_title_and_sections():
+    proposal = await propose(
+        "create_canvas",
+        title="Summary",
+        sections=[{"title": "Limits", "markdown": r"\(x\)"}, {"markdown": "End"}],
+    )
+
+    assert proposal.to_wire() == {
+        "id": proposal.id,
+        "kind": "document",
+        "title": "Summary",
+        "sections": [{"title": "Limits", "markdown": "$x$"}, {"markdown": "End"}],
+    }
+
+
+async def test_a_broken_section_is_named():
+    sections = [{"markdown": "fine"}, {"markdown": "$x"}]
+
+    with pytest.raises(ToolInputError, match=r"Section 2: .*unclosed"):
+        await propose("create_canvas", title="Summary", sections=sections)
 
 
 # ------------------------------------------ Markdown ---------------------------------------------

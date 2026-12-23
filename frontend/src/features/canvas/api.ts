@@ -17,6 +17,8 @@ export interface PreviewItem {
   elements: CanvasElement[];
   /** Existing elements this proposal removes or replaces (drawn faded / struck through). */
   replacesIds: ElementId[];
+  /** Where the proposal is, while it shows nothing: the user looks at the original. */
+  area?: Rect;
 }
 
 /** A raster image of a world region, produced for the AI's vision input. */
