@@ -51,6 +51,9 @@ class ContextRegion(WireModel):
 
     id: str = Field(min_length=1, max_length=64)
     kind: ContextRegionKind
+    # The image that shows it: 0 for ``snapshot``, n for ``more_snapshots[n - 1]``.
+    image: int = Field(default=0, ge=0)
+    # In pixels of that image.
     rect: PixelRect
     selected: bool = False
     content: str | None = Field(default=None, max_length=20_000)
@@ -67,6 +70,10 @@ class CanvasContext(WireModel):
     document_title: str = Field(default="Untitled", max_length=200)
     focus: Literal["selection", "viewport"]
     snapshot: Snapshot
+    # Everything else in the document, in reading order, so the model knows all the user wrote.
+    more_snapshots: list[Snapshot] = Field(default_factory=list, max_length=5)
+    # False when the document is too large to show all of it.
+    is_complete: bool = True
     regions: list[ContextRegion] = Field(default_factory=list, max_length=500)
     pdf_text: str | None = Field(default=None, max_length=60_000)
 
@@ -77,6 +84,9 @@ class ChatTurn(WireModel):
 
 
 class AgentRunRequest(WireModel):
+    # Installed apps can be older than the server. What they do not understand, such as ``replace``
+    # and ``document`` proposals, is offered only from the version that introduced it.
+    version: int = 1
     instruction: str = Field(min_length=1, max_length=4_000)
     mode: AgentMode = "agent"
     model: str = Field(default="auto", max_length=64)
@@ -188,8 +198,39 @@ class EraseProposal(WireModel):
     region_ids: list[str] = Field(min_length=1)
 
 
+class ReplaceProposal(WireModel):
+    """Puts a clean version in the place of what is there, handwriting included."""
+
+    id: str
+    kind: Literal["replace"] = "replace"
+    region_ids: list[str] = Field(min_length=1)
+    markdown: str
+    title: str | None = None
+
+
+class DocumentSection(WireModel):
+    title: str | None = None
+    markdown: str
+
+
+class DocumentProposal(WireModel):
+    """A new draft beside the current one, with its sections one below the other."""
+
+    id: str
+    kind: Literal["document"] = "document"
+    title: str
+    sections: list[DocumentSection] = Field(min_length=1)
+
+
 CanvasProposal = Annotated[
-    WriteProposal | GraphProposal | PlotProposal | AnnotateProposal | EditProposal | EraseProposal,
+    WriteProposal
+    | GraphProposal
+    | PlotProposal
+    | AnnotateProposal
+    | EditProposal
+    | EraseProposal
+    | ReplaceProposal
+    | DocumentProposal,
     Field(discriminator="kind"),
 ]
 

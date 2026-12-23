@@ -8,15 +8,21 @@
  *   3. Canvas edits arrive as `proposal` events. The client turns each into ghost elements that
  *      the user accepts or rejects. The server never mutates the document itself.
  *
- * Coordinate space: the server only ever sees SNAPSHOT PIXELS. (0,0) is the top-left of the
- * snapshot image sent in the request. The client maps pixels back to world coordinates using
- * the snapshot's worldRect, which never leaves the client.
+ * Coordinate space: the server only ever sees SNAPSHOT PIXELS. (0,0) is the top-left of the image
+ * that a region belongs to (`ContextRegion.image`). The client maps pixels back to world
+ * coordinates using each snapshot's worldRect, which never leaves the client.
  *
  * JSON keys are camelCase on the wire.
  */
 import type { AnnotationStyle, GraphSpec, PlotSpec } from '@/features/canvas/model/types';
 
 /* ---------------------------------- Request ---------------------------------------------- */
+
+/**
+ * Sent with every request. The backend offers what older clients do not understand, such as
+ * `replace` and `document` proposals, only from the version that introduced it.
+ */
+export const PROTOCOL_VERSION = 2;
 
 /** The backend refuses a request beyond these. Texts are counted in characters. */
 export const LIMITS = {
@@ -25,6 +31,7 @@ export const LIMITS = {
   regions: 500,
   regionText: 20_000,
   turnText: 20_000,
+  moreSnapshots: 5,
 } as const;
 
 /** agent: may write on the canvas. ask: answers in the chat only, never edits. */
@@ -46,22 +53,31 @@ export type ContextRegionKind = 'ink' | 'block' | 'text' | 'annotation' | 'pdf-p
 export interface ContextRegion {
   id: string;
   kind: ContextRegionKind;
+  /** The image that shows it: 0 for `snapshot`, n for `moreSnapshots[n - 1]`. */
+  image: number;
+  /** In pixels of that image. */
   rect: PixelRect;
   selected: boolean;
   /** Source text for blocks/text elements (Markdown/LaTeX). Absent for ink: read it from the image. */
   content?: string;
 }
 
+export interface SnapshotImage {
+  imageBase64: string;
+  mediaType: 'image/png' | 'image/jpeg' | 'image/webp';
+  widthPx: number;
+  heightPx: number;
+}
+
 export interface CanvasContext {
   documentTitle: string;
-  /** What the snapshot shows: the user's lasso selection, or the visible viewport. */
+  /** What the main snapshot shows: the user's lasso selection, or the visible viewport. */
   focus: 'selection' | 'viewport';
-  snapshot: {
-    imageBase64: string;
-    mediaType: 'image/png' | 'image/jpeg' | 'image/webp';
-    widthPx: number;
-    heightPx: number;
-  };
+  snapshot: SnapshotImage;
+  /** Everything else in the document, in reading order, so the AI knows all the user wrote. */
+  moreSnapshots: SnapshotImage[];
+  /** False when the document is too large to show all of it. */
+  isComplete: boolean;
   regions: ContextRegion[];
   /** Text of the PDF pages in view, when the document is an annotated PDF. */
   pdfText?: string;
@@ -73,6 +89,7 @@ export interface ChatTurn {
 }
 
 export interface AgentRunRequest {
+  version: typeof PROTOCOL_VERSION;
   instruction: string;
   mode: AgentMode;
   /** A model id from GET /api/models, or "auto" for the best available. */
@@ -131,7 +148,17 @@ export type CanvasProposal =
       /** The new title. The block keeps its old one when this is missing. */
       title?: string;
     }
-  | { id: string; kind: 'erase'; regionIds: string[] };
+  | { id: string; kind: 'erase'; regionIds: string[] }
+  /** Puts a clean version in the place of what is there, handwriting included. One undo step. */
+  | { id: string; kind: 'replace'; regionIds: string[]; markdown: string; title?: string }
+  /** A new draft beside the current one, with its sections one below the other. */
+  | { id: string; kind: 'document'; title: string; sections: DocumentSection[] };
+
+export interface DocumentSection {
+  title?: string;
+  /** The same Markdown as in a `write` proposal. */
+  markdown: string;
+}
 
 /* ---------------------------------- Events ----------------------------------------------- */
 
