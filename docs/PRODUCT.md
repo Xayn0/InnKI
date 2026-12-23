@@ -87,15 +87,22 @@ More examples the AI must handle well:
   A dot on the right one says that an answer is on its way or changes are waiting.
 - **Little moves** when a panel opens or closes: it slides over the canvas, what you wrote stays in its
   place on the screen, and only tabs and toolbar glide along. A PDF page stays in the middle.
-- **Explorer sidebar**: folders, drafts and PDFs. New draft, new folder, upload PDF, rename,
-  delete, move to folder. Collapsible; on tablets it becomes a drawer.
+- **Explorer sidebar**: folders, drafts and PDFs. New draft, new folder, upload PDF, open file, rename,
+  share as file, delete, move to folder. Collapsible; on tablets it becomes a drawer.
 - **Several items at once**, as in any file manager: Ctrl or Shift and a click, Ctrl+A, Shift and the arrow
-  keys, or a rectangle drawn from an empty place. Drag them into a folder, or use the menu to move or
+  keys, or a rectangle drawn from an empty place. Drag them into a folder, or use the menu to share, move or
   delete them together. Several selected rows can be grabbed anywhere, a single one by its icon or name.
   A closed folder stays closed when something is dropped on it. A moved selection can be put back with
   Undo or Ctrl+Z. With a finger, hold an item and move
   on to drag it, or choose "Select" in its menu and tap the others. PDFs from the desktop can be dropped
-  on a folder.
+  on a folder, and `.innki` files (or downloaded `.zip` backups) can be dropped anywhere on the app or
+  onto a folder.
+- **Sharing as a file** (`.innki`): share any document, folder or multi-selection from the explorer menu
+  (or the open document from the command palette). On devices that support sharing files, InnKI opens the
+  system share sheet; otherwise it downloads `<name>.innki`. Shared files hold the chosen documents,
+  folders, PDFs, pictures, ink, typed text, blocks and AI conversations — never any account data or
+  unselected titles — plus plain Markdown, HTML and PNG pictures (with AI content tinted separately) so
+  people and AI agents can read them without InnKI. Installed PWAs register for `.innki` files.
 - **Tabs**: every opened document is a tab. Switch without closing anything.
 - **Split view**: open two documents side by side, e.g. a PDF on the left and a draft on the right.
 - **Quick open** (Ctrl+P) and a command palette (Ctrl+K).

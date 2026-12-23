@@ -268,6 +268,7 @@ test('the keyboard selects, moves and deletes several items', async ({ page }) =
 
   await row(page, 'Notes').click({ button: 'right' });
   await expect(page.getByRole('menuitem')).toHaveText([
+    /^Share as file/,
     /^Move 2 items to…/,
     /^Select/,
     /^Delete 2/,
