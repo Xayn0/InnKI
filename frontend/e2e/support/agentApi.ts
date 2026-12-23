@@ -27,7 +27,7 @@ export async function stubAgent(
 ): Promise<RunRequest[]> {
   const requests: RunRequest[] = [];
   await page.route(`${API_URL}/api/models`, (route) =>
-    route.fulfill({ headers: HEADERS, json: { models: [], defaultModel: 'auto' } }),
+    route.fulfill({ headers: HEADERS, json: { models: [] } }),
   );
   await page.route(`${API_URL}/api/agent/runs`, async (route) => {
     const request = route.request().postDataJSON() as RunRequest;

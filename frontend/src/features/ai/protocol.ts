@@ -181,17 +181,14 @@ export type AgentEventType = AgentEvent['type'];
 export interface ModelInfo {
   id: string;
   label: string;
-  provider: string;
   /** fast: quick lookups. balanced: default. deep: slow, strongest reasoning. */
   tier: 'fast' | 'balanced' | 'deep';
-  vision: boolean;
   /** False when it takes an AI account of the caller's own, which the caller does not have. */
   available: boolean;
 }
 
 export interface ModelsResponse {
   models: ModelInfo[];
-  defaultModel: string;
 }
 
 /* ---------------------------------- User credentials ------------------------------------- */

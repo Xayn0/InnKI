@@ -10,9 +10,7 @@ import { ModelPicker } from './ModelPicker';
 const FREE: ModelInfo = {
   id: 'free',
   label: 'Free model',
-  provider: 'openrouter',
   tier: 'fast',
-  vision: true,
   available: true,
 };
 const CLAUDE: ModelInfo = { ...FREE, id: 'claude-opus', label: 'Claude Opus', available: false };

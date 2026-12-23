@@ -5,14 +5,11 @@ import { AUTO_MODEL, useSettingsStore } from './settingsStore';
 
 vi.mock('../api/accountApi', () => ({
   fetchModels: async (): Promise<ModelsResponse> => ({
-    defaultModel: 'auto',
     models: [
       {
         id: 'claude-fable-5-2',
         label: 'Claude Fable 5.2',
-        provider: 'anthropic',
         tier: 'fast',
-        vision: true,
         available: true,
       },
     ],
