@@ -24,7 +24,10 @@ export function NameInput({ name, onSubmit, onClose, className }: NameInputProps
     if (event.key === 'Escape') isCancelled.current = true;
     if (event.key === 'Escape' || event.key === 'Enter') {
       event.preventDefault();
-      event.currentTarget.blur();
+      // In the explorer, the keyboard goes on with the row. Leaving the field ends the renaming.
+      const row = event.currentTarget.closest<HTMLElement>('[role=treeitem]');
+      if (row) row.focus();
+      else event.currentTarget.blur();
     }
   };
 

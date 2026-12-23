@@ -36,9 +36,9 @@ function renderDialog(dialog: WorkspaceDialog, onClose: () => void) {
     case 'sign-out-unsaved':
       return <SignOutUnsavedDialog place={dialog.place} onClose={onClose} />;
     case 'delete':
-      return <DeleteDialog item={dialog.item} onClose={onClose} />;
+      return <DeleteDialog items={dialog.items} onClose={onClose} />;
     case 'move':
-      return <MoveDialog item={dialog.item} onClose={onClose} />;
+      return <MoveDialog items={dialog.items} onClose={onClose} />;
     default:
       return assertNever(dialog);
   }

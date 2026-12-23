@@ -5,8 +5,10 @@ import { getRepositories, type DocumentContent, type DocumentMeta } from '@/serv
 import { toast } from '@/shared/ui';
 import { errorMessage } from '../lib/errorMessage';
 import { uniqueName, type LibraryItem } from '../model/library';
+import { listNames } from '../model/moving';
 import { discardSession } from '../sessions/sessionStore';
 import { useEditorStore } from '../state/editorStore';
+import { useExplorerStore } from '../state/explorerStore';
 import { useLibraryStore } from '../state/libraryStore';
 import { usePanelStore } from '../state/panelStore';
 import { useUiStore } from '../state/uiStore';
@@ -96,21 +98,27 @@ export async function renameItem(item: LibraryItem, input: string): Promise<void
   );
 }
 
-export async function moveItem(item: LibraryItem, folderId: string | null): Promise<void> {
-  if (folderId === item.parentId) return;
-  await attempt(`Could not move “${item.name}”`, async () => {
-    await useLibraryStore.getState().move(item, folderId);
-    revealFolder(folderId);
-  });
-}
-
-export async function deleteItem(item: LibraryItem): Promise<void> {
-  await attempt(`Could not delete “${item.name}”`, async () => {
-    const deleted = await useLibraryStore.getState().remove(item);
-    deleted.forEach(discardSession);
-    const remaining = useLibraryStore.getState().documents.map(({ id }) => id);
-    useEditorStore.getState().retain(new Set(remaining));
-  });
+/** Deletes the items one after the other. A folder takes its content with it. */
+export async function deleteItems(items: LibraryItem[]): Promise<void> {
+  const failed: LibraryItem[] = [];
+  let firstError: unknown;
+  for (const item of items) {
+    try {
+      const deleted = await useLibraryStore.getState().remove(item);
+      deleted.forEach(discardSession);
+      const remaining = useLibraryStore.getState().documents.map(({ id }) => id);
+      useEditorStore.getState().retain(new Set(remaining));
+    } catch (error) {
+      firstError ??= error;
+      failed.push(item);
+    }
+  }
+  if (useExplorerStore.getState().isChoosing) useExplorerStore.getState().clear();
+  if (failed.length > 0) {
+    toast.error(`Could not delete ${listNames(failed)}`, {
+      description: errorMessage(firstError, 'Something went wrong. Try again.'),
+    });
+  }
 }
 
 /** Opens a document and, on narrow screens, closes the drawer that covers it. */

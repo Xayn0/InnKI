@@ -1,84 +1,56 @@
-/** The folder tree with drafts and PDFs. */
-import { useCallback, useMemo, useState, type FocusEvent } from 'react';
+/** The scrollable list of folders, drafts and PDFs, which also takes PDFs from the desktop. */
+import { useRef } from 'react';
 import { Button, EmptyState } from '@/shared/ui';
-import { createDraft, openInEditor, uploadPdfs } from '../../actions/libraryActions';
+import { createDraft, uploadPdfs } from '../../actions/libraryActions';
 import { pickPdfFiles } from '../../lib/pickPdfFiles';
-import { explorerRows, type ExplorerRow } from '../../model/library';
-import { selectFocusedDocumentId, useEditorStore } from '../../state/editorStore';
 import { useLibraryStore } from '../../state/libraryStore';
-import { usePanelStore } from '../../state/panelStore';
-import { ExplorerItem } from './ExplorerItem';
-import { useTreeKeyboard } from './useTreeKeyboard';
+import { DropZone } from './DropZone';
+import { rowAt } from './explorerSurface';
+import { ExplorerTree } from './ExplorerTree';
+import { ItemDragPreview } from './ItemDragPreview';
+import { useExplorerRows } from './useExplorerRows';
+import { useFileDrop } from './useFileDrop';
 
 export function Explorer() {
   const isLoaded = useLibraryStore((s) => s.status === 'ready');
-  const folders = useLibraryStore((s) => s.folders);
-  const documents = useLibraryStore((s) => s.documents);
-  const expandedFolders = usePanelStore((s) => s.expandedFolders);
-  const setFolderExpanded = usePanelStore((s) => s.setFolderExpanded);
-  const currentId = useEditorStore(selectFocusedDocumentId);
-  const [lastFocusedId, setLastFocusedId] = useState<string | null>(null);
+  const rows = useExplorerRows();
 
-  const rows = useMemo(
-    () => explorerRows(folders, documents, new Set(expandedFolders)),
-    [folders, documents, expandedFolders],
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<HTMLDivElement>(null);
+  const fileDrop = useFileDrop((y) =>
+    treeRef.current ? rowAt({ tree: treeRef.current, getRows: () => rows }, y) : null,
   );
-
-  const activate = useCallback(
-    ({ item, expanded }: ExplorerRow) => {
-      if (item.type === 'folder') setFolderExpanded(item.id, !expanded);
-      else openInEditor(item.id);
-    },
-    [setFolderExpanded],
-  );
-  const handleKeyDown = useTreeKeyboard({
-    rows,
-    onActivate: activate,
-    onExpand: setFolderExpanded,
-  });
-
-  if (!isLoaded) return null;
-  if (rows.length === 0) return <EmptyExplorer />;
-
-  const isVisible = (id: string | null) => rows.some(({ item }) => item.id === id);
-  const tabStopId = [lastFocusedId, currentId].find(isVisible) ?? rows[0]?.item.id;
 
   return (
     <div
-      role="tree"
-      aria-label="Documents"
-      onKeyDown={handleKeyDown}
-      onFocus={(event: FocusEvent<HTMLElement>) =>
-        setLastFocusedId(
-          event.target.closest<HTMLElement>('[data-item-id]')?.dataset.itemId ?? null,
-        )
-      }
-      className="px-2 pb-4"
+      ref={scrollerRef}
+      {...(isLoaded && fileDrop)}
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
     >
-      {rows.map((row) => (
-        <ExplorerItem
-          key={row.item.id}
-          row={row}
-          isCurrent={row.item.id === currentId}
-          isTabStop={row.item.id === tabStopId}
-          hasFolders={folders.length > 0}
-          onActivate={activate}
-        />
-      ))}
+      {isLoaded &&
+        (rows.length > 0 ? (
+          <ExplorerTree ref={treeRef} scrollerRef={scrollerRef} rows={rows} />
+        ) : (
+          <EmptyExplorer />
+        ))}
+      <ItemDragPreview />
     </div>
   );
 }
 
 function EmptyExplorer() {
   return (
-    <EmptyState
-      title="No documents yet"
-      description="Start a draft to scribble on, or add a PDF to work through."
-    >
-      <Button variant="primary" onClick={() => void createDraft()}>
-        New draft
-      </Button>
-      <Button onClick={() => pickPdfFiles((files) => void uploadPdfs(files))}>Upload PDF</Button>
-    </EmptyState>
+    <div className="relative min-h-full">
+      <DropZone rows={[]} />
+      <EmptyState
+        title="No documents yet"
+        description="Start a draft to scribble on, or add a PDF to work through."
+      >
+        <Button variant="primary" onClick={() => void createDraft()}>
+          New draft
+        </Button>
+        <Button onClick={() => pickPdfFiles((files) => void uploadPdfs(files))}>Upload PDF</Button>
+      </EmptyState>
+    </div>
   );
 }

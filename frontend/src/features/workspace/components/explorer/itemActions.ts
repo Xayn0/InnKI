@@ -1,5 +1,6 @@
-/** What the explorer offers for an item, shared by its context menu and its "More" menu. */
+/** What the explorer offers for its selection, shared by the context menu and the "More" menu. */
 import {
+  CircleCheck,
   Columns2,
   FilePlus2,
   FileUp,
@@ -13,6 +14,7 @@ import { createDraft, createFolder, uploadPdfs } from '../../actions/libraryActi
 import { pickPdfFiles } from '../../lib/pickPdfFiles';
 import type { LibraryItem } from '../../model/library';
 import { useEditorStore } from '../../state/editorStore';
+import { useExplorerStore } from '../../state/explorerStore';
 import { isCompactScreen } from '../../state/panelStore';
 import { useUiStore } from '../../state/uiStore';
 
@@ -26,8 +28,44 @@ export interface ItemAction {
   run: () => void;
 }
 
-export function itemActions(item: LibraryItem): ItemAction[] {
-  const { openDialog, startRenaming } = useUiStore.getState();
+/** With several items, only what makes sense for all of them. */
+export function itemActions(items: LibraryItem[]): ItemAction[] {
+  const { openDialog } = useUiStore.getState();
+  const [item] = items;
+  if (!item) return [];
+  const isSingle = items.length === 1;
+  return [
+    ...(isSingle ? singleItemActions(item) : []),
+    {
+      label: isSingle ? 'Move to…' : `Move ${items.length} items to…`,
+      icon: FolderInput,
+      run: () => openDialog({ type: 'move', items }),
+    },
+    ...(canChooseByTouch() ? [startChoosing] : []),
+    {
+      label: isSingle ? 'Delete' : `Delete ${items.length} items`,
+      icon: Trash2,
+      shortcut: 'Del',
+      tone: 'danger',
+      startsGroup: true,
+      run: () => openDialog({ type: 'delete', items }),
+    },
+  ];
+}
+
+const startChoosing: ItemAction = {
+  label: 'Select',
+  icon: CircleCheck,
+  run: () => useExplorerStore.getState().startChoosing(),
+};
+
+/** With a mouse, Ctrl and the selection rectangle do the same with less effort. */
+function canChooseByTouch(): boolean {
+  const hasTouch = window.matchMedia('(any-pointer: coarse)').matches;
+  return hasTouch && !useExplorerStore.getState().isChoosing;
+}
+
+function singleItemActions(item: LibraryItem): ItemAction[] {
   return [
     ...(item.type === 'folder' ? folderActions(item.id) : documentActions(item.id)),
     {
@@ -35,16 +73,7 @@ export function itemActions(item: LibraryItem): ItemAction[] {
       icon: PencilLine,
       shortcut: 'F2',
       startsGroup: item.type === 'folder' || !isCompactScreen(),
-      run: () => startRenaming({ itemId: item.id, place: 'explorer' }),
-    },
-    { label: 'Move to…', icon: FolderInput, run: () => openDialog({ type: 'move', item }) },
-    {
-      label: 'Delete',
-      icon: Trash2,
-      shortcut: 'Del',
-      tone: 'danger',
-      startsGroup: true,
-      run: () => openDialog({ type: 'delete', item }),
+      run: () => useUiStore.getState().startRenaming({ itemId: item.id, place: 'explorer' }),
     },
   ];
 }

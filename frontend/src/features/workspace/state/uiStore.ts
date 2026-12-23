@@ -11,8 +11,8 @@ export type WorkspaceDialog =
   | { type: 'settings'; section: SettingsSection }
   | { type: 'sign-in' }
   | { type: 'sign-out-unsaved'; place: 'here' | 'everywhere' }
-  | { type: 'delete'; item: LibraryItem }
-  | { type: 'move'; item: LibraryItem };
+  | { type: 'delete'; items: LibraryItem[] }
+  | { type: 'move'; items: LibraryItem[] };
 
 /** Which name is being edited in place, and where its text field appears. */
 export interface Renaming {

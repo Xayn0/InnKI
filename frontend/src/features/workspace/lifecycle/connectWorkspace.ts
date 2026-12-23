@@ -19,6 +19,7 @@ import {
 import type { DocumentSession } from '../sessions/DocumentSession';
 import { closeDeletedDocument, discardAllSessions, flushSessions } from '../sessions/sessionStore';
 import { useEditorStore } from '../state/editorStore';
+import { useExplorerStore } from '../state/explorerStore';
 import { documentTitle, useLibraryStore } from '../state/libraryStore';
 import { useUiStore } from '../state/uiStore';
 import { createExampleDraft } from '../example/exampleDraft';
@@ -42,10 +43,11 @@ let lastRefreshAt = -Infinity;
 
 /**
  * Picks up what changed elsewhere. Call it when the user returns to the app. It stays quiet when
- * that fails, because the user did not ask for it and the next return tries again.
+ * that fails, because the user did not ask for it and the next return tries again. Pass 0 when the
+ * lists are known to be out of date.
  */
-export function refreshLibrary(): Promise<void> {
-  const isDue = performance.now() - lastRefreshAt >= MIN_REFRESH_INTERVAL_MS;
+export function refreshLibrary(minIntervalMs = MIN_REFRESH_INTERVAL_MS): Promise<void> {
+  const isDue = performance.now() - lastRefreshAt >= minIntervalMs;
   if (!isDue || useLibraryStore.getState().status !== 'ready') return Promise.resolve();
   lastRefreshAt = performance.now();
   queue = queue.then(reloadLibrary).catch(() => {});
@@ -66,6 +68,8 @@ async function connect(repositories: Repositories): Promise<void> {
   // Hides the editors, so that nothing can be written while the documents are exchanged.
   useLibraryStore.setState({ status: 'loading' });
   useUiStore.setState({ dialog: null, renaming: null });
+  useExplorerStore.getState().clear();
+  useExplorerStore.setState({ undoMove: null });
   await leaveDocuments(repositories.workspace);
   connected = null;
 

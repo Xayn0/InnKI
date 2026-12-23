@@ -67,6 +67,6 @@ describe('Explorer keyboard navigation', () => {
   it('asks before deleting', async () => {
     act(() => row('Sets').focus());
     await userEvent.keyboard('{Delete}');
-    expect(useUiStore.getState().dialog).toMatchObject({ type: 'delete', item: { id: 'Sets' } });
+    expect(useUiStore.getState().dialog).toMatchObject({ type: 'delete', items: [{ id: 'Sets' }] });
   });
 });
