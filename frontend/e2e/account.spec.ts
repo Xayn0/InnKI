@@ -269,6 +269,80 @@ test.describe('the account settings', () => {
   });
 });
 
+test.describe('the question whether the developer may read notes', () => {
+  const question = (page: Page) => dialog(page, 'May the developer read your notes?');
+  const readingSwitch = (page: Page) =>
+    page.getByRole('switch', { name: 'The developer may read my notes' });
+
+  test('comes once after the first sign-in, and the answer can be changed', async ({ page }) => {
+    const supabase = new FakeSupabase({ asksAboutNotes: true });
+    supabase.addAccount(EMAIL, PASSWORD);
+    await stubAccountApi(page);
+    await supabase.serve(page);
+    await openEmptyDraft(page);
+    await openSignIn(page);
+    await enter(page, PASSWORD);
+
+    await expect(question(page)).toBeVisible();
+    // Neither answer looks like the right one.
+    const looks = (name: string) =>
+      question(page)
+        .getByRole('button', { name, exact: true })
+        .evaluate((button) => {
+          const { backgroundColor, color, borderColor, width } = getComputedStyle(button);
+          return { backgroundColor, color, borderColor, width };
+        });
+    expect(await looks('Yes')).toEqual(await looks('No'));
+    await question(page).getByRole('button', { name: 'Yes', exact: true }).click();
+    await expect(question(page)).toBeHidden();
+    expect(supabase.readingPermissions).toMatchObject([{ is_granted: true, text_version: 1 }]);
+
+    await page.reload();
+    await page.getByRole('button', { name: EMAIL }).click();
+    await expect(readingSwitch(page)).toBeChecked();
+    await expect(question(page)).toBeHidden();
+    await readingSwitch(page).click();
+    await expect(readingSwitch(page)).not.toBeChecked();
+    expect(supabase.readingPermissions).toMatchObject([{ is_granted: false }]);
+  });
+
+  test('waits for the offer to move documents, and takes no for an answer', async ({ page }) => {
+    const supabase = new FakeSupabase({ isGoogleEnabled: true, asksAboutNotes: true });
+    await supabase.serve(page);
+    await openEmptyDraft(page);
+    await drawWithPen(page, STROKE);
+    await openSignIn(page);
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+
+    const keep = page.getByRole('button', { name: 'Keep on this device' });
+    await expect(keep).toBeVisible();
+    await expect(question(page)).toBeHidden();
+    await keep.click();
+    await question(page).getByRole('button', { name: 'No', exact: true }).click();
+    await expect(question(page)).toBeHidden();
+    expect(supabase.readingPermissions).toMatchObject([{ is_granted: false }]);
+
+    await page.reload();
+    await expectSignedIn(page);
+    await page.getByRole('button', { name: 'New draft' }).first().click();
+    await expect(tab(page, 'Untitled')).toBeVisible();
+    await expect(question(page)).toBeHidden();
+  });
+});
+
+test('users can join the waitlist for Pro and leave it again', async ({ page }) => {
+  const supabase = new FakeSupabase();
+  supabase.addAccount(EMAIL, PASSWORD);
+  await stubAccountApi(page);
+  await openAccountSettings(page, supabase);
+  await page.getByRole('button', { name: 'Join the waitlist' }).click();
+  await expect(page.getByText('You are on the waitlist.')).toBeVisible();
+  expect(supabase.waitlist).toHaveLength(1);
+  await page.getByRole('button', { name: 'Leave the waitlist' }).click();
+  await expect(page.getByRole('button', { name: 'Join the waitlist' })).toBeEnabled();
+  expect(supabase.waitlist).toHaveLength(0);
+});
+
 test('a used-up plan says when it renews and offers an own AI account', async ({ page }) => {
   const message = 'You have used all 100 questions of this month. You get new ones on 1 January.';
   await stubAgent(page, () => []);

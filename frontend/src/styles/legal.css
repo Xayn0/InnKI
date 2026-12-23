@@ -67,6 +67,15 @@ h2 {
   line-height: 1.35;
 }
 
+h3 {
+  margin: 1.5rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+h3 + p {
+  margin-top: 0;
+}
+
 h1 + p {
   margin-top: 0;
   color: var(--fg-muted);
