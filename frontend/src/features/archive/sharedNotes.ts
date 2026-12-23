@@ -2,8 +2,8 @@
  * The notes that people let the developer read, as web pages. Handwriting is stored as strokes, which
  * nobody can read in a table. Only scripts/exportSharedNotes.ts uses this; it is not part of the app.
  */
-import { escapeHtml } from '@/shared/lib/escapeHtml';
 import type { DocumentKind } from '@/services/persistence';
+import { escapeHtml } from '@/shared/lib/escapeHtml';
 import { documentPage } from './documentPage';
 import { PathNames } from './format';
 import { readContent } from './readArchive';
@@ -67,6 +67,7 @@ function indexPage(sections: string[]): string {
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <meta name="viewport" content="width=device-width">
 <title>Shared notes</title>
 </head>
