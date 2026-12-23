@@ -17,7 +17,12 @@ let router: PointerRouter;
 const onUndoTap = vi.fn();
 
 beforeEach(() => {
-  useToolStore.setState({ tool: 'pen', fingerDrawing: true, penSeen: false });
+  useToolStore.setState({
+    tool: 'pen',
+    fingerDrawing: true,
+    penSeen: false,
+    penHasPressure: false,
+  });
   onUndoTap.mockClear();
   surface = document.createElement('div');
   // jsdom has no pointer capture.
@@ -199,5 +204,50 @@ describe('the buttons of a pen', () => {
     fire('pointerup', 'pen', 1, 100, 500);
     expect(strokeWidths()).toHaveLength(2);
     expect(store.getState().selection).toHaveLength(0);
+  });
+});
+
+/** What an XP-Pen sends while its eraser button is held: a pen tip like any other, without pressure. */
+describe('an eraser button that the browser does not recognize', () => {
+  function tip(type: string, x: number, pressure: number, time: number) {
+    const buttons = type === 'pointerup' ? 0 : 1;
+    const init = { pointerType: 'pen', pointerId: 1, clientX: x, clientY: 100, buttons, pressure };
+    const event = new PointerEvent(type, { ...init, bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'timeStamp', { value: time });
+    surface.dispatchEvent(event);
+  }
+
+  function scribble(from: number, pressures: number[], start: number) {
+    tip('pointerdown', from, pressures[0] ?? 0, start);
+    pressures.forEach((pressure, index) => {
+      tip('pointermove', from + index * 10, pressure, start + 5 + index * 5);
+    });
+    tip('pointerup', from + (pressures.length - 1) * 10, 0, start + 100);
+  }
+
+  const written = [0.13, 0.2, 0.3, 0.32, 0.31];
+
+  it('erases when the tip has no pressure', () => {
+    scribble(10, written, 0);
+    scribble(20, [0, 0, 0], 200);
+    expect(strokeWidths()).toHaveLength(0);
+  });
+
+  it('writes, and erases nothing, when pressure follows after a very light start', () => {
+    scribble(10, written, 0);
+    scribble(20, [0, 0.1, 0.2, 0.3], 200);
+    expect(strokeWidths()).toHaveLength(2);
+  });
+
+  it('goes on writing when the pressure drops to nothing within a stroke', () => {
+    scribble(10, written, 0);
+    scribble(20, [0.2, 0.3, 0, 0, 0.2], 200);
+    expect(strokeWidths()).toHaveLength(2);
+  });
+
+  it('writes with a pen that never reports pressure', () => {
+    scribble(10, [0, 0, 0, 0], 0);
+    scribble(20, [0, 0, 0, 0], 200);
+    expect(strokeWidths()).toHaveLength(2);
   });
 });

@@ -52,13 +52,22 @@ interface SafariGestureEvent extends UIEvent {
   clientY: number;
 }
 
+/** The pointer that is using a tool right now. */
+interface ActivePointer {
+  pointerId: number;
+  pointerType: string;
+  tool: Tool;
+  /** It is only taken for an eraser because it has no pressure (see isSilentEraser). */
+  isAssumedEraser: boolean;
+}
+
 export class PointerRouter {
   private readonly options: PointerRouterOptions;
   private readonly listeners = new AbortController();
   private readonly unsubscribe: () => void;
   private readonly gesture = new TouchGesture();
   /** The pointer currently using a tool. */
-  private active: { pointerId: number; pointerType: string; tool: Tool } | null = null;
+  private active: ActivePointer | null = null;
   private panKeyHeld = false;
   private lastPenAt = -Infinity;
   private lastToolAt = -Infinity;
@@ -134,7 +143,7 @@ export class PointerRouter {
     const intent = classifyPointer(event, this.inputMode(event));
     if (intent.kind === 'ignore' || this.isRestingHand(event)) return;
 
-    const { surface, camera, tools, onPress } = this.options;
+    const { surface, camera, onPress } = this.options;
     this.bounds = surface.getBoundingClientRect();
     camera.stop();
     surface.setPointerCapture(event.pointerId);
@@ -146,10 +155,9 @@ export class PointerRouter {
     }
     const isExtraFinger = this.gesture.fingers > 1;
     if (intent.kind === 'tool' && !this.active && !isExtraFinger) {
-      const { pointerId, pointerType } = event;
+      const isAssumedEraser = this.isSilentEraser(event);
       const tool = this.grabsSelection(event, intent.tool) ? 'lasso' : intent.tool;
-      this.active = { pointerId, pointerType, tool: tools[tool] };
-      this.active.tool.onPointerDown(this.toToolEvent(event));
+      this.startTool(event, isAssumedEraser ? 'eraser' : tool, isAssumedEraser);
     }
     this.updateCursor();
     onPress();
@@ -221,6 +229,22 @@ export class PointerRouter {
     }
   }
 
+  private startTool(event: PointerEvent, name: ToolName, isAssumedEraser = false): void {
+    const { pointerId, pointerType } = event;
+    const tool = this.options.tools[name];
+    this.active = { pointerId, pointerType, tool, isAssumedEraser };
+    tool.onPointerDown(this.toToolEvent(event));
+  }
+
+  /**
+   * The eraser button of some pens, such as XP-Pen's, does not reach the browser: it reports an
+   * ordinary pen tip. But that tip has no pressure at all, which is impossible when writing.
+   */
+  private isSilentEraser(event: PointerEvent): boolean {
+    const isPlainTip = event.pointerType === 'pen' && event.buttons === 1;
+    return isPlainTip && event.pressure === 0 && this.options.settings.getState().penHasPressure;
+  }
+
   /** Pressing on the selection means to move it, even while the pen is set to write. */
   private grabsSelection(event: PointerEvent, tool: ToolName): boolean {
     if (!isStyledTool(tool)) return false;
@@ -233,12 +257,16 @@ export class PointerRouter {
     const { tools } = this.options;
     const intent = classifyPointer(event, this.inputMode(event));
     if (!this.active || intent.kind !== 'tool') return;
-    const isErasing = this.active.tool === tools.eraser;
-    if (isErasing === (intent.tool === 'eraser')) return;
-    this.interruptTool();
-    const { pointerId, pointerType } = event;
-    this.active = { pointerId, pointerType, tool: tools[intent.tool] };
-    this.active.tool.onPointerDown(this.toToolEvent(event));
+    if (this.active.isAssumedEraser) {
+      if (event.pressure === 0) return;
+      // It is a tip after all, only touching very lightly at first. Nothing must be erased.
+      this.cancelTool();
+    } else {
+      const isErasing = this.active.tool === tools.eraser;
+      if (isErasing === (intent.tool === 'eraser')) return;
+      this.interruptTool();
+    }
+    this.startTool(event, intent.tool);
     this.updateCursor();
   }
 
@@ -275,7 +303,7 @@ export class PointerRouter {
   private notePen(event: PointerEvent): void {
     if (event.pointerType !== 'pen') return;
     this.lastPenAt = event.timeStamp;
-    this.options.settings.getState().notePen();
+    this.options.settings.getState().notePen(event.pressure);
   }
 
   private inputMode(event: PointerEvent): InputMode {

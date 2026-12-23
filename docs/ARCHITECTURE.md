@@ -175,7 +175,9 @@ canvas never imports pdf.js.
 - What the user has written is never thrown away. A stroke that the system interrupts
   (`pointercancel`, common on tablets) is kept as far as it got.
 - `pen`: draws with the active tool. The eraser end or button erases, also when it is
-  pressed in the middle of a stroke. The side button draws a lasso, and so does the right mouse
+  pressed in the middle of a stroke. Browsers do not recognize the eraser button of some pens (XP-Pen);
+  it shows as a tip without any pressure, and is taken for an eraser once the pen has shown that it
+  can report pressure. The side button draws a lasso, and so does the right mouse
   button, which is how some drivers report it. A selection can be dragged with any drawing tool.
 - `touch`: one finger draws if finger drawing is on, and pans if it is off. The first contact of a pen
   switches it off once; the user can turn it back on. Two fingers pan and pinch-zoom, unless the
