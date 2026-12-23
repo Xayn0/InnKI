@@ -129,8 +129,10 @@ More examples the AI must handle well:
   auto-accept they are created right away, and a notice says where. Cleaning up never happens without
   asking, because it removes handwriting.
 - Inline ask: lasso, then ✨, then a small prompt next to the selection.
-- Model picker: **Auto** (the best model available), plus specific models. Auto goes on to free models when
-  nothing else is available, because there is no money for AI.
+- Model picker: **Auto**, plus specific models. With the user's own account, Auto starts at the best Claude;
+  otherwise InnKI pays for Claude Haiku and goes on to free models when that is not available, because there
+  is no money for AI. Waiting is bad: a model that does not answer is left for the next, and after about 30
+  seconds the app says what the user can do.
 - **Before the very first question** in a browser, a short notice says that questions go to AI companies, that
   providers of free models may keep them, and to leave out what is confidential. It is not shown when only the
   user's own AI account can answer.

@@ -3,12 +3,11 @@
 import base64
 import json
 from collections.abc import AsyncGenerator, Sequence
-from dataclasses import replace
 from typing import Any
 
 from app.agent.protocol import AgentRunRequest
 from app.llm.base import LLMError
-from app.llm.catalog import FREE, CatalogModel
+from app.llm.catalog import CatalogModel, RouteSpec
 from app.llm.chain import FallbackChain, Route
 from app.llm.types import (
     AssistantMessage,
@@ -86,7 +85,7 @@ def chain_of(
     """A chain with one route per provider, on models named model-0, model-1, ..."""
     routes = []
     for i, provider in enumerate(providers):
-        spec = replace(FREE.routes[0], prompt_form=prompt_form)
+        spec = RouteSpec("openrouter", f"free-model-{i}", prompt_form=prompt_form)
         model = CatalogModel(f"model-{i}", f"Model {i}", "fast", (spec,))
         routes.append(Route(model, spec, provider, uses_own_key=own_key and i == 0))
     return FallbackChain(routes)

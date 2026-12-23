@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
+    # Free services. Cloudflare needs both of its values.
+    cloudflare_account_id: str | None = None
+    cloudflare_api_token: SecretStr | None = None
+    zai_api_key: SecretStr | None = None
     # What all callers together may spend on those accounts per day (UTC), at catalog prices. After
     # that, `auto` uses free models only. Counted in memory: a restart or deployment resets it, so
     # also set a spending limit at the provider.

@@ -130,7 +130,16 @@ class Waiting:
 
 @dataclass(frozen=True)
 class TurnStarted:
-    """The provider accepted the request. Always the first event of its stream."""
+    """The provider accepted the request. Always the first event of its stream.
+
+    The fallback chain passes it on only once the model writes, because until then another one may
+    take its place.
+    """
+
+
+@dataclass(frozen=True)
+class StreamProgress:
+    """The model is at work on thoughts or tool arguments. Ends at the fallback chain."""
 
 
 @dataclass(frozen=True)
@@ -155,4 +164,4 @@ class TurnFinished:
     usage: TokenUsage
 
 
-StreamEvent = TurnStarted | TextDelta | ToolCallStarted | TurnFinished
+StreamEvent = TurnStarted | StreamProgress | TextDelta | ToolCallStarted | TurnFinished
