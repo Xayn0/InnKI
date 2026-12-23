@@ -14,9 +14,16 @@ shell (Git Bash on Windows) and run from the repository root unless stated other
 
 The Railway project id is `f458d71e-29cd-4d4f-bf78-bbcce963ac45`. It is an identifier, not a secret.
 
-`ci.yml` runs on every push and pull request: type check, lint, formatting, unit tests, build and
-end-to-end tests for the frontend; lint, formatting and tests for the backend. The Pages deployment is a separate workflow
-and does not wait for CI, although it does stop if the type check or build fails.
+GitHub Actions does the rest:
+
+| Workflow | Runs | What it does |
+|---|---|---|
+| `ci.yml` | On every push and pull request | Type check, lint, formatting, unit tests, build and end-to-end tests for the frontend; lint, formatting and tests for the backend |
+| `deploy-pages.yml` | On every push to `main` | Runs `ci.yml`, and publishes the frontend only if everything passed |
+| `access-rules.yml` | When `supabase/` or `backend/` changed | Builds the database from nothing with all migrations, checks its rules (`supabase/tests`) and attacks it with `check_access` |
+| `uptime.yml` | Every 15 minutes | Checks the live app, see section 7 |
+
+They need no secrets. Actions are pinned to a commit; update them by hand now and then.
 
 ## 2. Configuration
 
@@ -111,8 +118,9 @@ supabase db push --remote                          # asks first; --yes for scrip
 
 Without `--remote`, the CLI works on a local database.
 
-After a migration that touches tables, policies or functions, attack the result. The script creates two
-throwaway accounts, tries to get at data, plans and monitoring it must not reach, and deletes them again:
+Push a migration only when "Access rules" has passed for it on GitHub. That run starts with an empty
+database, so also attack the real one after a migration that touches tables, policies or functions. The
+script creates two throwaway accounts, tries to get at data, plans and monitoring it must not reach, and deletes them again:
 
 ```sh
 cd backend && python -m scripts.check_access --server https://api-production-26fb5788.up.railway.app
@@ -161,12 +169,15 @@ of this repository:
 
 ### Frontend
 
-Push to `main`. The workflow runs when something under `frontend/` changed. To start it by hand:
+Push to `main`. The workflow runs all checks first, so the new version is online after about four minutes,
+and when a check fails, the old one stays. To start it by hand:
 
 ```sh
 gh workflow run deploy-pages.yml -R Xayn0/InnKI --ref main
 gh run list -R Xayn0/InnKI --workflow deploy-pages.yml --limit 3
 ```
+
+Started with `--ref <branch>`, it does everything except publishing, which only works from `main`.
 
 InnKI is a PWA, so an open tab or installed app can show the previous version until it is reloaded.
 
@@ -180,7 +191,7 @@ gh run list -R Xayn0/InnKI --workflow deploy-pages.yml
 gh run rerun <run-id> -R Xayn0/InnKI
 ```
 
-GitHub allows re-runs for 30 days. Revert the commit as well, or the next push brings the problem back.
+This repeats the checks as well. GitHub allows re-runs for 30 days. Revert the commit as well, or the next push brings the problem back.
 
 **API.** In the Railway dashboard, open the `api` service → Deployments, then choose Rollback in the
 menu of the last good deployment. This restores its image *and its variables*, so check any variable
@@ -276,4 +287,35 @@ Chromium, which `npx playwright install chromium` downloads once:
 ```sh
 (cd frontend && npm run typecheck && npm run lint && npm run format:check && npm test && npm run e2e)
 (cd backend && python -m ruff check . && python -m ruff format --check . && python -m pytest)
+```
+
+The access rules need Docker. With it, `supabase start` and `supabase test db` run them locally; the steps are
+in `access-rules.yml`. Without it, push a branch and let GitHub do it.
+
+## 7. When InnKI is down
+
+`uptime.yml` asks every 15 minutes whether the site loads, the API answers and offers a model, and Supabase
+lets people sign in and reach the database. When something still fails after about three minutes of retries,
+it opens the issue "InnKI is down" and assigns it to the owner, so GitHub sends an email. The issue lists what
+fails and is closed by the first check that finds everything working.
+
+| What fails | Look at |
+|---|---|
+| The site | <https://www.githubstatus.com>, then the last run of `deploy-pages.yml`. Section 4 says how to roll back |
+| The API | Railway dashboard: `api` → Deployments, and its logs. A trial without credit stops the service |
+| AI models | The provider keys in the Railway variables, section 5 |
+| Supabase | <https://status.supabase.com>, then the dashboard: a paused project has to be resumed there |
+
+What the alarm cannot do:
+
+- It does not ask the AI anything, because that costs money. A provider without credit goes unnoticed.
+- GitHub starts scheduled workflows late when it is busy, so an outage of a few minutes can be missed.
+- **GitHub switches scheduled workflows off when a public repository had no commit for 60 days**, and sends an
+  email before. To switch it on again: `gh workflow enable uptime.yml -R Xayn0/InnKI`.
+
+To check right now:
+
+```sh
+gh workflow run uptime.yml -R Xayn0/InnKI --ref main
+gh run list -R Xayn0/InnKI --workflow uptime.yml --limit 3
 ```

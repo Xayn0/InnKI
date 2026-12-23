@@ -1,7 +1,8 @@
-"""Attacks the real Supabase project and a running API with two throwaway accounts.
+"""Attacks a Supabase project and a running API with two throwaway accounts.
 
-What keeps users apart are rules in the database, which the unit tests cannot see. Run this after
-every migration that touches tables, policies or functions:
+What keeps users apart are rules in the database, which the unit tests cannot see. GitHub Actions
+runs this against a new, local project (access-rules.yml). Run it against the real one after every
+migration that touches tables, policies or functions:
 
     python -m scripts.check_access --server https://api.example
 
@@ -53,6 +54,7 @@ CONTENT_TABLES = (
     "pro_waitlist",
 )
 FILES = ("file", "folder/in/a/folder")
+FILE = b"%PDF-1.4"
 PDF = {"Content-Type": "application/pdf"}
 LONG_AGO = "2000-01-01T00:00:00Z"
 UPSERT = {"Prefer": "resolution=merge-duplicates"}
@@ -316,6 +318,56 @@ def check_allowance(project: Project, user: User, report: Report) -> None:
         ).raise_for_status()
 
 
+def check_tampering(project: Project, attacker: User, victim: User, report: Report) -> None:
+    """Changing what others stored, and pushing something into their account."""
+    path = f"{victim.id}/file"
+    to_own_files = {
+        "bucketId": "assets",
+        "sourceKey": path,
+        "destinationKey": f"{attacker.id}/stolen",
+    }
+    with project.as_user(victim) as rest:
+        folder_id = rest.get("/rest/v1/folders").raise_for_status().json()[0]["id"]
+    with project.as_user(attacker) as rest:
+        for name, response in {
+            "replace a file of others": rest.put(
+                f"/storage/v1/object/assets/{path}", content=b"%PDF-hacked", headers=PDF
+            ),
+            "copy a file of others": rest.post("/storage/v1/object/copy", json=to_own_files),
+            "move a file of others": rest.post("/storage/v1/object/move", json=to_own_files),
+            "get a download link for a file of others": rest.post(
+                f"/storage/v1/object/sign/assets/{path}", json={"expiresIn": 60}
+            ),
+        }.items():
+            report.refused(name, _real_status(response))
+        # Storage does not refuse this, it just deletes nothing. The victim looks below.
+        rest.request("DELETE", "/storage/v1/object/assets", json={"prefixes": [path]})
+
+        report.no_rows(
+            "change the documents of others",
+            rest.patch(
+                "/rest/v1/documents",
+                params={"owner_id": f"eq.{victim.id}"},
+                json={"title": "Hacked"},
+            ),
+        )
+        draft = {"kind": "draft", "title": "x", "content": {}}
+        own = rest.post("/rest/v1/documents", json=draft).raise_for_status().json()[0]
+        given = rest.patch(
+            "/rest/v1/documents", params={"id": f"eq.{own['id']}"}, json={"owner_id": victim.id}
+        )
+        report.refused("give a document to others", given)
+        filed = rest.post("/rest/v1/documents", json={**draft, "folder_id": folder_id})
+        report.check("put a document into a folder of others", filed.status_code == 409, filed)
+
+    with project.as_visitor() as rest:
+        public = rest.get(f"/storage/v1/object/public/assets/{path}")
+        report.refused("download a file without an account", _real_status(public))
+    with project.as_user(victim) as rest:
+        file = rest.get(f"/storage/v1/object/assets/{path}")
+        report.check("the file is unchanged after all this", file.content == FILE, file)
+
+
 def check_deletion(
     project: Project, api: httpx.Client, attacker: User, victim: User, report: Report
 ) -> None:
@@ -355,7 +407,7 @@ def check_deletion(
         late = _upload(rest, victim.id, "late")
         report.refused("store a file with the token of a deleted account", _real_status(late))
     with project.as_visitor() as rest:
-        late = rest.put(f"/storage/v1{link}", content=b"%PDF-1.4", headers=PDF)
+        late = rest.put(f"/storage/v1{link}", content=FILE, headers=PDF)
         report.refused("store a file with an old link of a deleted account", _real_status(late))
     repeated = delete(victim, victim.email)
     report.check("the old token is refused", repeated.status_code == 401, repeated)
@@ -379,9 +431,7 @@ def fill_account(project: Project, user: User) -> None:
 
 
 def _upload(rest: httpx.Client, owner_id: str, name: str) -> httpx.Response:
-    return rest.post(
-        f"/storage/v1/object/assets/{owner_id}/{name}", content=b"%PDF-1.4", headers=PDF
-    )
+    return rest.post(f"/storage/v1/object/assets/{owner_id}/{name}", content=FILE, headers=PDF)
 
 
 def _upload_link(rest: httpx.Client, owner_id: str) -> httpx.Response:
@@ -409,6 +459,7 @@ def main() -> None:
         check_writing(project, attacker, victim, report)
         check_own_answers(project, attacker, report)
         check_allowance(project, attacker, report)
+        check_tampering(project, attacker, victim, report)
         check_deletion(project, api, attacker, victim, report)
     sys.exit(f"{report.failures} checks failed" if report.failures else 0)
 
