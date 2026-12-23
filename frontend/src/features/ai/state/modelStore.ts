@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import { fetchModels } from '../api/accountApi';
 import type { ModelInfo, ProviderId } from '../protocol';
+import { AUTO_MODEL, useSettingsStore } from './settingsStore';
 
 interface ModelState {
   models: ModelInfo[];
@@ -14,7 +15,10 @@ let loading: Promise<void> | null = null;
 /** Loads the list once. A failed attempt is repeated on the next call. */
 export function loadModels(): Promise<void> {
   loading ??= fetchModels().then(
-    ({ models }) => useModelStore.setState({ models }),
+    ({ models }) => {
+      useModelStore.setState({ models });
+      leaveMissingModel(models);
+    },
     () => {
       loading = null;
     },
@@ -22,7 +26,13 @@ export function loadModels(): Promise<void> {
   return loading;
 }
 
-/** Whether a model can run with the server's accounts or with the user's own. */
+/** The chosen model is remembered in the browser, but the server may no longer offer it. */
+function leaveMissingModel(models: readonly ModelInfo[]): void {
+  const { model, setModel } = useSettingsStore.getState();
+  if (model !== AUTO_MODEL && !models.some(({ id }) => id === model)) setModel(AUTO_MODEL);
+}
+
+/** Whether a model runs for everyone, or with an account the user has connected. */
 export function isModelUsable(model: ModelInfo, connected: readonly ProviderId[]): boolean {
   return (
     model.available ||

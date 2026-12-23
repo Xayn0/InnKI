@@ -6,12 +6,13 @@
 import { create } from 'zustand';
 import {
   getRepositories,
+  subtreeIds,
   type CreateDocumentInput,
   type DocumentMeta,
   type FolderRecord,
   type Repositories,
 } from '@/services/persistence';
-import { folderSubtree, mergeFetched, type LibraryItem } from '../model/library';
+import { mergeFetched, type LibraryItem } from '../model/library';
 
 interface LibraryState {
   /** `loading` covers startup and switching between guest and account. */
@@ -119,7 +120,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
         return [id];
       }
 
-      const removedFolders = folderSubtree(get().folders, id);
+      const removedFolders = subtreeIds(get().folders, id);
       const isRemoved = ({ folderId }: DocumentMeta) =>
         folderId !== null && removedFolders.has(folderId);
       const removedDocuments = get().documents.filter(isRemoved);

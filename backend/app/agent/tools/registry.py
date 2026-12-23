@@ -24,6 +24,10 @@ class ToolRegistry:
         tool = self._tools.get(name)
         return tool.running_label if tool else "Working"
 
+    def uses_math_engine(self, name: str) -> bool:
+        tool = self._tools.get(name)
+        return tool is not None and tool.uses_math_engine
+
     async def execute(self, call: ToolCall, regions: RegionIndex) -> ToolOutcome:
         """Run a call as the model wrote it. Raises ToolInputError with a way to fix it."""
         tool = self._tools.get(call.name)

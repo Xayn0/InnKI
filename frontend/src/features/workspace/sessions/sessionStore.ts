@@ -3,6 +3,7 @@
  * ends once no tab shows the document any more and its last changes are saved.
  */
 import { create } from 'zustand';
+import { forgetDocument } from '@/features/ai';
 import { getRepositories, PersistenceError, type DocumentMeta } from '@/services/persistence';
 import { openDocumentIds } from '../model/editorLayout';
 import { useEditorStore } from '../state/editorStore';
@@ -10,7 +11,8 @@ import { useLibraryStore } from '../state/libraryStore';
 import type { SaveStatus } from './Autosave';
 import { offerDeletedDocument } from './deletedDocument';
 import { DocumentSession } from './DocumentSession';
-import { dismissSaveFailure, reportSaveFailure } from './saveFailure';
+import { dismissSaveFailure, reportDamage, reportSaveFailure } from './saveFailure';
+import { forgetUnsavedChanges } from './unsavedChanges';
 
 export type SessionEntry =
   | { status: 'loading' }
@@ -37,6 +39,7 @@ export function openSession(documentId: string): void {
       // The tab was closed, or everything was reset, while the document was loading.
       if (getEntry(documentId) !== loading) return session.dispose();
       setEntry(documentId, { status: 'ready', session, saveStatus: 'saved' });
+      if (session.damagedCount > 0) reportDamage(session);
     },
     (error: unknown) => {
       if (getEntry(documentId) === loading) setEntry(documentId, { status: 'failed', error });
@@ -55,10 +58,14 @@ export function endUnusedSessions(): void {
   }
 }
 
-/** Drops the session without saving, e.g. because the document was deleted. */
+/** Drops everything about a document without saving, e.g. because it was deleted. */
 export function discardSession(documentId: string): void {
   const entry = getEntry(documentId);
-  if (entry?.status === 'ready') entry.session.dispose();
+  if (entry?.status === 'ready') {
+    entry.session.dispose();
+    forgetUnsavedChanges(documentId);
+  }
+  forgetDocument(documentId);
   removeEntry(documentId);
   dismissSaveFailure(documentId);
 }
@@ -81,6 +88,15 @@ export async function flushSessions(): Promise<DocumentSession[]> {
   const sessions = readySessions();
   const saved = await Promise.all(sessions.map((session) => session.flush()));
   return sessions.filter((_, index) => !saved[index]);
+}
+
+/**
+ * Saves all open documents, for when the page is hidden or closes. A closing page may cut the saves
+ * off, so what is not saved yet is noted down first.
+ */
+export function saveBeforeLeaving(): void {
+  for (const session of readySessions()) session.noteUnsaved();
+  void flushSessions();
 }
 
 export function discardAllSessions(): void {

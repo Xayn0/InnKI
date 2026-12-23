@@ -42,6 +42,11 @@ npm --prefix frontend run format
   security. Without it, a document could point at another user's folder.
 - Files live at `<user id>/<asset id>` in the `assets` bucket. Users can reach only their own
   prefix. A file can be at most 50 MB and must be a PDF, PNG, JPEG, WebP, GIF or AVIF.
+- Limits per account, so that a single one cannot fill the project: 1000 files with 500 MB in total
+  (`private.has_room_for_files`, checked by the storage policies). The content of a document can be
+  at most 16 MB as jsonb (`documents_content_size`), about 4,500 handwritten strokes. The smallest
+  instance needs several seconds to save such a document, so raise this limit only together with the
+  size of the instance. The number of documents is not limited.
 - `provider_credentials.ciphertext` is encrypted by the InnKI API. Its owner can read the
   ciphertext, but only the API holds the key.
 - Deleting a user deletes their rows but not their files. Delete the `<user id>/` prefix in the
@@ -64,4 +69,5 @@ To turn it on:
 
 The app needs no change. After sign-up it asks the user to open the link whenever Supabase requires
 confirmation. The link leads back to the site URL or to `http://localhost:5173`, both of which are
-allowed in `config.toml`.
+allowed in `config.toml`. The user then signs in with the password, because the app ignores sessions in
+the page address on purpose.

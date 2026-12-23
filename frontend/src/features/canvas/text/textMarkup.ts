@@ -1,6 +1,7 @@
 /**
  * Typed text on the canvas: plain text with inline math between $...$ rendered by KaTeX.
- * Showing and measuring use the same markup, so a text's stored size matches what is shown.
+ * Showing and measuring use the same markup, so a text's stored size matches what is shown, as long
+ * as KaTeX is loaded when the text is measured (see TextEditorField).
  */
 import type { CSSProperties } from 'react';
 import { getRichText, type RichText } from '@/features/blocks';

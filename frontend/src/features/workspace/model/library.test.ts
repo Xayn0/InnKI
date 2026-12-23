@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { draft, folder } from '../testing/fixtures';
-import { explorerRows, folderPath, folderSubtree, mergeFetched, uniqueName } from './library';
+import { explorerRows, folderPath, mergeFetched, uniqueName } from './library';
 
 const folders = [folder('math'), folder('sets', 'math'), folder('code')];
 
@@ -34,12 +34,6 @@ describe('explorerRows', () => {
   it('describes the position among siblings', () => {
     const math = explorerRows(folders, documents, new Set()).find(({ item }) => item.id === 'math');
     expect(math).toMatchObject({ position: 2, siblingCount: 4, expanded: false });
-  });
-});
-
-describe('folderSubtree', () => {
-  it('contains the folder and its descendants', () => {
-    expect(folderSubtree(folders, 'math')).toEqual(new Set(['math', 'sets']));
   });
 });
 

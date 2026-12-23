@@ -10,5 +10,9 @@ export { useAssistantStatus } from './hooks/useAssistantStatus';
 /** Call once on app boot: finishes "Connect OpenRouter" when the user returns from there. */
 export { completeOpenRouterConnection } from './openrouter/connectOpenRouter';
 
+/** For making room for a change that the assistant has put on the canvas. */
+export { onChangePlaced } from './run/changePlaced';
+export { forgetDocument } from './run/runAssistant';
+
 /* Thread persistence, used by the workspace's document sessions. */
 export { getThread, hydrateThread, subscribeToThread } from './state/assistantStore';

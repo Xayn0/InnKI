@@ -8,7 +8,7 @@ The bar: code reads as if written by a careful senior engineer. A React or FastA
 understand any file without a tour. No clever tricks, no dead code, no "vibe-coded" sprawl.
 
 ## Repository
-- `frontend/`: React 19, TypeScript (strict), Vite, Tailwind v4, zustand. `npm run dev | build | typecheck | lint | test | e2e`.
+- `frontend/`: React 19, TypeScript (strict), Vite, Tailwind v4, zustand. `npm run dev | build | typecheck | lint | format | test | e2e`.
 - `backend/`: FastAPI, Python 3.12+, Pydantic v2. Venv in `backend/.venv`.
   Run with `.venv/Scripts/python -m uvicorn app.main:app --reload` (Windows) or `.venv/bin/...`.
   Tests: `python -m pytest`. Lint: `python -m ruff check . && python -m ruff format --check .`.
@@ -17,7 +17,7 @@ understand any file without a tour. No clever tricks, no dead code, no "vibe-cod
 ## Frontend rules
 - **Feature folders**: `src/features/<feature>/` with `components/`, `state/`, `model/`, `lib/`
   as needed. Import other features only through their `index.ts`. Contract files
-  (`features/canvas/model/types.ts`, `features/ai/protocol.ts`) may be imported directly.
+  (`features/canvas/model/types.ts` and `geometry.ts`, `features/ai/protocol.ts`) may be imported directly.
 - **Components**: function components, named exports, one component per file, `PascalCase.tsx`.
   Hooks are `useThing.ts`. Keep components small: when one exceeds ~150 lines, extract children or a hook.
 - **Logic out of components**: geometry, parsing, layout and data transforms are pure functions in
@@ -51,5 +51,5 @@ understand any file without a tour. No clever tricks, no dead code, no "vibe-cod
   implement one. Don't introduce new architectural patterns casually.
 - The wire protocol is mirrored in `frontend/src/features/ai/protocol.ts` and
   `backend/app/agent/protocol.py`. Change both together.
-- Tests accompany logic. A change is done only when typecheck, lint and tests pass.
+- Tests accompany logic. A change is done only when typecheck, lint, format and tests pass.
 - Never commit secrets: `.env*` and `.secrets/` are gitignored. Use `.env.example` for documentation.

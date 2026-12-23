@@ -34,6 +34,7 @@ export function SidePanel({ panel, side, label, children }: SidePanelProps) {
   const close = useCallback(() => setPanelOpen(panel, false), [setPanelOpen, panel]);
   useSwipeToClose(ref, { side, enabled: isDrawer && isOpen, onClose: close });
   useDrawerFocus(ref, isDrawer && isOpen);
+  useCloseOnEscape(ref, { enabled: isDrawer && isOpen, onClose: close });
 
   return (
     <aside
@@ -41,9 +42,6 @@ export function SidePanel({ panel, side, label, children }: SidePanelProps) {
       aria-label={label}
       tabIndex={-1}
       inert={!isOpen}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && isDrawer && !event.defaultPrevented) close();
-      }}
       style={isDrawer ? undefined : { width }}
       className={cn(
         'shrink-0 outline-none',
@@ -100,4 +98,28 @@ function useDrawerFocus(ref: RefObject<HTMLElement | null>, isOpen: boolean): vo
       if (wasInside && previous instanceof HTMLElement) previous.focus({ preventScroll: true });
     };
   }, [ref, isOpen]);
+}
+
+/**
+ * Escape closes the drawer while the focus is in it, or nowhere: after a dialog closed, the focus is
+ * often lost. On the canvas beside the drawer, Escape keeps its own meaning.
+ */
+function useCloseOnEscape(
+  ref: RefObject<HTMLElement | null>,
+  { enabled, onClose }: { enabled: boolean; onClose: () => void },
+): void {
+  useEffect(() => {
+    if (!enabled) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const { target } = event;
+      const isMeant =
+        target === document.body || (target instanceof Node && ref.current?.contains(target));
+      if (event.key !== 'Escape' || event.defaultPrevented || !isMeant) return;
+      // The canvas listens on the window, so it gets the key later and leaves it alone.
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [ref, enabled, onClose]);
 }

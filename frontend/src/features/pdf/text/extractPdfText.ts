@@ -2,6 +2,7 @@
 import type { PDFPageProxy } from 'pdfjs-dist';
 import { rectFromPoints, rectsIntersect } from '@/features/canvas/model/geometry';
 import type { PdfPageElement, Rect, SceneData } from '@/features/canvas/model/types';
+import { truncate } from '@/shared/lib/truncate';
 import { getPdfDocuments } from '../document/sharedDocuments';
 import { layoutText, type TextFragment } from './layoutText';
 
@@ -25,8 +26,7 @@ export async function extractPdfText(scene: SceneData, worldRect: Rect): Promise
     if (pageText) text += `${text && '\n\n'}[Page ${element.pageNumber}]\n${pageText}`;
     if (text.length >= MAX_CHARACTERS) break;
   }
-  // The second step removes half of a surrogate pair, which is not valid in JSON requests.
-  return text.slice(0, MAX_CHARACTERS).replace(/[\uD800-\uDBFF]$/, '');
+  return truncate(text, MAX_CHARACTERS);
 }
 
 function pagesInView(scene: SceneData, worldRect: Rect): PdfPageElement[] {

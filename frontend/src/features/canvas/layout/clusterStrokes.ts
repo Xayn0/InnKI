@@ -1,5 +1,5 @@
 /**
- * Groups strokes into ink regions: the things the AI can point at ("ink-1", "ink-2", ...).
+ * Groups strokes into clusters: the pieces of handwriting that the AI can point at.
  *
  * Two strokes belong together when the gap between them is small compared to the size of the
  * writing around them. Measuring gaps relative to the local writing size, instead of in fixed
@@ -9,8 +9,6 @@ import { rectBottom, rectCenter, rectDistance, rectRight, rectUnion } from '../m
 import type { ElementId, Rect, StrokeElement } from '../model/types';
 
 export interface InkCluster {
-  /** "ink-1", "ink-2", ... in reading order (top-to-bottom, then left-to-right). */
-  id: string;
   elementIds: ElementId[];
   bounds: Rect;
 }
@@ -22,17 +20,10 @@ const VERTICAL_REACH = 0.6;
 /** How many nearby strokes (including itself) define the writing size around a stroke. */
 const NEIGHBORHOOD = 7;
 
-/**
- * @param options.gap Fixed merge distance in world units, replacing the size-relative default.
- */
-export function clusterStrokes(
-  strokes: StrokeElement[],
-  options: { gap?: number } = {},
-): InkCluster[] {
-  const { gap } = options;
-  const writingSizes = gap === undefined ? strokes.map((s) => writingSizeAround(s, strokes)) : [];
+/** The clusters in reading order: top to bottom, then left to right. */
+export function clusterStrokes(strokes: StrokeElement[]): InkCluster[] {
+  const writingSizes = strokes.map((stroke) => writingSizeAround(stroke, strokes));
   const belongTogether = (i: number, j: number, a: Rect, b: Rect) => {
-    if (gap !== undefined) return rectDistance(a, b) <= gap;
     const symbol = ((writingSizes[i] ?? 0) + (writingSizes[j] ?? 0)) / 2;
     const dx = Math.max(0, b.x - rectRight(a), a.x - rectRight(b));
     const dy = Math.max(0, b.y - rectBottom(a), a.y - rectBottom(b));
@@ -45,7 +36,7 @@ export function clusterStrokes(
       const bounds = rectUnion(members);
       return bounds ? [{ elementIds: members.map((member) => member.id), bounds }] : [];
     }),
-  ).map((cluster, index) => ({ id: `ink-${index + 1}`, ...cluster }));
+  );
 }
 
 /**

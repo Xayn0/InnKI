@@ -4,6 +4,7 @@ Supabase signs access tokens with an asymmetric key, so this server needs no sha
 """
 
 import asyncio
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -13,6 +14,8 @@ import httpx
 import jwt
 
 from app.core.errors import AuthenticationError, ServiceUnavailable
+
+logger = logging.getLogger(__name__)
 
 ALGORITHMS = ["ES256", "RS256"]
 AUDIENCE = "authenticated"
@@ -32,6 +35,9 @@ class TokenVerifier:
     # A token with an unknown key id triggers a refetch, in case keys were rotated. This floor
     # keeps garbage tokens from turning into one JWKS request each.
     MIN_REFRESH_INTERVAL_S = 30
+    # How soon to ask again after Supabase could not be reached. Without this pause, every request
+    # during an outage would wait for a timeout of its own.
+    RETRY_INTERVAL_S = 5
 
     def __init__(
         self,
@@ -44,6 +50,8 @@ class TokenVerifier:
         self._clock = clock
         self._keys: dict[str, jwt.PyJWK] = {}
         self._fetched_at = float("-inf")
+        self._next_refresh_at = float("-inf")
+        self._is_unreachable = False
         self._refresh_lock = asyncio.Lock()
 
     async def verify(self, token: str) -> AuthenticatedUser:
@@ -64,8 +72,13 @@ class TokenVerifier:
         return AuthenticatedUser(id=claims["sub"], access_token=token)
 
     async def _signing_key(self, key_id: str | None) -> jwt.PyJWK:
-        if key_id not in self._keys or self._age() > self.KEYS_TTL_S:
-            await self._refresh()
+        if key_id not in self._keys or self._clock() - self._fetched_at > self.KEYS_TTL_S:
+            try:
+                await self._refresh()
+            except ServiceUnavailable:
+                if key_id not in self._keys:
+                    raise
+                logger.warning("The signing keys cannot be refreshed, using the cached ones")
         key = self._keys.get(key_id) if key_id else None
         if key is None:
             raise AuthenticationError("The access token is not valid.")
@@ -73,16 +86,19 @@ class TokenVerifier:
 
     async def _refresh(self) -> None:
         async with self._refresh_lock:
-            if self._age() < self.MIN_REFRESH_INTERVAL_S:
+            if self._clock() < self._next_refresh_at:
+                if self._is_unreachable:
+                    raise ServiceUnavailable("Sign-in cannot be checked right now.")
                 return
             try:
                 response = await self._http.get(f"{self._issuer}/.well-known/jwks.json")
                 response.raise_for_status()
                 key_set = jwt.PyJWKSet.from_dict(response.json())
             except (httpx.HTTPError, ValueError, jwt.PyJWTError) as error:
+                self._is_unreachable = True
+                self._next_refresh_at = self._clock() + self.RETRY_INTERVAL_S
                 raise ServiceUnavailable("Sign-in cannot be checked right now.") from error
             self._keys = {key.key_id: key for key in key_set.keys if key.key_id}
+            self._is_unreachable = False
             self._fetched_at = self._clock()
-
-    def _age(self) -> float:
-        return self._clock() - self._fetched_at
+            self._next_refresh_at = self._fetched_at + self.MIN_REFRESH_INTERVAL_S

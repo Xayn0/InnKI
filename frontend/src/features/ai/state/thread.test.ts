@@ -60,10 +60,16 @@ describe('applyEvent', () => {
 });
 
 describe('saving a thread', () => {
-  const answered = exchange('one', (a) => finishAnswer({ ...a, text: 'yes' }, 'done'));
-  const onCanvas = exchange('two', (a) => finishAnswer({ ...a, changeCount: 1 }, 'done'));
-  const failed = exchange('three', (a) => finishAnswer(a, 'failed'));
-  const stoppedHalfway = exchange('four', (a) => finishAnswer({ ...a, text: 'well' }, 'stopped'));
+  const answered = exchange('one', (a) => finishAnswer({ ...a, text: 'yes' }, { status: 'done' }));
+  const onCanvas = exchange('two', (a) =>
+    finishAnswer({ ...a, changeCount: 1 }, { status: 'done' }),
+  );
+  const failed = exchange('three', (a) =>
+    finishAnswer(a, { status: 'failed', failure: { code: 'no_answer', message: 'No answer.' } }),
+  );
+  const stoppedHalfway = exchange('four', (a) =>
+    finishAnswer({ ...a, text: 'well' }, { status: 'stopped' }),
+  );
   const running = exchange('five', (a) => a);
   const thread = [...answered, ...onCanvas, ...failed, ...stoppedHalfway, ...running];
 

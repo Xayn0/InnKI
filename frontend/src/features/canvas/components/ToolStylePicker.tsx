@@ -1,3 +1,4 @@
+import { cn } from '@/shared/lib/cn';
 import { Separator } from '@/shared/ui';
 import { inkCssColor } from '../engine/palette';
 import { TOOL_CHOICES, useToolStore, type StyledTool, type ToolStyle } from '../state/toolStore';
@@ -6,8 +7,15 @@ import { StyleSwatch } from './StyleSwatch';
 /** Diameters of the dots that stand for the small, medium and large size, in pixels. */
 const SIZE_DOTS = [5, 9, 14];
 
+interface ToolStylePickerProps {
+  tool: StyledTool;
+  /** While another tool is in use, the choices are only a way back to this one. */
+  isActive: boolean;
+  colorsClassName?: string;
+}
+
 /** Color and size choices for one tool. Picking one also activates the tool. */
-export function ToolStylePicker({ tool }: { tool: StyledTool }) {
+export function ToolStylePicker({ tool, isActive, colorsClassName }: ToolStylePickerProps) {
   const { color, size } = useToolStore((state) => state.styles[tool]);
   const setStyle = useToolStore((state) => state.setStyle);
   const setTool = useToolStore((state) => state.setTool);
@@ -19,14 +27,14 @@ export function ToolStylePicker({ tool }: { tool: StyledTool }) {
   };
 
   return (
-    <div className="flex items-center">
-      {/* As wide as five swatches, so switching tools does not move the toolbar's buttons. */}
-      <div role="group" aria-label="Color" className="flex w-40 pointer-coarse:w-50">
+    <div className={cn('flex items-center', !isActive && 'opacity-60')}>
+      <div role="group" aria-label="Color" className={cn('flex', colorsClassName)}>
         {colors.map((choice) => (
           <StyleSwatch
             key={choice.value}
+            kind="color"
             label={choice.label}
-            selected={choice.value === color}
+            selected={isActive && choice.value === color}
             onSelect={() => pick({ color: choice.value })}
             fill={inkCssColor(choice.value)}
             diameter={18}
@@ -38,8 +46,9 @@ export function ToolStylePicker({ tool }: { tool: StyledTool }) {
         {sizes.map((choice, index) => (
           <StyleSwatch
             key={choice.value}
+            kind="size"
             label={choice.label}
-            selected={choice.value === size}
+            selected={isActive && choice.value === size}
             onSelect={() => pick({ size: choice.value })}
             fill="currentColor"
             diameter={SIZE_DOTS[index] ?? 0}

@@ -51,7 +51,8 @@ export function Workspace() {
           aria-hidden
           onClick={() => setPanelOpen('sidebar', false)}
           className={cn(
-            'fixed inset-0 z-30 bg-scrim transition-opacity duration-300',
+            // Lighter than the scrim of a dialog, which can open on top of it.
+            'fixed inset-0 z-30 bg-scrim/50 transition-opacity duration-300',
             !isCovered && 'pointer-events-none opacity-0',
           )}
         />

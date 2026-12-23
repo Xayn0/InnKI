@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
+    # What all callers together may spend on those accounts per day (UTC), at catalog prices. After
+    # that, `auto` uses free models only. Counted in memory: a restart or deployment resets it, so
+    # also set a spending limit at the provider.
+    daily_budget_usd: float = Field(default=1.0, ge=0)
 
     # Name of a header that carries the real client address. Set it only when a proxy you control
     # overwrites that header on every request (Railway's edge does so for X-Real-IP). Otherwise a
@@ -45,6 +49,7 @@ class Settings(BaseSettings):
     user_run_burst: int = Field(default=20, gt=0)
     user_runs_per_hour: float = Field(default=240, gt=0)
 
+    # Size of a run request, most of which is the snapshot.
     max_request_bytes: int = Field(default=12_000_000, gt=0)
     max_agent_steps: int = Field(default=8, gt=0)
 

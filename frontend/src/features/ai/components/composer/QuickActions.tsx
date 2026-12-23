@@ -9,14 +9,14 @@ interface QuickActionsProps {
 /** One-tap requests, so that common questions need no keyboard. */
 export function QuickActions({ onRun, disabled }: QuickActionsProps) {
   return (
-    <div className="flex flex-wrap gap-1 max-sm:grid max-sm:grid-cols-2">
+    <div className="flex flex-wrap gap-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
       {QUICK_ACTIONS.map((action) => (
         <Button
           key={action.label}
           size="sm"
           disabled={disabled}
           onClick={() => onRun(action)}
-          className="flex-1 font-normal pointer-coarse:px-2 pointer-coarse:text-[13px]"
+          className="flex-1 border-transparent bg-surface-hover font-normal hover:bg-surface-active focus-visible:-outline-offset-2 pointer-coarse:px-2 pointer-coarse:text-[13px]"
         >
           {action.label}
         </Button>

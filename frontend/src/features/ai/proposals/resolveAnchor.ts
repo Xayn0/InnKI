@@ -5,6 +5,7 @@
 import {
   inflateRect,
   intersection,
+  pickElements,
   rectArea,
   rectCenter,
   rectContainsPoint,
@@ -48,8 +49,17 @@ export function resolveAnchor(
   return whole ?? null;
 }
 
-/** Where new content goes when the AI gave no usable anchor: next to what the user is working on. */
-export function fallbackAnchor(context: RunContext, scene: SceneData): ResolvedAnchor | null {
+/** The work that new content is placed next to. Null when there is nothing on the canvas. */
+export function resolveNeighbor(
+  anchor: Anchor,
+  context: RunContext,
+  scene: SceneData,
+): ResolvedAnchor | null {
+  return resolveAnchor(anchor, context, scene) ?? fallbackAnchor(context, scene);
+}
+
+/** When the AI gave no usable anchor, content goes next to what the user is working on. */
+function fallbackAnchor(context: RunContext, scene: SceneData): ResolvedAnchor | null {
   const regions = [...context.regions.values()];
   const selected = regions.filter((region) => region.selected);
   const places = (selected.length > 0 ? selected : regions).map((r) => currentPlace(r, scene));
@@ -59,7 +69,7 @@ export function fallbackAnchor(context: RunContext, scene: SceneData): ResolvedA
 
 /** A region where it is now, or where it was if the user has erased it since. */
 function currentPlace({ elementIds, bounds }: CanvasRegion, scene: SceneData): ResolvedAnchor {
-  const elements = elementIds.flatMap((id) => scene.elements[id] ?? []);
+  const elements = pickElements(scene, elementIds);
   return { rect: rectUnion(elements) ?? bounds, elementIds: elements.map(({ id }) => id) };
 }
 

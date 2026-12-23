@@ -1,7 +1,7 @@
-import { Settings2, SquarePen, X } from 'lucide-react';
+import { Settings, SquarePen, X } from 'lucide-react';
 import { IconButton } from '@/shared/ui';
 import { startNewThread } from '../../run/runAssistant';
-import { selectSession, useAssistantStore } from '../../state/assistantStore';
+import { useSession } from '../../state/assistantStore';
 import { openAssistantSettings } from '../../state/settingsDialogStore';
 
 interface PanelHeaderProps {
@@ -10,9 +10,7 @@ interface PanelHeaderProps {
 }
 
 export function PanelHeader({ documentId, onClose }: PanelHeaderProps) {
-  const hasThread = useAssistantStore(
-    (state) => documentId !== null && selectSession(documentId)(state).thread.length > 0,
-  );
+  const hasThread = useSession(documentId ?? '', ({ thread }) => thread.length > 0);
   return (
     <header className="flex h-10 shrink-0 items-center gap-0.5 border-b border-border pr-1.5 pl-3 pointer-coarse:h-12">
       <h2 className="mr-auto text-sm font-medium">Assistant</h2>
@@ -22,7 +20,7 @@ export function PanelHeader({ documentId, onClose }: PanelHeaderProps) {
         </IconButton>
       )}
       <IconButton label="Assistant settings" size="sm" onClick={openAssistantSettings}>
-        <Settings2 />
+        <Settings />
       </IconButton>
       {onClose && (
         <IconButton label="Close assistant" size="sm" onClick={onClose}>

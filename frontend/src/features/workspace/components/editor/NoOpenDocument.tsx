@@ -1,11 +1,11 @@
 /** Shown when no tab is open: the way back to recent work, or to a fresh page. */
-import { FileText, PencilLine } from 'lucide-react';
 import { useMemo } from 'react';
 import { Button, Kbd } from '@/shared/ui';
 import { openInEditor } from '../../actions/libraryActions';
 import { getWorkspaceAction } from '../../actions/workspaceActions';
 import { recentDocuments } from '../../model/library';
 import { useLibraryStore } from '../../state/libraryStore';
+import { DocumentIcon } from '../DocumentIcon';
 
 const RECENT_COUNT = 5;
 
@@ -30,11 +30,7 @@ export function NoOpenDocument() {
                   onClick={() => openInEditor(id)}
                   className="pressable flex h-8 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-surface-hover active:bg-surface-active pointer-coarse:h-10"
                 >
-                  {kind === 'pdf' ? (
-                    <FileText aria-hidden className="size-4 shrink-0 text-fg-muted" />
-                  ) : (
-                    <PencilLine aria-hidden className="size-4 shrink-0 text-fg-muted" />
-                  )}
+                  <DocumentIcon kind={kind} className="text-fg-muted" />
                   <span className="truncate">{title}</span>
                 </button>
               </li>

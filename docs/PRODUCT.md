@@ -21,7 +21,8 @@ middle: drafts, attempts, erasing, trying again.
    math engine when exact computation matters), and **writes the result on the canvas**, right
    next to your work. It never covers your work and never lands far away.
 4. The result appears as a **pending change** (violet ghost with ✓ / ✗), like the inline diffs a
-   coding agent proposes. Accept it, reject it, or turn on auto-accept.
+   coding agent proposes. Accept it, reject it, or turn on
+   auto-accept for new content.
 5. The chat panel stays quiet. The AI only writes paragraphs in the chat when you ask it a question.
 
 More examples the AI must handle well:
@@ -81,7 +82,7 @@ More examples the AI must handle well:
 - Inline ask: lasso, then ✨, then a small prompt next to the selection.
 - Model picker: **Auto** (the best model available), plus specific models.
 - **Bring your own AI**: "Connect OpenRouter" (OAuth) or paste an API key. Users then pay for their
-  own usage; the key never leaves their browser except per request to our API.
+  own usage. A guest's key stays in the open tab; an account stores it encrypted.
 
 ### Accounts
 - **Guest mode** needs no sign-up. Drafts are saved locally in the browser (IndexedDB).

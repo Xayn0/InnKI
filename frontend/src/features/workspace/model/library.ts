@@ -25,7 +25,7 @@ export interface ExplorerRow {
 
 const nameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-export function folderItem(folder: FolderRecord): LibraryItem {
+function folderItem(folder: FolderRecord): LibraryItem {
   return { type: 'folder', id: folder.id, name: folder.name, parentId: folder.parentId };
 }
 
@@ -54,18 +54,6 @@ export function explorerRows(
     });
   };
   return rowsIn(null, 1);
-}
-
-/** The folder and everything below it, as ids. */
-export function folderSubtree(folders: FolderRecord[], folderId: string): Set<string> {
-  const ids = new Set([folderId]);
-  // A Set also visits ids added while iterating, so this walks down level by level.
-  for (const id of ids) {
-    for (const folder of folders) {
-      if (folder.parentId === id) ids.add(folder.id);
-    }
-  }
-  return ids;
 }
 
 /** Folder names from the top level down to `folderId`; empty for the top level. */

@@ -25,7 +25,7 @@ vi.mock('@/services/persistence', async (importOriginal) => ({
 // jsdom has no layout to measure.
 vi.mock('@/features/blocks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/blocks')>()),
-  measureBlock: async (_data: unknown, width: number) => ({ width, height: 200 }),
+  sizeBlock: async () => ({ width: 320, height: 200 }),
 }));
 
 const STROKE: StrokeElement = {

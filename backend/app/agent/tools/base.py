@@ -36,6 +36,8 @@ class Tool[InputT: BaseModel](ABC):
     input_type: type[InputT]
     # Activity label shown while the model is still writing the call.
     running_label: ClassVar[str]
+    # Whether calls occupy a worker of the math engine, which all users share.
+    uses_math_engine: ClassVar[bool] = False
 
     @abstractmethod
     async def run(self, args: InputT, regions: RegionIndex) -> ToolOutcome:

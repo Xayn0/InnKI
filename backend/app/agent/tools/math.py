@@ -13,7 +13,7 @@ from app.sandbox import ComputeResult, PlotSeriesData, SandboxError
 
 
 class MathEngine(Protocol):
-    """The part of ``app.sandbox`` the agent uses. The module itself satisfies this."""
+    """The part of ``app.sandbox.Sandbox`` that the agent uses."""
 
     COMPUTE_REFERENCE: str
 
@@ -49,6 +49,7 @@ class Compute(Tool[ComputeInput]):
     name = "compute"
     input_type = ComputeInput
     running_label = "Computing"
+    uses_math_engine = True
 
     def __init__(self, engine: MathEngine) -> None:
         self._engine = engine
@@ -84,6 +85,7 @@ class PlotFunction(Tool[PlotInput]):
     description = "Plot one or more functions of x on shared axes next to the user's work."
     input_type = PlotInput
     running_label = "Plotting"
+    uses_math_engine = True
 
     def __init__(self, engine: MathEngine) -> None:
         self._engine = engine

@@ -38,8 +38,10 @@ export function AssistantPanel({
       ) : (
         <>
           <Thread key={documentId} documentId={documentId} documentTitle={documentTitle} />
-          <PendingBar documentId={documentId} onShowCanvas={onShowCanvas} />
-          <Composer documentId={documentId} documentTitle={documentTitle} />
+          <div className="shrink-0 border-t border-border pt-2">
+            <PendingBar documentId={documentId} onShowCanvas={onShowCanvas} />
+            <Composer documentId={documentId} documentTitle={documentTitle} />
+          </div>
         </>
       )}
       <AssistantSettingsDialog />

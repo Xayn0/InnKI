@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { run, stubAgent, type RunRequest } from './support/agentApi.ts';
 import { block, expectSavedElements, openEmptyDraft, tool } from './support/app.ts';
-import { circle, drawWithPen } from './support/input.ts';
+import { circle, drawWithPen, line } from './support/input.ts';
+import { test } from './support/test.ts';
 
 const DRAWING = { center: { x: 420, y: 300 }, radius: 60 };
 const TITLE = 'Subsets of S = {1, 2}';
@@ -24,6 +25,12 @@ async function ask(page: Page, question: string): Promise<void> {
   await page.getByRole('button', { name: 'Send' }).click();
 }
 
+async function canvasLeft(page: Page): Promise<number> {
+  const box = await page.getByRole('application', { name: 'Canvas' }).boundingBox();
+  if (!box) throw new Error('There is no canvas.');
+  return box.x;
+}
+
 const acceptButton = (page: Page) => page.getByRole('button', { name: 'Accept', exact: true });
 
 test.beforeEach(async ({ page }) => {
@@ -33,7 +40,11 @@ test.beforeEach(async ({ page }) => {
 
 test('a result appears next to the ink, and stays once it is accepted', async ({ page }) => {
   const requests = await stubAgent(page, answerWithTable);
+  const before = await canvasLeft(page);
   await page.getByRole('button', { name: 'Show assistant' }).click();
+  // The sidebar makes room for the assistant, and the drawing moves along with the canvas.
+  await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeHidden();
+  const shift = (await canvasLeft(page)) - before;
   await ask(page, 'List all subsets');
 
   const result = block(page, TITLE);
@@ -48,7 +59,7 @@ test('a result appears next to the ink, and stays once it is accepted', async ({
   const box = await result.boundingBox();
   const { center, radius } = DRAWING;
   if (!box) throw new Error('The result is not on the canvas.');
-  const gapRight = box.x - (center.x + radius);
+  const gapRight = box.x - (center.x + shift + radius);
   const gapBelow = box.y - (center.y + radius);
   expect(Math.max(gapRight, gapBelow)).toBeGreaterThan(0);
   expect(Math.max(gapRight, gapBelow)).toBeLessThan(120);
@@ -61,6 +72,22 @@ test('a result appears next to the ink, and stays once it is accepted', async ({
   await page.reload();
   await expect(block(page, TITLE)).toBeVisible();
   await expect(page.getByText('All 4 subsets are on the canvas.')).toBeVisible();
+});
+
+test('on a phone the assistant steps aside for a result, also with auto-accept', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubAgent(page, answerWithTable);
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await page.getByRole('button', { name: 'Assistant settings' }).click();
+  await page.getByRole('switch', { name: 'Accept new content automatically' }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await ask(page, 'List all subsets');
+  await expect(page.getByRole('complementary', { name: 'Assistant' })).toBeHidden();
+  await expect(block(page, TITLE)).toBeVisible();
+  await expectSavedElements(page, 2);
 });
 
 test('accepting is one undo step, and rejecting leaves nothing behind', async ({ page }) => {
@@ -93,6 +120,21 @@ test('a question about a selection is answered right there', async ({ page }) =>
     focus: 'selection',
     regions: [{ id: 'ink-1', selected: true }],
   });
+});
+
+test('in a split, the assistant works on the document that was used last', async ({ page }) => {
+  const requests = await stubAgent(page, () => run('A circle and a line.'));
+  await page.getByRole('button', { name: 'Split right' }).click();
+  const right = page.getByRole('region', { name: 'Right editor' });
+  await right.getByRole('button', { name: 'New draft' }).click();
+  await expect(right.getByRole('tab', { name: 'Untitled 2' })).toBeVisible();
+
+  await drawWithPen(page, line({ x: 360, y: 450 }, { x: 480, y: 450 }));
+  // The button is above the right document, but opening the assistant is not a switch to it.
+  await right.getByRole('button', { name: 'Show assistant' }).click();
+  await ask(page, 'What is this?');
+  await expect(page.getByText('A circle and a line.')).toBeVisible();
+  expect(requests[0]?.canvas.documentTitle).toBe('Untitled');
 });
 
 test('a failed run says why and can be tried again', async ({ page }) => {

@@ -3,21 +3,21 @@
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from sse_starlette import EventSourceResponse, ServerSentEvent
 
-from app.agent.protocol import AgentRunRequest
 from app.agent.runner import AgentEvents
-from app.api.deps import ServicesDep, UserKeysDep, limit_runs
+from app.api.deps import CallerDep, Guest, ServicesDep, UserKeysDep
+from app.api.run_upload import RunRequestDep
 
 router = APIRouter()
 
 
-@router.post("/agent/runs", dependencies=[Depends(limit_runs)], response_class=EventSourceResponse)
+@router.post("/agent/runs", response_class=EventSourceResponse)
 async def create_run(
-    run: AgentRunRequest, services: ServicesDep, user_keys: UserKeysDep
+    run: RunRequestDep, caller: CallerDep, services: ServicesDep, user_keys: UserKeysDep
 ) -> EventSourceResponse:
-    chain = services.gateway.open_chain(run.model, user_keys)
+    chain = services.gateway.open_chain(run.model, user_keys, is_guest=isinstance(caller, Guest))
     return EventSourceResponse(_frames(services.runner.start(run, chain)))
 
 

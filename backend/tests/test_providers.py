@@ -9,9 +9,10 @@ import httpx2
 import pytest
 
 from app.agent.protocol import ProposalEvent, RunCompleted
-from app.agent.runner import AgentRunner
+from app.agent.runner import AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
 from app.llm.base import LLMError
+from app.llm.budget import DailyBudget
 from app.llm.catalog import Account
 from app.llm.chain import FallbackChain
 from app.llm.gateway import ModelGateway
@@ -47,7 +48,8 @@ class Upstream:
     def chain(self, model_id: str, account: Account) -> FallbackChain:
         transport = httpx2.MockTransport(self._answer)
         http = anthropic.DefaultAsyncHttpxClient(transport=transport)
-        return ModelGateway({account: "secret-key"}, http).open_chain(model_id, {})
+        gateway = ModelGateway({}, DailyBudget(0), http)
+        return gateway.open_chain(model_id, {account: "secret-key"}, is_guest=False)
 
     def body(self, index: int) -> dict:
         return json.loads(self.requests[index].content)
@@ -136,7 +138,7 @@ async def test_claude_stream_becomes_neutral_events():
     finished = events[-1]
     assert isinstance(finished, TurnFinished)
     assert finished.stop_reason == "tool_calls"
-    assert finished.usage == TokenUsage(input_tokens=95, output_tokens=20)
+    assert finished.usage == TokenUsage(input_tokens=95, output_tokens=20, cache_read_tokens=90)
     [call] = finished.message.tool_calls
     assert json.loads(call.arguments_json) == {"expression": "1 + 1"}
 
@@ -187,7 +189,7 @@ async def test_a_whole_run_on_claude():
     compute = '{"expression": "2 + 2", "purpose": "the sum"}'
     write = '{"markdown": "$4$", "region": "ink-1", "title": "Sum", "done": true}'
     upstream = Upstream(claude_stream("compute", compute), claude_stream("write_on_canvas", write))
-    runner = AgentRunner(create_registries(FakeMathEngine()), max_steps=8)
+    runner = AgentRunner(create_registries(FakeMathEngine()), RunLimits())
 
     chain = upstream.chain("claude-opus-5-6", "anthropic")
     events = [event async for event in runner.start(run_request(), chain)]

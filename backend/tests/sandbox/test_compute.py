@@ -2,36 +2,36 @@
 
 import pytest
 
-from app.sandbox import run_compute
+from app.sandbox import Sandbox
 
 
-async def compute(expression: str) -> str:
-    result = await run_compute(expression)
+async def compute(sandbox: Sandbox, expression: str) -> str:
+    result = await sandbox.run_compute(expression)
     assert result.ok, result.error
     assert result.error is None
     return result.text
 
 
-async def test_lists_all_subsets_ordered_by_size() -> None:
-    result = await run_compute("powerset({3, 1, 2})")
+async def test_lists_all_subsets_ordered_by_size(sandbox: Sandbox) -> None:
+    result = await sandbox.run_compute("powerset({3, 1, 2})")
     assert result.text == "{∅, {1}, {2}, {3}, {1, 2}, {1, 3}, {2, 3}, {1, 2, 3}}"
     assert result.latex is not None
     assert result.latex.startswith(r"\{\varnothing, \{1\}, \{2\}, \{3\}, \{1, 2\}")
 
 
-async def test_filters_subsets_in_a_stable_order() -> None:
+async def test_filters_subsets_in_a_stable_order(sandbox: Sandbox) -> None:
     expression = "[s for s in powerset({1, 2, 3, 4}) if sum(s) == 5]"
-    assert await compute(expression) == "[{1, 4}, {2, 3}]"
+    assert await compute(sandbox, expression) == "[{1, 4}, {2, 3}]"
 
 
-async def test_computes_a_sequence_of_iterated_functions() -> None:
-    assert await compute("iterate(lambda f: simplify(f/(1 - f)), x/(1 - x), 3)") == (
+async def test_computes_a_sequence_of_iterated_functions(sandbox: Sandbox) -> None:
+    assert await compute(sandbox, "iterate(lambda f: simplify(f/(1 - f)), x/(1 - x), 3)") == (
         "[x/(1 - x), x/(1 - 2*x), x/(1 - 3*x), x/(1 - 4*x)]"
     )
 
 
-async def test_lays_out_results_as_a_table() -> None:
-    result = await run_compute("table([(n, n**2) for n in range(1, 4)], ['n', 'f_n(x)'])")
+async def test_lays_out_results_as_a_table(sandbox: Sandbox) -> None:
+    result = await sandbox.run_compute("table([(n, n**2) for n in range(1, 4)], ['n', 'f_n(x)'])")
     assert result.text == "| n | f_n(x) |\n| --- | --- |\n| 1 | 1 |\n| 2 | 4 |\n| 3 | 9 |"
     assert result.latex == (
         r"\begin{array}{c|c} n & \text{f\_n(x)} \\ \hline 1 & 1 \\ 2 & 4 \\ 3 & 9 \end{array}"
@@ -98,8 +98,8 @@ async def test_lays_out_results_as_a_table() -> None:
         ("0.5*2 == 1", "True"),
     ],
 )
-async def test_known_answers(expression: str, expected: str) -> None:
-    assert await compute(expression) == expected
+async def test_known_answers(sandbox: Sandbox, expression: str, expected: str) -> None:
+    assert await compute(sandbox, expression) == expected
 
 
 @pytest.mark.parametrize(
@@ -116,12 +116,12 @@ async def test_known_answers(expression: str, expected: str) -> None:
         ("shortest_path([(A, B, 4), (A, C, 1), (C, B, 2)], A, B)", "(3, [A, C, B])"),
     ],
 )
-async def test_graphs(expression: str, expected: str) -> None:
-    assert await compute(expression) == expected
+async def test_graphs(sandbox: Sandbox, expression: str, expected: str) -> None:
+    assert await compute(sandbox, expression) == expected
 
 
-async def test_graph_nodes_named_like_constants_are_letters() -> None:
-    result = await run_compute("adjacency_list([(D, E), (E, F), (A, I)])")
+async def test_graph_nodes_named_like_constants_are_letters(sandbox: Sandbox) -> None:
+    result = await sandbox.run_compute("adjacency_list([(D, E), (E, F), (A, I)])")
     assert result.text == "{A: [I], D: [E], E: [D, F], F: [E], I: [A]}"
     assert result.latex is not None
     assert r"E : \left[D, F\right]" in result.latex
@@ -151,8 +151,10 @@ async def test_graph_nodes_named_like_constants_are_letters() -> None:
         ("   ", "empty"),
     ],
 )
-async def test_errors_say_how_to_fix_the_expression(expression: str, advice: str) -> None:
-    result = await run_compute(expression)
+async def test_errors_say_how_to_fix_the_expression(
+    sandbox: Sandbox, expression: str, advice: str
+) -> None:
+    result = await sandbox.run_compute(expression)
     assert not result.ok
     assert (result.text, result.latex) == ("", None)
     assert result.error is not None

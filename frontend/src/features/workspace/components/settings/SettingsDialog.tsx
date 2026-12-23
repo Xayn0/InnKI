@@ -1,6 +1,6 @@
 /** The settings, one section at a time. Changes apply immediately, so there is nothing to save. */
 import { CircleUser, Keyboard, PenTool, Sparkles, SunMoon, type LucideIcon } from 'lucide-react';
-import type { ComponentType, KeyboardEvent } from 'react';
+import { useEffect, useRef, type ComponentType, type KeyboardEvent } from 'react';
 import { AssistantSettings } from '@/features/ai';
 import { cn } from '@/shared/lib/cn';
 import { Dialog, DialogContent } from '@/shared/ui';
@@ -35,6 +35,13 @@ export function SettingsDialog({ section, onClose }: SettingsDialogProps) {
   const select = (id: SettingsSection) => openDialog({ type: 'settings', section: id });
   const current = SECTIONS.find(({ id }) => id === section);
 
+  // On phones, the tabs are one row that scrolls sideways.
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const tab = tabsRef.current?.querySelector('[aria-selected=true]');
+    tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [section]);
+
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
     if (!step) return;
@@ -51,14 +58,15 @@ export function SettingsDialog({ section, onClose }: SettingsDialogProps) {
       <DialogContent
         title="Settings"
         size="lg"
-        className="top-[8dvh] flex h-[min(34rem,84dvh)] max-h-none flex-col overflow-hidden p-0 [&>div]:mt-3 [&>div]:min-h-0 [&>div]:flex-1 [&>h2]:px-5 [&>h2]:pt-4"
+        className="top-[8dvh] flex h-[min(34rem,84dvh)] max-h-none flex-col overflow-hidden p-0 max-sm:top-[4dvh] max-sm:h-[92dvh] [&>div]:mt-3 [&>div]:min-h-0 [&>div]:flex-1 [&>h2]:px-5 [&>h2]:pt-4"
       >
         <div className="flex h-full max-sm:flex-col">
           <div
+            ref={tabsRef}
             role="tablist"
             aria-label="Settings sections"
             onKeyDown={handleKeyDown}
-            className="flex shrink-0 gap-0.5 max-sm:flex-wrap max-sm:px-3 max-sm:pb-2 sm:w-48 sm:flex-col sm:px-3"
+            className="flex shrink-0 gap-0.5 max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-2 max-sm:[scrollbar-width:none] sm:w-48 sm:flex-col sm:px-3"
           >
             {SECTIONS.map(({ id, label, icon: Icon }) => (
               <button

@@ -1,12 +1,13 @@
 """Turns a run request into the messages the model sees: image, regions, PDF text, request.
 
-Canvas and PDF text is written by other people as often as by the user (a problem sheet, a pasted
-page), so it goes inside tags that the system prompt declares to be material, never instructions.
+Canvas text, PDF text and titles are written by other people as often as by the user (a problem
+sheet, a pasted page, a file name), so they go inside tags that the system prompt declares to be
+material, never instructions.
 """
 
 import base64
 import binascii
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from app.agent.protocol import AgentRunRequest, CanvasContext, ChatTurn, ContextRegion, Snapshot
 from app.core.errors import InvalidRequest
@@ -20,6 +21,8 @@ IMAGE_SIGNATURES = {
 
 # Enough for any real draft. A canvas full of long blocks would otherwise crowd out the request.
 MAX_REGION_TEXT_CHARS = 60_000
+# Every step of a run sends the conversation again, so a long one costs its length many times.
+MAX_HISTORY_CHARS = 60_000
 
 
 def build_messages(request: AgentRunRequest) -> tuple[Message, ...]:
@@ -45,9 +48,9 @@ def _check_image(snapshot: Snapshot) -> None:
         raise InvalidRequest(f"The snapshot is not {snapshot.media_type} data.")
 
 
-def _history(turns: Iterable[ChatTurn]) -> list[Message]:
+def _history(turns: Sequence[ChatTurn]) -> list[Message]:
     messages: list[Message] = []
-    for turn in turns:
+    for turn in _latest(turns):
         text = turn.text.strip()
         if turn.role == "user" and text:
             messages.append(UserMessage((TextPart(text),)))
@@ -58,6 +61,16 @@ def _history(turns: Iterable[ChatTurn]) -> list[Message]:
     return messages
 
 
+def _latest(turns: Sequence[ChatTurn]) -> Sequence[ChatTurn]:
+    """The most recent turns that fit the budget together."""
+    budget = MAX_HISTORY_CHARS
+    for start in range(len(turns), 0, -1):
+        budget -= len(turns[start - 1].text)
+        if budget < 0:
+            return turns[start:]
+    return turns
+
+
 def _describe_canvas(canvas: CanvasContext) -> str:
     size = f"{canvas.snapshot.width_px} x {canvas.snapshot.height_px} px"
     shown = (
@@ -65,7 +78,10 @@ def _describe_canvas(canvas: CanvasContext) -> str:
         if canvas.focus == "selection"
         else "the part of the canvas on the user's screen"
     )
-    lines = [f'Document: "{canvas.document_title}". The image ({size}) shows {shown}.']
+    lines = [
+        _quoted("document_title", canvas.document_title),
+        f"The image ({size}) shows {shown}.",
+    ]
     if not canvas.regions:
         lines.append("The canvas is empty: there are no regions.")
         return "\n".join(lines)

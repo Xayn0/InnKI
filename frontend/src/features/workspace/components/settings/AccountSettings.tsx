@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { useAuth } from '@/features/auth';
-import { Button } from '@/shared/ui';
+import { Button, SettingsRow } from '@/shared/ui';
 import { flushSessions } from '../../sessions/sessionStore';
 import { useUiStore } from '../../state/uiStore';
 import { useStorageStatus } from '../useStorageStatus';
-import { SettingsRow } from './SettingsRow';
 
 export function AccountSettings() {
   const { user, isAvailable } = useAuth();

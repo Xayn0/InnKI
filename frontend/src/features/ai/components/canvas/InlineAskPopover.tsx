@@ -7,8 +7,7 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/shared/ui';
 import type { AgentMode } from '../../protocol';
 import { isAnswerVisible } from '../../run/answerViews';
 import { runAssistant, stopAssistant } from '../../run/runAssistant';
-import { selectSession, useAssistantStore } from '../../state/assistantStore';
-import { runningAnswer } from '../../state/thread';
+import { useIsRunning } from '../../state/assistantStore';
 import { AskField } from '../composer/AskField';
 import { QuickActions } from '../composer/QuickActions';
 import { InlineAnswer } from './InlineAnswer';
@@ -22,6 +21,9 @@ export interface InlineAskPopoverProps {
   onClose: () => void;
 }
 
+/** The popover (w-88) with a margin on both sides, in pixels. */
+const SPACE_BESIDE = 368;
+
 export function InlineAskPopover({
   documentId,
   documentTitle = '',
@@ -31,9 +33,7 @@ export function InlineAskPopover({
   const [text, setText] = useState('');
   const [hasAsked, setHasAsked] = useState(false);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
-  const isRunning = useAssistantStore(
-    (state) => runningAnswer(selectSession(documentId)(state).thread) !== null,
-  );
+  const isRunning = useIsRunning(documentId);
   const virtualAnchor = useMemo(
     () => ({ current: { getBoundingClientRect: () => anchor } }),
     [anchor],
@@ -52,11 +52,20 @@ export function InlineAskPopover({
       <PopoverAnchor virtualRef={virtualAnchor} />
       <PopoverContent
         aria-label="Ask about the selection"
+        // Beside the selection, where it does not cover the next line, if there is room.
+        side={anchor.right + SPACE_BESIDE < window.innerWidth ? 'right' : 'bottom'}
+        align="start"
         className="w-88"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
-          // On a tablet, focusing would open the on-screen keyboard over the quick actions.
-          if (window.matchMedia('(pointer: fine)').matches) fieldRef.current?.focus();
+          // On a tablet, focusing the field would open the on-screen keyboard over the quick actions.
+          const popover = event.currentTarget as HTMLElement;
+          (window.matchMedia('(pointer: fine)').matches ? fieldRef.current : popover)?.focus();
+        }}
+        onKeyDown={(event) => {
+          // On a tablet with a keyboard, typing starts in the field all the same.
+          const isTyping = event.key.length === 1 && !event.ctrlKey && !event.metaKey;
+          if (isTyping && event.target === event.currentTarget) fieldRef.current?.focus();
         }}
         onEscapeKeyDown={(event) => {
           if (!isRunning) return;

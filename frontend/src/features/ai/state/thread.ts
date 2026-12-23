@@ -7,8 +7,9 @@
 import { nanoid } from 'nanoid';
 import type { StoredChatMessage } from '@/services/persistence/types';
 import { assertNever } from '@/shared/lib/assert';
+import { truncate } from '@/shared/lib/truncate';
 import type { Failure } from '../api/AssistantError';
-import type { AgentEvent, AgentMode, ChatTurn, ModelRef } from '../protocol';
+import { LIMITS, type AgentEvent, type AgentMode, type ChatTurn, type ModelRef } from '../protocol';
 
 export interface Activity {
   id: string;
@@ -24,12 +25,14 @@ export interface UserMessage {
   text: string;
 }
 
-export interface AssistantMessage {
+/** How an answer ended. */
+export type Outcome = { status: 'done' | 'stopped' } | { status: 'failed'; failure: Failure };
+
+export type AssistantMessage = ({ status: 'running' } | Outcome) & {
   role: 'assistant';
   id: string;
   createdAt: string;
   text: string;
-  status: 'running' | 'done' | 'stopped' | 'failed';
   activities: Activity[];
   /** How many changes this answer proposed for the canvas. */
   changeCount: number;
@@ -37,14 +40,12 @@ export interface AssistantMessage {
   request?: { mode: AgentMode; model: string };
   /** The model that answered, which can differ from the requested one. */
   model?: ModelRef;
-  failure?: Failure;
-}
+};
 
 export type ThreadMessage = UserMessage | AssistantMessage;
 
 /** The part of the thread that the model gets to see again. */
 const MAX_HISTORY_TURNS = 20;
-const MAX_TURN_LENGTH = 20_000;
 
 /** A question and the answer to it, which is still empty. */
 export function newExchange(
@@ -98,9 +99,9 @@ export function applyEvent(answer: AssistantMessage, event: AgentEvent): Assista
         text: answer.text && event.status === 'running' ? endParagraph(answer.text) : answer.text,
       };
     case 'run.completed':
-      return finishAnswer(answer, 'done');
+      return finishAnswer(answer, { status: 'done' });
     case 'run.failed':
-      return finishAnswer(answer, 'failed', event.error);
+      return finishAnswer(answer, { status: 'failed', failure: event.error });
     case 'proposal':
       return answer;
     default:
@@ -108,15 +109,10 @@ export function applyEvent(answer: AssistantMessage, event: AgentEvent): Assista
   }
 }
 
-export function finishAnswer(
-  answer: AssistantMessage,
-  status: 'done' | 'stopped' | 'failed',
-  failure?: Failure,
-): AssistantMessage {
+export function finishAnswer(answer: AssistantMessage, outcome: Outcome): AssistantMessage {
   return {
     ...answer,
-    status,
-    failure,
+    ...outcome,
     text: answer.text.trim(),
     // Rows that were still running when the run ended did not complete.
     activities: answer.activities.filter((activity) => activity.status !== 'running'),
@@ -156,7 +152,7 @@ export function toStoredThread(thread: readonly ThreadMessage[]): StoredChatMess
 export function toHistory(thread: readonly ThreadMessage[]): ChatTurn[] {
   return toStoredThread(thread)
     .slice(-MAX_HISTORY_TURNS)
-    .map(({ role, text }) => ({ role, text: text.slice(0, MAX_TURN_LENGTH) }));
+    .map(({ role, text }) => ({ role, text: truncate(text, LIMITS.turnText) }));
 }
 
 function isWorthKeeping({ status, text, changeCount }: AssistantMessage): boolean {

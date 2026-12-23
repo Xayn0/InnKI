@@ -9,12 +9,14 @@ interface ApiRequest {
   body?: unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  /** Leaves out the sign-in token. */
+  asGuest?: boolean;
 }
 
 /** Resolves with a successful response. Rejects with an AssistantError, or when aborted. */
 export async function requestApi(path: string, request: ApiRequest = {}): Promise<Response> {
-  const { method = 'GET', body, headers, signal } = request;
-  const token = await getAccessToken();
+  const { method = 'GET', body, headers, signal, asGuest = false } = request;
+  const token = asGuest ? null : await getAccessToken();
   let response: Response;
   try {
     response = await fetch(env.apiBaseUrl + path, {

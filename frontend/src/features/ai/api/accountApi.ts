@@ -7,8 +7,12 @@ import type {
 } from '../protocol';
 import { requestApi } from './requestApi';
 
+/**
+ * The same for everyone: `available` then stands for "without an AI account of your own", and does not
+ * get out of date when the user signs in or disconnects one.
+ */
 export async function fetchModels(): Promise<ModelsResponse> {
-  const response = await requestApi('/api/models');
+  const response = await requestApi('/api/models', { asGuest: true });
   return (await response.json()) as ModelsResponse;
 }
 

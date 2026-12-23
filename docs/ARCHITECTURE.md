@@ -53,27 +53,42 @@ CRUD needs no custom server code: Supabase RLS already enforces "users only see 
 ```
 InnKI/
 ├─ frontend/                     React app
-│  └─ src/
-│     ├─ app/                    Composition of the features, one-time setup, app updates
-│     ├─ config/env.ts           Typed VITE_* config
-│     ├─ features/
-│     │  ├─ canvas/              Ink engine: model, commands, store, renderer, input, tools, layout
-│     │  ├─ blocks/              Rich blocks (Markdown + KaTeX, graph, plot) and measuring them
-│     │  ├─ ai/                  Assistant panel, agent client (SSE), context builder, proposals
-│     │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
-│     │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
-│     │  └─ auth/                Supabase auth state + UI
-│     ├─ services/persistence/   Repository interfaces + IndexedDB and Supabase implementations
-│     ├─ shared/ui/              Design-system primitives (Button, IconButton, Dialog, Menu, ...)
-│     ├─ shared/lib/             Small generic helpers (cn, assertNever, shortcuts, ...)
-│     └─ styles/globals.css      Design tokens (light/dark) → Tailwind theme
+│  ├─ src/
+│  │  ├─ app/                    Composition of the features, one-time setup, app updates
+│  │  ├─ config/env.ts           Typed VITE_* config
+│  │  ├─ features/
+│  │  │  ├─ canvas/              Ink engine: model, commands, store, renderer, input, tools, layout
+│  │  │  ├─ blocks/              Rich blocks (Markdown + KaTeX, graph, plot) and measuring them
+│  │  │  ├─ ai/                  Assistant panel, agent client (SSE), context builder, proposals
+│  │  │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
+│  │  │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
+│  │  │  └─ auth/                Supabase auth state + UI
+│  │  ├─ services/persistence/   Repository interfaces + IndexedDB and Supabase implementations
+│  │  ├─ shared/ui/              Design-system primitives (Button, IconButton, Dialog, Menu, ...)
+│  │  ├─ shared/lib/             Small generic helpers (cn, assertNever, shortcuts, ...)
+│  │  └─ styles/globals.css      Design tokens (light/dark) → Tailwind theme
 │  ├─ e2e/                       Playwright tests against the production build
-│  └─ pwa.config.ts              Manifest and service worker
+│  ├─ pwa.config.ts              Manifest and service worker
+│  └─ csp.config.ts              Content-Security-Policy of the production build
 ├─ backend/                      FastAPI app (see §5)
 ├─ supabase/                     SQL migrations + config (see §6)
 ├─ docs/                         PRODUCT.md, ARCHITECTURE.md, DEPLOYMENT.md
 └─ .github/workflows/            CI + GitHub Pages deploy
 ```
+
+**Where to start reading**
+
+| To change | Start at |
+|---|---|
+| How the pen, fingers or a tool behave | `features/canvas/engine/input/`, `features/canvas/tools/` |
+| How something is drawn | `features/canvas/engine/Renderer.ts` for ink, `features/blocks/components/` for AI content |
+| Where AI output lands | `features/ai/proposals/materializeProposal.ts`, `features/canvas/layout/findPlacement.ts` |
+| What happens when the user asks something | `features/ai/run/runAssistant.ts`, then `backend/app/agent/runner.py` |
+| What the AI can do and how it behaves | `backend/app/agent/tools/`, `backend/app/agent/prompts.py` |
+| Which models exist and who pays | `backend/app/llm/catalog.py`, `backend/app/llm/gateway.py` |
+| What is sent between app and API | `features/ai/protocol.ts` and `backend/app/agent/protocol.py`, always together |
+| Commands, shortcuts and tabs | `features/workspace/actions/`, `features/workspace/model/editorLayout.ts` |
+| How documents are stored | `services/persistence/types.ts`, then `local/` or `supabase/` next to it |
 
 **Feature boundaries.** A feature exposes its public API from `features/<name>/index.ts`. Other
 features import only from that index, never from internal files. The exceptions are pure files
@@ -189,22 +204,12 @@ an offscreen canvas, always as dark ink on plain white: legible for the model, w
 Blocks become outlines labeled with their id (their text goes to the AI separately), typed text is
 drawn as its source. The longest side is capped at 1568 px, a good size for Claude's vision.
 
-**Public API** (`features/canvas/index.ts`):
+**Validation** (`model/validation.ts`). Canvas data from outside the running app, which means the
+clipboard and stored documents, is checked element by element. Broken elements are dropped, so that one
+of them cannot keep a document from opening. A field added to an element later has to be optional there.
 
-```ts
-CanvasView                     // props: documentId, store, initialCamera, onCameraChange,
-                               //        renderPreviewActions(proposalId), onAskAboutSelection(screenRect)
-createSceneStore, SceneStore, SceneState
-useToolStore                   // tool settings, for the settings dialog
-AddElementsCommand             // new AddElementsCommand(elements, label?)
-RemoveElementsCommand          // RemoveElementsCommand.fromScene(scene, ids, label?)
-UpdateElementsCommand          // UpdateElementsCommand.fromScene(scene, updatedElements, label?)
-BatchCommand                   // new BatchCommand(commands, label)
-findPlacement, PlacementRequest
-clusterStrokes, InkCluster     // { id: 'ink-N', elementIds, bounds }
-registerRasterProvider, RasterProvider
-...model/types, ...model/geometry, ...api (CanvasHandle, PreviewItem, CanvasSnapshot, getCanvas)
-```
+**Public API** (`features/canvas/index.ts`). The main parts are `CanvasView`, `createSceneStore`, the
+commands, `findPlacement`, `clusterStrokes`, `registerRasterProvider` and `getCanvas`.
 
 Each mounted `CanvasView` registers a `CanvasHandle` (see `api.ts`) in a small registry keyed by
 document id. The AI feature uses it to read the scene, take snapshots, set previews, execute
@@ -219,16 +224,12 @@ Renders `BlockElement` data as HTML:
 - `graph`: SVG node-link diagram with deterministic layouts (circle, layered, grid, force).
 - `plot`: SVG line plot of pre-sampled series with axes and labels.
 
-`measureBlock(data, width)` renders a block offscreen to learn its height, which the placement
-algorithm needs before it can place AI output. `sizeBlock(data, widthHint)` also picks a width that fits
-the content.
+`sizeBlock(data, widthHint)` renders a block offscreen to find a width that fits its content, and the
+height that goes with it. The placement algorithm needs the size before it can place AI output.
 
 The Markdown and math renderers are a third of the app's code, so they are a separate chunk
 (`richText/`), loaded with `loadRichText()`. Measuring a block and opening a document that contains
 typed content wait for it. If it cannot be loaded, the source text is shown.
-
-Public API: `BlockView({ element, ghost? })`, `Markdown`, `measureBlock`, `sizeBlock`, `loadRichText`,
-`useRichText`, `getRichText`, `BLOCK_WIDTHS` (`narrow` 280, `medium` 420, `wide` 640 world units).
 
 ### 3.3 AI assistant (`features/ai`)
 
@@ -262,7 +263,8 @@ User instruction ─▶ buildCanvasContext ─▶ streamAgentRun (POST + SSE) �
   are worked out again whenever the scene changes, so a mark follows ink that was moved. Accepting
   executes a command on the canvas (undoable). Accept all is one `BatchCommand`.
 - **Stores**: `assistantStore` holds the thread, pending changes and unsent text of each document.
-  Preferences (model, mode, auto-accept) are remembered in the browser. Of a thread, only the text of
+  Preferences (model, mode, auto-accept) are remembered in the browser. Auto-accept covers new content;
+  edits and erasures always wait for the user, because a text in a PDF could talk the model into them. Of a thread, only the text of
   finished exchanges is saved with the document; pending changes are gone after a reload.
 - **Credentials ("bring your own AI")**: "Connect OpenRouter" uses OpenRouter's OAuth PKCE flow to
   get a key owned and paid for by the user. "Paste a key" (OpenRouter or Anthropic) is the manual
@@ -298,11 +300,14 @@ State is split by how it changes and how long it lives (`state/`):
   from, then everything is loaded from the new repositories.
 - **Actions** (`actions/workspaceActions.ts`): one registry of commands feeds the keyboard shortcuts, the
   command palette and the list of shortcuts in the settings.
+- **Focused group**: in a split, the assistant works on the document that was used last, which a line on
+  its tab shows. Only a document and its tab move the focus, not the other buttons in the header.
 - **Editor pane**: composes `CanvasView` with AI chrome (`renderPreviewActions` → ✓/✗ pills,
   `onAskAboutSelection` → inline ask popover).
-- **Layout**: resizable sidebar | editor groups | AI panel. Below 1024 px, the panels become drawers and
-  one editor group is shown. The canvas makes room for the open assistant, except on phones, where the
-  assistant steps aside as soon as a result is on the canvas.
+- **Layout**: resizable sidebar | editor groups | AI panel. Below 1280 px, only one of the two panels is
+  open at a time. Below 1024 px, they become drawers and one editor group is shown. The canvas makes room
+  for the open assistant, except on phones, where the assistant steps aside as soon as a result is on the
+  canvas.
 
 ### 3.5 Persistence (`services/persistence`)
 
@@ -322,7 +327,8 @@ Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, cont
   Only documents with work of their own count, not the untouched example. The offer comes back when new
   ones were created. A local copy is deleted only once the account has it.
 - **Limits**: signed-in users need a connection to open a document that is not open yet, because cloud
-  documents are not cached on the device.
+  documents are not cached on the device. How much an account can store is limited in the database, see
+  [supabase/README.md](../supabase/README.md).
 
 ### 3.6 PDF (`features/pdf`)
 
@@ -354,9 +360,10 @@ reloads by itself, because someone may be drawing.
 
 1. The client sends `AgentRunRequest`: instruction, mode (`agent` or `ask`), model, recent thread,
    and `CanvasContext` (snapshot + regions + optional PDF text).
-2. `POST /api/agent/runs` validates the request, resolves the caller (Supabase JWT or guest),
-   applies rate limits, picks the provider route, and streams the `AgentRunner` output as SSE.
-3. `AgentRunner` runs a bounded tool-use loop (max ~8 steps):
+2. `POST /api/agent/runs` resolves the caller (Supabase JWT or guest) and applies the rate limit
+   before it reads the body. Then it validates the request, picks the provider routes, and streams the
+   `AgentRunner` output as SSE.
+3. `AgentRunner` runs a bounded tool-use loop:
    - It calls the model with the system prompt, the multimodal user message (snapshot image +
      region list + instruction) and the tool specs for the mode.
    - It streams text deltas as `message.delta`.
@@ -369,6 +376,11 @@ reloads by itself, because someone may be drawing.
    - It stops when the model makes no more tool calls, or marks its proposals as the complete
      answer. Then it emits `run.completed` with usage. If something goes wrong, the last event is
      `run.failed` with a message for the user.
+   - While a model is busy, a waiting row (`waiting-<step>`) says so. It can arrive before
+     `run.started`.
+   - `RunLimits` bounds a run. After 8 steps or 5 minutes it fails with a message, and what it already
+     did is kept. Beyond 12 tool calls in one turn, or 20 seconds of calculating in total, further
+     calls get an error result and the model finishes with what it has.
 4. The client materializes proposals into ghosts. The user accepts or rejects them.
 
 ### 4.2 Tools exposed to the model
@@ -379,43 +391,49 @@ reloads by itself, because someone may be drawing.
 | `draw_graph` | Node-link diagram (nodes, edges, directed, layout) | proposal `graph` |
 | `plot_function` | Sampled plot of expressions in x over a range (sampled by the sandbox) | proposal `plot` |
 | `annotate` | Circle, underline, arrow, highlight, check or cross on a region, with a short note | proposal `annotate` |
-| `edit_block` | Replace the content of an existing block | proposal `edit` |
+| `edit_block` | Replace the content of an existing block, and its title if a new one is given | proposal `edit` |
 | `erase` | Remove regions (only when asked) | proposal `erase` |
 | `compute` | Exact evaluation: SymPy algebra/calculus/matrices, combinatorics, sequences | text result to the model |
 
 In `ask` mode only `compute` is available, and the answer goes to the chat.
 
-### 4.3 Prompting principles (`agent/prompts.py`)
+### 4.3 Prompts (`agent/prompts.py`)
 
-- Read the handwriting carefully. Restate the interpretation in the block title
-  (e.g. "Subsets of S = {1, 2, 3, 4}"), so misreads are visible at a glance.
-- Use `compute` for anything exact beyond trivial arithmetic: enumerations, symbolic
-  simplification, matrix operations, sequences.
-- Write on the canvas, not in the chat. In agent mode, the chat reply is one short sentence unless
-  the user asked a question. Questions get chat answers.
-- Format for paper: KaTeX math, tables for matrices and value tables, compact lists. No filler prose.
-- Anchor to the region the result belongs to. Choose the side by shape: tall results go `right`,
-  wide tables go `below`. Never place output over existing content (the client guarantees this,
-  but the model should still pick sensibly).
-- One block per distinct result. Prefer `edit_block` over writing a duplicate block.
+There is one system prompt per mode. The rules that shape the product:
+- The title of a block says what was read, for example "Subsets of S = {1, 2, 3, 4}", so that a
+  misreading shows at a glance.
+- Results that cannot be verified at a glance go through `compute`. The model never guesses.
+- Results go on the canvas and are not repeated in the chat. Questions are answered in the chat.
+- A result belongs to a region and a side of it. The model picks both; the client works out the position.
+- When checking work, only the first wrong line is marked, with the right value in a short note.
+
+After changing a prompt or a tool description, run `python -m scripts.eval_agent` in `backend/`. It lets
+a real model work on drawn scenarios and scores the results, so it uses AI quota.
 
 ### 4.4 Providers and fallback (`llm/`)
 
-- `LLMProvider` protocol (Strategy): `stream(model, system, messages, tools, max_tokens)` → text
-  deltas plus a final turn (text, tool calls, usage). Provider-neutral message types live in
-  `llm/types.py`. Adapters translate them (Adapter pattern):
+- `LLMProvider` protocol (Strategy, `llm/base.py`): `stream(request)` yields text deltas and started tool
+  calls, then the finished turn (text, tool calls, usage). The neutral message types are in
+  `llm/types.py`, and adapters translate them (Adapter pattern):
   - `AnthropicProvider`: the official `anthropic` SDK, against the Anthropic API or an
     Anthropic-compatible endpoint.
   - `OpenAICompatibleProvider`: the `openai` SDK, against any OpenAI-compatible endpoint
     (OpenRouter, Groq, …).
-- **Model catalog** (`llm/catalog.py`): public model ids (e.g. `claude-opus-5-5`) map to an ordered
+- **Model catalog** (`llm/catalog.py`): public model ids (e.g. `claude-opus-5-6`) map to an ordered
   list of *routes* (provider + provider-specific model name). `auto` maps to the best available model.
 - **ModelGateway** (`llm/gateway.py`, Factory): builds the routes a caller may use, their own keys
   first, and hands them to a chain. One chain serves one run.
+- **Who pays**: the server's keys serve only `auto` and `free`. Every other model needs the caller's own
+  key; without one, `GET /api/models` reports it as unavailable and a run says to connect an account.
+- **Daily budget** (`llm/budget.py`): what all callers together spend on the server's keys is limited
+  per day (`DAILY_BUDGET_USD`, UTC), counted from the prices in the catalog and the tokens used.
+  `MeteredProvider` wraps each paid route and refuses new runs once the budget is spent, so the chain
+  moves on to the free models. The count is in memory and starts again with the process.
 - **FallbackChain** (Chain of Responsibility): tries routes in order. It skips providers without
   credentials, falls through on rate limits, missing credit, auth or upstream errors, and tries busy
-  routes again after a pause. The route that answers is pinned for the rest of the run: the chain never
-  switches models mid-answer, and an error after output was streamed fails the run.
+  routes again after a pause. The route that answers is pinned for the rest of the run, so the chain never
+  switches models mid-answer. A pinned route that is busy is waited for and asked again, unless it has
+  already written a part of this turn: then the run fails.
 - **User keys**: when the caller has a key (stored encrypted for signed-in users, or sent in
   headers by guests), routes using that key are tried first. User keys are never logged.
 - **Credential storage** (`credentials/`): keys are encrypted with Fernet (`CREDENTIALS_ENCRYPTION_KEY`,
@@ -424,11 +442,12 @@ In `ask` mode only `compute` is available, and the answer goes to the chat.
   The browser can see that a row exists but cannot decrypt it.
 
 Default routing (`auto`): Claude Opus 5.6 (low effort, for scratchpad latency) → Claude Haiku 5.5 → free
-vision models (OpenRouter `:free`, Groq) so the app keeps working without paid credits. The panel says
-so when a free model answered, because those misread handwriting more often. A model that the user
-picked by name is used or the run fails; it is never swapped for another one. Claude
-runs through the official `anthropic` SDK, either against the Anthropic API or against OpenRouter's
-Anthropic-compatible endpoint (`https://openrouter.ai/api`, Bearer auth).
+vision models (OpenRouter `:free`, Groq) so the app keeps working without paid credits. For guests, the
+server's keys start at Haiku, because Opus costs about 40 times as much. The panel says so when a free
+model answered, because those misread handwriting more often. A model that the user picked by name is
+used or the run fails; it is never swapped for another one. Claude runs through the
+official `anthropic` SDK, either against the Anthropic API or against OpenRouter's Anthropic-compatible
+endpoint (`https://openrouter.ai/api`, Bearer auth).
 
 ### 4.5 Compute sandbox (`sandbox/`)
 
@@ -445,18 +464,29 @@ Python/SymPy subset:
   …), safe builtins (`range`, `len`, `sum`, `sorted`, …) and helpers (`powerset`, `combinations`,
   `permutations`, `cartesian`, `iterate`, `compose`).
 - Evaluation runs in one of two pre-warmed child processes with a wall-clock timeout and, on Linux, a
-  memory limit. They get no API keys in their environment, and an audit hook refuses files, sockets and
-  subprocesses. The output is a plain string plus LaTeX. A result that is too large is an error, never a
-  shortened list.
+  memory limit of 400 MB each, which fits the 1 GB of the production service. They get no API keys in
+  their environment, and on Linux the API process hides its own from them (`PR_SET_DUMPABLE`). An audit
+  hook refuses generated code, sockets, subprocesses and all files except the Python files of the
+  libraries and the app, and keeps its rules where code in the worker cannot replace them. The output is
+  a plain string plus LaTeX. A result that is too large is an error, never a shortened list.
 
 ### 4.6 Security and limits
 
 - CORS allows only the app's origins.
-- Request bodies are size-capped, and snapshots are capped in pixels and bytes.
-- Rate limiting (token bucket) per user id, or per IP for guests. Limits are configurable.
+- Rate limiting (token bucket) per user id, or per IP for guests. Limits are configurable. A refused
+  request is never parsed.
+- Only a run request may be large (12 MB). At most 8 are read at a time, each within 45 seconds, and
+  one with a huge number of JSON values is refused before parsing (`api/run_upload.py`). Snapshots are
+  capped in pixels and bytes.
+- Of the chat history, the latest 60,000 characters are used. Older turns are dropped.
 - JWTs are verified against Supabase JWKS (asymmetric keys). An invalid token returns 401; no token
-  means guest.
-- No document data is stored server-side. Prompts and snapshots are not logged.
+  means guest. While Supabase cannot be reached, tokens signed with a cached key are still accepted.
+- Text from the canvas, from PDFs and the document title reach the model inside tags that the system
+  prompt declares to be material, not instructions.
+- The API stores no document data. Prompts and snapshots are not logged.
+- In the browser, a Content-Security-Policy (`csp.config.ts`) allows only the app's own scripts, and
+  connections only to our API, Supabase and OpenRouter. The Supabase client ignores sessions in the page
+  address, or a link could sign a visitor in to someone else's account (`auth/lib/supabaseClient.ts`).
 
 ---
 
@@ -467,19 +497,20 @@ backend/
 ├─ app/
 │  ├─ main.py               create_app(): composition root (settings, services, routers, CORS)
 │  ├─ core/                 config (pydantic-settings), auth (JWKS), rate_limit, errors, logging
-│  ├─ api/                  deps.py (who is calling, shared services), body_limit, error_handlers,
-│  │                        routes/: health, models, agent, credentials (thin: validate → service)
+│  ├─ api/                  deps.py (who is calling, shared services), body_limit, run_upload (reads a
+│  │                        run request), error_handlers, routes/: health, models, agent,
+│  │                        credentials (thin: validate → service)
 │  ├─ agent/                protocol.py (wire contract), runner.py (loop), prompts.py, context.py,
 │  │                        regions.py, failures.py, tools/ (base, registry, canvas, math, markdown)
 │  ├─ llm/                  types, base (protocol), anthropic_provider, openai_provider, catalog,
-│  │                        chain, gateway
+│  │                        chain, budget, gateway
 │  ├─ credentials/          cipher (Fernet), store (PostgREST as the calling user), vault (both)
 │  └─ sandbox/              interpreter, functions/ (allowlist), pool and worker (child processes),
 │                           lockdown, limits, sampling (plots), formatting, reference
-├─ scripts/                 eval_agent.py: runs the prompts against real models
-├─ tests/                   pytest: protocol, sandbox, tools, runner (fake provider), chain, routes
+├─ scripts/                 eval_agent.py: scores real models on drawn scenarios
+├─ tests/                   pytest, with a scripted model (fakes.py) instead of a real one
 ├─ requirements.txt         pinned runtime deps
-├─ Dockerfile / railway.json
+├─ Dockerfile               Railway's own settings are listed in DEPLOYMENT.md
 └─ .env.example
 ```
 
@@ -533,22 +564,23 @@ provider_credentials (owner_id uuid → auth.users, provider text check in ('ope
 
 ## 8. Configuration and deployment
 
-| Piece | Where | Config |
-|---|---|---|
-| Frontend | GitHub Pages (Actions), base path `/InnKI/` | `VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` |
-| Backend | Railway (Dockerfile), `uvicorn --host 0.0.0.0 --port $PORT` | `ALLOWED_ORIGINS`, `SUPABASE_URL`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, rate limits |
-| Database | Supabase project `InnKI` (eu-central-1) | migrations in `supabase/migrations` |
+The frontend runs on GitHub Pages under `/InnKI/`, the API on Railway, and the database on Supabase.
+[DEPLOYMENT.md](./DEPLOYMENT.md) lists the settings and says how to deploy each part. The `.env.example`
+files document the variables, which are read in `frontend/src/config/env.ts` and
+`backend/app/core/config.py`.
 
-Secrets never live in the repo. Backend secrets are Railway variables; frontend values are public
-by nature (the Supabase anon key is designed to be exposed and is protected by RLS).
+Secrets never live in the repo. Backend secrets are Railway variables. Frontend values are public by
+nature: the Supabase anon key is designed to be exposed, and RLS protects the data.
+
+---
 
 ## 9. Testing
 
 - **Frontend unit** (Vitest): geometry, placement, clustering, commands/history, SSE parser,
-  proposal materialization, repositories (with `fake-indexeddb`).
+  proposal materialization, repositories (with `fake-indexeddb`), components with logic of their own.
 - **Frontend e2e** (Playwright, `frontend/e2e`): drawing with an emulated pen and touch, undo, eraser,
-  lasso, tabs, split view, reload, PDF, AI proposals (accept, reject, failure), inline ask, and offline
-  start. The tests run in Chromium against the production build under `/InnKI/`, with a stubbed agent
+  lasso, tabs, split view, reload, PDF, AI proposals (accept, reject, failure), inline ask, offline
+  start, damaged data and the security policy. The tests run in Chromium against the production build under `/InnKI/`, with a stubbed agent
   API and without an account. `npm run e2e` builds and serves the app by itself.
 - **Backend** (pytest): protocol round-trips, sandbox allowlist and escape attempts, tools, the
   runner loop with a scripted fake provider, the fallback chain, routes (SSE framing, auth, limits).

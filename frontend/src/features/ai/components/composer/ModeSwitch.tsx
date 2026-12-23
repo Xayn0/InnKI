@@ -2,11 +2,11 @@ import { SegmentedControl } from '@/shared/ui';
 import { useSettingsStore } from '../../state/settingsStore';
 
 const MODES = [
-  { value: 'agent', label: 'Agent' },
+  { value: 'agent', label: 'Write' },
   { value: 'ask', label: 'Ask' },
 ] as const;
 
-/** Agent writes on the canvas. Ask only answers in the chat. */
+/** Whether the assistant may write on the canvas, or only answers in the chat. */
 export function ModeSwitch() {
   const mode = useSettingsStore((state) => state.mode);
   const setMode = useSettingsStore((state) => state.setMode);

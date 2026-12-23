@@ -81,7 +81,7 @@ describe('clusterStrokes', () => {
     const right = handwriting('right', 'det A = 4', 420, 6);
     const next = handwriting('next', 'x = 3', 0, 58);
     const clusters = clusterStrokes([...next, ...right, ...left]);
-    expect(clusters.map(({ id }) => id)).toEqual(['ink-1', 'ink-2', 'ink-3']);
+    expect(clusters).toHaveLength(3);
     expect(clusters[0]?.elementIds).toEqual(left.map((stroke) => stroke.id));
     expect(clusters[1]?.elementIds).toEqual(right.map((stroke) => stroke.id));
     expect(clusters[2]?.elementIds).toEqual(next.map((stroke) => stroke.id));
@@ -112,11 +112,5 @@ describe('clusterStrokes', () => {
       strokeInRect('b', { x: 35, y: 5, width: 20, height: 30 }),
     ];
     expect(clusterStrokes(strokes)[0]?.bounds).toEqual({ x: 10, y: 5, width: 45, height: 35 });
-  });
-
-  it('accepts a fixed merge distance', () => {
-    const strokes = handwriting('f', '1 2', 0, 0);
-    expect(clusterStrokes(strokes, { gap: 5 })).toHaveLength(2);
-    expect(clusterStrokes(strokes, { gap: 50 })).toHaveLength(1);
   });
 });

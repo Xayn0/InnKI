@@ -20,7 +20,8 @@ export function CanvasToolbar() {
       aria-label="Drawing tools"
       // Clicking a tool must not take keyboard focus away from the canvas or the text editor.
       onMouseDown={(event) => event.preventDefault()}
-      className="absolute top-3 left-1/2 flex w-max -translate-x-1/2 items-center rounded-lg bg-surface-raised p-1 shadow-popover @lg:gap-0.5"
+      // In a very narrow pane it scrolls sideways.
+      className="absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center overflow-x-auto rounded-lg bg-surface-raised p-1 shadow-popover [scrollbar-width:none] @lg:gap-0.5"
     >
       <ToolPicker />
       <ToolbarSeparator />

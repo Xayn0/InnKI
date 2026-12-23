@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/shallow';
+import { cn } from '@/shared/lib/cn';
 import { isOnPage, pdfPages } from '../engine/displayList';
 import { useCanvas } from '../hooks/canvasContext';
 import { useFollowView } from '../hooks/useFollowView';
@@ -52,7 +53,14 @@ export function ContentLayer() {
   });
 
   return (
-    <div ref={layerRef} className="pointer-events-none absolute top-0 left-0 origin-top-left">
+    <div
+      ref={layerRef}
+      className={cn(
+        'pointer-events-none absolute top-0 left-0 origin-top-left',
+        // Blocks and notes have the color of the paper, which the renderer paints darker here.
+        pages.length > 0 && '[--paper:var(--surface-sidebar)]',
+      )}
+    >
       {elements.map((element) => (
         <ContentItem
           key={element.id}

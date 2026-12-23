@@ -1,8 +1,8 @@
-import { FileText, PencilLine } from 'lucide-react';
 import { useMemo } from 'react';
 import { openInEditor } from '../../actions/libraryActions';
 import { folderPath, recentDocuments } from '../../model/library';
 import { useLibraryStore } from '../../state/libraryStore';
+import { DocumentIcon } from '../DocumentIcon';
 import { Palette, PaletteItem } from './Palette';
 
 /** Jumps to any document by name. Recently edited ones come first. */
@@ -25,7 +25,7 @@ export function QuickOpen({ onClose }: { onClose: () => void }) {
             key={id}
             id={id}
             searchText={`${title} ${path}`}
-            icon={kind === 'pdf' ? <FileText /> : <PencilLine />}
+            icon={<DocumentIcon kind={kind} />}
             detail={path}
             onSelect={() => {
               onClose();

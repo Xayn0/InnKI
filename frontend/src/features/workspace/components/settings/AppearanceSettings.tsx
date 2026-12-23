@@ -1,7 +1,6 @@
 import { Monitor, Moon, Sun } from 'lucide-react';
-import { SegmentedControl, type SegmentedOption } from '@/shared/ui';
+import { SegmentedControl, SettingsRow, type SegmentedOption } from '@/shared/ui';
 import { useThemeStore, type Theme } from '../../state/themeStore';
-import { SettingsRow } from './SettingsRow';
 
 const THEMES: readonly SegmentedOption<Theme>[] = [
   { value: 'light', label: 'Light', icon: <Sun /> },

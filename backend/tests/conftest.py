@@ -12,7 +12,7 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI
 
-from app.agent.runner import AgentRunner
+from app.agent.runner import AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
 from app.core.auth import TokenVerifier
 from app.core.config import Settings
@@ -88,10 +88,14 @@ class FakeGateway:
         self.provider = ScriptedProvider(*[turn("Hello") for _ in range(50)])
         self.opened: list[tuple[str, dict[str, str]]] = []
 
-    def is_available(self, model: CatalogModel) -> bool:
-        return model.id == "free"
+    def is_available(
+        self, model: CatalogModel, user_keys: dict[str, str], *, is_guest: bool
+    ) -> bool:
+        return model.id == "free" or bool(user_keys)
 
-    def open_chain(self, model_id: str, user_keys: dict[str, str]) -> FallbackChain:
+    def open_chain(
+        self, model_id: str, user_keys: dict[str, str], *, is_guest: bool
+    ) -> FallbackChain:
         self.opened.append((model_id, dict(user_keys)))
         return chain_of(self.provider)
 
@@ -132,7 +136,7 @@ def make_app(supabase: FakeSupabase, gateway: FakeGateway) -> AppFactory:
         services = replace(
             build_services(settings),
             gateway=gateway,
-            runner=AgentRunner(create_registries(FakeMathEngine()), max_steps=8),
+            runner=AgentRunner(create_registries(FakeMathEngine()), RunLimits()),
             verifier=TokenVerifier(SUPABASE_URL, supabase_http),
             vault=CredentialVault(store, KeyCipher(Fernet.generate_key().decode())),
         )

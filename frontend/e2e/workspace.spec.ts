@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { createDraft, expectInk, expectSavedElements, openEmptyDraft, tab } from './support/app.ts';
 import { drawWithPen, line } from './support/input.ts';
+import { test } from './support/test.ts';
 
 const STROKE = line({ x: 400, y: 400 }, { x: 550, y: 400 });
 const ON_STROKE = { x: 470, y: 400 };
@@ -27,6 +28,35 @@ test('tabs, folders and drawings are still there after a reload', async ({ page 
   await expect(tab(page, 'Untitled 2')).toBeVisible();
   await expect(page.getByRole('treeitem', { name: 'Algebra' })).toBeVisible();
   await expectInk(page, ON_STROKE);
+});
+
+test('a stroke drawn right before the tab closes is not lost', async ({ page, context }) => {
+  await openEmptyDraft(page);
+  await drawWithPen(page, STROKE);
+  await page.close();
+
+  const reopened = await context.newPage();
+  await reopened.goto('./');
+  await expectInk(reopened, ON_STROKE);
+  await expectSavedElements(reopened, 1);
+});
+
+test('Escape closes a drawer, also after a dialog that was opened from it', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await openEmptyDraft(page);
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  const drawer = page.getByRole('complementary', { name: 'Sidebar' });
+  await expect(drawer).toBeVisible();
+
+  await drawer.getByRole('button', { name: 'Settings' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(drawer).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
 });
 
 test('two documents are open side by side', async ({ page }) => {

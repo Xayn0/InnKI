@@ -29,9 +29,33 @@ export const TOOL_KEYS: Record<ToolName, string> = {
   hand: 'G',
 };
 
-const TOOL_BY_KEY = new Map(
-  Object.entries(TOOL_KEYS).map(([tool, key]) => [key.toLowerCase(), tool as ToolName]),
-);
+export const TOOL_LABELS: Record<ToolName, string> = {
+  pen: 'Pen',
+  highlighter: 'Highlighter',
+  eraser: 'Eraser',
+  lasso: 'Lasso',
+  text: 'Text',
+  hand: 'Hand',
+};
+
+const TOOL_NAMES = Object.keys(TOOL_KEYS) as ToolName[];
+
+/** Everything the canvas reacts to, for the list in the settings. */
+export const CANVAS_SHORTCUTS: ReadonlyArray<{ label: string; shortcut: string }> = [
+  ...TOOL_NAMES.map((tool) => ({ label: TOOL_LABELS[tool], shortcut: TOOL_KEYS[tool] })),
+  { label: 'Move the canvas', shortcut: 'Space' },
+  { label: 'Undo', shortcut: 'Mod+Z' },
+  { label: 'Redo', shortcut: 'Mod+Shift+Z' },
+  { label: 'Select all', shortcut: 'Mod+A' },
+  { label: 'Duplicate selection', shortcut: 'Mod+D' },
+  { label: 'Delete selection', shortcut: 'Delete' },
+  { label: 'Zoom in', shortcut: 'Mod++' },
+  { label: 'Zoom out', shortcut: 'Mod+-' },
+  { label: 'Zoom to 100%', shortcut: '0' },
+  { label: 'Fit content', shortcut: '1' },
+];
+
+const TOOL_BY_KEY = new Map(TOOL_NAMES.map((tool) => [TOOL_KEYS[tool].toLowerCase(), tool]));
 
 const PLAIN_KEYS: Record<string, CanvasAction> = {
   delete: { kind: 'delete' },

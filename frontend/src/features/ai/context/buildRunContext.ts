@@ -4,7 +4,8 @@
  */
 import type { CanvasHandle, Rect, SceneData } from '@/features/canvas';
 import { extractPdfText } from '@/features/pdf';
-import type { CanvasContext } from '../protocol';
+import { truncate } from '@/shared/lib/truncate';
+import { LIMITS, type CanvasContext } from '../protocol';
 import { chooseView } from './chooseView';
 import { findRegions, type CanvasRegion } from './findRegions';
 import { toVisiblePixels, type PixelMapping } from './pixelMapping';
@@ -18,7 +19,6 @@ export interface RunContext {
 
 /** Larger images are scaled down by the vision model anyway. */
 const MAX_SNAPSHOT_SIDE = 1568;
-const MAX_TITLE_LENGTH = 200;
 
 export async function buildRunContext(
   canvas: CanvasHandle,
@@ -43,7 +43,7 @@ export async function buildRunContext(
     mapping,
     regions: new Map(regions.map(({ found }) => [found.id, found])),
     canvas: {
-      documentTitle: documentTitle.slice(0, MAX_TITLE_LENGTH) || 'Untitled',
+      documentTitle: truncate(documentTitle, LIMITS.title) || 'Untitled',
       focus,
       snapshot: { imageBase64, mediaType, widthPx, heightPx },
       regions: regions.map(({ found: { id, kind, selected, content }, rect }) => ({

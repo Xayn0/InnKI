@@ -1,11 +1,14 @@
 /**
  * Public API of the canvas feature. See docs/ARCHITECTURE.md §3.1.
  *
- * Other features import from here only (the pure contract file model/types.ts is the exception).
+ * Other features import from here only (model/types.ts and model/geometry.ts are the exceptions).
  */
 export * from './model/types';
 export * from './model/geometry';
+export { markBounds, noteSize } from './model/annotation';
+export { occupiedAreas, pickElements, sceneElements } from './model/elements';
 export * from './api';
+export { isCanvasElement, readScene } from './model/validation';
 
 export type { Command } from './commands/Command';
 export { AddElementsCommand } from './commands/AddElementsCommand';
@@ -14,6 +17,7 @@ export { RemoveElementsCommand } from './commands/RemoveElementsCommand';
 export { UpdateElementsCommand } from './commands/UpdateElementsCommand';
 
 export { createSceneStore, type SceneState, type SceneStore } from './state/sceneStore';
+export { CANVAS_SHORTCUTS } from './state/shortcuts';
 export { useToolStore } from './state/toolStore';
 
 export { clusterStrokes, type InkCluster } from './layout/clusterStrokes';
@@ -21,7 +25,7 @@ export { findPlacement, type PlacementRequest, type PlacementSide } from './layo
 
 export {
   registerRasterProvider,
-  getRasterProvider,
+  type RasterDetail,
   type RasterProvider,
   type RasterElement,
 } from './engine/rasterProviders';

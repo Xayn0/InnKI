@@ -101,4 +101,10 @@ describe('revealCamera', () => {
     expect(camera.zoom).toBeLessThan(1);
     expect(rectContainsRect(free, worldRectToScreen(camera, wide))).toBe(true);
   });
+
+  it('does not center the rect when zooming out, so that the page moves little', () => {
+    const wide = { x: 20, y: 60, width: 1200, height: 100 };
+    const { x, y } = worldRectToScreen(revealCamera(atOrigin, wide, viewport, insets), wide);
+    expect([x, y].map(Math.round)).toEqual([20, 60]);
+  });
 });

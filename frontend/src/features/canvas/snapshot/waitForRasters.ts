@@ -3,12 +3,13 @@ import { getRasterProvider, type RasterElement } from '../engine/rasterProviders
 /** A snapshot with a page still blank beats making the user wait any longer. */
 const TIMEOUT_MS = 5000;
 
-/** Resolves once every element's bitmap is available at `scale`, or after a timeout. */
+/** Resolves once every element's bitmap is there at `scale` or has failed, or after a timeout. */
 export function waitForRasters(elements: readonly RasterElement[], scale: number): Promise<void> {
   const isReady = () =>
     elements.every((element) => {
       const provider = getRasterProvider(element.type);
-      return !provider || provider.getRaster(element, scale) !== null;
+      if (!provider || provider.getRaster(element, scale) !== null) return true;
+      return provider.hasFailed?.(element) ?? false;
     });
   if (isReady()) return Promise.resolve();
 

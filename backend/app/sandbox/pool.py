@@ -8,6 +8,7 @@ uses one without subprocess support).
 
 import asyncio
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -26,6 +27,8 @@ from .limits import (
     WORKER_COUNT,
     WORKER_STARTUP_TIMEOUT_S,
 )
+
+logger = logging.getLogger(__name__)
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
@@ -151,15 +154,22 @@ class WorkerPool:
             if worker.is_usable:
                 self._idle.appendleft(worker)
             else:
-                # Replace now rather than on the next job, and queue behind the warm workers.
-                self._idle.append(self._replace(worker))
+                # Replace now rather than on the next job, and queue behind the warm workers. If
+                # that fails, the dead worker goes back, and the next job to get it tries again.
+                with suppress(SandboxError):
+                    worker = self._replace(worker)
+                self._idle.append(worker)
 
     def _replace(self, worker: Worker) -> Worker:
         with self._replace_lock:
             if self._is_closed:
-                return worker
+                raise SandboxError("The compute engine is shutting down.")
             worker.close()
-            replacement = Worker()
+            try:
+                replacement = Worker()
+            except OSError as error:
+                logger.warning("A compute worker could not be started: %s", error)
+                raise SandboxError("The compute engine is not available right now.") from error
             self._workers[self._workers.index(worker)] = replacement
         return replacement
 

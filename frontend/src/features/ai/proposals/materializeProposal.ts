@@ -4,11 +4,14 @@
  * to the work it belongs to and never on top of anything.
  */
 import { nanoid } from 'nanoid';
-import { sizeBlock } from '@/features/blocks';
+import { BLOCK_WIDTHS, sizeBlock } from '@/features/blocks';
 import {
   findPlacement,
+  markBounds,
+  noteSize,
   rectBottom,
   rectsIntersect,
+  type AnnotationElement,
   type BlockData,
   type BlockElement,
   type PlacementRequest,
@@ -20,9 +23,9 @@ import {
 import { assertNever } from '@/shared/lib/assert';
 import type { RunContext } from '../context/buildRunContext';
 import type { Anchor, CanvasProposal, Placement, WidthHint } from '../protocol';
-import { markedArea, noteSize, occupiedAreas } from './footprint';
+import { occupiedAreas } from './footprint';
 import type { PendingProposal } from './PendingProposal';
-import { fallbackAnchor, resolveAnchor } from './resolveAnchor';
+import { resolveAnchor, resolveNeighbor } from './resolveAnchor';
 
 /** What is on and around the paper at one moment. */
 export interface Surroundings {
@@ -99,7 +102,7 @@ function findPosition(
   context: RunContext,
   { scene, pending, viewport, zoom }: Surroundings,
 ): Point {
-  const place = resolveAnchor(anchor, context, scene) ?? fallbackAnchor(context, scene);
+  const place = resolveNeighbor(anchor, context, scene);
   const request: PlacementRequest = {
     anchor: place?.rect ?? startOfPaper(viewport),
     size,
@@ -148,7 +151,7 @@ function newBlock(data: BlockData, size: Size, position: Point): BlockElement {
 }
 
 async function edit(
-  { id, blockId, markdown }: Extract<CanvasProposal, { kind: 'edit' }>,
+  { id, blockId, markdown, title }: Extract<CanvasProposal, { kind: 'edit' }>,
   context: RunContext,
   lookAround: LookAround,
   measure: SizeBlock,
@@ -156,14 +159,14 @@ async function edit(
   const block = lookAround().scene.elements[blockId];
   if (block?.type !== 'block') {
     // The block was deleted during the run. The new version is still an answer to the user.
-    const data: BlockData = { kind: 'markdown', markdown };
+    const data: BlockData = { kind: 'markdown', markdown, title };
     const size = await measure(data);
     const position = findPosition(size, { regionId: blockId }, 'auto', context, lookAround());
     return { id, kind: 'add', element: newBlock(data, size, position) };
   }
 
-  const data: BlockData = { kind: 'markdown', markdown, title: block.data.title };
-  const size = await measure(data, block.width > 420 ? 'wide' : 'medium');
+  const data: BlockData = { kind: 'markdown', markdown, title: title ?? block.data.title };
+  const size = await measure(data, block.width > BLOCK_WIDTHS.medium ? 'wide' : 'medium');
   const position = findRoomForNewVersion(block, size, lookAround());
   return {
     id,
@@ -200,41 +203,46 @@ function findRoomForNewVersion(
 function mark(
   { id, target, style, note }: Extract<CanvasProposal, { kind: 'annotate' }>,
   context: RunContext,
-  { scene, pending, viewport }: Surroundings,
+  { scene, pending }: Surroundings,
 ): PendingProposal | null {
   const place = resolveAnchor(target, context, scene);
   // A mark in the wrong place is worse than none.
   if (!place) return null;
 
   const { rect, elementIds } = place;
-  const notePosition =
-    note === undefined
-      ? undefined
-      : findPlacement({
-          anchor: markedArea(style, rect),
-          size: noteSize(note),
-          obstacles: occupiedAreas(scene, pending),
-          preferred: 'right',
-          gap: style === 'arrow' ? ARROW_GAP : NOTE_GAP,
-          viewport,
-        });
+  const bare: AnnotationElement = {
+    id: nanoid(),
+    type: 'annotation',
+    author: 'ai',
+    createdAt: Date.now(),
+    ...rect,
+    style,
+    color: AI_INK,
+  };
   return {
     id,
     kind: 'mark',
-    element: {
-      id: nanoid(),
-      type: 'annotation',
-      author: 'ai',
-      createdAt: Date.now(),
-      ...rect,
-      style,
-      color: AI_INK,
-      note,
-      noteOffset: notePosition && { x: notePosition.x - rect.x, y: notePosition.y - rect.y },
-    },
+    element: note ? withNote(bare, note, occupiedAreas(scene, pending)) : bare,
     target: elementIds.flatMap((elementId) => {
       const element = scene.elements[elementId];
       return element ? [{ id: elementId, x: element.x, y: element.y }] : [];
     }),
   };
+}
+
+/**
+ * The note goes right next to its mark, even if that is outside the visible area: farther away, it
+ * would seem to be about other work. The view is moved to it afterwards.
+ */
+function withNote(mark: AnnotationElement, note: string, obstacles: Rect[]): AnnotationElement {
+  const isArrow = mark.style === 'arrow';
+  const position = findPlacement({
+    // An arrow starts at the note, so until then there is only its target to stay clear of.
+    anchor: isArrow ? mark : markBounds(mark),
+    size: noteSize(note),
+    obstacles,
+    preferred: 'right',
+    gap: isArrow ? ARROW_GAP : NOTE_GAP,
+  });
+  return { ...mark, note, noteOffset: { x: position.x - mark.x, y: position.y - mark.y } };
 }

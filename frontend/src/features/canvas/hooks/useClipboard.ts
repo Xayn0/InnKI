@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from 'react';
+import { PersistenceError } from '@/services/persistence';
 import { toast } from '@/shared/ui';
 import { copySelection, pasteElements, pasteImage, readElements } from '../state/clipboard';
 import { receivesKeyboard } from '../state/keyboardFocus';
@@ -36,7 +37,9 @@ export function useClipboard(
         event.preventDefault();
         pasteImage(store, view, image).catch((error: unknown) => {
           console.error('Pasting an image failed', error);
-          toast.error('The image could not be added', { description: 'Please try again.' });
+          toast.error('The image could not be added', {
+            description: error instanceof PersistenceError ? error.message : 'Please try again.',
+          });
         });
       }
     };

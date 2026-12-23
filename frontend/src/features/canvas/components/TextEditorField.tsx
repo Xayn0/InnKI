@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useRichText } from '@/features/blocks';
 import { isOnPage, pdfPages } from '../engine/displayList';
 import { inkCssColor } from '../engine/palette';
 import { useCanvas } from '../hooks/canvasContext';
@@ -17,6 +18,8 @@ export function TextEditorField({ element }: { element: TextElement }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(element.text);
+  // Loads KaTeX while the user types, so that a formula is measured as it will be shown.
+  useRichText();
 
   useFollowView(() => {
     const { camera: current } = view.getState();

@@ -1,11 +1,11 @@
-import { useAssistantStore, selectSession } from '../state/assistantStore';
-import { runningAnswer } from '../state/thread';
+import { useIsRunning, useSession } from '../state/assistantStore';
 
 /** For showing activity outside the panel, e.g. on the button that opens it. */
 export function useAssistantStatus(documentId: string): {
   isRunning: boolean;
   pendingCount: number;
 } {
-  const { thread, pending } = useAssistantStore(selectSession(documentId));
-  return { isRunning: runningAnswer(thread) !== null, pendingCount: pending.length };
+  const isRunning = useIsRunning(documentId);
+  const pendingCount = useSession(documentId, ({ pending }) => pending.length);
+  return { isRunning, pendingCount };
 }

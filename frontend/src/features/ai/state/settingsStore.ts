@@ -9,7 +9,7 @@ interface SettingsState {
   /** A model id from the server's list, or "auto". */
   model: string;
   mode: AgentMode;
-  /** Put results on the canvas without asking first. */
+  /** Put new content on the canvas without asking first. Edits and erasures still ask. */
   autoAccept: boolean;
   setModel(model: string): void;
   setMode(mode: AgentMode): void;

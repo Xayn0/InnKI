@@ -10,12 +10,12 @@ shell (Git Bash on Windows) and run from the repository root unless stated other
 |---|---|---|---|
 | Frontend | GitHub Pages, repository `Xayn0/InnKI` | <https://xayn0.github.io/InnKI/> | `deploy-pages.yml`, on push to `main` |
 | API | Railway project `InnKI`, service `api`, environment `production` | <https://api-production-26fb5788.up.railway.app> | `railway up`, by hand |
-| Auth, database, files | Supabase project `InnKI` | `ltivrldmmfhujhuujafb` | `supabase db push`, by hand |
+| Auth, database, files | Supabase project `InnKI` | `ltivrldmmfhujhuujafb` | `supabase db push --remote`, by hand |
 
 The Railway project id is `f458d71e-29cd-4d4f-bf78-bbcce963ac45`. It is an identifier, not a secret.
 
-`ci.yml` runs on every push and pull request: type check, lint, formatting, tests and build for the
-frontend; lint, formatting and tests for the backend. The Pages deployment is a separate workflow
+`ci.yml` runs on every push and pull request: type check, lint, formatting, unit tests, build and
+end-to-end tests for the frontend; lint, formatting and tests for the backend. The Pages deployment is a separate workflow
 and does not wait for CI, although it does stop if the type check or build fails.
 
 ## 2. Configuration
@@ -32,6 +32,7 @@ and does not wait for CI, although it does stop if the type check or build fails
 | `OPENROUTER_API_KEY` | <https://openrouter.ai/settings/keys> | **yes** |
 | `GROQ_API_KEY` | <https://console.groq.com/keys> | **yes** |
 | `ANTHROPIC_API_KEY` | <https://platform.claude.com/settings/keys>. Optional, not set in production yet | **yes** |
+| `DAILY_BUDGET_USD` | Not set, so the default applies: `1.00`. See section 5 | no |
 
 Railway supplies `PORT`; do not set it. The `Dockerfile` sets `CLIENT_IP_HEADER=X-Real-IP`, the
 header by which guests are told apart for rate limiting. Railway's edge overwrites it on every
@@ -95,9 +96,11 @@ so nothing goes live before what it depends on.
 
 ```sh
 supabase link --project-ref ltivrldmmfhujhuujafb   # once per clone
-supabase db push --dry-run                         # lists the migrations that would run
-supabase db push
+supabase db push --remote --dry-run                # lists the migrations that would run
+supabase db push --remote
 ```
+
+Without `--remote`, the CLI works on a local database.
 
 If the CLI asks for the database password, it can be reset in the Supabase dashboard under
 Database → Settings.
@@ -119,10 +122,19 @@ curl --fail https://api-production-26fb5788.up.railway.app/api/health
 
 If it does not, read the logs in the Railway dashboard.
 
-Railway does not apply `backend/railway.json` to this service, and stops reading such files
-altogether on 2027-01-01. Until the health check path `/api/health` is set in the service's
-settings (Settings → Deploy), Railway switches to a new version before it has started, and the API
-answers 502 for a few seconds during every deployment.
+Railway switches to the new version once its health check passes, so a deployment causes no outage.
+Answers that are being streamed at that moment can be cut off, and the rate limits and the daily
+budget start again from zero.
+
+How Railway runs the service is set in the service itself (dashboard: `api` → Settings), not in a file
+of this repository:
+
+| Setting | Value | Why |
+|---|---|---|
+| Health check path | `/api/health`, timeout 120 s | Without it, Railway sends traffic to a version that is still starting, and the API answers 502 |
+| Region | EU West (`europe-west4-drams3a`), 1 replica | Close to Supabase in Frankfurt. Limits are counted in memory, so more replicas would multiply them |
+| Restart policy | On failure, 10 retries | "Always" would be better, but the trial plan does not offer it. Change it after an upgrade |
+| Builder | `Dockerfile`, found automatically | |
 
 ### Frontend
 
@@ -161,12 +173,20 @@ git worktree remove ../InnKI-rollback
 
 **Database.** Migrations only go forward. Write a new migration that undoes the change and push it.
 Never edit or delete a migration that has been applied. Before a migration that drops or rewrites
-data, take a copy with `supabase db dump --data-only -f <file outside the repository>` (needs Docker).
+data, take a copy with `supabase db dump --remote --data-only -f <file outside the repository>` (needs Docker).
 
 ## 5. AI credits and keys
 
 The API uses whichever providers have a key and skips the rest. When paid models are unavailable it
 falls back to free ones, so running out of credit lowers answer quality instead of stopping the app.
+
+These keys only serve "Auto" and the free model. Auto starts at Claude Opus for signed-in users and at
+the much cheaper Claude Haiku for guests. For any other model, users connect their own account.
+
+`DAILY_BUDGET_USD` limits what all users together spend on these keys per day (UTC). After that, Auto
+uses free models only. The API counts it in memory, so every restart and deployment starts it again,
+and a run that has started is still finished. Treat it as a brake, and **set a hard spending limit on
+the key at the provider as well**.
 
 Do not count on the free ones. The free OpenRouter models share their capacity with everyone and can
 be unavailable for hours, and the free Groq account allows 200,000 tokens a day for the whole server,
@@ -220,9 +240,10 @@ Open <http://localhost:5173>. Without the Supabase values the app runs in guest 
 drafts in the browser. With them it uses the **production** Supabase project, because there is no
 separate development project.
 
-Before pushing, run the checks CI runs:
+Before pushing, run the checks CI runs. `npm run e2e` makes a production build and tests it in
+Chromium, which `npx playwright install chromium` downloads once:
 
 ```sh
-(cd frontend && npm run typecheck && npm run lint && npx prettier --check "src/**/*.{ts,tsx,css}" && npm test && npm run build)
+(cd frontend && npm run typecheck && npm run lint && npm run format:check && npm test && npm run e2e)
 (cd backend && python -m ruff check . && python -m ruff format --check . && python -m pytest)
 ```

@@ -18,6 +18,15 @@ import type { AnnotationStyle, GraphSpec, PlotSpec } from '@/features/canvas/mod
 
 /* ---------------------------------- Request ---------------------------------------------- */
 
+/** The backend refuses a request beyond these. Texts are counted in characters. */
+export const LIMITS = {
+  instruction: 4_000,
+  title: 200,
+  regions: 500,
+  regionText: 20_000,
+  turnText: 20_000,
+} as const;
+
 /** agent: may write on the canvas. ask: answers in the chat only, never edits. */
 export type AgentMode = 'agent' | 'ask';
 
@@ -114,10 +123,15 @@ export type CanvasProposal =
       placement: Placement;
     }
   | { id: string; kind: 'annotate'; target: Anchor; style: AnnotationStyle; note?: string }
-  | { id: string; kind: 'edit'; blockId: string; markdown: string }
+  | {
+      id: string;
+      kind: 'edit';
+      blockId: string;
+      markdown: string;
+      /** The new title. The block keeps its old one when this is missing. */
+      title?: string;
+    }
   | { id: string; kind: 'erase'; regionIds: string[] };
-
-export type CanvasProposalKind = CanvasProposal['kind'];
 
 /* ---------------------------------- Events ----------------------------------------------- */
 
@@ -125,6 +139,24 @@ export interface ModelRef {
   id: string;
   label: string;
 }
+
+/** Why a run failed. The panel offers a different next step for some of them. */
+export type RunErrorCode =
+  | 'answer_too_long'
+  | 'bad_key'
+  | 'declined'
+  | 'internal_error'
+  | 'interrupted'
+  | 'model_unavailable'
+  | 'no_answer'
+  | 'no_credit'
+  | 'no_model'
+  | 'rate_limited'
+  | 'step_limit'
+  | 'time_limit';
+
+/** The activity row that says that the user's own key did not work has this id. */
+export const OWN_KEY_ACTIVITY = 'own-key';
 
 export type AgentEvent =
   | { type: 'run.started'; runId: string; model: ModelRef }
@@ -140,7 +172,7 @@ export type AgentEvent =
     }
   | { type: 'proposal'; proposal: CanvasProposal }
   | { type: 'run.completed'; usage?: { inputTokens: number; outputTokens: number } }
-  | { type: 'run.failed'; error: { code: string; message: string } };
+  | { type: 'run.failed'; error: { code: RunErrorCode; message: string } };
 
 export type AgentEventType = AgentEvent['type'];
 
@@ -153,7 +185,7 @@ export interface ModelInfo {
   /** fast: quick lookups. balanced: default. deep: slow, strongest reasoning. */
   tier: 'fast' | 'balanced' | 'deep';
   vision: boolean;
-  /** False when the server has no credentials for it (the client may still use it with its own key). */
+  /** False when it takes an AI account of the caller's own, which the caller does not have. */
   available: boolean;
 }
 

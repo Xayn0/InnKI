@@ -24,6 +24,12 @@ describe('renderTextHtml', () => {
     expect(renderTextHtml('Let $x<y$ be', null)).toBe('Let $x&lt;y$ be');
   });
 
+  it('limits the size of what a formula can draw', () => {
+    const html = renderTextHtml('$\\rule{99999em}{99999em}$', richText);
+    expect(html).toContain('width:40em');
+    expect(html).not.toContain('99999em;');
+  });
+
   it('shows broken math instead of failing', () => {
     expect(renderTextHtml('$\\frac{1$', richText)).toContain('\\frac{1');
   });

@@ -5,7 +5,8 @@
     python -m scripts.eval_agent --draw-only --out sheets
 
 Uses the AI keys in backend/.env, so it costs money or free quota: a scenario takes two or three
-model calls. With --out, the sheets and full transcripts are saved for reading.
+model calls. They count as the caller's own keys, so every model can be chosen and the daily budget
+does not apply. With --out, the sheets and full transcripts are saved for reading.
 """
 
 import argparse
@@ -14,7 +15,6 @@ import json
 import time
 from pathlib import Path
 
-from app import sandbox
 from app.agent.protocol import (
     Activity,
     AgentRunRequest,
@@ -25,7 +25,7 @@ from app.agent.protocol import (
 )
 from app.core.config import Settings
 from app.core.logging import configure_logging
-from app.main import build_services
+from app.main import build_services, server_keys
 from scripts.eval_scenarios import SCENARIOS, Result, Scenario
 from scripts.eval_sheet import Sheet
 
@@ -45,16 +45,15 @@ async def main() -> None:
 
     configure_logging("WARNING")
     services = build_services(Settings())
-    await sandbox.start_sandbox()
     passed = total = 0
     try:
+        await services.sandbox.start()
         for i, scenario in enumerate(scenarios):
             if i:
                 await asyncio.sleep(options.pause)
             scenario_passed, scenario_total = await _evaluate(scenario, services, options)
             passed, total = passed + scenario_passed, total + scenario_total
     finally:
-        await sandbox.stop_sandbox()
         await services.aclose()
     print(f"\n{passed} of {total} checks passed")
 
@@ -81,7 +80,8 @@ async def _evaluate(scenario: Scenario, services, options: argparse.Namespace) -
         {"instruction": scenario.instruction, "model": options.model, "canvas": sheet.canvas()}
     )
     started_at = time.monotonic()
-    chain = services.gateway.open_chain(options.model, {})
+    keys = server_keys(services.settings)
+    chain = services.gateway.open_chain(options.model, keys, is_guest=False)
     events = [event async for event in services.runner.start(request, chain)]
     seconds = time.monotonic() - started_at
 

@@ -61,6 +61,7 @@ export function Explorer() {
           row={row}
           isCurrent={row.item.id === currentId}
           isTabStop={row.item.id === tabStopId}
+          hasFolders={folders.length > 0}
           onActivate={activate}
         />
       ))}

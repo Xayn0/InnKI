@@ -25,13 +25,17 @@ export function EditorGroupView({ group, tabs, isLeftmost, isRightmost }: Editor
       aria-label={
         isLeftmost && isRightmost ? 'Editor' : isLeftmost ? 'Left editor' : 'Right editor'
       }
-      // Capturing, because the canvas handles pointer events itself.
-      onPointerDownCapture={focusThisGroup}
-      onFocusCapture={focusThisGroup}
       className="flex h-full flex-col"
     >
       <EditorHeader group={group} tabs={tabs} isLeftmost={isLeftmost} isRightmost={isRightmost} />
-      <div data-editor-group={group.id} className="relative min-h-0 flex-1 bg-paper">
+      <div
+        data-editor-group={group.id}
+        // Not on the header: its button for the assistant is about the document used last, which may
+        // be in the other group. Capturing, because the canvas handles pointer events itself.
+        onPointerDownCapture={focusThisGroup}
+        onFocusCapture={focusThisGroup}
+        className="relative min-h-0 flex-1 bg-paper"
+      >
         {activeTab ? (
           <PaneErrorBoundary key={activeTab}>
             <EditorPane documentId={activeTab} />

@@ -1,6 +1,8 @@
 import { useId, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { ArrowUp, Square } from 'lucide-react';
+import { cn } from '@/shared/lib/cn';
 import { IconButton, Textarea } from '@/shared/ui';
+import { LIMITS } from '../../protocol';
 
 interface AskFieldProps {
   value: string;
@@ -12,13 +14,10 @@ interface AskFieldProps {
   placeholder: string;
   /** Shown above the text. */
   header?: ReactNode;
-  /** Shown left of the send button. */
+  /** Shown left of the send button. Without it, the button sits beside the text. */
   footer?: ReactNode;
   ref?: Ref<HTMLTextAreaElement>;
 }
-
-/** The backend's limit. */
-const MAX_LENGTH = 4000;
 
 /** Text field and send button in one frame. Enter sends, Shift+Enter starts a new line. */
 export function AskField({
@@ -48,43 +47,45 @@ export function AskField({
       <label htmlFor={id} className="sr-only">
         Ask the assistant
       </label>
-      <Textarea
-        ref={ref}
-        id={id}
-        minRows={1}
-        maxRows={6}
-        maxLength={MAX_LENGTH}
-        value={value}
-        placeholder={placeholder}
-        enterKeyHint="send"
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={handleKeyDown}
-        className="border-0 bg-transparent outline-none focus-visible:outline-none"
-      />
-      <div className="flex items-center gap-1 p-1.5">
-        {footer}
-        {isRunning ? (
-          <IconButton
-            label="Stop"
-            shortcut="Esc"
-            tooltipSide="top"
-            onClick={onStop}
-            className="ml-auto bg-surface-active text-fg [&_svg]:fill-current"
-          >
-            <Square className="scale-75" />
-          </IconButton>
-        ) : (
-          <IconButton
-            label="Send"
-            shortcut="Enter"
-            tooltipSide="top"
-            disabled={!canSend}
-            onClick={onSend}
-            className="ml-auto bg-accent text-accent-fg hover:bg-accent-hover hover:text-accent-fg active:bg-accent-hover"
-          >
-            <ArrowUp />
-          </IconButton>
-        )}
+      <div className={cn(!footer && 'flex items-end')}>
+        <Textarea
+          ref={ref}
+          id={id}
+          minRows={1}
+          maxRows={6}
+          maxLength={LIMITS.instruction}
+          value={value}
+          placeholder={placeholder}
+          enterKeyHint="send"
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={handleKeyDown}
+          className="border-0 bg-transparent outline-none focus-visible:outline-none"
+        />
+        <div className={cn('flex items-center gap-1', footer ? 'p-1.5' : 'p-1')}>
+          {footer}
+          {isRunning ? (
+            <IconButton
+              label="Stop"
+              shortcut="Esc"
+              tooltipSide="top"
+              onClick={onStop}
+              className="ml-auto bg-surface-active text-fg [&_svg]:fill-current"
+            >
+              <Square className="scale-75" />
+            </IconButton>
+          ) : (
+            <IconButton
+              label="Send"
+              shortcut="Enter"
+              tooltipSide="top"
+              disabled={!canSend}
+              onClick={onSend}
+              className="ml-auto bg-accent text-accent-fg hover:bg-accent-hover hover:text-accent-fg active:bg-accent-hover disabled:bg-surface-active disabled:text-fg-muted disabled:opacity-100"
+            >
+              <ArrowUp />
+            </IconButton>
+          )}
+        </div>
       </div>
     </div>
   );

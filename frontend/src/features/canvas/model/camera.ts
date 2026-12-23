@@ -104,12 +104,13 @@ export function revealCamera(
   insets: Insets = FRAME_INSETS,
 ): Camera {
   const free = freeArea(viewport, insets);
-  const onScreen = worldRectToScreen(camera, rect);
-  if (rectContainsRect(free, onScreen)) return camera;
-  if (onScreen.width > free.width || onScreen.height > free.height) {
-    return fitRect(rect, viewport, { insets, maxZoom: camera.zoom });
-  }
-  return panCamera(camera, {
+  if (rectContainsRect(free, worldRectToScreen(camera, rect))) return camera;
+
+  const { zoom } = fitRect(rect, viewport, { insets, maxZoom: camera.zoom });
+  // About the top left corner of the free area, where the writing usually starts.
+  const zoomed = zoom < camera.zoom ? zoomCameraAt(camera, free, zoom) : camera;
+  const onScreen = worldRectToScreen(zoomed, rect);
+  return panCamera(zoomed, {
     x: Math.max(0, free.x - onScreen.x) - Math.max(0, rectRight(onScreen) - rectRight(free)),
     y: Math.max(0, free.y - onScreen.y) - Math.max(0, rectBottom(onScreen) - rectBottom(free)),
   });

@@ -16,5 +16,6 @@ export {
   subscribeToRepositories,
   useRepositories,
 } from './activeRepositories';
+export { subtreeIds } from './lib/folderTree';
 export { PersistenceError, type PersistenceErrorCode } from './errors';
 export type { Database } from './supabase/database.types';

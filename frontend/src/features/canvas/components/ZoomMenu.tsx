@@ -18,11 +18,11 @@ export function ZoomMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Zoom: ${percent}%`}
-        className="pressable h-8 w-12 rounded-md text-xs text-fg-muted tabular-nums hover:bg-surface-hover hover:text-fg data-[state=open]:bg-surface-active pointer-coarse:h-10 @max-lg:hidden"
+        className="pressable h-8 w-12 shrink-0 rounded-md text-xs text-fg-muted tabular-nums hover:bg-surface-hover hover:text-fg data-[state=open]:bg-surface-active pointer-coarse:h-10 @max-lg:hidden"
       >
         {percent}%
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" sideOffset={10}>
         <DropdownMenuItem shortcut="Mod++" onSelect={() => camera.zoomIn()}>
           Zoom in
         </DropdownMenuItem>

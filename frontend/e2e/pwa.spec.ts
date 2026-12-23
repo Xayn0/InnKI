@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { API_URL } from './support/agentApi.ts';
 import {
   block,
@@ -8,6 +8,7 @@ import {
   openEmptyDraft,
 } from './support/app.ts';
 import { drawWithPen, line } from './support/input.ts';
+import { test } from './support/test.ts';
 
 test.use({ serviceWorkers: 'allow' });
 

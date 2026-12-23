@@ -195,6 +195,11 @@ class Annotate(Tool[AnnotateInput]):
 
 class EditInput(BaseModel):
     region: str = Field(description="Id of a region of kind 'block'.")
+    title: str | None = Field(
+        default=None,
+        max_length=120,
+        description="New title, plain text. Omit it if the old one still fits.",
+    )
     markdown: str = Field(max_length=20_000, description="The complete new content.")
     done: Done = False
 
@@ -215,9 +220,12 @@ class EditBlock(Tool[EditInput]):
                 f"'{region.id}' is {region.kind}, not a block. Use write_on_canvas to add text."
             )
         proposal = EditProposal(
-            id=new_proposal_id(), block_id=region.id, markdown=clean_markdown(args.markdown)
+            id=new_proposal_id(),
+            block_id=region.id,
+            markdown=clean_markdown(args.markdown),
+            title=args.title,
         )
-        return proposed(proposal, done=args.done, label="Updated a block")
+        return proposed(proposal, done=args.done, label="Updated a block", detail=args.title)
 
 
 class EraseInput(BaseModel):

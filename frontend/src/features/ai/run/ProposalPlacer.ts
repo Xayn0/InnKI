@@ -1,14 +1,22 @@
-/** Puts the proposals of one run on the canvas, as ghosts or, with auto-accept, for good. */
-import { getCanvas, type CanvasHandle } from '@/features/canvas';
+/**
+ * Puts the proposals of one run on the canvas, as ghosts or, with auto-accept, for good.
+ *
+ * Auto-accept covers new content only. Edits and erasures always wait for the user, because they
+ * change what is already there, and a text in a PDF could talk the model into them.
+ */
+import { getCanvas, type CanvasHandle, type Rect, type SceneData } from '@/features/canvas';
 import type { RunContext } from '../context/buildRunContext';
 import { proposalArea } from '../proposals/footprint';
 import { materializeProposal, type Surroundings } from '../proposals/materializeProposal';
+import type { PendingProposal } from '../proposals/PendingProposal';
+import { resolveNeighbor } from '../proposals/resolveAnchor';
 import type { CanvasProposal } from '../protocol';
 import { getSession } from '../state/assistantStore';
 import { useSettingsStore } from '../state/settingsStore';
+import { announceChange } from './changePlaced';
 import type { InputWatch } from './InputWatch';
 import { acceptPending, addPending } from './pendingChanges';
-import { showOnCanvas } from './showResult';
+import { showOnCanvas, type PlacedResult } from './showResult';
 
 type CanvasState = Omit<Surroundings, 'pending'>;
 
@@ -18,6 +26,7 @@ export class ProposalPlacer {
   private readonly input: InputWatch;
   /** What the canvas looked like last. It is still needed when its tab is closed mid-run. */
   private lastSeen: CanvasState;
+  private readonly results: PlacedResult[] = [];
 
   constructor(canvas: CanvasHandle, context: RunContext, input: InputWatch) {
     this.documentId = canvas.documentId;
@@ -26,20 +35,39 @@ export class ProposalPlacer {
     this.lastSeen = stateOf(canvas);
   }
 
-  /** Resolves to false when the proposal no longer makes sense and was dropped. */
-  async place(proposal: CanvasProposal): Promise<boolean> {
+  /** Resolves to false when the proposal no longer makes sense, or the run was stopped. */
+  async place(proposal: CanvasProposal, signal: AbortSignal): Promise<boolean> {
     const pending = await materializeProposal(proposal, this.context, this.lookAround);
-    if (!pending) return false;
+    if (!pending || signal.aborted) return false;
     addPending(this.documentId, pending);
 
     // Without an open canvas, the change waits there for the user to come back.
     const canvas = getCanvas(this.documentId);
     if (canvas) {
-      const area = proposalArea(pending, canvas.getScene());
-      if (useSettingsStore.getState().autoAccept) acceptPending(this.documentId, pending.id);
-      if (area) showOnCanvas(canvas, area, this.input.isBusy());
+      const scene = canvas.getScene();
+      const area = proposalArea(pending, scene);
+      if (area) this.results.push({ area, anchor: this.anchorOf(proposal, scene) });
+      if (useSettingsStore.getState().autoAccept && isNewContent(pending)) {
+        acceptPending(this.documentId, pending.id);
+      }
     }
+    announceChange(this.documentId);
     return true;
+  }
+
+  /**
+   * Makes sure the user sees what the run has put on the canvas. Call it once, at the end of the run:
+   * following each result would push the user's own work, and the earlier results, out of view.
+   */
+  showResults(): void {
+    const canvas = getCanvas(this.documentId);
+    if (canvas) showOnCanvas(canvas, this.results, this.input.isBusy());
+  }
+
+  /** The work that new content was placed next to. All other changes are made to the work itself. */
+  private anchorOf(proposal: CanvasProposal, scene: SceneData): Rect | null {
+    if (!('anchor' in proposal)) return null;
+    return resolveNeighbor(proposal.anchor, this.context, scene)?.rect ?? null;
   }
 
   private readonly lookAround = (): Surroundings => {
@@ -47,6 +75,10 @@ export class ProposalPlacer {
     if (canvas) this.lastSeen = stateOf(canvas);
     return { ...this.lastSeen, pending: getSession(this.documentId).pending };
   };
+}
+
+function isNewContent({ kind }: PendingProposal): boolean {
+  return kind === 'add' || kind === 'mark';
 }
 
 function stateOf(canvas: CanvasHandle): CanvasState {

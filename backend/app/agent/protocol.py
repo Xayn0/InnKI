@@ -79,7 +79,7 @@ class ChatTurn(WireModel):
 class AgentRunRequest(WireModel):
     instruction: str = Field(min_length=1, max_length=4_000)
     mode: AgentMode = "agent"
-    model: str = "auto"
+    model: str = Field(default="auto", max_length=64)
     history: list[ChatTurn] = Field(default_factory=list, max_length=40)
     canvas: CanvasContext
 
@@ -178,6 +178,8 @@ class EditProposal(WireModel):
     kind: Literal["edit"] = "edit"
     block_id: str
     markdown: str
+    # None keeps the title the block has.
+    title: str | None = None
 
 
 class EraseProposal(WireModel):
@@ -260,15 +262,12 @@ AgentEvent = Annotated[
 class ModelInfo(WireModel):
     id: str
     label: str
-    provider: str
     tier: Literal["fast", "balanced", "deep"]
-    vision: bool
     available: bool
 
 
 class ModelsResponse(WireModel):
     models: list[ModelInfo]
-    default_model: str
 
 
 # --------------------------------------------------------------------------------------------

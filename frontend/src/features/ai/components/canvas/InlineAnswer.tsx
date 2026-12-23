@@ -2,8 +2,9 @@ import { useEffect, useRef } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { Button } from '@/shared/ui';
 import { useAnswerView } from '../../hooks/useAnswerView';
+import { firstSubstituteId } from '../../lib/substitute';
 import { retryAssistant, stopAssistant } from '../../run/runAssistant';
-import { selectSession, useAssistantStore } from '../../state/assistantStore';
+import { useSession } from '../../state/assistantStore';
 import { AssistantAnswer } from '../thread/AssistantAnswer';
 
 interface InlineAnswerProps {
@@ -17,11 +18,12 @@ interface InlineAnswerProps {
 export function InlineAnswer({ documentId, documentTitle, onNothingToRead }: InlineAnswerProps) {
   const ref = useRef<HTMLDivElement>(null);
   useAnswerView(documentId, ref);
-  const message = useAssistantStore((state) => selectSession(documentId)(state).thread.at(-1));
+  const message = useSession(documentId, ({ thread }) => thread.at(-1));
+  const substituteId = useSession(documentId, ({ thread }) => firstSubstituteId(thread));
   const answer = message?.role === 'assistant' ? message : null;
 
   const isRunning = answer?.status === 'running';
-  const hasWords = answer !== null && (answer.text !== '' || answer.failure !== undefined);
+  const hasWords = answer !== null && (answer.text !== '' || answer.status === 'failed');
   useEffect(() => {
     if (!isRunning && !hasWords) onNothingToRead();
   }, [isRunning, hasWords, onNothingToRead]);
@@ -32,6 +34,7 @@ export function InlineAnswer({ documentId, documentTitle, onNothingToRead }: Inl
         {answer && (
           <AssistantAnswer
             answer={answer}
+            explainsSubstitute={answer.id === substituteId}
             onRetry={() => retryAssistant(documentId, documentTitle)}
           />
         )}

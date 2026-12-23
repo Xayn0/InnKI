@@ -21,7 +21,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           id={id}
           searchText={label}
           icon={<Icon />}
-          detail={shortcut && <Kbd shortcut={shortcut} />}
+          detail={shortcut && <Kbd shortcut={shortcut} className="pointer-coarse:hidden" />}
           // Closing first, because the action may open a dialog of its own.
           onSelect={() => {
             onClose();

@@ -1,8 +1,9 @@
 """The models InnKI offers, and the routes that can serve each one, best first.
 
-Pure data: change models here and nowhere else. Names were checked on 2026-12-23 against
-https://platform.claude.com/docs/en/models/overview, https://openrouter.ai/api/v1/models and
-Groq's /models.
+Pure data: change models here and nowhere else. Names and prices were checked on 2026-12-23 against
+https://platform.claude.com/docs/en/models/overview,
+https://platform.claude.com/docs/en/about-claude/pricing, https://openrouter.ai/api/v1/models
+(which charges the same) and Groq's /models.
 """
 
 from dataclasses import dataclass, replace
@@ -38,28 +39,49 @@ class RouteSpec:
     max_tokens: int = 16_000
 
 
+# Some models cost more per token once the prompt is longer than this.
+LONG_PROMPT_TOKENS = 100_000
+
+
+@dataclass(frozen=True)
+class Price:
+    """US dollars per million tokens."""
+
+    input: float
+    cache_write: float
+    cache_read: float
+    output: float
+    long_prompt_factor: float = 1
+
+
 @dataclass(frozen=True)
 class CatalogModel:
     id: str
     label: str
-    provider: str
     tier: Tier
     routes: tuple[RouteSpec, ...]
-    vision: bool = True
+    # None for models that cost nothing.
+    price: Price | None = None
 
 
 def _claude(
-    model_id: str, label: str, tier: Tier, openrouter_slug: str, effort: Effort, max_tokens: int
+    model_id: str,
+    label: str,
+    tier: Tier,
+    openrouter_slug: str,
+    price: Price,
+    effort: Effort,
+    max_tokens: int,
 ) -> CatalogModel:
     return CatalogModel(
         id=model_id,
         label=label,
-        provider="Anthropic",
         tier=tier,
         routes=(
             RouteSpec("anthropic", model_id, effort, max_tokens),
             RouteSpec("openrouter-claude", openrouter_slug, effort, max_tokens),
         ),
+        price=price,
     )
 
 
@@ -68,6 +90,7 @@ OPUS = _claude(
     "Claude Opus 5.6",
     "balanced",
     "anthropic/claude-opus-5.6",
+    Price(input=4, cache_write=5, cache_read=0.2, output=20),
     effort="medium",
     max_tokens=16_000,
 )
@@ -76,6 +99,7 @@ SONNET = _claude(
     "Claude Sonnet 5.6",
     "balanced",
     "anthropic/claude-sonnet-5.6",
+    Price(input=2, cache_write=2.5, cache_read=0.1, output=10),
     effort="medium",
     max_tokens=16_000,
 )
@@ -84,6 +108,7 @@ HAIKU = _claude(
     "Claude Haiku 5.5",
     "fast",
     "anthropic/claude-haiku-5.5",
+    Price(input=0.1, cache_write=0.125, cache_read=0.01, output=0.5, long_prompt_factor=5),
     effort="medium",
     max_tokens=16_000,
 )
@@ -92,13 +117,13 @@ FABLE = _claude(
     "Claude Fable 5.2",
     "deep",
     "anthropic/claude-fable-5.2",
+    Price(input=8, cache_write=10, cache_read=0.2, output=40),
     effort="high",
     max_tokens=32_000,
 )
 FREE = CatalogModel(
     id="free",
     label="Free model",
-    provider="OpenRouter / Groq",
     tier="fast",
     routes=(
         # Free pools are shared by everyone and often full, so several are worth trying. Left out:
@@ -121,6 +146,8 @@ def _at_low_effort(model: CatalogModel) -> CatalogModel:
 
 # What `auto` tries, in order. Opus runs at low effort: on a scratchpad, waiting is the bigger cost.
 AUTO = (_at_low_effort(OPUS), HAIKU, FREE)
+# Opus costs about 40 times as much as Haiku, so this server pays for it only for signed-in users.
+AUTO_FOR_GUESTS = (HAIKU, FREE)
 
 
 def models_for(model_id: str) -> tuple[CatalogModel, ...]:
@@ -131,3 +158,10 @@ def models_for(model_id: str) -> tuple[CatalogModel, ...]:
     if model_id == AUTO_MODEL_ID:
         return AUTO
     return tuple(model for model in MODELS if model.id == model_id)
+
+
+def models_paid_by_server(model_id: str, *, is_guest: bool) -> tuple[CatalogModel, ...]:
+    """The models this server's own keys may serve for `model_id`. Empty: the caller has to pay."""
+    if model_id == AUTO_MODEL_ID:
+        return AUTO_FOR_GUESTS if is_guest else AUTO
+    return (FREE,) if model_id == FREE.id else ()

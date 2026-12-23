@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { rectContainsRect } from '../model/geometry';
+import type { Rect } from '../model/types';
 import { placePreviewActions, placeSelectionToolbar } from './chromePlacement';
 
 const viewport = { width: 800, height: 600 };
@@ -29,16 +31,39 @@ describe('placeSelectionToolbar', () => {
 });
 
 describe('placePreviewActions', () => {
-  const pill = { width: 80, height: 36 };
+  const actions = { width: 80, height: 36 };
+  const target = { x: 100, y: 200, width: 300, height: 100 };
+  const place = (request: { target: Rect; note?: Rect; obstacles?: Rect[] }) =>
+    placePreviewActions({ actions, viewport, obstacles: [], ...request });
 
   it('sits above the top-right corner of the proposal', () => {
-    const target = { x: 100, y: 200, width: 300, height: 100 };
-    expect(placePreviewActions(target, pill, viewport)).toEqual({ x: 320, y: 159 });
+    expect(place({ target })).toEqual({ x: 320, y: 159 });
   });
 
-  it('stays reachable while part of the proposal is visible, then disappears', () => {
-    const cutOff = { x: 600, y: -300, width: 900, height: 700 };
-    expect(placePreviewActions(cutOff, pill, viewport)).toEqual({ x: 712, y: 64 });
-    expect(placePreviewActions({ ...cutOff, x: 900 }, pill, viewport)).toBeNull();
+  it('moves beside, below or behind the note when the spots before are taken', () => {
+    const lineAbove = { x: 100, y: 150, width: 300, height: 30 };
+    const lineBelow = { x: 100, y: 310, width: 300, height: 30 };
+    const note = { x: 410, y: 240, width: 150, height: 20 };
+    expect(place({ target, obstacles: [lineAbove] })).toEqual({ x: 405, y: 232 });
+    expect(place({ target, note, obstacles: [lineAbove, note] })).toEqual({ x: 320, y: 305 });
+    expect(place({ target, note, obstacles: [lineAbove, note, lineBelow] })).toEqual({
+      x: 565,
+      y: 232,
+    });
+  });
+
+  it('does not cover the title of a proposal right below the toolbar', () => {
+    expect(place({ target: { ...target, y: 70 } })).toEqual({ x: 405, y: 102 });
+    // Here every spot covers something, and the title is worth more than the rest.
+    const wide = { x: 0, y: 70, width: 800, height: 530 };
+    expect(place({ target: wide })?.y).toBeGreaterThan(110);
+  });
+
+  it('stays on screen while part of the proposal is visible, then disappears', () => {
+    const cutOff = { x: 600, y: -300, width: 900, height: 1200 };
+    const spot = place({ target: cutOff });
+    const free = { x: 0, y: 64, width: 800, height: 536 };
+    expect(spot && rectContainsRect(free, { ...spot, ...actions })).toBe(true);
+    expect(place({ target: { ...cutOff, x: 900 } })).toBeNull();
   });
 });

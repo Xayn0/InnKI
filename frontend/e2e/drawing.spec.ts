@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { expectInk, openEmptyDraft, tool } from './support/app.ts';
 import { circle, drawWithPen, line, tapWithFingers } from './support/input.ts';
+import { test } from './support/test.ts';
 
 const UPPER = line({ x: 400, y: 250 }, { x: 600, y: 250 });
 const LOWER = line({ x: 400, y: 450 }, { x: 600, y: 450 });

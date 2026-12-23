@@ -5,6 +5,7 @@ marked the request as done. Asking it once more would cost the user time, and a 
 part of its small quota, only to hear "Done."
 """
 
+import asyncio
 import logging
 import time
 import uuid
@@ -54,10 +55,21 @@ logger = logging.getLogger(__name__)
 AgentEvents = AsyncGenerator[AgentEvent, None]
 
 
+@dataclass(frozen=True)
+class RunLimits:
+    """How much one run may use. The workers of the math engine are shared by all users."""
+
+    steps: int = 8
+    tool_calls_per_turn: int = 12
+    # Waiting for a free worker counts too. A calculation that has started is not cut short.
+    compute_seconds: float = 20
+    total_seconds: float = 300
+
+
 class AgentRunner:
-    def __init__(self, registries: Mapping[AgentMode, ToolRegistry], max_steps: int) -> None:
+    def __init__(self, registries: Mapping[AgentMode, ToolRegistry], limits: RunLimits) -> None:
         self._registries = registries
-        self._max_steps = max_steps
+        self._limits = limits
 
     def start(self, request: AgentRunRequest, chain: FallbackChain) -> AgentEvents:
         """Check the request now (raises InvalidRequest) and return the run's event stream.
@@ -73,8 +85,9 @@ class AgentRunner:
             messages=list(build_messages(request)),
             regions=RegionIndex(request.canvas),
             reading_label=_reading_label(request),
+            limits=self._limits,
         )
-        return run.events(self._max_steps)
+        return run.events()
 
 
 class _Run:
@@ -89,6 +102,7 @@ class _Run:
         messages: list[Message],
         regions: RegionIndex,
         reading_label: str,
+        limits: RunLimits,
     ) -> None:
         self._id = f"run-{uuid.uuid4().hex[:12]}"
         self._tools = tools
@@ -97,6 +111,8 @@ class _Run:
         self._messages = messages
         self._regions = regions
         self._reading_label = reading_label
+        self._limits = limits
+        self._compute_seconds = 0.0
         self._usage = TokenUsage()
         # Content of the proposals made so far.
         self._proposed: set[str] = set()
@@ -104,12 +120,12 @@ class _Run:
         self._has_spoken = False
         self._is_marked_done = False
 
-    async def events(self, max_steps: int) -> AgentEvents:
+    async def events(self) -> AgentEvents:
         started_at = time.monotonic()
         outcome = "cancelled"
         try:
-            async with aclosing(self._loop(max_steps)) as events:
-                async for event in events:
+            async with aclosing(self._loop()) as events:
+                async for event in _until_deadline(events, self._limits.total_seconds):
                     yield event
             outcome = "completed"
             yield RunCompleted(
@@ -136,8 +152,8 @@ class _Run:
                 time.monotonic() - started_at,
             )
 
-    async def _loop(self, max_steps: int) -> AgentEvents:
-        for step in range(max_steps):
+    async def _loop(self) -> AgentEvents:
+        for step in range(self._limits.steps):
             turn: TurnFinished | None = None
             async with aclosing(self._model_turn(step)) as events:
                 async for event in events:
@@ -158,8 +174,8 @@ class _Run:
                 return
 
             tool_runs: list[_ToolRun] = []
-            for call in turn.message.tool_calls:
-                tool_run = await self._run_tool(step, call)
+            for position, call in enumerate(turn.message.tool_calls):
+                tool_run = self._refuse(step, position, call) or await self._run_tool(step, call)
                 tool_runs.append(tool_run)
                 for event in tool_run.events:
                     yield event
@@ -229,14 +245,33 @@ class _Run:
     def _reading(self, status: Literal["running", "done"]) -> Activity:
         return Activity(id="reading", status=status, label=self._reading_label)
 
+    def _refuse(self, step: int, position: int, call: ToolCall) -> "_ToolRun | None":
+        """The answer to a call that is beyond the limits of the run, which goes on without it."""
+        max_calls = self._limits.tool_calls_per_turn
+        if position >= max_calls:
+            reply = (
+                f"Skipped: only {max_calls} calls per turn. Repeat this one if it still matters."
+            )
+            return self._failed(step, call, reply, detail="Too many at once")
+        is_out_of_time = self._compute_seconds >= self._limits.compute_seconds
+        if is_out_of_time and self._tools.uses_math_engine(call.name):
+            reply = (
+                "The calculation time for this request is used up. Finish with the results you "
+                "have, and tell the user in one sentence what is missing."
+            )
+            return self._failed(step, call, reply, detail="The calculation time is used up")
+        return None
+
     async def _run_tool(self, step: int, call: ToolCall) -> "_ToolRun":
         activity_id = _activity_id(step, call.id)
+        started_at = time.monotonic()
         try:
             outcome = await self._tools.execute(call, self._regions)
         except ToolInputError as error:
-            label = self._tools.running_label(call.name)
-            retry = Activity(id=activity_id, status="error", label=label, detail="Trying again")
-            return _ToolRun(ToolResult(call.id, str(error), is_error=True), (retry,))
+            return self._failed(step, call, str(error), detail="Trying again")
+        finally:
+            if self._tools.uses_math_engine(call.name):
+                self._compute_seconds += time.monotonic() - started_at
 
         result = ToolResult(call.id, outcome.reply)
         done = Activity(id=activity_id, status="done", label=outcome.label, detail=outcome.detail)
@@ -256,6 +291,15 @@ class _Run:
             completes_request=outcome.completes_request,
         )
 
+    def _failed(self, step: int, call: ToolCall, reply: str, detail: str) -> "_ToolRun":
+        activity = Activity(
+            id=_activity_id(step, call.id),
+            status="error",
+            label=self._tools.running_label(call.name),
+            detail=detail,
+        )
+        return _ToolRun(ToolResult(call.id, reply, is_error=True), (activity,))
+
 
 @dataclass(frozen=True)
 class _ToolRun:
@@ -273,6 +317,22 @@ class _Stopped(Exception):
     def __init__(self, error: ErrorInfo) -> None:
         super().__init__(error.code)
         self.error = error
+
+
+async def _until_deadline(events: AgentEvents, seconds: float) -> AgentEvents:
+    """Pass `events` on, and stop the run when they take longer than `seconds` in total."""
+    deadline = asyncio.get_running_loop().time() + seconds
+    while True:
+        try:
+            # Around each step rather than the whole loop, because a timeout must not be active
+            # while a generator is suspended: it would cancel whatever its consumer is doing.
+            async with asyncio.timeout_at(deadline):
+                event = await anext(events)
+        except StopAsyncIteration:
+            return
+        except TimeoutError as error:
+            raise _Stopped(failures.TIME_LIMIT) from error
+        yield event
 
 
 def _activity_id(step: int, call_id: str) -> str:

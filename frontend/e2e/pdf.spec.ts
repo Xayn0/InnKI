@@ -1,8 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { run, stubAgent } from './support/agentApi.ts';
 import { expectInk, expectSavedElements, openEmptyDraft, tab } from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
 import { drawWithPen, line } from './support/input.ts';
+import { test } from './support/test.ts';
 
 const SHEET = {
   name: 'Problem sheet.pdf',

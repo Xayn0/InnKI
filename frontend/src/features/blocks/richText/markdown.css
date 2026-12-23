@@ -83,12 +83,17 @@
 
 .markdown :is(th, td) {
   padding: 0.25em 0.65em;
-  border: 1px solid var(--border-strong);
+  border: solid var(--border-strong);
+  border-width: 0 0 1px;
   text-align: left;
 }
 
+/* Lines the table up with the title and the text around it. */
+.markdown :is(th, td):first-child {
+  padding-left: 0;
+}
+
 .markdown th {
-  background-color: var(--surface-hover);
   font-weight: 600;
 }
 

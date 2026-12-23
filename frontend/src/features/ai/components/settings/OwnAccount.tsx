@@ -20,7 +20,7 @@ export function OwnAccount() {
     );
 
   return (
-    <section className="border-t border-border pt-5">
+    <section className="mt-3 border-t border-border pt-5">
       <h3 className="font-medium">Your own AI account</h3>
       <p className="mt-0.5 max-w-prose text-pretty text-fg-muted">
         Without one, everyone shares a small budget, and a free model answers when it runs out. With

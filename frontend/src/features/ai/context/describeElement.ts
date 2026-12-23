@@ -1,17 +1,16 @@
 /** The source text of an element for the AI, which sees blocks only as labeled boxes. */
 import type { BlockData, CanvasElement, GraphSpec, PlotSpec } from '@/features/canvas/model/types';
 import { assertNever } from '@/shared/lib/assert';
-
-/** The backend's limit per region. */
-const MAX_LENGTH = 20_000;
+import { truncate } from '@/shared/lib/truncate';
+import { LIMITS } from '../protocol';
 
 /** Undefined when there is no text and the AI has to look at the image. */
 export function describeElement(element: CanvasElement): string | undefined {
   switch (element.type) {
     case 'block':
-      return describeBlock(element.data).slice(0, MAX_LENGTH);
+      return truncate(describeBlock(element.data), LIMITS.regionText);
     case 'text':
-      return element.text.slice(0, MAX_LENGTH);
+      return truncate(element.text, LIMITS.regionText);
     case 'annotation':
       return element.note ? `${element.style}: ${element.note}` : element.style;
     case 'stroke':

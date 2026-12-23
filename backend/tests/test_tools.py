@@ -156,10 +156,16 @@ def test_an_ordinary_function_is_shown_completely():
 
 async def test_only_blocks_can_be_edited():
     proposal = await propose("edit_block", region="block-7", markdown="$x = 3$")
-    assert proposal.block_id == "block-7"
+    assert (proposal.block_id, proposal.title) == ("block-7", None)
 
     with pytest.raises(ToolInputError, match="not a block"):
         await propose("edit_block", region="ink-1", markdown="$x = 3$")
+
+
+async def test_an_edit_can_rename_the_block():
+    proposal = await propose("edit_block", region="block-7", markdown="3", title="Roots")
+
+    assert proposal.title == "Roots"
 
 
 async def test_erase_names_existing_regions_once():

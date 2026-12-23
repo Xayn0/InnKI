@@ -8,17 +8,17 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { IconButton } from '@/shared/ui';
-import { TOOL_KEYS } from '../state/shortcuts';
+import { TOOL_KEYS, TOOL_LABELS } from '../state/shortcuts';
 import { useToolStore, type ToolName } from '../state/toolStore';
 
-const TOOLS: Array<{ name: ToolName; label: string; icon: LucideIcon; className?: string }> = [
-  { name: 'pen', label: 'Pen', icon: PenLine },
-  { name: 'highlighter', label: 'Highlighter', icon: Highlighter },
-  { name: 'eraser', label: 'Eraser', icon: Eraser },
-  { name: 'lasso', label: 'Lasso', icon: LassoSelect },
-  { name: 'text', label: 'Text', icon: Type },
+const TOOLS: Array<{ name: ToolName; icon: LucideIcon; className?: string }> = [
+  { name: 'pen', icon: PenLine },
+  { name: 'highlighter', icon: Highlighter },
+  { name: 'eraser', icon: Eraser },
+  { name: 'lasso', icon: LassoSelect },
+  { name: 'text', icon: Type },
   // On phone-sized panes there is no room, and fingers pan anyway.
-  { name: 'hand', label: 'Hand', icon: Hand, className: '@max-lg:hidden' },
+  { name: 'hand', icon: Hand, className: '@max-lg:hidden' },
 ];
 
 /** Picks the active tool. */
@@ -26,10 +26,10 @@ export function ToolPicker() {
   const activeTool = useToolStore((state) => state.tool);
   const setTool = useToolStore((state) => state.setTool);
 
-  return TOOLS.map(({ name, label, icon: Icon, className }) => (
+  return TOOLS.map(({ name, icon: Icon, className }) => (
     <IconButton
       key={name}
-      label={label}
+      label={TOOL_LABELS[name]}
       shortcut={TOOL_KEYS[name]}
       active={activeTool === name}
       className={className}

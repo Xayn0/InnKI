@@ -1,6 +1,7 @@
+import { subtreeIds } from '@/services/persistence';
 import { ConfirmDialog } from '@/shared/ui';
 import { deleteItem } from '../../actions/libraryActions';
-import { folderSubtree, type LibraryItem } from '../../model/library';
+import type { LibraryItem } from '../../model/library';
 import { useLibraryStore } from '../../state/libraryStore';
 
 interface DeleteDialogProps {
@@ -33,7 +34,7 @@ export function DeleteDialog({ item, onClose }: DeleteDialogProps) {
 function useContentCount(item: LibraryItem): number {
   return useLibraryStore(({ folders, documents }) => {
     if (item.type !== 'folder') return 0;
-    const subtree = folderSubtree(folders, item.id);
+    const subtree = subtreeIds(folders, item.id);
     return documents.filter(({ folderId }) => folderId !== null && subtree.has(folderId)).length;
   });
 }

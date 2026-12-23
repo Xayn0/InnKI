@@ -21,6 +21,11 @@ STEP_LIMIT = ErrorInfo(
     code="step_limit",
     message="This took too many steps, so I stopped. Try asking for a smaller piece.",
 )
+TIME_LIMIT = ErrorInfo(
+    code="time_limit",
+    message="This took too long, so I stopped. What is already done is kept. Try asking for a "
+    "smaller piece.",
+)
 
 STOPPED_EARLY: dict[StopReason, ErrorInfo] = {
     "max_tokens": ErrorInfo(
@@ -37,7 +42,8 @@ def explain_no_route(error: NoRouteAvailable) -> ErrorInfo:
     if not failures:
         return ErrorInfo(
             code="no_model",
-            message="No AI account is set up for this model. Connect your own key in the settings.",
+            message="This model needs your own AI account. Connect one in the settings, or choose "
+            "Auto.",
         )
     for failure in failures:
         if failure.route.uses_own_key and failure.error.reason in ("no_credit", "bad_key"):
@@ -54,11 +60,10 @@ def explain_no_route(error: NoRouteAvailable) -> ErrorInfo:
         )
     reasons = {failure.error.reason for failure in failures}
     if reasons <= {"no_credit", "bad_key"}:
-        label = failures[-1].route.model.label
         return ErrorInfo(
             code="no_credit",
-            message=f"{label} is not available on this server right now. Choose Auto, or connect "
-            "your own key in the settings.",
+            message="The shared AI account is used up for now. Connect your own key in the "
+            "settings to continue.",
         )
     return ErrorInfo(
         code="model_unavailable", message="No AI model could be reached. Please try again."

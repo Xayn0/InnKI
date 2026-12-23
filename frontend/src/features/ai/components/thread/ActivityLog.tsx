@@ -1,14 +1,12 @@
 import { Check, ChevronRight, CircleAlert } from 'lucide-react';
 import { Spinner } from '@/shared/ui';
+import { OWN_KEY_ACTIVITY } from '../../protocol';
 import type { Activity } from '../../state/thread';
 
 interface ActivityLogProps {
   activities: readonly Activity[];
   isRunning: boolean;
 }
-
-/** The backend reports under this id that the user's own key did not work. */
-const OWN_KEY_ACTIVITY = 'own-key';
 
 /** What the assistant is doing, step by step. Folds into one line when the run is over. */
 export function ActivityLog({ activities, isRunning }: ActivityLogProps) {
@@ -43,7 +41,7 @@ export function ActivityLog({ activities, isRunning }: ActivityLogProps) {
       )}
       {steps.length > 0 && (
         <details className="group text-fg-muted">
-          <summary className="pressable flex w-fit cursor-pointer list-none items-center gap-1 rounded-md hover:text-fg pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden">
+          <summary className="pressable flex w-fit cursor-pointer list-none items-center gap-1 rounded-md hover:text-fg pointer-coarse:-my-2.5 pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden">
             <ChevronRight
               aria-hidden
               className="size-3.5 transition-transform duration-150 group-open:rotate-90"

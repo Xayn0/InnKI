@@ -14,7 +14,7 @@ export function MenuItemContent({ icon, shortcut, children }: MenuItemContentPro
     <>
       {icon && <span className="shrink-0 opacity-70 [&_svg]:size-4">{icon}</span>}
       <span className="min-w-0 flex-1 truncate">{children}</span>
-      {shortcut && <Kbd shortcut={shortcut} className="pl-4" />}
+      {shortcut && <Kbd shortcut={shortcut} className="pl-4 pointer-coarse:hidden" />}
     </>
   );
 }

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rectContainsRect } from '@/features/canvas';
+import { useToastStore } from '@/shared/ui/toastStore';
 import type { AgentEvent, AgentRunRequest } from '../protocol';
 import {
   getSession,
@@ -8,9 +10,16 @@ import {
 } from '../state/assistantStore';
 import { useSettingsStore } from '../state/settingsStore';
 import type { AssistantMessage } from '../state/thread';
-import { openScene, rect, sceneOf, stroke } from '../testing/fixtures';
+import { block, openScene, rect, sceneOf, stroke } from '../testing/fixtures';
+import { onChangePlaced } from './changePlaced';
 import { rejectPending } from './pendingChanges';
-import { retryAssistant, runAssistant, startNewThread, stopAssistant } from './runAssistant';
+import {
+  forgetDocument,
+  retryAssistant,
+  runAssistant,
+  startNewThread,
+  stopAssistant,
+} from './runAssistant';
 
 vi.mock('@/features/auth', () => ({ getAccessToken: async () => null }));
 vi.mock('@/features/blocks', async (importOriginal) => ({
@@ -19,8 +28,9 @@ vi.mock('@/features/blocks', async (importOriginal) => ({
 }));
 
 const DOC = 'doc';
+const LINE = rect(100, 100, 200, 30);
 const question = { documentId: DOC, documentTitle: 'Sets', instruction: 'List the subsets' };
-const write: AgentEvent = {
+const write = {
   type: 'proposal',
   proposal: {
     id: 'p1',
@@ -30,7 +40,7 @@ const write: AgentEvent = {
     placement: 'right',
     width: 'medium',
   },
-};
+} satisfies AgentEvent;
 
 /** Requests received by the fake server, and the stream of the latest one. */
 let requests: AgentRunRequest[];
@@ -59,7 +69,8 @@ beforeEach(() => {
       return new Response(content);
     }),
   );
-  canvas = openScene(DOC, sceneOf(stroke('line', rect(100, 100, 200, 30))));
+  canvas = openScene(DOC, sceneOf(stroke('line', LINE)));
+  useToastStore.setState({ toasts: [] });
 });
 
 afterEach(() => {
@@ -106,6 +117,27 @@ describe('runAssistant', () => {
     expect(getSession(DOC).pending).toEqual([]);
   });
 
+  it('still asks before erasing or editing with auto-accept', async () => {
+    useSettingsStore.setState({ autoAccept: true });
+    canvas.close();
+    canvas = openScene(
+      DOC,
+      sceneOf(stroke('line', rect(100, 100, 200, 30)), block('b', rect(100, 300, 200, 40), 'old')),
+    );
+    const before = canvas.store.getState().scene;
+    const run = runAssistant(question);
+    await requestArrives();
+    send({ type: 'proposal', proposal: { id: 'p1', kind: 'erase', regionIds: ['ink-1'] } });
+    send({
+      type: 'proposal',
+      proposal: { id: 'p2', kind: 'edit', blockId: 'b', markdown: 'new' },
+    });
+    send({ type: 'run.completed' });
+    await run;
+    expect(canvas.store.getState().scene).toBe(before);
+    expect(getSession(DOC).pending.map(({ kind }) => kind)).toEqual(['erase', 'edit']);
+  });
+
   it('goes on while the tab of the document is closed', async () => {
     const run = runAssistant(question);
     await requestArrives();
@@ -146,7 +178,7 @@ describe('runAssistant', () => {
     await requestArrives();
     send({ type: 'run.failed', error: { code: 'rate_limited', message: 'Busy.' } });
     await run;
-    expect(lastAnswer().failure?.code).toBe('rate_limited');
+    expect(lastAnswer()).toMatchObject({ status: 'failed', failure: { code: 'rate_limited' } });
 
     retryAssistant(DOC, 'Sets');
     await requestArrives(2);
@@ -174,15 +206,48 @@ describe('runAssistant', () => {
   });
 });
 
-describe('results outside the view', () => {
-  async function finishRun() {
-    // The canvas shows another part of the paper than the one the user asked about.
-    canvas.close();
-    canvas = openScene(DOC, canvas.store.getState().scene, rect(100, 100, 210, 40));
+describe('onChangePlaced', () => {
+  it.each([false, true])('reports each change once with auto-accept %s', async (autoAccept) => {
+    useSettingsStore.setState({ autoAccept });
+    const listener = vi.fn();
+    const stop = onChangePlaced(listener);
     const run = runAssistant(question);
     await requestArrives();
-    return async () => {
-      send(write);
+    send(write);
+    send({ type: 'run.completed' });
+    await run;
+    stop();
+    expect(listener.mock.calls).toEqual([[DOC]]);
+  });
+});
+
+describe('forgetDocument', () => {
+  it('ends the run, takes the ghosts away and says nothing more', async () => {
+    const run = runAssistant(question);
+    await requestArrives();
+    send(write);
+    await vi.waitFor(() => expect(lastAnswer().changeCount).toBe(1));
+    const { signal } = vi.mocked(fetch).mock.calls[0]?.[1] ?? {};
+
+    forgetDocument(DOC);
+    await run;
+    expect(signal?.aborted).toBe(true);
+    expect(canvas.store.getState().preview).toEqual([]);
+    expect(canvas.revealed).toEqual([]);
+    expect(useAssistantStore.getState().sessions).toEqual({});
+    expect(useToastStore.getState().toasts).toEqual([]);
+  });
+});
+
+describe('results outside the view', () => {
+  async function finishRun(viewport = rect(100, 100, 210, 40)) {
+    // The canvas shows another part of the paper than the one the user asked about.
+    canvas.close();
+    canvas = openScene(DOC, canvas.store.getState().scene, viewport);
+    const run = runAssistant(question);
+    await requestArrives();
+    return async (...proposals: AgentEvent[]) => {
+      proposals.forEach(send);
       send({ type: 'run.completed' });
       await run;
     };
@@ -190,14 +255,26 @@ describe('results outside the view', () => {
 
   it('are brought into view for a user who waits', async () => {
     const finish = await finishRun();
-    await finish();
+    await finish(write);
     expect(canvas.revealed).toHaveLength(1);
+  });
+
+  it('are shown together with the work they belong to, in one movement', async () => {
+    const finish = await finishRun(rect(90, 90, 300, 200));
+    await finish(write, { ...write, proposal: { ...write.proposal, id: 'p2' } });
+    const [first, second] = getSession(DOC).pending.map((change) =>
+      change.kind === 'add' ? change.element : null,
+    );
+    const [view, ...more] = canvas.revealed;
+    if (!view || !first || !second) throw new Error('Expected two results in one view');
+    expect(more).toEqual([]);
+    for (const area of [LINE, first, second]) expect(rectContainsRect(view, area)).toBe(true);
   });
 
   it('do not move the paper away under the pen', async () => {
     const finish = await finishRun();
     window.dispatchEvent(new Event('pointerdown'));
-    await finish();
+    await finish(write);
     expect(canvas.revealed).toHaveLength(0);
   });
 });

@@ -3,7 +3,7 @@
  * with the AI's answer next to it. Its elements are recognized by their ids, so the example can be
  * cleared without touching anything the user has written in the meantime.
  */
-import { BLOCK_WIDTHS, measureBlock } from '@/features/blocks';
+import { sizeBlock } from '@/features/blocks';
 import {
   createEmptyScene,
   type BlockElement,
@@ -88,7 +88,7 @@ async function answerElement(): Promise<BlockElement> {
     title: 'All subsets of S = {1, 2, 3}',
     markdown: ANSWER,
   };
-  const size = await measureBlock(data, BLOCK_WIDTHS.narrow);
+  const size = await sizeBlock(data, 'narrow');
   return {
     id: `${ID_PREFIX}answer`,
     type: 'block',

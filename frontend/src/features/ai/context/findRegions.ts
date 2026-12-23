@@ -2,13 +2,13 @@
 import {
   clusterStrokes,
   rectsIntersect,
+  sceneElements,
   type CanvasElement,
   type ElementId,
   type Rect,
   type SceneData,
-  type StrokeElement,
 } from '@/features/canvas';
-import type { ContextRegionKind } from '../protocol';
+import { LIMITS, type ContextRegionKind } from '../protocol';
 import { describeElement } from './describeElement';
 
 /** A region in world coordinates, with the elements it consists of. */
@@ -22,9 +22,6 @@ export interface CanvasRegion {
   content?: string;
 }
 
-/** The backend accepts at most 500 regions. */
-const MAX_REGIONS = 400;
-
 /** All regions that overlap `area`, selected ones first. */
 export function findRegions(
   scene: SceneData,
@@ -33,20 +30,22 @@ export function findRegions(
 ): CanvasRegion[] {
   const selectedIds = new Set(selection);
   const isSelected = (element: CanvasElement) => selectedIds.has(element.id);
-  const visible = scene.order
-    .flatMap((id) => scene.elements[id] ?? [])
-    .filter((element) => rectsIntersect(element, area));
+  const visible = sceneElements(scene).filter((element) => rectsIntersect(element, area));
 
   // Selected strokes are clustered on their own: "this" is exactly what the user lassoed, even
   // when it is one line out of a dense paragraph.
   const strokes = visible.filter((element) => element.type === 'stroke');
-  const inkRegions = [
-    ...toInkRegions(strokes.filter(isSelected), true),
-    ...toInkRegions(
-      strokes.filter((stroke) => !isSelected(stroke)),
-      false,
-    ),
-  ].map((region, index) => ({ ...region, id: `ink-${index + 1}` }));
+  const clusters = [
+    ...clusterStrokes(strokes.filter(isSelected)),
+    ...clusterStrokes(strokes.filter((stroke) => !isSelected(stroke))),
+  ];
+  const inkRegions = clusters.map(({ elementIds, bounds }, index): CanvasRegion => ({
+    id: `ink-${index + 1}`,
+    kind: 'ink',
+    elementIds,
+    bounds,
+    selected: elementIds.some((id) => selectedIds.has(id)),
+  }));
 
   const otherRegions = visible.flatMap((element): CanvasRegion[] => {
     if (element.type === 'stroke') return [];
@@ -64,17 +63,7 @@ export function findRegions(
 
   return [...inkRegions, ...otherRegions]
     .toSorted((a, b) => Number(b.selected) - Number(a.selected))
-    .slice(0, MAX_REGIONS);
-}
-
-function toInkRegions(strokes: StrokeElement[], selected: boolean): CanvasRegion[] {
-  return clusterStrokes(strokes).map(({ id, elementIds, bounds }) => ({
-    id,
-    kind: 'ink',
-    elementIds,
-    bounds,
-    selected,
-  }));
+    .slice(0, LIMITS.regions);
 }
 
 function boundsOf({ x, y, width, height }: Rect): Rect {

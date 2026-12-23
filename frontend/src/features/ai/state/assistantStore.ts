@@ -23,12 +23,24 @@ const EMPTY_SESSION: AssistantSession = { thread: [], pending: [], draft: '' };
 
 export const useAssistantStore = create<AssistantState>()(() => ({ sessions: {} }));
 
-export function selectSession(documentId: string) {
-  return (state: AssistantState): AssistantSession => state.sessions[documentId] ?? EMPTY_SESSION;
+function sessionOf(state: AssistantState, documentId: string): AssistantSession {
+  return state.sessions[documentId] ?? EMPTY_SESSION;
+}
+
+/**
+ * A part of a document's session. Select no more than what is shown: the thread changes with every
+ * word of a running answer.
+ */
+export function useSession<T>(documentId: string, select: (session: AssistantSession) => T): T {
+  return useAssistantStore((state) => select(sessionOf(state, documentId)));
+}
+
+export function useIsRunning(documentId: string): boolean {
+  return useSession(documentId, ({ thread }) => runningAnswer(thread) !== null);
 }
 
 export function getSession(documentId: string): AssistantSession {
-  return selectSession(documentId)(useAssistantStore.getState());
+  return sessionOf(useAssistantStore.getState(), documentId);
 }
 
 export function updateSession(documentId: string, patch: Partial<AssistantSession>): void {
@@ -38,6 +50,13 @@ export function updateSession(documentId: string, patch: Partial<AssistantSessio
       [documentId]: { ...(sessions[documentId] ?? EMPTY_SESSION), ...patch },
     },
   }));
+}
+
+export function dropSession(documentId: string): void {
+  useAssistantStore.setState(({ sessions }) => {
+    const { [documentId]: _dropped, ...rest } = sessions;
+    return { sessions: rest };
+  });
 }
 
 export function isRunning(documentId: string): boolean {
@@ -62,8 +81,8 @@ export function subscribeToThread(
   listener: (messages: StoredChatMessage[]) => void,
 ): () => void {
   return useAssistantStore.subscribe((state, previous) => {
-    const { thread } = selectSession(documentId)(state);
-    const isUnchanged = thread === selectSession(documentId)(previous).thread;
+    const { thread } = sessionOf(state, documentId);
+    const isUnchanged = thread === sessionOf(previous, documentId).thread;
     if (!isUnchanged && !runningAnswer(thread)) listener(toStoredThread(thread));
   });
 }

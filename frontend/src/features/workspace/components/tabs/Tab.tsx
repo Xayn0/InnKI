@@ -1,5 +1,4 @@
-import { CircleAlert, FileText, PencilLine, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { CircleAlert, X } from 'lucide-react';
 import type { DocumentMeta } from '@/services/persistence';
 import { cn } from '@/shared/lib/cn';
 import { renameItem } from '../../actions/libraryActions';
@@ -9,6 +8,7 @@ import { useSessionStore } from '../../sessions/sessionStore';
 import { useEditorStore } from '../../state/editorStore';
 import { useTabDragStore } from '../../state/tabDragStore';
 import { useUiStore } from '../../state/uiStore';
+import { DocumentIcon } from '../DocumentIcon';
 import { NameInput } from '../NameInput';
 import { startTabDrag } from './startTabDrag';
 import { TabContextMenu } from './TabContextMenu';
@@ -37,17 +37,9 @@ export function Tab({ document, tab, index, isActive, isGroupFocused, marksFocus
     return entry?.status === 'ready' && entry.saveStatus === 'failed';
   });
 
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (isActive) ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [isActive]);
-
-  const Icon = document.kind === 'pdf' ? FileText : PencilLine;
-
   return (
     <TabContextMenu tab={tab}>
       <div
-        ref={ref}
         role="presentation"
         data-tab-group={tab.groupId}
         data-tab-index={index}
@@ -93,7 +85,7 @@ export function Tab({ document, tab, index, isActive, isGroupFocused, marksFocus
             {saveFailed ? (
               <CircleAlert aria-hidden className="size-4 shrink-0 text-danger" />
             ) : (
-              <Icon aria-hidden className="size-4 shrink-0 opacity-70" />
+              <DocumentIcon kind={document.kind} className="opacity-70" />
             )}
             <span className="truncate">{document.title}</span>
           </button>

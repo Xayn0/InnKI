@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.sandbox import SandboxError, run_compute, sample_functions
+from app.sandbox import Sandbox, SandboxError
 
 PAYLOAD = """'__import__("os").getcwd()'"""
 
@@ -118,39 +118,41 @@ OVERSIZED = [
 
 
 @pytest.mark.parametrize("expression", ESCAPES)
-async def test_python_escape_routes_are_closed(expression: str) -> None:
-    assert not (await run_compute(expression)).ok
+async def test_python_escape_routes_are_closed(sandbox: Sandbox, expression: str) -> None:
+    assert not (await sandbox.run_compute(expression)).ok
 
 
 @pytest.mark.parametrize("template", TEXT_INTO_SYMPY)
-async def test_text_never_reaches_sympy(template: str) -> None:
-    result = await run_compute(template.replace("TEXT", PAYLOAD))
+async def test_text_never_reaches_sympy(sandbox: Sandbox, template: str) -> None:
+    result = await sandbox.run_compute(template.replace("TEXT", PAYLOAD))
     assert not result.ok
     # The audit hook would stop it too, but that is one layer too late.
     assert "generated code" not in (result.error or "")
 
 
 @pytest.mark.parametrize("expression", CALLBACKS_INTO_SYMPY)
-async def test_callbacks_never_reach_sympy(expression: str) -> None:
-    assert not (await run_compute(expression)).ok
+async def test_callbacks_never_reach_sympy(sandbox: Sandbox, expression: str) -> None:
+    assert not (await sandbox.run_compute(expression)).ok
 
 
-async def test_text_is_displayed_but_not_evaluated() -> None:
-    result = await run_compute(f"[{PAYLOAD}]")
+async def test_text_is_displayed_but_not_evaluated(sandbox: Sandbox) -> None:
+    result = await sandbox.run_compute(f"[{PAYLOAD}]")
     assert result.text == '[__import__("os").getcwd()]'
 
 
 @pytest.mark.parametrize(
     "expression", ["x.__class__", f"simplify({PAYLOAD})", "y = __import__('os')"]
 )
-async def test_plot_expressions_go_through_the_same_checks(expression: str) -> None:
+async def test_plot_expressions_go_through_the_same_checks(
+    sandbox: Sandbox, expression: str
+) -> None:
     with pytest.raises(SandboxError):
-        await sample_functions([expression], 0, 1)
+        await sandbox.sample_functions([expression], 0, 1)
 
 
 @pytest.mark.parametrize("expression", OVERSIZED, ids=lambda expression: expression[:40])
-async def test_oversized_work_is_refused_up_front(expression: str) -> None:
-    result = await run_compute(expression)
+async def test_oversized_work_is_refused_up_front(sandbox: Sandbox, expression: str) -> None:
+    result = await sandbox.run_compute(expression)
     assert not result.ok
     assert result.error is not None
     assert "Stopped after" not in result.error

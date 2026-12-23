@@ -1,7 +1,6 @@
 import { useToolStore } from '@/features/canvas';
-import { Switch } from '@/shared/ui';
+import { SettingsRow, Switch } from '@/shared/ui';
 import { DefinitionTable } from './DefinitionTable';
-import { SettingsRow } from './SettingsRow';
 
 const GESTURES = [
   { label: 'Move around', value: 'Drag with two fingers' },

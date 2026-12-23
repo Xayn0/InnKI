@@ -13,6 +13,8 @@ type AssetFailure = Error & { status?: number; statusCode?: string };
 
 const POSTGRES_FOREIGN_KEY_VIOLATION = '23503';
 const POSTGRES_CHECK_VIOLATION = '23514';
+/** The limit from supabase/migrations. */
+const SIZE_CONSTRAINT = 'documents_content_size';
 
 /** Returns the data of a database response, or throws its error as a PersistenceError. */
 export function unwrap<T>({ data, error, status }: DatabaseResponse<T>): T {
@@ -26,6 +28,13 @@ export function unwrap<T>({ data, error, status }: DatabaseResponse<T>): T {
   if (error?.code === POSTGRES_CHECK_VIOLATION && error.message.includes('moved into itself')) {
     throw new PersistenceError('invalid-move', 'A folder cannot be moved into itself.', options);
   }
+  if (error?.code === POSTGRES_CHECK_VIOLATION && error.message.includes(SIZE_CONSTRAINT)) {
+    throw new PersistenceError(
+      'unexpected',
+      'This document is too large for your account. Continue in a new draft, or delete parts of it.',
+      options,
+    );
+  }
   if (status === 401) {
     throw new PersistenceError('unexpected', 'Your session has expired. Sign in again.', options);
   }
@@ -37,6 +46,13 @@ export function toAssetError(error: AssetFailure): PersistenceError {
   // Storage reports the specific status in the body (`statusCode`) and often a plain 400 in the
   // HTTP status.
   switch (error.statusCode) {
+    case '403':
+      // The policies let users write to their own files until they reach the limit.
+      return new PersistenceError(
+        'file-rejected',
+        'The storage of your account is full. Delete documents you no longer need, then try again.',
+        options,
+      );
     case '404':
       return new PersistenceError('not-found', 'This file is no longer available.', options);
     case '413':

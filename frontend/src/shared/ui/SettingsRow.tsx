@@ -7,6 +7,7 @@ interface SettingsRowProps {
   children?: ReactNode;
 }
 
+/** One setting: what it does on the left, its control on the right or, without room, below. */
 export function SettingsRow({ title, description, children }: SettingsRowProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3">

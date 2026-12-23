@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { contentSecurityPolicy } from './csp.config.ts';
 import { pwaOptions } from './pwa.config.ts';
 
 // GitHub Pages serves the app from /InnKI/; local dev serves from /.
@@ -11,7 +12,7 @@ const base = process.env.GITHUB_PAGES === 'true' ? '/InnKI/' : '/';
 
 export default defineConfig({
   base,
-  plugins: [react(), tailwindcss(), VitePWA(pwaOptions)],
+  plugins: [react(), tailwindcss(), VitePWA(pwaOptions), contentSecurityPolicy()],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

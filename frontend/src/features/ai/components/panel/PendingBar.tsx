@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Locate } from 'lucide-react';
 import { Button, IconButton, Tooltip } from '@/shared/ui';
 import { acceptPending, rejectPending, revealPending } from '../../run/pendingChanges';
-import { selectSession, useAssistantStore } from '../../state/assistantStore';
+import { useSession } from '../../state/assistantStore';
 
 interface PendingBarProps {
   documentId: string;
@@ -11,7 +11,7 @@ interface PendingBarProps {
 
 /** Decides about all pending changes at once, like the review bar of a coding agent. */
 export function PendingBar({ documentId, onShowCanvas }: PendingBarProps) {
-  const pending = useAssistantStore((state) => selectSession(documentId)(state).pending);
+  const pending = useSession(documentId, (session) => session.pending);
   const [shownIndex, setShownIndex] = useState(0);
   if (pending.length === 0) return null;
 
@@ -25,7 +25,7 @@ export function PendingBar({ documentId, onShowCanvas }: PendingBarProps) {
   };
 
   return (
-    <div className="mx-3 mb-2 flex shrink-0 flex-wrap items-center gap-1.5 rounded-lg border border-ai-border bg-ai-soft p-1.5">
+    <div className="mx-3 mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-ai-border bg-ai-soft p-1.5">
       <p role="status" className="mr-auto pl-1.5 text-sm">
         {pending.length === 1 ? '1 change' : `${pending.length} changes`}
       </p>

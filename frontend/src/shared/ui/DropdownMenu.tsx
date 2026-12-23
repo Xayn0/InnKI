@@ -1,6 +1,6 @@
 /** Menu opened from a button. Same item API as `ContextMenu`, plus radio and checkbox items. */
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
-import { Check, ChevronRight } from 'lucide-react';
+import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { MenuItemContent, type MenuItemContentProps } from './MenuItemContent';
@@ -20,7 +20,6 @@ const contentClass = cn(
 export const DropdownMenu = RadixMenu.Root;
 export const DropdownMenuTrigger = RadixMenu.Trigger;
 export const DropdownMenuRadioGroup = RadixMenu.RadioGroup;
-export const DropdownMenuSub = RadixMenu.Sub;
 
 export function DropdownMenuContent({ className, ...props }: RadixMenu.DropdownMenuContentProps) {
   return (
@@ -92,37 +91,6 @@ function CheckedRow({ children }: { children: ReactNode }) {
         </RadixMenu.ItemIndicator>
       </span>
     </>
-  );
-}
-
-export function DropdownMenuSubTrigger({
-  icon,
-  className,
-  children,
-  ...props
-}: Omit<RadixMenu.DropdownMenuSubTriggerProps, 'asChild'> & Pick<MenuItemContentProps, 'icon'>) {
-  return (
-    <RadixMenu.SubTrigger className={cn(menuItemClass, className)} {...props}>
-      <MenuItemContent icon={icon}>{children}</MenuItemContent>
-      <ChevronRight className="size-4 shrink-0 text-fg-subtle" aria-hidden />
-    </RadixMenu.SubTrigger>
-  );
-}
-
-export function DropdownMenuSubContent({
-  className,
-  ...props
-}: RadixMenu.DropdownMenuSubContentProps) {
-  return (
-    <RadixMenu.Portal>
-      <RadixMenu.SubContent
-        sideOffset={2}
-        alignOffset={-4}
-        collisionPadding={8}
-        className={cn(contentClass, className)}
-        {...props}
-      />
-    </RadixMenu.Portal>
   );
 }
 

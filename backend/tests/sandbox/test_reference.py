@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from app.sandbox import COMPUTE_REFERENCE, run_compute
+from app.sandbox import Sandbox
 from app.sandbox.functions import FUNCTIONS
 
 EXAMPLES = [
@@ -25,20 +25,20 @@ EXAMPLES = [
 
 
 @pytest.mark.parametrize("example", EXAMPLES)
-async def test_examples_work_as_printed(example: str) -> None:
-    assert example in COMPUTE_REFERENCE
-    result = await run_compute(example)
+async def test_examples_work_as_printed(sandbox: Sandbox, example: str) -> None:
+    assert example in Sandbox.COMPUTE_REFERENCE
+    result = await sandbox.run_compute(example)
     assert result.ok, result.error
 
 
 def test_every_function_that_is_called_exists() -> None:
-    called = set(re.findall(r"\b([A-Za-z_]\w+)\(", COMPUTE_REFERENCE))
+    called = set(re.findall(r"\b([A-Za-z_]\w+)\(", Sandbox.COMPUTE_REFERENCE))
     assert len(called) > 30
     assert called <= FUNCTIONS.keys()
 
 
 @pytest.mark.parametrize("topic", ["Algebra", "Functions", "Logic"])
 def test_every_function_that_is_listed_exists(topic: str) -> None:
-    [line] = re.findall(rf"^{topic}: (.*)$", COMPUTE_REFERENCE, flags=re.MULTILINE)
+    [line] = re.findall(rf"^{topic}: (.*)$", Sandbox.COMPUTE_REFERENCE, flags=re.MULTILINE)
     without_arguments = re.sub(r"\((?:[^()]|\([^()]*\))*\)", "", line)
     assert set(without_arguments.split()) <= FUNCTIONS.keys()

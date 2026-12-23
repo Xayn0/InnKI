@@ -4,7 +4,7 @@
  * simple and the rules can be tested.
  */
 import { assertNever } from '@/shared/lib/assert';
-import { annotationLines } from '../model/annotation';
+import { markBounds } from '../model/annotation';
 import { visibleWorldRect } from '../model/camera';
 import { sceneElements } from '../model/elements';
 import {
@@ -12,7 +12,6 @@ import {
   rectCenter,
   rectContainsPoint,
   rectsIntersect,
-  rectUnion,
   translateRect,
 } from '../model/geometry';
 import type { CanvasElement, ElementId, Point, Rect, SceneData } from '../model/types';
@@ -70,12 +69,8 @@ function paintedBounds(element: CanvasElement): Rect {
     case 'stroke':
       // Full pressure makes the line wider than its nominal size.
       return inflateRect(element, element.size / 2 + MARK_MARGIN);
-    case 'annotation': {
-      const { x, y } = element;
-      const points = annotationLines(element).flat();
-      const corners = points.map((p) => ({ x: x + p.x, y: y + p.y, width: 0, height: 0 }));
-      return inflateRect(rectUnion([element, ...corners]) ?? element, MARK_MARGIN);
-    }
+    case 'annotation':
+      return inflateRect(markBounds(element), MARK_MARGIN);
     case 'text':
     case 'block':
     case 'image':

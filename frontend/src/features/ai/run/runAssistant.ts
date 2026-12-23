@@ -7,7 +7,7 @@ import { AssistantError, toFailure } from '../api/AssistantError';
 import { streamAgentRun } from '../api/streamAgentRun';
 import { buildRunContext } from '../context/buildRunContext';
 import type { AgentMode } from '../protocol';
-import { getSession, isRunning, updateSession } from '../state/assistantStore';
+import { dropSession, getSession, isRunning, updateSession } from '../state/assistantStore';
 import { useConnectionStore } from '../state/connectionStore';
 import { useSettingsStore } from '../state/settingsStore';
 import {
@@ -19,6 +19,7 @@ import {
   type AssistantMessage,
 } from '../state/thread';
 import { InputWatch } from './InputWatch';
+import { rejectPending } from './pendingChanges';
 import { ProposalPlacer } from './ProposalPlacer';
 import { announceAnswer } from './showResult';
 
@@ -42,7 +43,13 @@ export async function runAssistant(question: Question): Promise<void> {
   const { thread } = getSession(documentId);
   const [userMessage, answer] = newExchange(instruction, asked);
   updateSession(documentId, { thread: [...thread, userMessage, answer] });
+  /** The answer as it is now. Null once the user has started over or deleted the document. */
+  const findAnswer = () =>
+    getSession(documentId).thread.find(
+      (message): message is AssistantMessage => message.id === answer.id,
+    ) ?? null;
   const change = (apply: (current: AssistantMessage) => AssistantMessage) => {
+    if (!findAnswer()) return;
     const current = getSession(documentId).thread;
     updateSession(documentId, { thread: updateAnswer(current, answer.id, apply) });
   };
@@ -51,19 +58,20 @@ export async function runAssistant(question: Question): Promise<void> {
   const { signal } = controller;
   controllers.set(documentId, controller);
   const input = new InputWatch();
+  let placer: ProposalPlacer | null = null;
   try {
     const canvas = getCanvas(documentId);
     if (!canvas) throw new AssistantError('no_canvas', 'Open the document and ask again.');
     const context = await buildRunContext(canvas, documentTitle);
     signal.throwIfAborted();
 
-    const placer = new ProposalPlacer(canvas, context, input);
+    placer = new ProposalPlacer(canvas, context, input);
     const request = { ...asked, instruction, history: toHistory(thread), canvas: context.canvas };
     const ownKey = useConnectionStore.getState().tabKey;
     for await (const event of streamAgentRun(request, { signal, ownKey })) {
       if (event.type !== 'proposal') {
         change((current) => applyEvent(current, event));
-      } else if (await placer.place(event.proposal)) {
+      } else if (await placer.place(event.proposal, signal)) {
         change((current) => ({ ...current, changeCount: current.changeCount + 1 }));
       }
       signal.throwIfAborted();
@@ -71,8 +79,8 @@ export async function runAssistant(question: Question): Promise<void> {
   } catch (error) {
     change((current) =>
       signal.aborted
-        ? finishAnswer(current, 'stopped')
-        : finishAnswer(current, 'failed', toFailure(error)),
+        ? finishAnswer(current, { status: 'stopped' })
+        : finishAnswer(current, { status: 'failed', failure: toFailure(error) }),
     );
   } finally {
     input.stop();
@@ -80,12 +88,21 @@ export async function runAssistant(question: Question): Promise<void> {
     if (controllers.get(documentId) === controller) controllers.delete(documentId);
   }
 
-  const finished = getSession(documentId).thread.find(({ id }) => id === answer.id);
-  if (finished?.role === 'assistant') announceAnswer(documentId, documentTitle, finished);
+  const finished = findAnswer();
+  if (!finished) return;
+  placer?.showResults();
+  announceAnswer(documentId, documentTitle, finished);
 }
 
 export function stopAssistant(documentId: string): void {
   controllers.get(documentId)?.abort();
+}
+
+/** Ends everything about a document that is deleted or belongs to an account the user has left. */
+export function forgetDocument(documentId: string): void {
+  stopAssistant(documentId);
+  rejectPending(documentId);
+  dropSession(documentId);
 }
 
 /** Asks the last question again, in place of its failed answer. */

@@ -6,6 +6,7 @@ import { visibleWorldRect } from '../model/camera';
 import { copyElements, pickElements } from '../model/elements';
 import { rectCenter, rectUnion } from '../model/geometry';
 import type { CanvasElement, ImageElement, Point, Size } from '../model/types';
+import { isCanvasElement } from '../model/validation';
 import type { SceneStore } from './sceneStore';
 import { useToolStore } from './toolStore';
 import type { ViewStore } from './viewStore';
@@ -15,18 +16,25 @@ const ELEMENTS_FORMAT = 'application/x-innki-elements+json';
 const MAX_VIEWPORT_SHARE = 0.8;
 
 /** Returns false when there is nothing to copy. */
-export function copySelection(store: SceneStore, clipboard: DataTransfer): boolean {
+export function copySelection(
+  store: SceneStore,
+  clipboard: Pick<DataTransfer, 'setData'>,
+): boolean {
   const { scene, selection } = store.getState();
   if (selection.length === 0) return false;
   clipboard.setData(ELEMENTS_FORMAT, JSON.stringify(pickElements(scene, selection)));
   return true;
 }
 
-/** Elements copied from a canvas of this app, or an empty list. */
-export function readElements(clipboard: DataTransfer): CanvasElement[] {
-  const json = clipboard.getData(ELEMENTS_FORMAT);
-  // Only this app writes this format, always through copySelection.
-  return json ? (JSON.parse(json) as CanvasElement[]) : [];
+/**
+ * Elements copied from a canvas of this app, or an empty list. Other web pages can write this format
+ * too, so invalid elements are dropped. So are locked ones: this app never copies any, and the user
+ * could not select them to remove them again.
+ */
+export function readElements(clipboard: Pick<DataTransfer, 'getData'>): CanvasElement[] {
+  return parseList(clipboard.getData(ELEMENTS_FORMAT))
+    .filter(isCanvasElement)
+    .filter((element) => !element.locked);
 }
 
 export function pasteElements(store: SceneStore, view: ViewStore, elements: CanvasElement[]): void {
@@ -56,6 +64,16 @@ export async function pasteImage(store: SceneStore, view: ViewStore, image: File
     assetId,
   };
   addAndSelect(store, [element], 'Paste image');
+}
+
+function parseList(json: string): unknown[] {
+  try {
+    const value: unknown = JSON.parse(json);
+    return Array.isArray(value) ? value : [];
+  } catch {
+    // Empty when the clipboard holds something else, or not JSON at all.
+    return [];
+  }
 }
 
 function addAndSelect(store: SceneStore, elements: CanvasElement[], label: string): void {

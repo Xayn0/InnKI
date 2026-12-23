@@ -85,10 +85,16 @@ class ModelRequest:
 class TokenUsage:
     input_tokens: int = 0
     output_tokens: int = 0
+    # The parts of `input_tokens` that went through the provider's prompt cache at another price.
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
 
     def __add__(self, other: "TokenUsage") -> "TokenUsage":
         return TokenUsage(
-            self.input_tokens + other.input_tokens, self.output_tokens + other.output_tokens
+            self.input_tokens + other.input_tokens,
+            self.output_tokens + other.output_tokens,
+            self.cache_write_tokens + other.cache_write_tokens,
+            self.cache_read_tokens + other.cache_read_tokens,
         )
 
 

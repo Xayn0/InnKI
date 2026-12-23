@@ -1,5 +1,6 @@
 """The HTTP surface: streaming, sign-in, limits, credentials and error shapes."""
 
+import asyncio
 import json
 import logging
 import time
@@ -9,6 +10,9 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from app.api import run_upload
+from app.core.auth import TokenVerifier
+from app.core.errors import ServiceUnavailable
 from app.core.logging import SafeFormatter
 from tests.fakes import ScriptedProvider, run_payload, turn
 
@@ -87,6 +91,38 @@ async def test_an_outage_of_the_key_server_is_not_blamed_on_the_token(client, su
     assert (await run(client, signed_in(supabase.token()))).status_code == 503
 
 
+async def test_users_stay_signed_in_while_the_key_server_is_down(client, supabase, monkeypatch):
+    monkeypatch.setattr(TokenVerifier, "KEYS_TTL_S", -1)  # cached keys are always out of date
+    monkeypatch.setattr(TokenVerifier, "MIN_REFRESH_INTERVAL_S", 0)
+    user = signed_in(supabase.token())
+    assert (await run(client, user)).status_code == 200
+    supabase.is_down = True
+
+    assert (await run(client, user)).status_code == 200
+    stranger = jwt.encode({"sub": "x"}, supabase.signing_key, "ES256", headers={"kid": "new"})
+    assert (await run(client, signed_in(stranger))).status_code == 503
+
+
+async def test_requests_during_an_outage_share_one_lookup(supabase):
+    lookups = 0
+
+    async def time_out(request: httpx.Request) -> httpx.Response:
+        nonlocal lookups
+        lookups += 1
+        await asyncio.sleep(0.05)
+        raise httpx.ConnectTimeout("too slow", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(time_out)) as http:
+        verifier = TokenVerifier("https://project.supabase.test", http)
+        parallel = [verifier.verify(supabase.token()) for _ in range(10)]
+        errors = await asyncio.gather(*parallel, return_exceptions=True)
+        with pytest.raises(ServiceUnavailable):
+            await verifier.verify(supabase.token())
+
+    assert [type(error) for error in errors] == [ServiceUnavailable] * 10
+    assert lookups == 1
+
+
 async def test_unknown_key_ids_do_not_cause_one_lookup_each(client, supabase):
     for i in range(5):
         token = jwt.encode({"sub": "x"}, supabase.signing_key, "ES256", headers={"kid": f"k{i}"})
@@ -163,10 +199,86 @@ async def test_an_oversized_upload_is_read_to_its_end_so_the_browser_gets_the_an
             sent.append(i)
             yield b"x" * 500
 
-    response = await client.post("/api/agent/runs", content=chunks())
+    response = await client.post(
+        "/api/agent/runs", content=chunks(), headers={"Content-Type": "application/json"}
+    )
 
     assert response.status_code == 413
     assert len(sent) == 10
+
+
+async def test_a_refused_caller_costs_no_parsing(make_client, monkeypatch):
+    client = make_client(guest_run_burst=1)
+    await run(client)
+    parsed = []
+    monkeypatch.setattr(run_upload, "_parse", parsed.append)
+    sent = []
+
+    async def chunks():
+        for i in range(10):
+            sent.append(i)
+            yield b"x" * 500
+
+    response = await client.post("/api/agent/runs", content=chunks())
+
+    assert response.status_code == 429
+    assert parsed == []
+    assert len(sent) == 10, "read to its end, so that the browser gets the answer"
+
+
+async def test_only_runs_may_be_large(client, supabase):
+    response = await client.put(
+        "/api/credentials/openrouter",
+        json={"apiKey": "x" * 20_000},
+        headers=signed_in(supabase.token()),
+    )
+
+    assert response.status_code == 413
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"history": [' + b"{}," * 100_000 + b"{}]}",
+        b"{" + b",".join(b'"key%d": 1' % i for i in range(1_000)) + b"}",
+        b'{"history": ' + b"[" * 100_000,
+        b"not json",
+        b"",
+    ],
+    ids=["many values", "many problems", "deep nesting", "no JSON", "empty"],
+)
+async def test_malformed_bodies_get_a_short_answer(client, body):
+    response = await client.post(
+        "/api/agent/runs", content=body, headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 422
+    assert len(response.text) < 500
+
+
+async def test_other_websites_cannot_start_runs_without_asking_the_browser(client):
+    body = json.dumps(run_payload())
+
+    response = await client.post(
+        "/api/agent/runs", content=body, headers={"Content-Type": "text/plain"}
+    )
+
+    assert response.status_code == 422
+
+
+async def test_an_upload_that_never_ends_gives_its_slot_back(client, monkeypatch):
+    monkeypatch.setattr(run_upload, "UPLOAD_TIMEOUT_S", 0.05)
+
+    async def slow():
+        yield b"{"
+        await asyncio.sleep(0.2)
+        yield b"}"
+
+    for _ in range(2):
+        response = await client.post(
+            "/api/agent/runs", content=slow(), headers={"Content-Type": "application/json"}
+        )
+        assert response.status_code == 503
 
 
 # ------------------------------------------ User keys --------------------------------------------
@@ -249,17 +361,21 @@ async def test_runs_continue_when_stored_keys_cannot_be_read(client, supabase, g
 # -------------------------------------- Models, errors, CORS --------------------------------------
 
 
-async def test_models_say_whether_this_server_can_run_them(client):
-    body = (await client.get("/api/models")).json()
+async def test_models_say_whether_the_caller_can_choose_them(client, supabase):
+    user = signed_in(supabase.token())
+    await client.put("/api/credentials/openrouter", json={"apiKey": SECRET}, headers=user)
 
-    assert body["defaultModel"] == "auto"
-    assert {model["id"]: model["available"] for model in body["models"]} == {
+    as_guest = (await client.get("/api/models")).json()
+    as_user = (await client.get("/api/models", headers=user)).json()
+
+    assert {model["id"]: model["available"] for model in as_guest["models"]} == {
         "claude-opus-5-6": False,
         "claude-sonnet-5-6": False,
         "claude-haiku-5-5": False,
         "claude-fable-5-2": False,
         "free": True,
     }
+    assert all(model["available"] for model in as_user["models"])
 
 
 async def test_health(client):

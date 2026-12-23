@@ -1,16 +1,11 @@
-import { isClaude } from '../../state/modelStore';
 import { openAssistantSettings } from '../../state/settingsDialogStore';
-import { AUTO_MODEL } from '../../state/settingsStore';
-import type { AssistantMessage } from '../../state/thread';
 
 /**
- * Says so when a free model answered although the user could expect Claude: free models misread
- * handwriting more often, and the user should know to double-check.
+ * Says that a free model answered in Claude's place (see lib/substitute.ts): in full the first time,
+ * in one line after that.
  */
-export function ModelNotice({ answer: { request, model, failure } }: { answer: AssistantMessage }) {
-  if (!request || !model || failure || isClaude(model.id)) return null;
-  const expectedClaude = request.model === AUTO_MODEL || isClaude(request.model);
-  if (!expectedClaude) return null;
+export function ModelNotice({ isBrief }: { isBrief: boolean }) {
+  if (isBrief) return <p className="text-xs text-fg-muted">Answered by a free model</p>;
   return (
     <div className="text-xs text-fg-muted">
       <p className="text-pretty">
@@ -21,7 +16,7 @@ export function ModelNotice({ answer: { request, model, failure } }: { answer: A
         onClick={openAssistantSettings}
         className="pressable rounded-sm py-1 font-medium text-accent hover:underline pointer-coarse:py-3"
       >
-        Get Claude
+        Use your own account
       </button>
     </div>
   );

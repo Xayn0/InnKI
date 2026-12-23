@@ -3,6 +3,25 @@
   "plugins": ["react", "typescript", "oxc"],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
+    "react/exhaustive-deps": "error",
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "typescript/no-explicit-any": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "@/features/*/**",
+              "!@/features/canvas/model",
+              "!@/features/canvas/model/types",
+              "!@/features/canvas/model/geometry",
+              "!@/features/ai/protocol"
+            ],
+            "message": "Import other features through their index.ts (see CLAUDE.md)."
+          }
+        ]
+      }
+    ]
   }
 }

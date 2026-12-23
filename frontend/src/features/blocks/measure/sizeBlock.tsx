@@ -7,23 +7,19 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { WidthHint } from '@/features/ai/protocol';
 import type { BlockData, Size } from '@/features/canvas/model/types';
+import { clamp } from '@/shared/lib/clamp';
 import { BLOCK_WIDTHS } from '../blockWidths';
 import { BlockFrame, FRAME_WIDTH } from '../components/BlockFrame';
 import { drawGraph } from '../graph/drawGraph';
 import { loadRichText } from '../richText/loadRichText';
 
 /** One step beyond "wide", for tables and matrices that would otherwise get tiny. */
-const EXTRA_WIDE = 900;
+const EXTRA_WIDE = 1000;
 const MIN_WIDTH = 120;
 /** Shrinking wide content up to here looks better than a wider block. */
 const COMFORTABLE_SCALE = 0.85;
 
 type Measure = (width: number, style?: CSSProperties) => Size & { scale: number };
-
-/** The rendered size of a block that is `width` world units wide. */
-export async function measureBlock(data: BlockData, width: number): Promise<Size> {
-  return withOffscreenBlock(data, (measure) => ({ width, height: measure(width).height }));
-}
 
 /**
  * The best size for a new block: as wide as the hint suggests, but no wider than its content
@@ -98,8 +94,4 @@ async function withOffscreenBlock<T>(data: BlockData, run: (measure: Measure) =>
     root.unmount();
     clip.remove();
   }
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }

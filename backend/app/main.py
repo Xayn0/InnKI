@@ -1,5 +1,6 @@
 """Composition root: builds every dependency once and wires the HTTP app (Factory)."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -8,14 +9,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import SecretStr
 
-from app import sandbox
 from app.agent.protocol import USER_API_KEY_HEADER, USER_PROVIDER_HEADER
-from app.agent.runner import AgentRunner
+from app.agent.runner import AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
-from app.api.body_limit import BodySizeLimitMiddleware
+from app.api.body_limit import BodyLimitMiddleware
 from app.api.deps import Services
 from app.api.error_handlers import register_error_handlers
 from app.api.routes import agent, credentials, health, models
+from app.api.run_upload import MAX_CONCURRENT_UPLOADS
 from app.core.auth import TokenVerifier
 from app.core.config import Settings
 from app.core.logging import configure_logging
@@ -23,8 +24,10 @@ from app.core.rate_limit import RateLimiter
 from app.credentials.cipher import KeyCipher
 from app.credentials.store import CredentialStore
 from app.credentials.vault import CredentialVault
+from app.llm.budget import DailyBudget
 from app.llm.catalog import Account
 from app.llm.gateway import ModelGateway
+from app.sandbox import Sandbox
 
 
 def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
@@ -35,9 +38,8 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
-        await sandbox.start_sandbox()
+        await services.sandbox.start()
         yield
-        await sandbox.stop_sandbox()
         await services.aclose()
 
     is_production = settings.app_env == "production"
@@ -50,7 +52,9 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     )
     app.state.services = services
     register_error_handlers(app)
-    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
+    app.add_middleware(
+        BodyLimitMiddleware, max_bytes_by_path={"/api/agent/runs": settings.max_request_bytes}
+    )
     # Added last, so it is outermost and error responses carry CORS headers too.
     app.add_middleware(
         CORSMiddleware,
@@ -71,10 +75,12 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
 def build_services(settings: Settings) -> Services:
     supabase_http = httpx.AsyncClient(timeout=5.0)
+    sandbox = Sandbox()
     return Services(
         settings=settings,
-        gateway=ModelGateway(_server_keys(settings)),
-        runner=AgentRunner(create_registries(sandbox), settings.max_agent_steps),
+        gateway=ModelGateway(server_keys(settings), DailyBudget(settings.daily_budget_usd)),
+        runner=AgentRunner(create_registries(sandbox), RunLimits(steps=settings.max_agent_steps)),
+        sandbox=sandbox,
         guest_limiter=RateLimiter(
             burst=settings.guest_run_burst, per_hour=settings.guest_runs_per_hour
         ),
@@ -82,6 +88,7 @@ def build_services(settings: Settings) -> Services:
             burst=settings.user_run_burst, per_hour=settings.user_runs_per_hour
         ),
         supabase_http=supabase_http,
+        upload_slots=asyncio.Semaphore(MAX_CONCURRENT_UPLOADS),
         verifier=(
             TokenVerifier(settings.supabase_url, supabase_http) if settings.supabase_url else None
         ),
@@ -89,7 +96,7 @@ def build_services(settings: Settings) -> Services:
     )
 
 
-def _server_keys(settings: Settings) -> dict[Account, str]:
+def server_keys(settings: Settings) -> dict[Account, str]:
     keys: dict[Account, SecretStr | None] = {
         "anthropic": settings.anthropic_api_key,
         "openrouter": settings.openrouter_api_key,

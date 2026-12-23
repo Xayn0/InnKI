@@ -1,9 +1,9 @@
 import { useCanvasStatus } from '../../hooks/useCanvasStatus';
 import type { QuickAction } from '../../lib/quickActions';
 import { runAssistant, stopAssistant } from '../../run/runAssistant';
-import { selectSession, updateSession, useAssistantStore } from '../../state/assistantStore';
+import { updateSession, useIsRunning, useSession } from '../../state/assistantStore';
+import { openAssistantSettings } from '../../state/settingsDialogStore';
 import { useSettingsStore } from '../../state/settingsStore';
-import { runningAnswer } from '../../state/thread';
 import { AskField } from './AskField';
 import { ContextChip } from './ContextChip';
 import { ModelPicker } from './ModelPicker';
@@ -17,10 +17,9 @@ interface ComposerProps {
 
 /** The box to ask in, with what the question is about and how it will be answered. */
 export function Composer({ documentId, documentTitle }: ComposerProps) {
-  const draft = useAssistantStore((state) => selectSession(documentId)(state).draft);
-  const isRunning = useAssistantStore(
-    (state) => runningAnswer(selectSession(documentId)(state).thread) !== null,
-  );
+  const draft = useSession(documentId, (session) => session.draft);
+  const hasPending = useSession(documentId, ({ pending }) => pending.length > 0);
+  const isRunning = useIsRunning(documentId);
   const mode = useSettingsStore((state) => state.mode);
   const canvas = useCanvasStatus(documentId);
 
@@ -33,8 +32,11 @@ export function Composer({ documentId, documentTitle }: ComposerProps) {
     void runAssistant({ documentId, documentTitle, instruction, mode: actionMode });
 
   return (
-    <div className="flex shrink-0 flex-col gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <QuickActions onRun={runAction} disabled={isRunning || !hasContent(canvas)} />
+    <div className="flex flex-col gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      {/* Pending changes come first: their bar takes the place of the quick actions. */}
+      {!hasPending && (
+        <QuickActions onRun={runAction} disabled={isRunning || !hasContent(canvas)} />
+      )}
       <AskField
         value={draft}
         onChange={setDraft}
@@ -46,7 +48,7 @@ export function Composer({ documentId, documentTitle }: ComposerProps) {
         footer={
           <>
             <ModeSwitch />
-            <ModelPicker />
+            <ModelPicker onConnect={openAssistantSettings} />
           </>
         }
       />

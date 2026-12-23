@@ -1,4 +1,7 @@
-/** Tells the user when a document cannot be saved, and stops telling them once it is. */
+/**
+ * Tells the user when a document cannot be saved, and stops telling them once it is. Also tells them
+ * when a part of a stored document cannot be read.
+ */
 import { toast } from '@/shared/ui';
 import { errorMessage } from '../lib/errorMessage';
 import { documentTitle } from '../state/libraryStore';
@@ -21,6 +24,14 @@ export function reportSaveFailure(session: DocumentSession, error: unknown): voi
 
 export function dismissSaveFailure(documentId: string): void {
   if (reported.delete(documentId)) toast.dismiss(toastId(documentId));
+}
+
+export function reportDamage({ documentId, damagedCount }: DocumentSession): void {
+  const what = damagedCount === 1 ? 'One item' : `${damagedCount} items`;
+  toast.info(`${what} in “${documentTitle(documentId)}” could not be read`, {
+    description: 'Everything else is here. What is damaged is removed with your next change.',
+    duration: Infinity,
+  });
 }
 
 async function retry(session: DocumentSession): Promise<void> {

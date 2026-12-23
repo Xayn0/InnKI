@@ -2,7 +2,8 @@
  * Visibility and size of the side panels, and which folders are expanded. Saved in this browser.
  *
  * On wide screens the panels are docked and remember whether they are open. On narrow ones they
- * are drawers: at most one at a time, and closed after a reload.
+ * are drawers: at most one at a time, and closed after a reload. In between, on a tablet in landscape,
+ * both are docked but take turns, because together they would leave too little room for writing.
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -14,6 +15,8 @@ export type PanelName = 'sidebar' | 'assistant';
 const COMPACT_QUERY = '(width < 64rem)';
 /** Below this width, Tailwind's `sm`, a drawer leaves no room for the canvas beside it. */
 const PHONE_QUERY = '(width < 40rem)';
+/** From this window width on, in pixels, both panels fit next to an editor that is split in two. */
+const ROOMY_WIDTH = 1280;
 
 export const PANEL_LIMITS: Record<PanelName, { min: number; max: number; initial: number }> = {
   sidebar: { min: 200, max: 400, initial: 248 },
@@ -41,11 +44,7 @@ interface PanelState {
 export const usePanelStore = create<PanelState>()(
   persist(
     (set, get) => ({
-      docked: {
-        sidebar: true,
-        // Next to a docked sidebar, the assistant needs a wide screen to leave room for writing.
-        assistant: window.innerWidth >= 1200,
-      },
+      docked: { sidebar: true, assistant: isRoomyScreen() },
       widths: {
         sidebar: PANEL_LIMITS.sidebar.initial,
         assistant: PANEL_LIMITS.assistant.initial,
@@ -55,8 +54,14 @@ export const usePanelStore = create<PanelState>()(
       expandedFolders: [],
 
       setPanelOpen(panel, open) {
-        if (isCompactScreen()) set({ drawer: open ? panel : null });
-        else set(({ docked }) => ({ docked: { ...docked, [panel]: open } }));
+        set(({ docked, drawer }) => {
+          if (isCompactScreen()) {
+            if (open) return { drawer: panel };
+            return { drawer: drawer === panel ? null : drawer };
+          }
+          const others = open && !isRoomyScreen() ? { sidebar: false, assistant: false } : docked;
+          return { docked: { ...others, [panel]: open } };
+        });
       },
 
       togglePanel(panel) {
@@ -86,6 +91,11 @@ export const usePanelStore = create<PanelState>()(
   ),
 );
 
+/** On phones the assistant covers the canvas, so it steps aside when there is something to see. */
+export function uncoverCanvas(): void {
+  if (isPhoneScreen()) usePanelStore.getState().setPanelOpen('assistant', false);
+}
+
 /** Whether the panel is visible, docked or as a drawer. */
 export function selectIsPanelOpen(panel: PanelName, isCompact: boolean) {
   return ({ docked, drawer }: PanelState) => (isCompact ? drawer === panel : docked[panel]);
@@ -95,7 +105,11 @@ export function isCompactScreen(): boolean {
   return window.matchMedia(COMPACT_QUERY).matches;
 }
 
-export function isPhoneScreen(): boolean {
+function isRoomyScreen(): boolean {
+  return window.innerWidth >= ROOMY_WIDTH;
+}
+
+function isPhoneScreen(): boolean {
   return window.matchMedia(PHONE_QUERY).matches;
 }
 

@@ -1,15 +1,19 @@
 /**
  * Starts everything that runs for as long as the app is open: loading the workspace, following
- * sign-in and sign-out, ending unused sessions and saving before the page goes away.
+ * sign-in and sign-out, ending unused sessions, making room for the assistant's results and saving
+ * before the page goes away.
  */
+import { onChangePlaced } from '@/features/ai';
 import { subscribeToRepositories } from '@/services/persistence';
 import {
   endUnusedSessions,
   flushSessions,
+  saveBeforeLeaving,
   selectOverallSaveStatus,
   useSessionStore,
 } from '../sessions/sessionStore';
-import { useEditorStore } from '../state/editorStore';
+import { selectFocusedDocumentId, useEditorStore } from '../state/editorStore';
+import { uncoverCanvas } from '../state/panelStore';
 import { connectWorkspace, refreshLibrary, saveOpenTabs } from './connectWorkspace';
 
 let started = false;
@@ -29,13 +33,17 @@ export function startWorkspace(): void {
     endUnusedSessions();
   });
 
+  onChangePlaced((documentId) => {
+    if (documentId === selectFocusedDocumentId(useEditorStore.getState())) uncoverCanvas();
+  });
+
   // Tablets rarely close a page: they hide it and may discard it later without further notice.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') void flushSessions();
+    if (document.visibilityState === 'hidden') saveBeforeLeaving();
     else void refreshLibrary();
   });
   window.addEventListener('focus', () => void refreshLibrary());
-  window.addEventListener('pagehide', () => void flushSessions());
+  window.addEventListener('pagehide', saveBeforeLeaving);
   window.addEventListener('online', () => void flushSessions());
   window.addEventListener('beforeunload', warnAboutUnsavedChanges);
 }

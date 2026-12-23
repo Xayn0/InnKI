@@ -1,5 +1,6 @@
 """What routes can ask for with ``Depends``: shared services, and who is calling."""
 
+import asyncio
 import ipaddress
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from app.core.errors import (
 from app.core.rate_limit import RateLimiter
 from app.credentials.vault import CredentialVault
 from app.llm.gateway import ModelGateway
+from app.sandbox import Sandbox
 
 MAX_API_KEY_LENGTH = 512
 
@@ -32,14 +34,19 @@ class Services:
     settings: Settings
     gateway: ModelGateway
     runner: AgentRunner
+    # Runs nothing until the app starts it.
+    sandbox: Sandbox
     guest_limiter: RateLimiter
     user_limiter: RateLimiter
     supabase_http: httpx.AsyncClient
+    # One per run request whose body is being read.
+    upload_slots: asyncio.Semaphore
     # None when Supabase is not configured; the server then only knows guests.
     verifier: TokenVerifier | None
     vault: CredentialVault | None
 
     async def aclose(self) -> None:
+        await self.sandbox.aclose()
         await self.gateway.aclose()
         await self.supabase_http.aclose()
 

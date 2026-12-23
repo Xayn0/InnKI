@@ -74,7 +74,7 @@ def chain_of(*providers: ScriptedProvider, own_key: bool = False) -> FallbackCha
     routes = []
     for i, provider in enumerate(providers):
         spec = FREE.routes[0]
-        model = CatalogModel(f"model-{i}", f"Model {i}", "Test", "fast", (spec,))
+        model = CatalogModel(f"model-{i}", f"Model {i}", "fast", (spec,))
         routes.append(Route(model, spec, provider, uses_own_key=own_key and i == 0))
     return FallbackChain(routes)
 

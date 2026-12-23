@@ -2,6 +2,7 @@ import { cn } from '@/shared/lib/cn';
 import { Tooltip } from '@/shared/ui';
 
 interface StyleSwatchProps {
+  kind: 'color' | 'size';
   label: string;
   selected: boolean;
   onSelect: () => void;
@@ -11,8 +12,8 @@ interface StyleSwatchProps {
   diameter: number;
 }
 
-/** A dot that stands for a color or a size, ringed when selected. */
-export function StyleSwatch({ label, selected, onSelect, fill, diameter }: StyleSwatchProps) {
+/** A dot that stands for a color, ringed when selected, or for a size, shaded when selected. */
+export function StyleSwatch({ kind, label, selected, onSelect, fill, diameter }: StyleSwatchProps) {
   return (
     <Tooltip content={label}>
       <button
@@ -20,12 +21,16 @@ export function StyleSwatch({ label, selected, onSelect, fill, diameter }: Style
         aria-label={label}
         aria-pressed={selected}
         onClick={onSelect}
-        className="pressable flex size-8 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover pointer-coarse:size-10"
+        className={cn(
+          'pressable flex size-8 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover pointer-coarse:size-10',
+          // A ring around the smallest dot would look like a radio button.
+          kind === 'size' && selected && 'bg-surface-active text-fg',
+        )}
       >
         <span
           className={cn(
             'flex size-6 items-center justify-center rounded-full',
-            selected && 'text-fg ring-2 ring-accent',
+            kind === 'color' && selected && 'ring-2 ring-accent',
           )}
         >
           <span

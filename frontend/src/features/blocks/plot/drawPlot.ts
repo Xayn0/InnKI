@@ -1,5 +1,6 @@
 /** Turns sampled functions into axes, ticks and paths for a given width. Free of React. */
 import type { PlotSpec, Point, Rect, Size } from '@/features/canvas/model/types';
+import { clamp } from '@/shared/lib/clamp';
 import { niceTicks } from './ticks';
 
 export const TICK_FONT_SIZE = 12;
@@ -65,6 +66,7 @@ export function drawPlot(spec: PlotSpec, width: number): PlotDrawing {
     },
     curves: spec.series.map(({ label, points }) => ({
       label,
+      // Far outside points only need the right direction; huge coordinates break some renderers.
       ...toCurve(points, toX, (y) => clamp(toY(y), -height, 2 * height)),
     })),
   };
@@ -109,9 +111,4 @@ function widen([min, max]: readonly [number, number]): Range {
 
 function contains([min, max]: Range, value: number): boolean {
   return min <= value && value <= max;
-}
-
-/** Far outside points only need the right direction; huge coordinates break some renderers. */
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }

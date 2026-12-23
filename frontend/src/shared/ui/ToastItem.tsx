@@ -20,8 +20,9 @@ export function ToastItem({ toast }: { toast: Toast }) {
   useCountdown(duration, hovered || focused || closing, close);
 
   const runAction = () => {
-    action?.onClick();
+    // First, because the action may show a new toast under the same id.
     close();
+    action?.onClick();
   };
 
   return (
@@ -35,8 +36,8 @@ export function ToastItem({ toast }: { toast: Toast }) {
       className={cn(
         'pointer-events-auto flex max-w-full items-center gap-2 rounded-lg bg-surface-raised py-1.5 pr-1.5 pl-3 text-sm text-fg shadow-popover',
         // Transitions rather than keyframes: a toast dismissed while entering reverses smoothly.
-        'transition-[opacity,translate] duration-200 ease-out starting:translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0',
-        closing && 'translate-y-1 opacity-0 duration-150 motion-reduce:translate-y-0',
+        'transition-[opacity,translate] duration-200 ease-out starting:-translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0',
+        closing && '-translate-y-1 opacity-0 duration-150 motion-reduce:translate-y-0',
       )}
     >
       <span aria-hidden className="shrink-0 [&_svg]:size-4.5">

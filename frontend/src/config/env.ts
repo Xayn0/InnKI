@@ -16,5 +16,3 @@ export const env = {
   /** Supabase publishable (anon) key. Safe to expose; row-level security protects the data. */
   supabaseAnonKey: optional('VITE_SUPABASE_ANON_KEY'),
 } as const;
-
-export const isCloudConfigured = Boolean(env.supabaseUrl && env.supabaseAnonKey);

@@ -4,6 +4,8 @@ import pytest
 
 from app.core.errors import InvalidRequest
 from app.llm.base import LLMError
+from app.llm.budget import DailyBudget
+from app.llm.catalog import MODELS
 from app.llm.chain import FallbackChain, NoRouteAvailable
 from app.llm.gateway import ModelGateway
 from app.llm.types import TextDelta, TurnStarted, Waiting
@@ -131,14 +133,18 @@ async def test_all_failures_are_reported_when_nothing_works():
 # ------------------------------------------ Gateway ----------------------------------------------
 
 
+def gateway_with(**server_keys: str) -> ModelGateway:
+    return ModelGateway(server_keys, DailyBudget(limit_usd=1))
+
+
 def routes_of(chain: FallbackChain) -> list[tuple[str, bool]]:
     return [(route.spec.model, route.uses_own_key) for route in chain.routes]
 
 
 def test_auto_prefers_opus_at_low_effort_then_haiku_then_free_models():
-    gateway = ModelGateway({"anthropic": "a", "openrouter": "o", "groq": "g"})
+    gateway = gateway_with(anthropic="a", openrouter="o", groq="g")
 
-    routes = gateway.open_chain("auto", {}).routes
+    routes = gateway.open_chain("auto", {}, is_guest=False).routes
 
     assert [route.model.id for route in routes] == [
         "claude-opus-5-6",
@@ -150,26 +156,70 @@ def test_auto_prefers_opus_at_low_effort_then_haiku_then_free_models():
     assert {route.spec.effort for route in routes[:2]} == {"low"}
 
 
+def test_auto_starts_at_haiku_for_guests_unless_they_pay_themselves():
+    gateway = gateway_with(openrouter="server")
+
+    def models(user_keys: dict[str, str]) -> list[tuple[str, bool]]:
+        routes = gateway.open_chain("auto", user_keys, is_guest=True).routes
+        return [(route.model.id, route.uses_own_key) for route in routes if route.model.price]
+
+    assert models({}) == [("claude-haiku-5-5", False)]
+    assert models({"anthropic": "mine"}) == [
+        ("claude-opus-5-6", True),
+        ("claude-haiku-5-5", True),
+        ("claude-haiku-5-5", False),
+    ]
+
+
 def test_accounts_without_a_key_are_left_out():
-    routes = routes_of(ModelGateway({"openrouter": "o"}).open_chain("claude-opus-5-6", {}))
+    chain = gateway_with(openrouter="o").open_chain("auto", {}, is_guest=False)
 
-    assert routes == [("anthropic/claude-opus-5.6", False)]
-
-
-def test_the_callers_own_key_is_tried_before_the_servers():
-    gateway = ModelGateway({"openrouter": "server"})
-
-    routes = routes_of(gateway.open_chain("claude-opus-5-6", {"anthropic": "mine"}))
-
-    assert routes == [("claude-opus-5-6", True), ("anthropic/claude-opus-5.6", False)]
+    assert routes_of(chain)[:2] == [
+        ("anthropic/claude-opus-5.6", False),
+        ("anthropic/claude-haiku-5.5", False),
+    ]
 
 
-def test_an_explicit_choice_never_becomes_another_model():
-    chain = ModelGateway({"openrouter": "o", "groq": "g"}).open_chain("claude-haiku-5-5", {})
+def test_a_chosen_model_runs_on_the_callers_own_key_only():
+    gateway = gateway_with(anthropic="server", openrouter="server")
 
-    assert {route.model.id for route in chain.routes} == {"claude-haiku-5-5"}
+    chain = gateway.open_chain("claude-opus-5-6", {"anthropic": "mine"}, is_guest=False)
+
+    assert routes_of(chain) == [("claude-opus-5-6", True)]
+    assert routes_of(gateway.open_chain("claude-opus-5-6", {}, is_guest=False)) == []
+
+
+def test_only_the_free_model_can_be_chosen_without_an_own_key():
+    gateway = gateway_with(anthropic="server", openrouter="server")
+
+    def available(user_keys: dict[str, str]) -> list[str]:
+        return [m.id for m in MODELS if gateway.is_available(m, user_keys, is_guest=False)]
+
+    assert available({}) == ["free"]
+    assert available({"anthropic": "mine"}) == [model.id for model in MODELS]
+
+
+async def test_once_the_budget_is_spent_auto_goes_straight_to_free_models(monkeypatch):
+    free = ScriptedProvider(turn("from a free model"))
+    monkeypatch.setattr(ModelGateway, "_adapter", lambda *_: free)
+    gateway = ModelGateway({"openrouter": "server"}, DailyBudget(limit_usd=0))
+
+    chain = gateway.open_chain("auto", {}, is_guest=False)
+
+    assert await answer(chain) == "from a free model"
+    assert chain.pinned.model.id == "free"
+    assert len(free.requests) == 1
+
+
+async def test_the_users_own_key_does_not_depend_on_the_budget(monkeypatch):
+    monkeypatch.setattr(ModelGateway, "_adapter", lambda *_: ScriptedProvider(turn("mine")))
+    gateway = ModelGateway({}, DailyBudget(limit_usd=0))
+
+    chain = gateway.open_chain("claude-opus-5-6", {"openrouter": "mine"}, is_guest=True)
+
+    assert await answer(chain) == "mine"
 
 
 def test_an_unknown_model_is_an_invalid_request():
     with pytest.raises(InvalidRequest):
-        ModelGateway({}).open_chain("gpt-2", {})
+        gateway_with().open_chain("gpt-2", {}, is_guest=False)

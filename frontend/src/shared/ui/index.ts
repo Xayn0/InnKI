@@ -9,12 +9,9 @@ export {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from './ContextMenu';
-export { Dialog, DialogClose, DialogContent, DialogFooter, DialogTrigger } from './Dialog';
+export { Dialog, DialogClose, DialogContent, DialogFooter } from './Dialog';
 export {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -24,19 +21,16 @@ export {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from './DropdownMenu';
 export { EmptyState } from './EmptyState';
-export { formatShortcut } from './formatShortcut';
 export { IconButton, type IconButtonProps } from './IconButton';
 export { Input } from './Input';
 export { Kbd } from './Kbd';
-export { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from './Popover';
+export { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './Popover';
 export { SegmentedControl, type SegmentedOption } from './SegmentedControl';
 export { Separator } from './Separator';
+export { SettingsRow } from './SettingsRow';
 export { Spinner } from './Spinner';
 export { Switch } from './Switch';
 export { Textarea } from './Textarea';

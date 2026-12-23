@@ -1,9 +1,10 @@
-import { ChevronRight, FileText, Folder, FolderOpen, PencilLine } from 'lucide-react';
+import { ChevronRight, Folder, FolderOpen } from 'lucide-react';
 import { memo } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { renameItem } from '../../actions/libraryActions';
 import type { ExplorerRow } from '../../model/library';
 import { useUiStore } from '../../state/uiStore';
+import { DocumentIcon } from '../DocumentIcon';
 import { NameInput } from '../NameInput';
 import { ItemContextMenu, ItemMoreButton } from './ItemMenus';
 
@@ -13,6 +14,8 @@ interface ExplorerItemProps {
   isCurrent: boolean;
   /** The one row that Tab reaches; arrow keys move between rows. */
   isTabStop: boolean;
+  /** Without any folders, no row needs room for the arrow that expands them. */
+  hasFolders: boolean;
   onActivate: (row: ExplorerRow) => void;
 }
 
@@ -22,6 +25,7 @@ export const ExplorerItem = memo(function ExplorerItem({
   row,
   isCurrent,
   isTabStop,
+  hasFolders,
   onActivate,
 }: ExplorerItemProps) {
   const { item, level, expanded, position, siblingCount } = row;
@@ -43,7 +47,7 @@ export const ExplorerItem = memo(function ExplorerItem({
         data-item-id={item.id}
         tabIndex={isTabStop ? 0 : -1}
         onClick={() => onActivate(row)}
-        style={{ paddingLeft: `${(level - 1) * INDENT_REM + 0.25}rem` }}
+        style={{ paddingLeft: `${(level - 1) * INDENT_REM + (hasFolders ? 0.25 : 0.5)}rem` }}
         className={cn(
           'group/item flex h-7.5 cursor-default items-center gap-1.5 rounded-md pr-0.5 text-fg select-none [-webkit-touch-callout:none] focus-visible:-outline-offset-2 pointer-coarse:h-10',
           isCurrent
@@ -51,14 +55,16 @@ export const ExplorerItem = memo(function ExplorerItem({
             : 'hover:bg-surface-hover active:bg-surface-active data-[state=open]:bg-surface-hover',
         )}
       >
-        <ChevronRight
-          aria-hidden
-          className={cn(
-            'size-4 shrink-0 text-fg-subtle transition-transform duration-150 motion-reduce:transition-none',
-            expanded && 'rotate-90',
-            expanded === null && 'invisible',
-          )}
-        />
+        {hasFolders && (
+          <ChevronRight
+            aria-hidden
+            className={cn(
+              'size-4 shrink-0 text-fg-subtle transition-transform duration-150 motion-reduce:transition-none',
+              expanded && 'rotate-90',
+              expanded === null && 'invisible',
+            )}
+          />
+        )}
         <ItemIcon row={row} />
         {isRenaming ? (
           <NameInput
@@ -79,7 +85,14 @@ export const ExplorerItem = memo(function ExplorerItem({
           >
             <ItemMoreButton
               item={item}
-              className="opacity-0 group-hover/item:opacity-100 group-focus-visible/item:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+              className={cn(
+                'opacity-0 group-hover/item:opacity-100 group-focus-visible/item:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
+                // Touch has no hover. A button on every row would crowd out the names, so the other
+                // documents show their menu once they are open, or on a long press.
+                isCurrent || item.type === 'folder'
+                  ? 'pointer-coarse:opacity-100'
+                  : 'pointer-coarse:hidden',
+              )}
             />
           </span>
         )}
@@ -89,17 +102,7 @@ export const ExplorerItem = memo(function ExplorerItem({
 });
 
 function ItemIcon({ row: { item, expanded } }: { row: ExplorerRow }) {
-  const className = 'size-4 shrink-0 text-fg-muted';
-  if (item.type === 'folder') {
-    return expanded ? (
-      <FolderOpen aria-hidden className={className} />
-    ) : (
-      <Folder aria-hidden className={className} />
-    );
-  }
-  return item.kind === 'pdf' ? (
-    <FileText aria-hidden className={className} />
-  ) : (
-    <PencilLine aria-hidden className={className} />
-  );
+  if (item.type === 'document') return <DocumentIcon kind={item.kind} className="text-fg-muted" />;
+  const Icon = expanded ? FolderOpen : Folder;
+  return <Icon aria-hidden className="size-4 shrink-0 text-fg-muted" />;
 }

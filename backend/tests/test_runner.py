@@ -1,5 +1,7 @@
 """The agent loop, driven by a scripted model."""
 
+import asyncio
+
 import pytest
 
 from app.agent.protocol import (
@@ -11,7 +13,7 @@ from app.agent.protocol import (
     RunFailed,
     RunStarted,
 )
-from app.agent.runner import AgentRunner
+from app.agent.runner import AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
 from app.core.errors import InvalidRequest
 from app.llm.base import LLMError
@@ -25,9 +27,9 @@ ERASE = ("erase", {"regions": ["block-7"], "done": False})
 
 
 async def collect(
-    chain: FallbackChain, request: AgentRunRequest | None = None, max_steps: int = 8
+    chain: FallbackChain, request: AgentRunRequest | None = None, **limits: float
 ) -> list:
-    runner = AgentRunner(create_registries(FakeMathEngine()), max_steps)
+    runner = AgentRunner(create_registries(FakeMathEngine()), RunLimits(**limits))
     return [event async for event in runner.start(request or run_request(), chain)]
 
 
@@ -149,11 +151,70 @@ async def test_activity_ids_stay_unique_when_a_provider_reuses_call_ids():
 async def test_a_run_stops_at_the_step_limit():
     provider = ScriptedProvider(*[turn(calls=[COMPUTE]) for _ in range(5)])
 
-    events = await collect(chain_of(provider), max_steps=3)
+    events = await collect(chain_of(provider), steps=3)
 
     assert len(provider.requests) == 3
     assert isinstance(events[-1], RunFailed)
     assert events[-1].error.code == "step_limit"
+
+
+async def test_calls_beyond_the_limit_of_a_turn_are_skipped_and_the_model_is_told():
+    notes = [("annotate", {"region": "ink-1", "style": "check", "note": str(i)}) for i in range(3)]
+    provider = ScriptedProvider(turn(calls=notes), turn(calls=[WRITE]))
+
+    events = await collect(chain_of(provider), tool_calls_per_turn=2)
+
+    *_, (message, is_error) = tool_results(provider, step=1)
+    assert is_error
+    assert "only 2 calls per turn" in message
+    assert len([event for event in events if isinstance(event, ProposalEvent)]) == 3
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_without_calculation_time_left_a_run_can_only_write():
+    plot = ("plot_function", {"functions": [{"expression": "x"}], "x_min": 0, "x_max": 1})
+    provider = ScriptedProvider(turn(calls=[COMPUTE, plot, WRITE]), turn("The sum is missing."))
+
+    events = await collect(chain_of(provider), compute_seconds=0)
+
+    results = tool_results(provider, step=1)
+    assert [is_error for _, is_error in results] == [True, True, False]
+    assert "calculation time for this request is used up" in results[0][0]
+    details = [e.detail for e in events if isinstance(e, Activity) and e.status == "error"]
+    assert details == ["The calculation time is used up"] * 2
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_calculations_use_up_the_time_of_the_run():
+    class Slow(FakeMathEngine):
+        async def run_compute(self, expression, *, timeout_s=5.0):
+            await asyncio.sleep(0.02)
+            return await super().run_compute(expression)
+
+    provider = ScriptedProvider(turn(calls=[COMPUTE, COMPUTE]), turn("4"))
+    runner = AgentRunner(create_registries(Slow()), RunLimits(compute_seconds=0.01))
+
+    async for _ in runner.start(run_request(), chain_of(provider)):
+        pass
+
+    assert [is_error for _, is_error in tool_results(provider, step=1)] == [False, True]
+
+
+async def test_a_run_that_takes_too_long_is_stopped_with_its_model():
+    class Slow(ScriptedProvider):
+        async def stream(self, request):
+            yield TurnStarted()
+            try:
+                await asyncio.sleep(10)
+            finally:
+                self.closed_early = True
+
+    provider = Slow()
+
+    events = await collect(chain_of(provider), total_seconds=0.05)
+
+    assert events[-1].error.code == "time_limit"
+    assert provider.closed_early
 
 
 async def test_tool_calls_of_a_cut_off_turn_are_not_executed():
@@ -257,6 +318,16 @@ async def test_a_run_without_any_working_model_only_reports_the_failure():
     )
 
 
+async def test_when_every_model_is_out_of_credit_the_advice_is_an_own_key():
+    broke = [ScriptedProvider([LLMError("no_credit", 402)]) for _ in range(2)]
+
+    [failed] = await collect(chain_of(*broke))
+
+    assert failed.error.code == "no_credit"
+    assert "Connect your own key" in failed.error.message
+    assert "Auto" not in failed.error.message, "it may be what the user chose"
+
+
 async def test_the_user_is_told_when_their_own_key_did_not_work():
     broken = ScriptedProvider([LLMError("no_credit", 402)])
     provider = ScriptedProvider(turn("Hello"))
@@ -266,6 +337,13 @@ async def test_the_user_is_told_when_their_own_key_did_not_work():
     assert events[0].model.id == "model-1"
     assert events[1].status == "error"
     assert events[1].label == "Your OpenRouter account has no credit for Model 0."
+
+
+async def test_a_model_the_server_does_not_pay_for_asks_for_an_own_account():
+    [failed] = await collect(chain_of())
+
+    assert failed.error.code == "no_model"
+    assert "Connect one in the settings" in failed.error.message
 
 
 async def test_ask_mode_offers_no_way_to_touch_the_canvas():
@@ -278,7 +356,7 @@ async def test_ask_mode_offers_no_way_to_touch_the_canvas():
 
 async def test_closing_the_stream_closes_the_model_call():
     provider = ScriptedProvider(turn("A long answer"))
-    runner = AgentRunner(create_registries(FakeMathEngine()), max_steps=8)
+    runner = AgentRunner(create_registries(FakeMathEngine()), RunLimits())
     events = runner.start(run_request(), chain_of(provider))
 
     async for event in events:
@@ -294,7 +372,7 @@ async def test_a_crash_is_reported_without_details():
         async def run_compute(self, expression, *, timeout_s=5.0):
             raise RuntimeError("secret detail")
 
-    runner = AgentRunner(create_registries(Broken()), max_steps=8)
+    runner = AgentRunner(create_registries(Broken()), RunLimits())
     stream = runner.start(run_request(), chain_of(ScriptedProvider(turn(calls=[COMPUTE]))))
     events = [event async for event in stream]
 
@@ -305,7 +383,7 @@ async def test_a_crash_is_reported_without_details():
 def test_a_snapshot_that_is_not_an_image_is_refused_before_the_run_starts():
     request = run_request()
     request.canvas.snapshot.image_base64 = "aGVsbG8="
-    runner = AgentRunner(create_registries(FakeMathEngine()), max_steps=8)
+    runner = AgentRunner(create_registries(FakeMathEngine()), RunLimits())
 
     with pytest.raises(InvalidRequest):
         runner.start(request, chain_of())

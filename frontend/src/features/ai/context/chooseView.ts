@@ -2,6 +2,7 @@
 import {
   inflateRect,
   intersection,
+  pickElements,
   rectCenter,
   rectsIntersect,
   rectUnion,
@@ -9,6 +10,7 @@ import {
   type Rect,
   type SceneData,
 } from '@/features/canvas';
+import { clamp } from '@/shared/lib/clamp';
 import type { CanvasContext } from '../protocol';
 
 export interface CanvasViewChoice {
@@ -29,7 +31,7 @@ export function chooseView(
   selection: readonly ElementId[],
   viewport: Rect,
 ): CanvasViewChoice {
-  const selected = rectUnion(selection.flatMap((id) => scene.elements[id] ?? []));
+  const selected = rectUnion(pickElements(scene, selection));
   if (selected) return { focus: 'selection', region: inflateRect(selected, SELECTION_MARGIN) };
 
   const elements = Object.values(scene.elements);
@@ -57,8 +59,4 @@ function nearestPart(area: Rect, viewport: Rect): Rect {
     width,
     height,
   };
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }

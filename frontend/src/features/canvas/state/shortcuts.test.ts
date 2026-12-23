@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchShortcut } from './shortcuts';
+import { CANVAS_SHORTCUTS, matchShortcut } from './shortcuts';
 
 function press(combo: string) {
   const keys = combo.split(' ');
@@ -37,5 +37,15 @@ describe('matchShortcut', () => {
     expect(press('Ctrl 0')?.kind).toBe('zoomReset');
     expect(press('Ctrl a')?.kind).toBe('selectAll');
     expect(press('Backspace')?.kind).toBe('delete');
+  });
+});
+
+describe('CANVAS_SHORTCUTS', () => {
+  // Space is held rather than pressed, see useCanvasKeyboard.
+  const pressed = CANVAS_SHORTCUTS.filter(({ shortcut }) => shortcut !== 'Space');
+
+  it.each(pressed)('lists $shortcut for "$label", and the canvas reacts to it', ({ shortcut }) => {
+    const combo = shortcut.split(/\+(?!$)/).join(' ');
+    expect(press(combo.replace('Mod', 'Ctrl'))).not.toBeNull();
   });
 });

@@ -108,6 +108,11 @@ export class Renderer {
   private paint(): void {
     // The ratio changes when the window moves to another monitor or the browser zooms.
     if (window.devicePixelRatio !== this.pixelRatio) this.resizeBitmaps();
+    if (this.dirty.size === 1 && this.dirty.delete('live')) {
+      // Only the pen has moved. What is on the other layers does not have to be worked out again.
+      this.paintLive();
+      return;
+    }
     const items = buildDisplayList(this.store.getState(), this.view.getState());
 
     const rasters = items.filter(isRasterItem);
@@ -160,13 +165,15 @@ export class Renderer {
   }
 
   private paintBackdrop(): void {
+    const { scene } = this.store.getState();
+    // Around the white pages of a PDF, the paper is a shade darker, so that the pages stand out.
+    const paper = pdfPages(scene).length > 0 ? '--surface-sidebar' : '--paper';
     const colors = {
-      paper: this.colors.token('--paper'),
+      paper: this.colors.token(paper),
       pattern: this.colors.token('--paper-pattern'),
     };
-    const { paper } = this.store.getState().scene;
     const size = this.layers.backdrop;
-    paintPaper(this.backdrop, size, this.projection(), paper, colors, this.pixelRatio);
+    paintPaper(this.backdrop, size, this.projection(), scene.paper, colors, this.pixelRatio);
   }
 
   private paintLive(): void {

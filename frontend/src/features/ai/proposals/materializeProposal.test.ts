@@ -134,6 +134,19 @@ describe('marks', () => {
     expect(rectsIntersect(note, LINE_1) || rectsIntersect(note, LINE_2)).toBe(false);
   });
 
+  it('keep their note next to them, even where the visible area ends', async () => {
+    const line = rect(780, 100, 200, 30);
+    const pending = await materialize(
+      annotate({ regionId: 'ink-1' }, 'Missing $2x$: the derivative of $x^2$'),
+      sceneOf(stroke('line-1', line), stroke('line-2', rect(780, 170, 200, 30))),
+    );
+    if (pending?.kind !== 'mark') throw new Error('Expected a mark');
+    const { x = 0, y = 0 } = pending.element.noteOffset ?? {};
+    expect(x).toBeGreaterThan(line.width);
+    expect(x).toBeLessThan(line.width + 60);
+    expect(Math.abs(y)).toBeLessThan(30);
+  });
+
   it('are dropped when their target is unknown', async () => {
     expect(await materialize(annotate({ regionId: 'nonsense' }))).toBeNull();
   });
@@ -152,6 +165,12 @@ describe('edits', () => {
       size: SIZE,
       data: { kind: 'markdown', markdown: 'new', title: 'Result' },
     });
+  });
+
+  it('give the block a new title when they come with one', async () => {
+    const titled = { ...old, data: { ...old.data, title: 'Result' } };
+    const pending = await materialize({ ...edit, title: 'New result' }, sceneOf(titled));
+    expect(pending).toMatchObject({ kind: 'edit', data: { title: 'New result' } });
   });
 
   it('move the block when its new version would cover something', async () => {
