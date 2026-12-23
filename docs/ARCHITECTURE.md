@@ -31,6 +31,7 @@ app does; this file is about *how*. Coding conventions live in [CLAUDE.md](../CL
                          └────────────────────────┘   │        compute (SymPy sandbox)  │
                                     ▲  JWT (JWKS)     │ LLM providers + fallback chain  │
                                     └─────────────────│  Anthropic · OpenRouter · Groq  │
+                                                      │  Cloudflare · Z.ai              │
                                                       └─────────────────────────────────┘
 ```
 
@@ -575,7 +576,8 @@ promise only what the code, a contract or the operator's own conduct ensures.
      answer. Then it emits `run.completed` with usage. If something goes wrong, the last event is
      `run.failed` with a message for the user.
    - While a model is busy, a waiting row (`waiting-<step>`) says so. It can arrive before
-     `run.started`.
+     `run.started`, which comes once a model writes, not when it accepts the request (4.4). Until
+     then the app shows that it is reading.
    - `RunLimits` bounds a run. After 8 steps or 5 minutes it fails with a message, and what it already
      did is kept. Beyond 12 tool calls in one turn, or 20 seconds of calculating in total, further
      calls get an error result and the model finishes with what it has.
@@ -656,9 +658,10 @@ sends them to a running API as a guest would.
     only the fields that every service knows, and an answer that does not follow the protocol is a failed
     call. Thoughts that a model writes into its answer (`<think>`) are left out.
 - **Services** (`llm/accounts.py`): the accounts users can bring, each with its address. `custom` is any other
-  service, at an address the user names (4.6).
+  service, at an address the user names (4.6). Cloudflare Workers AI and Z.ai are free services that only the
+  server has accounts at.
 - **Model catalog** (`llm/catalog.py`): public model ids (e.g. `claude-opus-5-6`) map to an ordered
-  list of *routes* (provider + provider-specific model name). `auto` maps to the best available model.
+  list of *routes* (provider + provider-specific model name). `auto` spans several models.
 - **ModelGateway** (`llm/gateway.py`, Factory): builds the routes a caller may use, their own keys
   first, and hands them to a chain. One chain serves one run.
 - **Own models** (`llm/own_models.py`): `own:<account>:<name>` is a model of the user's account by any name.
@@ -683,10 +686,20 @@ sends them to a running API as a guest would.
   `MeteredProvider` wraps each paid route and refuses new runs once the budget is spent, so the chain
   moves on to the free models. The count is in memory and starts again with the process.
 - **FallbackChain** (Chain of Responsibility): tries routes in order. It skips providers without
-  credentials, falls through on rate limits, missing credit, auth or upstream errors, and tries busy
-  routes again after a pause. The route that answers is pinned for the rest of the run, so the chain never
-  switches models mid-answer. A pinned route that is busy is waited for and asked again, unless it has
+  credentials, falls through on rate limits, missing credit, auth or upstream errors and silence, and tries
+  busy routes again after a pause. The first route that writes is pinned for the rest of the run, so the chain
+  never switches models mid-answer. A pinned route that is busy is waited for and asked again, unless it has
   already written a part of this turn: then the run fails.
+- **Patience**: waiting is worse than a weaker answer. A route has 10 seconds for its first word, thought or
+  tool call, and accepting the request does not count. All routes together have 30 seconds until one of them
+  writes, pauses for busy ones included; then the run fails with what the user can do. Later silences end a
+  turn after 20 seconds, or 60 for Claude, which thinks without sending anything and is not held to the 30
+  seconds once it has begun. A model of the user's own account with nothing to fall back on may think as long
+  as it likes, and is left only after 75 silent seconds.
+- **CircuitBreaker** (`llm/breaker.py`): the gateway remembers for all runs which routes failed and leaves them
+  out for a while, depending on the reason and on `Retry-After`, longer while they keep failing. When every
+  route rests, those that are back first are tried anyway. It only hears of routes on the server's keys, so
+  nothing about one user's key reaches another. It is in memory and starts empty with the process.
 - **User keys**: when the caller has an Anthropic or OpenRouter key (stored encrypted for signed-in users,
   or sent in headers by guests), `auto` tries the routes using that key first. If it then continues on the
   server's keys, the run says so. Own models never do. User keys are never logged.
@@ -695,13 +708,14 @@ sends them to a running API as a guest would.
   caller's own JWT*, so RLS still applies. The server key (4.7) has no access to that table.
   The browser can see that a row exists but cannot decrypt it.
 
-Default routing (`auto`): Claude Opus 5.6 (low effort, for scratchpad latency) → Claude Haiku 5.5 → free
-vision models (OpenRouter `:free`, Groq) so the app keeps working without paid credits. For guests, the
-server's keys start at Haiku, because Opus costs about 40 times as much. The panel says so when a free
-model answered, because those misread handwriting more often. A model that the user picked by name is
-used or the run fails; it is never swapped for another one. Claude runs through the
-official `anthropic` SDK, either against the Anthropic API or against OpenRouter's Anthropic-compatible
-endpoint (`https://openrouter.ai/api`, Bearer auth).
+Default routing (`auto`): on the caller's own keys, Claude Opus 5.6 (low effort, for scratchpad latency) →
+Claude Haiku 5.5 → free models. On the server's keys it starts at Haiku for everybody, because Opus costs
+about 40 times as much. The free models follow in the order that the catalog explains, from Cloudflare, Z.ai,
+OpenRouter `:free` and Groq, so the app keeps working without paid credits. The panel says so when a free
+model answered, because those misread handwriting more often. A model that the user picked by name is used or
+the run fails; it is never swapped for another one. Claude runs through the official `anthropic` SDK, either
+against the Anthropic API or against OpenRouter's Anthropic-compatible endpoint
+(`https://openrouter.ai/api`, Bearer auth).
 
 ### 4.5 Compute sandbox (`sandbox/`)
 
@@ -931,7 +945,8 @@ not give.
 The frontend runs on GitHub Pages under `/InnKI/`, the API on Railway, and the database on Supabase.
 [DEPLOYMENT.md](./DEPLOYMENT.md) lists the settings and says how to deploy each part. The `.env.example`
 files document the variables, which are read in `frontend/src/config/env.ts` and
-`backend/app/core/config.py`.
+`backend/app/core/config.py`. A new AI service is switched on by its key alone, and
+`python -m scripts.check_keys` says whether it works.
 
 Secrets never live in the repo. Backend secrets are Railway variables. Frontend values are public by
 nature: the Supabase anon key is designed to be exposed, and RLS protects the data. The Supabase server key
