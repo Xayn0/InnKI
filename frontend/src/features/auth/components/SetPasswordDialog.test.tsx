@@ -8,6 +8,12 @@ import { authStore } from '../state/authStore';
 import { useSignInMethodsStore } from '../state/signInMethodsStore';
 import { SetPasswordDialog } from './SetPasswordDialog';
 
+// Otherwise the result would depend on whether Supabase is configured where the tests run.
+vi.mock('../state/signInMethodsStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../state/signInMethodsStore')>()),
+  loadSignInMethods: async () => {},
+}));
+
 const USER: AuthUser = { id: 'u', email: 'ada@example.com', hasPassword: true, hasGoogle: false };
 
 const confirmPassword = vi.fn<AuthApi['confirmPassword']>();
