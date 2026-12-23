@@ -34,6 +34,12 @@ export const LIMITS = {
   moreSnapshots: 5,
 } as const;
 
+/**
+ * How results look on the paper: written by hand as real ink strokes, or typeset in a block. The
+ * request carries the user's setting. The model can choose the other one when asked to.
+ */
+export type AnswerStyle = 'handwriting' | 'typed';
+
 /** agent: may write on the canvas. ask: answers in the chat only, never edits. */
 export type AgentMode = 'agent' | 'ask';
 
@@ -58,6 +64,11 @@ export interface ContextRegion {
   /** In pixels of that image. */
   rect: PixelRect;
   selected: boolean;
+  /**
+   * A result of an earlier answer that the user has not accepted yet. The AI can take it back or
+   * replace it, for example when it is asked to do it differently. That needs no confirmation.
+   */
+  pending?: boolean;
   /** Source text for blocks/text elements (Markdown/LaTeX). Absent for ink: read it from the image. */
   content?: string;
 }
@@ -74,9 +85,14 @@ export interface CanvasContext {
   /** What the main snapshot shows: the user's lasso selection, or the visible viewport. */
   focus: 'selection' | 'viewport';
   snapshot: SnapshotImage;
-  /** Everything else in the document, in reading order, so the AI knows all the user wrote. */
+  /**
+   * What the user chose to show: only the main snapshot (the default), or the whole document. A
+   * selection always counts as `visible`.
+   */
+  scope: 'visible' | 'document';
+  /** With scope `document`: everything outside the main snapshot, in reading order. */
   moreSnapshots: SnapshotImage[];
-  /** False when the document is too large to show all of it. */
+  /** False when the document holds more than what is shown. */
   isComplete: boolean;
   regions: ContextRegion[];
   /** Text of the PDF pages in view, when the document is an annotated PDF. */
@@ -92,8 +108,12 @@ export interface AgentRunRequest {
   version: typeof PROTOCOL_VERSION;
   instruction: string;
   mode: AgentMode;
-  /** A model id from GET /api/models, or "auto" for the best available. */
+  /**
+   * "auto" for the best available, an id from GET /api/models, or a model of the user's own
+   * account: `own:<provider>:<the provider's name for it>` (see ownModelId).
+   */
   model: string;
+  answerStyle: AnswerStyle;
   /** Earlier turns of this document's thread, oldest first (text only). */
   history: ChatTurn[];
   canvas: CanvasContext;
@@ -116,6 +136,7 @@ export type CanvasProposal =
   | {
       id: string;
       kind: 'write';
+      style: AnswerStyle;
       /** Markdown with $inline$ / $$display$$ LaTeX, GFM tables and fenced code. */
       markdown: string;
       title?: string;
@@ -126,6 +147,7 @@ export type CanvasProposal =
   | {
       id: string;
       kind: 'graph';
+      style: AnswerStyle;
       graph: GraphSpec;
       title?: string;
       anchor: Anchor;
@@ -150,9 +172,22 @@ export type CanvasProposal =
     }
   | { id: string; kind: 'erase'; regionIds: string[] }
   /** Puts a clean version in the place of what is there, handwriting included. One undo step. */
-  | { id: string; kind: 'replace'; regionIds: string[]; markdown: string; title?: string }
+  | {
+      id: string;
+      kind: 'replace';
+      style: AnswerStyle;
+      regionIds: string[];
+      markdown: string;
+      title?: string;
+    }
   /** A new draft beside the current one, with its sections one below the other. */
-  | { id: string; kind: 'document'; title: string; sections: DocumentSection[] };
+  | {
+      id: string;
+      kind: 'document';
+      style: AnswerStyle;
+      title: string;
+      sections: DocumentSection[];
+    };
 
 export interface DocumentSection {
   title?: string;
@@ -230,11 +265,28 @@ export interface ModelsResponse {
  *   - Guests: the key lives in memory for the tab only and is sent with each run in the headers
  *     below. The backend uses it for that request only and never stores or logs it.
  */
-export type ProviderId = 'openrouter' | 'anthropic';
+export type ProviderId =
+  | 'openrouter'
+  | 'anthropic'
+  | 'openai'
+  | 'google'
+  | 'groq'
+  | 'nvidia'
+  | 'mistral'
+  | 'deepseek'
+  | 'xai'
+  /** Any other service with an OpenAI-compatible API, at `baseUrl`. */
+  | 'custom';
+
+export function ownModelId(provider: ProviderId, model: string): string {
+  return `own:${provider}:${model}`;
+}
 
 export interface CredentialInfo {
   provider: ProviderId;
   connected: boolean;
+  /** Only for `custom`. */
+  baseUrl?: string;
   /** ISO 8601, when connected. */
   updatedAt?: string;
 }
@@ -242,6 +294,8 @@ export interface CredentialInfo {
 /** PUT /api/credentials/{provider} body. */
 export interface SaveCredentialRequest {
   apiKey: string;
+  /** Required for `custom`: https only, up to and without `/chat/completions`. */
+  baseUrl?: string;
 }
 
 /** GET /api/credentials response. */
@@ -251,3 +305,9 @@ export interface CredentialsResponse {
 
 export const USER_PROVIDER_HEADER = 'X-InnKI-Provider'; // ProviderId
 export const USER_API_KEY_HEADER = 'X-InnKI-Api-Key';
+export const USER_BASE_URL_HEADER = 'X-InnKI-Base-Url'; // only for `custom`
+
+/** GET /api/own-models/{provider}: what the caller's own account offers. */
+export interface OwnModelsResponse {
+  models: Array<{ id: string; label: string }>;
+}

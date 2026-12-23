@@ -1,0 +1,29 @@
+/**
+ * Public API of the handwriting feature: turns content into ink, as if someone had written it.
+ *
+ * CONTRACT STUB: replaced by the owner of this feature.
+ */
+import type { BlockData, InkColor, Size, StrokeElement } from '@/features/canvas/model/types';
+
+export interface HandwritingStyle {
+  color: InkColor;
+  /** Pen size, as in StrokeElement. */
+  size: number;
+  /** Height of a capital letter in world units, so the result matches the writing around it. */
+  letterHeight: number;
+}
+
+export interface Handwriting {
+  /** Ordinary strokes that can be erased, lassoed and moved. Positioned from (0, 0). */
+  strokes: StrokeElement[];
+  size: Size;
+}
+
+/** stub: writes text, formulas, tables and graphs by hand, wrapping lines at `maxWidth`. */
+export async function writeByHand(
+  _data: BlockData,
+  _style: HandwritingStyle,
+  maxWidth: number,
+): Promise<Handwriting> {
+  return { strokes: [], size: { width: maxWidth, height: 0 } };
+}

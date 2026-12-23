@@ -35,6 +35,9 @@ class WireModel(BaseModel):
 # --------------------------------------------------------------------------------------------
 
 AgentMode = Literal["agent", "ask"]
+# Written by hand as real ink strokes, or typeset in a block. The request carries the user's
+# setting; the model can choose the other one when asked to.
+AnswerStyle = Literal["handwriting", "typed"]
 ContextRegionKind = Literal["ink", "block", "text", "annotation", "pdf-page", "image"]
 ImageMediaType = Literal["image/png", "image/jpeg", "image/webp"]
 
@@ -56,6 +59,9 @@ class ContextRegion(WireModel):
     # In pixels of that image.
     rect: PixelRect
     selected: bool = False
+    # A result of an earlier answer that the user has not accepted yet. The model can take it back
+    # or replace it, for example when it is asked to do it differently.
+    pending: bool = False
     content: str | None = Field(default=None, max_length=20_000)
 
 
@@ -70,9 +76,11 @@ class CanvasContext(WireModel):
     document_title: str = Field(default="Untitled", max_length=200)
     focus: Literal["selection", "viewport"]
     snapshot: Snapshot
-    # Everything else in the document, in reading order, so the model knows all the user wrote.
+    # What the user chose to show: only the main snapshot (the default), or the whole document.
+    scope: Literal["visible", "document"] = "visible"
+    # With scope ``document``: everything outside the main snapshot, in reading order.
     more_snapshots: list[Snapshot] = Field(default_factory=list, max_length=5)
-    # False when the document is too large to show all of it.
+    # False when the document holds more than what is shown.
     is_complete: bool = True
     regions: list[ContextRegion] = Field(default_factory=list, max_length=500)
     pdf_text: str | None = Field(default=None, max_length=60_000)
@@ -89,7 +97,9 @@ class AgentRunRequest(WireModel):
     version: int = 1
     instruction: str = Field(min_length=1, max_length=4_000)
     mode: AgentMode = "agent"
-    model: str = Field(default="auto", max_length=64)
+    # "auto", an id from the catalog, or "own:<provider>:<model>" for the caller's own account.
+    model: str = Field(default="auto", max_length=200)
+    answer_style: AnswerStyle = "typed"
     history: list[ChatTurn] = Field(default_factory=list, max_length=40)
     canvas: CanvasContext
 
@@ -150,6 +160,7 @@ class Anchor(WireModel):
 class WriteProposal(WireModel):
     id: str
     kind: Literal["write"] = "write"
+    style: AnswerStyle = "typed"
     markdown: str
     title: str | None = None
     anchor: Anchor
@@ -160,6 +171,7 @@ class WriteProposal(WireModel):
 class GraphProposal(WireModel):
     id: str
     kind: Literal["graph"] = "graph"
+    style: AnswerStyle = "typed"
     graph: GraphSpec
     title: str | None = None
     anchor: Anchor
@@ -203,6 +215,7 @@ class ReplaceProposal(WireModel):
 
     id: str
     kind: Literal["replace"] = "replace"
+    style: AnswerStyle = "typed"
     region_ids: list[str] = Field(min_length=1)
     markdown: str
     title: str | None = None
@@ -218,6 +231,7 @@ class DocumentProposal(WireModel):
 
     id: str
     kind: Literal["document"] = "document"
+    style: AnswerStyle = "typed"
     title: str
     sections: list[DocumentSection] = Field(min_length=1)
 
@@ -319,17 +333,33 @@ class ModelsResponse(WireModel):
 # request in the headers below; it is used for that request only, never stored or logged.
 # --------------------------------------------------------------------------------------------
 
-ProviderId = Literal["openrouter", "anthropic"]
+# ``custom`` is any other service with an OpenAI-compatible API, at the base URL the user gives.
+ProviderId = Literal[
+    "openrouter",
+    "anthropic",
+    "openai",
+    "google",
+    "groq",
+    "nvidia",
+    "mistral",
+    "deepseek",
+    "xai",
+    "custom",
+]
 
 
 class CredentialInfo(WireModel):
     provider: ProviderId
     connected: bool
+    # Only for ``custom``.
+    base_url: str | None = None
     updated_at: str | None = None
 
 
 class SaveCredentialRequest(WireModel):
     api_key: str = Field(min_length=8, max_length=512)
+    # Required for ``custom``: https only, up to and without ``/chat/completions``.
+    base_url: str | None = Field(default=None, max_length=300)
 
 
 class CredentialsResponse(WireModel):
@@ -338,3 +368,15 @@ class CredentialsResponse(WireModel):
 
 USER_PROVIDER_HEADER = "X-InnKI-Provider"  # ProviderId
 USER_API_KEY_HEADER = "X-InnKI-Api-Key"
+USER_BASE_URL_HEADER = "X-InnKI-Base-Url"  # only for ``custom``
+
+
+class OwnModel(WireModel):
+    id: str
+    label: str
+
+
+class OwnModelsResponse(WireModel):
+    """What the caller's own account offers: GET /api/own-models/{provider}."""
+
+    models: list[OwnModel]
