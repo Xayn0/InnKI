@@ -13,6 +13,7 @@ import socket
 import ssl
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from contextlib import contextmanager
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 
 import httpcore2
@@ -48,12 +49,18 @@ def check_base_url(text: str) -> str:
     return address.rstrip("/").removesuffix("/chat/completions")
 
 
+def no_cookies() -> CookieJar:
+    # One client serves all users, so a cookie of one must never go out with the request of another.
+    return CookieJar(DefaultCookiePolicy(allowed_domains=[]))
+
+
 def create_public_client(
     timeout: httpx2.Timeout, network: httpcore2.AsyncNetworkBackend | None = None
 ) -> httpx2.AsyncClient:
     return httpx2.AsyncClient(
         transport=_PublicTransport(network or PublicNetwork()),
         timeout=timeout,
+        cookies=no_cookies(),
         follow_redirects=False,
         # A proxy from the environment would do the connecting, past every check.
         trust_env=False,

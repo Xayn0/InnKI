@@ -267,8 +267,9 @@ export interface ModelsResponse {
 /* ---------------------------------- User credentials ------------------------------------- */
 
 /**
- * "Bring your own AI": users can connect their own OpenRouter account (OAuth PKCE) or paste an
- * Anthropic/OpenRouter key, so their usage is billed to them.
+ * "Bring your own AI": users can connect their own OpenRouter account (OAuth PKCE) or paste an API
+ * key for any of the supported providers below (`custom` uses their HTTPS base URL), so their
+ * usage is billed to them.
  *
  * Keys are NEVER written to browser storage (OpenRouter's rules forbid it):
  *   - Signed-in users: the key is sent once to PUT /api/credentials/{provider}; the backend stores

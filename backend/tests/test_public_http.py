@@ -300,3 +300,50 @@ async def test_an_answer_that_is_no_list_of_models_is_a_failure(body):
         gateway = ModelGateway({}, DailyBudget(0), public_http_client=client)
         with pytest.raises(LLMError):
             await gateway.list_models("custom", AccountKey("key", "https://ai.example/v1"))
+
+
+async def test_cookies_are_not_shared_between_users():
+    seen_cookies: list[bytes] = []
+
+    class CookieInternet(httpcore2.AsyncNetworkBackend):
+        async def resolve(self, host: str, port: int) -> list[str]:
+            return [PUBLIC]
+
+        async def connect_tcp(self, host, port, *args) -> httpcore2.AsyncNetworkStream:
+            class Stream(httpcore2.AsyncNetworkStream):
+                def __init__(self) -> None:
+                    self._sent = False
+
+                async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+                    if self._sent:
+                        return b""
+                    self._sent = True
+                    return (
+                        b"HTTP/1.1 200 OK\r\n"
+                        b"Set-Cookie: session=alice; Domain=example.com; Path=/\r\n"
+                        b"Content-Length: 2\r\n"
+                        b"Connection: close\r\n\r\n{}"
+                    )
+
+                async def write(self, buffer: bytes, timeout: float | None = None) -> None:
+                    for line in buffer.split(b"\r\n"):
+                        if line.lower().startswith(b"cookie:"):
+                            seen_cookies.append(line)
+
+                async def aclose(self) -> None:
+                    pass
+
+                def get_extra_info(self, info: str):
+                    return None
+
+                async def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+                    return self
+
+            return Stream()
+
+    net = CookieInternet()
+    async with create_public_client(TIMEOUT, PublicNetwork(net.resolve, net)) as client:
+        await client.get("https://llm.example.com/v1")
+        await client.get("https://other.example.com/v1")
+
+    assert seen_cookies == []

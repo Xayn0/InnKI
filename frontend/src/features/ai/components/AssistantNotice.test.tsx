@@ -29,8 +29,12 @@ it('holds the first question back until the notice is read, and no later one', a
   askWith(AUTO_MODEL);
   expect(notice()).toBeInTheDocument();
   expect(ask).not.toHaveBeenCalled();
+  const continueButton = screen.getByRole('button', { name: 'Continue' });
+  expect(continueButton).toBeDisabled();
 
-  await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: /I understand my canvas/ }));
+  expect(continueButton).toBeEnabled();
+  await userEvent.click(continueButton);
   expect(ask).toHaveBeenCalledTimes(1);
   afterNotice(ask);
   expect(ask).toHaveBeenCalledTimes(2);
@@ -43,6 +47,7 @@ it('holds the first question back until the notice is read, and no later one', a
 
 it('drops the question on Cancel, and explains again the next time', async () => {
   askWith(AUTO_MODEL);
+  await userEvent.click(screen.getByRole('checkbox', { name: /I understand my canvas/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(ask).not.toHaveBeenCalled();
   expect(useNoticeStore.getState()).toEqual({ isRead: false, waiting: null });

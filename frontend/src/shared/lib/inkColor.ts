@@ -8,32 +8,32 @@ import type { InkColor } from '@/features/canvas/model/types';
 
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/;
 
-/** Theme-aware palette keys and common aliases. */
-const PALETTE_ALIASES: Readonly<Record<string, InkColor>> = {
-  black: 'ink.default',
-  default: 'ink.default',
-  'ink.default': 'ink.default',
-  blue: 'ink.blue',
-  'ink.blue': 'ink.blue',
-  red: 'ink.red',
-  'ink.red': 'ink.red',
-  green: 'ink.green',
-  'ink.green': 'ink.green',
-  orange: 'ink.orange',
-  'ink.orange': 'ink.orange',
-  'ink.ai': 'ink.ai',
-};
+/** Theme-aware palette keys and common aliases (Map prevents Object.prototype hits like `constructor`). */
+const PALETTE_ALIASES: ReadonlyMap<string, InkColor> = new Map([
+  ['black', 'ink.default'],
+  ['default', 'ink.default'],
+  ['ink.default', 'ink.default'],
+  ['blue', 'ink.blue'],
+  ['ink.blue', 'ink.blue'],
+  ['red', 'ink.red'],
+  ['ink.red', 'ink.red'],
+  ['green', 'ink.green'],
+  ['ink.green', 'ink.green'],
+  ['orange', 'ink.orange'],
+  ['ink.orange', 'ink.orange'],
+  ['ink.ai', 'ink.ai'],
+]);
 
 /** Friendly color names frequently picked by models that are not standard CSS keywords. */
-const FRIENDLY_COLORS: Readonly<Record<string, string>> = {
-  amber: '#f59e0b',
-  emerald: '#10b981',
-  rose: '#f43f5e',
-  sky: '#0ea5e9',
-  mint: '#34d399',
-  peach: '#fb923c',
-  lilac: '#c084fc',
-};
+const FRIENDLY_COLORS: ReadonlyMap<string, string> = new Map([
+  ['amber', '#f59e0b'],
+  ['emerald', '#10b981'],
+  ['rose', '#f43f5e'],
+  ['sky', '#0ea5e9'],
+  ['mint', '#34d399'],
+  ['peach', '#fb923c'],
+  ['lilac', '#c084fc'],
+]);
 
 /** All 148 standard CSS named colors (CSS Color Module Level 4). */
 const CSS_NAMED_COLORS: ReadonlySet<string> = new Set([
@@ -191,9 +191,9 @@ const CSS_NAMED_COLORS: ReadonlySet<string> = new Set([
 export function parseColorToken(raw: string): InkColor | null {
   const token = raw.trim().toLowerCase();
   if (!token) return null;
-  const palette = PALETTE_ALIASES[token];
+  const palette = PALETTE_ALIASES.get(token);
   if (palette) return palette;
-  const friendly = FRIENDLY_COLORS[token];
+  const friendly = FRIENDLY_COLORS.get(token);
   if (friendly) return friendly;
   if (HEX_COLOR.test(token)) return token;
   if (CSS_NAMED_COLORS.has(token)) return token;

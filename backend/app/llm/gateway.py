@@ -26,7 +26,7 @@ from app.llm.catalog import (
 from app.llm.chain import FallbackChain, Route
 from app.llm.openai_provider import OpenAICompatibleProvider
 from app.llm.own_models import chat_models, own_model
-from app.llm.public_http import create_public_client
+from app.llm.public_http import create_public_client, no_cookies
 from app.llm.types import ModelName
 
 # `read` is the longest silence allowed inside a stream, not the length of the whole answer.
@@ -53,7 +53,9 @@ class ModelGateway:
         self._server_keys = {account: AccountKey(key) for account, key in server_keys.items()}
         self._budget = budget
         # Shared by every client below, so runs reuse connections whichever key they use.
-        self._http = http_client or anthropic.DefaultAsyncHttpxClient(timeout=TIMEOUT)
+        self._http = http_client or anthropic.DefaultAsyncHttpxClient(
+            timeout=TIMEOUT, cookies=no_cookies()
+        )
         # For the addresses that users name.
         self._public_http = public_http_client or create_public_client(TIMEOUT)
 

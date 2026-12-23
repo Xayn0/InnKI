@@ -1,6 +1,7 @@
 """What each tool proposes for given arguments, and what it refuses."""
 
 import json
+import time
 
 import pytest
 
@@ -425,6 +426,39 @@ def test_markdown_normalizes_html_textcolor_and_strips_stray_backslashes():
     assert clean_markdown("line 1\\\nline 2\\", style="handwriting") == "line 1  \nline 2"
 
 
+def test_clean_markdown_is_linear_and_keeps_latex_line_breaks():
+    for opening in (r"\[", r"\("):
+        started = time.perf_counter()
+        clean_markdown(opening * 10_000)
+        assert time.perf_counter() - started < 1.0
+
+    aligned = r"\[ \begin{aligned} a &= b \\[4pt] c &= d \end{aligned} \]"
+    assert clean_markdown(aligned) == r"$$ \begin{aligned} a &= b \\[4pt] c &= d \end{aligned} $$"
+    assert clean_markdown("\\[\nx = 1\n+ 2\n\\]") == "$$\nx = 1\n+ 2\n$$"
+
+
+async def test_erase_with_huge_invalid_list_returns_short_error():
+    call = ToolCall("1", "erase", json.dumps({"regions": [0] * 100_000}))
+    with pytest.raises(ToolInputError) as caught:
+        await TOOLS.execute(call, context_of())
+    assert len(str(caught.value)) < 500
+
+
+async def test_graph_with_many_bad_edges_lists_only_first_twenty():
+    args = {
+        "region": "ink-1",
+        "nodes": [{"id": "a"}],
+        "edges": [{"from": "a"} for _ in range(100)],
+        "directed": False,
+    }
+    call = ToolCall("1", "draw_graph", json.dumps(args))
+    with pytest.raises(ToolInputError) as caught:
+        await TOOLS.execute(call, context_of())
+    message = str(caught.value)
+    assert message.count("\n- ") == 20
+    assert "... and 80 more of the same kind." in message
+
+
 # -------------------------------------- Inside & moving ------------------------------------------
 
 
@@ -519,6 +553,10 @@ async def test_move_regions_rejects_invalid_moves():
     await propose("move_regions", context=context, regions=["ink-1"], to_region="block-7")
     with pytest.raises(ToolInputError, match="already replaced ink-1"):
         await propose("move_regions", context=context, regions=["ink-1"], to_region="block-7")
+
+    for mixed in (["p-1", "ink-1"], ["p-1", "p-2"]):
+        with pytest.raises(ToolInputError, match="one call at a time"):
+            await propose("move_regions", WAITING, regions=mixed, to_region="ink-1")
 
 
 # ------------------------------------------- Schemas ---------------------------------------------

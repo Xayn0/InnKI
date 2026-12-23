@@ -116,9 +116,23 @@ test.describe('signing up with an email that has to be confirmed', () => {
     await page.goto('./');
     await openSignIn(page);
     await page.getByRole('button', { name: 'Create an account' }).click();
+    await page.getByRole('checkbox', { name: /I am at least 16/ }).check();
     await enter(page, PASSWORD);
     await expect(dialog(page, 'Confirm your email')).toContainText(EMAIL);
   };
+
+  test('requires ticking the age and terms box before creating an account', async ({ page }) => {
+    const supabase = new FakeSupabase({ mustConfirmEmail: true });
+    await supabase.serve(page);
+    await page.goto('./');
+    await openSignIn(page);
+    await page.getByRole('button', { name: 'Create an account' }).click();
+    await enter(page, PASSWORD);
+    await expect(
+      page.getByText('Confirm that you are at least 16 and accept the terms.'),
+    ).toBeVisible();
+    await expect(dialog(page, 'Create an account')).toBeVisible();
+  });
 
   test('asks for the password once the link was opened', async ({ page }) => {
     const supabase = new FakeSupabase({ mustConfirmEmail: true });

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { LEGAL_PAGES } from '@/shared/lib/legalPages';
 import { Button, Dialog, DialogClose, DialogContent, DialogFooter } from '@/shared/ui';
 import { cancelNotice, continueAfterNotice, useNoticeStore } from '../state/noticeStore';
@@ -6,10 +6,19 @@ import { cancelNotice, continueAfterNotice, useNoticeStore } from '../state/noti
 /** Says where questions go, before the first one is sent. Mount it once in the app shell. */
 export function AssistantNotice() {
   const isOpen = useNoticeStore((s) => s.waiting !== null);
+  const [isConfirmed, setIsConfirmed] = useState(false);
   /** Where the question was written, to go on from there. */
   const previousFocus = useRef<Element | null>(null);
+  const close = () => {
+    setIsConfirmed(false);
+    cancelNotice();
+  };
+  const proceed = () => {
+    setIsConfirmed(false);
+    continueAfterNotice();
+  };
   return (
-    <Dialog open={isOpen} onOpenChange={cancelNotice}>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && close()}>
       <DialogContent
         size="sm"
         onOpenAutoFocus={() => {
@@ -33,11 +42,23 @@ export function AssistantNotice() {
           </a>{' '}
           names the companies.
         </p>
+        <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-xs text-pretty text-fg-muted">
+          <input
+            type="checkbox"
+            checked={isConfirmed}
+            onChange={(event) => setIsConfirmed(event.target.checked)}
+            className="mt-0.5 size-4 shrink-0 cursor-pointer accent-accent"
+          />
+          <span>
+            I understand my canvas and questions go to external AI providers, including free models
+            that may keep them, and I will not send confidential data.
+          </span>
+        </label>
         <DialogFooter>
           <DialogClose asChild>
             <Button>Cancel</Button>
           </DialogClose>
-          <Button variant="primary" onClick={continueAfterNotice}>
+          <Button variant="primary" disabled={!isConfirmed} onClick={proceed}>
             Continue
           </Button>
         </DialogFooter>

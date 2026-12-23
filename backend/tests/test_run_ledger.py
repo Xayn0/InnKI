@@ -255,6 +255,32 @@ async def test_the_token_of_a_deleted_account_runs_nothing(client, supabase, gat
     assert gateway.provider.requests == []
 
 
+async def test_reserve_ignores_extra_columns(supabase):
+    def with_extra(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "is_allowed": True,
+                    "run_limit": 10,
+                    "plan_name": "Free",
+                    "renews_at": "2027-01-01T00:00:00+00:00",
+                    "extra_column": "future",
+                }
+            ],
+        )
+
+    allowance = await _ledger(supabase, with_extra).reserve("r1", "user-1")
+    assert allowance is not None
+    assert allowance.is_allowed is True
+
+
+@pytest.mark.parametrize("body", [b"[]", b"null", b"<html>", b"[{}]", b"{}"])
+async def test_reserve_treats_unreadable_answers_as_unknown(supabase, body):
+    ledger = _ledger(supabase, lambda _: httpx.Response(200, content=body))
+    assert await ledger.reserve("r1", "user-1") is None
+
+
 # ------------------------------------------- Helpers ---------------------------------------------
 
 

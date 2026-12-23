@@ -18,6 +18,8 @@ export interface PenReport {
   firstPressure: number | null;
   isSideButtonHeld: boolean;
   isEraserUsed: boolean;
+  /** Whether the current tip contact (`buttons === 1`) is active. */
+  isContactActive: boolean;
   /** Tracks XP-Pen silent eraser across hover-to-touch transitions (matches PointerRouter.ts). */
   silentEraserStart: number | null;
   lastSilentEraserAt: number | null;
@@ -42,28 +44,40 @@ export function addSample(
   const firstPressure = before?.firstPressure ?? (isDown ? pressure : null);
   const hadRealPressure = before?.hasRealPressure ?? false;
 
+  const isPlainTip = device === 'pen' && buttons === 1;
+  const isContactStart = isPlainTip && !(before?.isContactActive ?? false);
+
   let silentEraserStart: number | null = null;
   let lastSilentEraserAt = before?.lastSilentEraserAt ?? null;
   let isSilentEraserCertain = false;
   let isSilentEraser = false;
 
-  // The eraser button of some pens, such as XP-Pen's, only shows as a tip that touches with no
-  // pressure while hovering, and stays latched when the pen is then pressed onto the pad.
-  if (device === 'pen' && hadRealPressure && buttons === 1) {
-    if (pressure === 0) {
-      isSilentEraser = true;
-      silentEraserStart = before?.silentEraserStart ?? timeStamp;
-      isSilentEraserCertain =
-        Boolean(before?.isSilentEraserCertain) || timeStamp - silentEraserStart >= LIGHT_TOUCH_MS;
-      if (isSilentEraserCertain) lastSilentEraserAt = timeStamp;
-    } else if (
-      before?.isSilentEraserCertain ||
-      (lastSilentEraserAt !== null && timeStamp - lastSilentEraserAt < ERASER_GAP_MS)
-    ) {
-      isSilentEraser = true;
-      silentEraserStart = before?.silentEraserStart ?? timeStamp;
-      isSilentEraserCertain = true;
-      lastSilentEraserAt = timeStamp;
+  // Match PointerRouter.detectSilentEraser: decide only when a contact starts, so a brief
+  // pressure dropout in the middle of an ink stroke is not misreported as erasing.
+  if (isPlainTip && hadRealPressure) {
+    if (isContactStart) {
+      if (lastSilentEraserAt !== null && timeStamp - lastSilentEraserAt < ERASER_GAP_MS) {
+        isSilentEraser = true;
+        silentEraserStart = timeStamp;
+        isSilentEraserCertain = true;
+        lastSilentEraserAt = timeStamp;
+      } else if (pressure === 0) {
+        isSilentEraser = true;
+        silentEraserStart = timeStamp;
+        isSilentEraserCertain = false;
+      }
+    } else if (before?.silentEraserStart !== null && before?.silentEraserStart !== undefined) {
+      const elapsed = timeStamp - before.silentEraserStart;
+      if (before.isSilentEraserCertain || elapsed >= LIGHT_TOUCH_MS) {
+        isSilentEraser = true;
+        silentEraserStart = before.silentEraserStart;
+        isSilentEraserCertain = true;
+        lastSilentEraserAt = timeStamp;
+      } else if (pressure === 0) {
+        isSilentEraser = true;
+        silentEraserStart = before.silentEraserStart;
+        isSilentEraserCertain = false;
+      }
     }
   }
 
@@ -74,6 +88,7 @@ export function addSample(
     hasRealPressure: hadRealPressure || (isDown && pressure !== firstPressure),
     isSideButtonHeld: (buttons & SIDE_BUTTON_BIT) !== 0,
     isEraserUsed: (buttons & ERASER_BIT) !== 0 || isSilentEraser,
+    isContactActive: isPlainTip,
     silentEraserStart,
     lastSilentEraserAt,
     isSilentEraserCertain,

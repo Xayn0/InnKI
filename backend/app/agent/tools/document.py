@@ -6,6 +6,7 @@ Only for apps that understand their proposals (see ``agent/profiles.py``).
 from pydantic import BaseModel, Field
 
 from app.agent.protocol import (
+    MAX_REGIONS,
     AnswerStyle,
     ContextRegion,
     ContextRegionKind,
@@ -49,7 +50,9 @@ def _find_replaceable(region_ids: list[str], context: ToolContext) -> list[Conte
 
 class RedoInput(StyledInput):
     regions: list[str] = Field(
-        min_length=1, description="Id of the PENDING result. Several, if they become one."
+        min_length=1,
+        max_length=MAX_REGIONS,
+        description="Id of the PENDING result. Several, if they become one.",
     )
     title: str | None = Field(default=None, max_length=120, description="Plain text, no LaTeX.")
     markdown: str = Field(
@@ -94,6 +97,7 @@ class RedoResults(Tool[RedoInput]):
 class ReplaceInput(StyledInput):
     regions: list[str] = Field(
         min_length=1,
+        max_length=MAX_REGIONS,
         description="Ids of all the regions that make up this one piece. They disappear and "
         "`markdown` takes their place. Never list a region whose content is not in `markdown`, "
         "nor a drawing.",
@@ -216,7 +220,8 @@ def _section(number: int, section: SectionInput, style: AnswerStyle) -> Document
 class MoveInput(BaseModel):
     regions: list[str] = Field(
         min_length=1,
-        description="Ids of the regions to move (on the canvas or PENDING).",
+        max_length=MAX_REGIONS,
+        description="Ids of regions on the canvas to move, or one PENDING result alone.",
     )
     to_region: str | None = Field(
         default=None,
@@ -247,6 +252,10 @@ class MoveRegions(Tool[MoveInput]):
 
     async def run(self, args: MoveInput, context: ToolContext) -> ToolOutcome:
         found = _find_replaceable(args.regions, context)
+        if len(found) > 1 and any(region.pending for region in found):
+            raise ToolInputError(
+                "Move PENDING results one call at a time, separately from what is on the canvas."
+            )
         for region in found:
             if region.kind == "pdf-page":
                 raise ToolInputError(
@@ -273,8 +282,8 @@ class MoveRegions(Tool[MoveInput]):
             placement=args.side,
         )
         context.regions.mark_gone(found)
-        if all(region.pending for region in found):
-            label = "Moved 1 result" if len(found) == 1 else f"Moved {len(found)} results"
+        if found[0].pending:
+            label = "Moved 1 result"
         else:
             label = (
                 "Suggested moving 1 item"

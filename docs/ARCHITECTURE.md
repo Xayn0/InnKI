@@ -60,6 +60,7 @@ InnKI/
 │  │  ├─ features/
 │  │  │  ├─ canvas/              Ink engine: model, commands, store, renderer, input, tools, layout
 │  │  │  ├─ blocks/              Rich blocks (Markdown + KaTeX, graph, plot) and measuring them
+│  │  │  ├─ handwriting/         Writes Markdown, LaTeX and graphs as ordinary ink strokes
 │  │  │  ├─ ai/                  Assistant panel, agent client (SSE), context builder, proposals
 │  │  │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
 │  │  │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
@@ -87,6 +88,7 @@ InnKI/
 |---|---|
 | How the pen, fingers or a tool behave | `features/canvas/engine/input/`, `features/canvas/tools/` |
 | How something is drawn | `features/canvas/engine/Renderer.ts` for ink, `features/blocks/components/` for AI content |
+| How handwritten AI output is generated | `features/handwriting/writeBlock.ts` |
 | Where AI output lands | `features/ai/proposals/materializeProposal.ts`, `features/canvas/layout/findPlacement.ts` |
 | What happens when the user asks something | `features/ai/run/runAssistant.ts`, then `backend/app/agent/runner.py` |
 | What the AI can do and how it behaves | `backend/app/agent/tools/`, `backend/app/agent/prompts.py` |
@@ -210,7 +212,7 @@ until a pointer touches it.
 
 **Tools** (Strategy pattern, `tools/`). Each tool implements one interface
 (`onPointerDown / Move / Up / Cancel`, cursor) and turns pointer input into previews and commands:
-`PenTool`, `HighlighterTool`, `EraserTool` (hit-tests strokes along the eraser path), `LassoTool`
+`InkTool` (pen and highlighter), `EraserTool` (hit-tests strokes along the eraser path), `LassoTool`
 (free-form polygon selection, then move), `HandTool`, `TextTool`.
 
 **Layout intelligence** (`layout/`, pure functions with unit tests):
@@ -267,6 +269,12 @@ typed content wait for it. If it cannot be loaded, the source text is shown.
 The first visit opens an example with formulas, so its toolbar would wait for the app, then this chunk,
 then the math fonts, one after the other. `preload.config.ts` adds a small script to `index.html` that
 requests all of them at once on a first visit, with a low priority, so that the app window comes first.
+
+**Handwriting (`features/handwriting`).** `writeByHand` is the single entry point; it imports
+`writeBlock` dynamically on first use so the glyph tables stay out of the initial bundle. Subfolders
+cover `prose/` (inline runs and color), `math/` (formulas and `mathcolor` tinting), `drawing/`
+(graphs and plots), `glyphs/` (stroke font), `pen/` (pressure/outline synthesis), and `layout/`
+(line wrapping). Output is ordinary canvas strokes sharing one `groupId`.
 
 ### 3.3 AI assistant (`features/ai`)
 
@@ -329,8 +337,8 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
   could talk the model into them. Of a thread, only the text of finished exchanges is saved with the
   document; pending changes are gone after a reload.
 - **Credentials ("bring your own AI")**: "Connect OpenRouter" uses OpenRouter's OAuth PKCE flow to
-  get a key owned and paid for by the user. "Paste a key" (OpenRouter or Anthropic) is the manual
-  alternative. Keys are **never written to browser storage**, as OpenRouter's rules require:
+  get a key owned and paid for by the user. "Paste a key" supports all ten providers listed in 4.4
+  (including `custom` OpenAI-compatible HTTPS endpoints). Keys are **never written to browser storage**, as OpenRouter's rules require:
   - Signed-in users send the key once to `PUT /api/credentials/{provider}`. The backend encrypts it
     with a server-only secret and stores the ciphertext in Supabase. Their runs then use it automatically.
   - Guests keep the key in tab memory only and send it with each run (`X-InnKI-Provider`,
@@ -735,6 +743,8 @@ Python/SymPy subset:
   means guest. While Supabase cannot be reached, tokens signed with a cached key are still accepted.
 - Text from the canvas, from PDFs and the document title reach the model inside tags that the system
   prompt declares to be material, not instructions.
+- Links in AI answers show their destination host next to the label (unless the label already matches
+  the URL), and non-`http(s)`/`mailto` links render as plain text.
 - The API stores no document data. Prompts and snapshots are not logged.
 - In the browser, a Content-Security-Policy (`csp.config.ts`) allows only the app's own scripts, and
   connections only to our API, Supabase and OpenRouter. Pictures from elsewhere come only from Google's
@@ -806,8 +816,9 @@ backend/
 └─ .env.example
 ```
 
-Layering rule: `api` → `users` → `agent` → `llm` / `sandbox`. Routes contain no business logic. `agent`
-doesn't know about HTTP or accounts. `llm` and `sandbox` don't know about the agent.
+Layering rule: `api` → `users` / `credentials`; `users` → `agent` → `llm` / `sandbox`;
+`credentials` → `llm`. Routes contain no business logic. `agent` doesn't know about HTTP or accounts.
+`llm` and `sandbox` don't know about the agent.
 
 ---
 

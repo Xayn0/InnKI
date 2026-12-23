@@ -29,6 +29,10 @@ describe('inkColor', () => {
     expect(parseColorToken('rgb(1, 2, 3)')).toBeNull();
     expect(parseColorToken('#12345')).toBeNull();
     expect(parseColorToken('unknowncolor')).toBeNull();
+    expect(parseColorToken('constructor')).toBeNull();
+    expect(parseColorToken('valueOf')).toBeNull();
+    expect(parseColorToken('valueof')).toBeNull();
+    expect(parseColorToken('__proto__')).toBeNull();
   });
 
   it('resolves palette keys to CSS variables and leaves validated CSS colors intact', () => {

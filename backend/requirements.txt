@@ -3,6 +3,10 @@ uvicorn[standard]==0.58.0
 pydantic==2.14.4
 pydantic-settings==2.16.4
 httpx==0.29.0
+# The AI SDKs are built on httpx2, and llm/public_http.py plugs into its transport for SSRF checks;
+# httpx above is for Supabase. Raise both pins together because httpx2 pins its exact httpcore2.
+httpx2==2.18.1
+httpcore2==2.18.1
 anthropic==2.25.0
 openai==3.75.0
 sympy==1.14.0

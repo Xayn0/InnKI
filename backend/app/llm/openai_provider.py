@@ -7,7 +7,7 @@ holds only what all of them know, and an answer may have an unexpected form.
 import json
 import uuid
 from collections.abc import AsyncGenerator, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import openai
@@ -46,13 +46,19 @@ STOP_REASONS: dict[str | None, StopReason] = {
 UNEXPECTED_ANSWER = (ValueError, TypeError, AttributeError, LookupError, RecursionError)
 
 
+# Guard against a hostile custom service flooding the runner or copying giant JSON strings.
+MAX_TOOL_CALLS_PER_TURN = 100
+MAX_TOOL_ARGUMENTS_CHARS = 1_000_000
+
+
 @dataclass
 class _PartialCall:
     """A tool call whose arguments are still arriving in fragments."""
 
     id: str
     name: str
-    arguments: str = ""
+    arguments_parts: list[str] = field(default_factory=list)
+    arguments_len: int = 0
 
 
 class OpenAICompatibleProvider:
@@ -104,7 +110,9 @@ class OpenAICompatibleProvider:
             text.append(rest)
             yield TextDelta(rest)
 
-        tool_calls = tuple(ToolCall(c.id, c.name, c.arguments or "{}") for c in calls.values())
+        tool_calls = tuple(
+            ToolCall(c.id, c.name, "".join(c.arguments_parts) or "{}") for c in calls.values()
+        )
         yield TurnFinished(
             message=AssistantMessage(text="".join(text), tool_calls=tool_calls),
             # Some servers report "stop" even when the turn ended in tool calls.
@@ -139,12 +147,17 @@ def _collect(calls: dict[int, _PartialCall], fragment: ChoiceDeltaToolCall) -> _
     call = calls.get(fragment.index)
     is_new = call is None
     if call is None:
+        if len(calls) >= MAX_TOOL_CALLS_PER_TURN:
+            raise LLMError("unavailable")
         call = calls[fragment.index] = _PartialCall(
             id=fragment.id or f"call_{uuid.uuid4().hex}",
             name=(function.name if function else None) or "",
         )
     if function and function.arguments:
-        call.arguments += function.arguments
+        call.arguments_len += len(function.arguments)
+        if call.arguments_len > MAX_TOOL_ARGUMENTS_CHARS:
+            raise LLMError("unavailable")
+        call.arguments_parts.append(function.arguments)
     return call if is_new else None
 
 

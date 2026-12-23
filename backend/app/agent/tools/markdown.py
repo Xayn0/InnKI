@@ -16,9 +16,10 @@ _LOST_COMMANDS = {"\f": r"\f", "\b": r"\b", "\v": r"\v"}
 _LOST_TAB = re.compile(r"\t(?=[a-z])")  # \times, \text, \theta, \to
 _LOST_RETURN = re.compile(r"\r(?=[a-z])")  # \rightarrow, \rho, \rangle
 
-# The renderer only knows $ and $$ as math delimiters.
-_DISPLAY_MATH = re.compile(r"\\\[(.+?)\\\]", re.DOTALL)
-_INLINE_MATH = re.compile(r"\\\((.+?)\\\)", re.DOTALL)
+# The renderer only knows $ and $$ as math delimiters. Scan linearly and ignore `\\[` / `\\(`
+# (which are LaTeX line breaks like `\\[4pt]`) so malformed openings cannot freeze the event loop.
+_DISPLAY_MATH = re.compile(r"(?<!\\)\\\[((?:(?!(?<!\\)\\\[).)+?)\\\]", re.DOTALL)
+_INLINE_MATH = re.compile(r"(?<!\\)\\\(((?:(?!(?<!\\)\\\().)+?)\\\)", re.DOTALL)
 
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 _CODE_OR_MATH = re.compile(r"```.*?```|`[^`\n]*`|\$\$.*?\$\$|(?<!\\)\$[^$\n]+\$", re.DOTALL)

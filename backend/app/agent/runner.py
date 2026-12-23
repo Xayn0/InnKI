@@ -229,6 +229,8 @@ class _Run:
 
             tool_runs: list[_ToolRun] = []
             for position, call in enumerate(turn.message.tool_calls):
+                # Tools may never await, so yield once per call for deadlines and other requests.
+                await asyncio.sleep(0)
                 tool_run = self._refuse(step, position, call) or await self._run_tool(step, call)
                 tool_runs.append(tool_run)
                 for event in tool_run.events:

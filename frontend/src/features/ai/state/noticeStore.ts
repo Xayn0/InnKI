@@ -10,7 +10,7 @@ import { useSettingsStore } from './settingsStore';
 
 const STORAGE_KEY = 'innki.assistant-notice';
 /** Raise it when the notice says something new, so that everyone sees it again. */
-const NOTICE_VERSION = '1';
+const NOTICE_VERSION = '2';
 
 interface NoticeState {
   isRead: boolean;

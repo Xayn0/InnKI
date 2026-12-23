@@ -28,6 +28,10 @@ test('nothing is sent before the notice is read, and it comes only once', async 
   expect(requests).toHaveLength(0);
 
   await field(page).press('Enter');
+  await expect(notice(page).getByRole('button', { name: 'Continue' })).toBeDisabled();
+  await notice(page)
+    .getByRole('checkbox', { name: /I understand my canvas/ })
+    .check();
   await notice(page).getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('A circle.')).toBeVisible();
   await expect(field(page)).toHaveValue('');
@@ -56,6 +60,10 @@ test('a question about a selection survives the notice', async ({ page }) => {
   expect(requests).toHaveLength(0);
 
   await popover.getByRole('button', { name: 'Send' }).click();
+  await expect(notice(page).getByRole('button', { name: 'Continue' })).toBeDisabled();
+  await notice(page)
+    .getByRole('checkbox', { name: /I understand my canvas/ })
+    .check();
   await notice(page).getByRole('button', { name: 'Continue' }).click();
   await expect(popover.getByText('A circle.')).toBeVisible();
   expect(requests[0]).toMatchObject({ instruction: 'What is this?' });

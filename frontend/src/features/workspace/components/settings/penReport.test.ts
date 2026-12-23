@@ -23,7 +23,21 @@ describe('addSample', () => {
   });
 
   it('recognizes an eraser button that only shows as a touch without pressure', () => {
-    expect(report({ pressure: 0.2 }, { pressure: 0.6 }, { pressure: 0 }).isEraserUsed).toBe(true);
+    expect(
+      report(
+        { pressure: 0.2, timeStamp: 0 },
+        { pressure: 0.6, timeStamp: 10 },
+        { pressure: 0, buttons: 0, timeStamp: 20 },
+        { pressure: 0, buttons: 1, timeStamp: 30 },
+      ).isEraserUsed,
+    ).toBe(true);
+    // A brief zero-pressure dropout mid-stroke keeps writing, like PointerRouter.
+    const dropout = [0.2, 0.6, 0.6, 0, 0, 0, 0, 0.5, 0.5, 0.5].map((pressure, index) => ({
+      pressure,
+      buttons: 1,
+      timeStamp: index * 10,
+    }));
+    expect(report(...dropout).isEraserUsed).toBe(false);
     // Lifted, or a pen without any pressure.
     const lifted = report({ pressure: 0.2 }, { pressure: 0.6 }, { pressure: 0, buttons: 0 });
     expect(lifted.isEraserUsed).toBe(false);
