@@ -32,12 +32,33 @@ PRIVATE_TABLES = (
     "documents",
     "folders",
     "provider_credentials",
+    "reading_permissions",
+    "pro_waitlist",
 )
-ADMIN_VIEWS = ("users_overview", "activity_feed", "daily_stats", "ai_usage", "activity_events")
+ADMIN_VIEWS = (
+    "users_overview",
+    "activity_feed",
+    "daily_stats",
+    "ai_usage",
+    "activity_events",
+    "reading_answers",
+    "shared_notes",
+    "pro_waitlist",
+)
+# The server key has no business with them.
+CONTENT_TABLES = (
+    "documents",
+    "folders",
+    "provider_credentials",
+    "reading_permissions",
+    "pro_waitlist",
+)
 FILES = ("file", "folder/in/a/folder")
 FILE = b"%PDF-1.4"
 PDF = {"Content-Type": "application/pdf"}
 LONG_AGO = "2000-01-01T00:00:00Z"
+UPSERT = {"Prefer": "resolution=merge-duplicates"}
+AGREED = {"is_granted": True, "text_version": 1}
 # The limit from supabase/migrations.
 MAX_FOLDERS = 2_000
 
@@ -120,7 +141,7 @@ class Project:
 
 def check_reading(project: Project, attacker: User, victim: User, report: Report) -> None:
     with project.as_user(attacker) as rest:
-        for table in ("documents", "folders", "provider_credentials"):
+        for table in CONTENT_TABLES:
             report.no_rows(
                 f"read the {table} of others", rest.get(f"/rest/v1/{table}", params={"select": "*"})
             )
@@ -147,7 +168,9 @@ def check_reading(project: Project, attacker: User, victim: User, report: Report
         for view in ADMIN_VIEWS:
             headers = {"Accept-Profile": "admin"}
             report.refused(f"read admin.{view}", rest.get(f"/rest/v1/{view}", headers=headers))
-            report.refused(f"read {view} without its schema", rest.get(f"/rest/v1/{view}"))
+            # The waitlist is also the name of a table, whose rows were checked above.
+            if view not in PRIVATE_TABLES:
+                report.refused(f"read {view} without its schema", rest.get(f"/rest/v1/{view}"))
 
     with project.as_visitor() as rest:
         for table in PRIVATE_TABLES:
@@ -156,19 +179,18 @@ def check_reading(project: Project, attacker: User, victim: User, report: Report
             "ask for usage without an account", rest.post("/rest/v1/rpc/account_usage", json={})
         )
     with project.as_server() as rest:
-        for table in ("documents", "folders", "provider_credentials"):
+        for table in CONTENT_TABLES:
             report.refused(f"read {table} with the server key", rest.get(f"/rest/v1/{table}"))
 
 
 def check_writing(project: Project, attacker: User, victim: User, report: Report) -> None:
     own = {"user_id": f"eq.{attacker.id}"}
-    upsert = {"Prefer": "resolution=merge-duplicates"}
     pro = {"plan_id": "pro"}
     with project.as_user(attacker) as rest:
         for name, response in {
             "change the own plan": rest.patch("/rest/v1/subscriptions", params=own, json=pro),
             "replace the own subscription": rest.post(
-                "/rest/v1/subscriptions", json={"user_id": attacker.id, **pro}, headers=upsert
+                "/rest/v1/subscriptions", json={"user_id": attacker.id, **pro}, headers=UPSERT
             ),
             "delete the own subscription": rest.delete("/rest/v1/subscriptions", params=own),
             "raise the limits of a plan": rest.patch(
@@ -202,6 +224,23 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
                 "/rest/v1/documents",
                 json={"kind": "draft", "title": "x", "content": {}, "owner_id": victim.id},
             ),
+            "let the developer read the notes of others": rest.post(
+                "/rest/v1/reading_permissions",
+                json={**AGREED, "user_id": victim.id},
+                headers=UPSERT,
+            ),
+            "put a false time on an answer": rest.post(
+                "/rest/v1/reading_permissions", json={**AGREED, "answered_at": LONG_AGO}
+            ),
+            "choose the own pseudonym": rest.post(
+                "/rest/v1/reading_permissions", json={**AGREED, "pseudonym": "Ada"}
+            ),
+            "put others on the waitlist": rest.post(
+                "/rest/v1/pro_waitlist", json={"user_id": victim.id}
+            ),
+            "jump the queue of the waitlist": rest.post(
+                "/rest/v1/pro_waitlist", json={"user_id": attacker.id, "joined_at": LONG_AGO}
+            ),
             "store a file for others": _real_status(_upload(rest, victim.id, "planted")),
             "get an upload link for others": _real_status(_upload_link(rest, victim.id)),
         }.items():
@@ -219,12 +258,42 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
             ),
         )
         report.no_rows(
+            "take back the permission of others",
+            rest.patch(
+                "/rest/v1/reading_permissions",
+                params={"user_id": f"eq.{victim.id}"},
+                json={"is_granted": False},
+            ),
+        )
+        report.no_rows(
+            "take others off the waitlist",
+            rest.delete("/rest/v1/pro_waitlist", params={"user_id": f"eq.{victim.id}"}),
+        )
+        report.no_rows(
             "delete the documents of others",
             rest.delete("/rest/v1/documents", params={"owner_id": f"eq.{victim.id}"}),
         )
         rest.put("/auth/v1/user", json={"data": {"plan": "pro"}, "app_metadata": {"plan": "pro"}})
         usage = rest.post("/rest/v1/rpc/account_usage", json={})
         report.check("still on the free plan after all this", usage.json()[0]["plan_id"] == "free")
+
+
+def check_own_answers(project: Project, user: User, report: Report) -> None:
+    """The same requests as from the app."""
+    with project.as_user(user) as rest:
+        for is_granted in (False, True, False):
+            answer = {**AGREED, "is_granted": is_granted}
+            saved = rest.post("/rest/v1/reading_permissions", json=answer, headers=UPSERT)
+            rows = rest.get("/rest/v1/reading_permissions", params={"select": "is_granted"})
+            report.check(
+                f"answer the own question with {is_granted}",
+                saved.is_success and rows.json() == [{"is_granted": is_granted}],
+                saved,
+            )
+        joined = rest.post("/rest/v1/pro_waitlist", json={"user_id": user.id})
+        report.check("join the waitlist", joined.status_code == 201, joined)
+        rest.delete("/rest/v1/pro_waitlist", params={"user_id": f"eq.{user.id}"})
+        report.no_rows("leave the waitlist", rest.get("/rest/v1/pro_waitlist"))
 
 
 def check_allowance(project: Project, user: User, report: Report) -> None:
@@ -333,7 +402,7 @@ def check_deletion(
         runs = server.get("/rest/v1/ai_runs", params={"user_id": f"eq.{victim.id}"})
         report.no_rows("the runs no longer name the user", runs)
     with project.as_user(victim) as rest:
-        for table in ("documents", "folders", "profiles", "subscriptions"):
+        for table in ("profiles", "subscriptions", *CONTENT_TABLES):
             report.no_rows(f"the {table} are gone", rest.get(f"/rest/v1/{table}"))
         late = _upload(rest, victim.id, "late")
         report.refused("store a file with the token of a deleted account", _real_status(late))
@@ -352,6 +421,8 @@ def fill_account(project: Project, user: User) -> None:
         rest.post("/rest/v1/documents", json=document).raise_for_status()
         credential = {"provider": "openai", "ciphertext": "x"}
         rest.post("/rest/v1/provider_credentials", json=credential).raise_for_status()
+        rest.post("/rest/v1/reading_permissions", json=AGREED).raise_for_status()
+        rest.post("/rest/v1/pro_waitlist", json={"user_id": user.id}).raise_for_status()
         for name in FILES:
             _upload(rest, user.id, name).raise_for_status()
     with project.as_server() as server:
@@ -386,6 +457,7 @@ def main() -> None:
         fill_account(project, victim)
         check_reading(project, attacker, victim, report)
         check_writing(project, attacker, victim, report)
+        check_own_answers(project, attacker, report)
         check_allowance(project, attacker, report)
         check_tampering(project, attacker, victim, report)
         check_deletion(project, api, attacker, victim, report)

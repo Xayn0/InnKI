@@ -1,12 +1,26 @@
+import type { AuthUser } from '@/features/auth';
 import { Button, SettingsRow } from '@/shared/ui';
 import type { AccountUsage } from '../api/accountApi';
 import { useUsage } from '../hooks/useUsage';
 import { formatRenewal, formatSize } from '../lib/formatUsage';
 import { UsageMeter } from './UsageMeter';
+import { WaitlistSection } from './WaitlistSection';
 
-/** The plan, with this month's answers of the assistant and the space that files take up. */
-export function PlanSection() {
-  const { state, reload } = useUsage();
+const PRO_PLAN = 'pro';
+
+/** The plan and the waitlist, which can be left even when the plan cannot be loaded. */
+export function PlanSection({ user }: { user: AuthUser }) {
+  const usage = useUsage();
+  const hasPro = usage.state.status === 'ready' && usage.state.usage.plan.id === PRO_PLAN;
+  return (
+    <>
+      <PlanState {...usage} />
+      <WaitlistSection user={user} hasPro={hasPro} />
+    </>
+  );
+}
+
+function PlanState({ state, reload }: ReturnType<typeof useUsage>) {
   switch (state.status) {
     case 'loading':
       return (
@@ -27,6 +41,7 @@ export function PlanSection() {
   }
 }
 
+/** This month's answers of the assistant and the space that files take up. */
 function Plan({ usage: { plan, period, aiRuns, storage } }: { usage: AccountUsage }) {
   return (
     <div className="py-3">

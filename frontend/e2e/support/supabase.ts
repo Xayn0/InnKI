@@ -34,6 +34,8 @@ export interface Email {
 interface FakeSupabaseOptions {
   isGoogleEnabled?: boolean;
   mustConfirmEmail?: boolean;
+  /** Otherwise everyone has already said that the developer may not read their notes. */
+  asksAboutNotes?: boolean;
 }
 
 /** Where Google keeps profile pictures. */
@@ -43,6 +45,9 @@ export class FakeSupabase {
   readonly accounts: Account[] = [];
   readonly inbox: Email[] = [];
   readonly documents: Row[] = [];
+  /** What users have answered about reading their notes, and who is on the waitlist. */
+  readonly readingPermissions: Row[] = [];
+  readonly waitlist: Row[] = [];
   /** What the user does at Google: sign in with this address, or cancel. */
   atGoogle: string | 'cancel' = 'ada@example.com';
   private readonly profiles: Row[] = [];
@@ -67,6 +72,9 @@ export class FakeSupabase {
     this.accounts.push(account);
     const picture = provider === 'google' ? PICTURE_URL : null;
     this.profiles.push({ id: account.id, display_name: null, avatar_url: picture });
+    if (!this.options.asksAboutNotes) {
+      this.readingPermissions.push({ user_id: account.id, is_granted: false, text_version: 1 });
+    }
     return account;
   }
 
@@ -200,6 +208,24 @@ export class FakeSupabase {
     return this.accounts.find(({ id }) => id === sub);
   }
 
+  /** The rows of a table, and the column that says whose they are. */
+  private open(table: string): { rows: Row[]; ownerColumn: string } {
+    switch (table) {
+      case 'profiles':
+        return { rows: this.profiles, ownerColumn: 'id' };
+      case 'folders':
+        return { rows: this.folders, ownerColumn: 'owner_id' };
+      case 'documents':
+        return { rows: this.documents, ownerColumn: 'owner_id' };
+      case 'reading_permissions':
+        return { rows: this.readingPermissions, ownerColumn: 'user_id' };
+      case 'pro_waitlist':
+        return { rows: this.waitlist, ownerColumn: 'user_id' };
+      default:
+        throw new Error(`There is no table called ${table}.`);
+    }
+  }
+
   /** Just enough of PostgREST: rows by id, and only those of the caller. */
   private async handleTable(route: Route): Promise<void> {
     const request = route.request();
@@ -207,16 +233,21 @@ export class FakeSupabase {
     const table = url.pathname.replace('/rest/v1/', '');
     const owner = this.signedIn(request)?.id;
     const id = url.searchParams.get('id')?.replace('eq.', '');
-    const isProfile = table === 'profiles';
-    const rows = isProfile ? this.profiles : table === 'folders' ? this.folders : this.documents;
-    const isMine = (row: Row) => (isProfile ? row.id === owner : row.owner_id === owner);
+    const { rows, ownerColumn } = this.open(table);
+    const isMine = (row: Row) => row[ownerColumn] === owner;
 
     let result = rows.filter((row) => isMine(row) && (id === undefined || row.id === id));
     const now = new Date().toISOString();
     if (request.method() === 'POST') {
-      const row = { ...(request.postDataJSON() as Row), owner_id: owner };
-      result = [{ scene_asset_ids: [], ...row, created_at: now, updated_at: now }];
+      const isUpsert = request.headers().prefer?.includes('merge-duplicates');
+      if (isUpsert) for (const row of result) rows.splice(rows.indexOf(row), 1);
+      const times = { created_at: now, updated_at: now, answered_at: now, joined_at: now };
+      const row = { ...(request.postDataJSON() as Row), [ownerColumn]: owner };
+      result = [{ id: randomUUID(), scene_asset_ids: [], ...row, ...times }];
       rows.push(...result);
+    }
+    if (request.method() === 'DELETE') {
+      for (const row of result) rows.splice(rows.indexOf(row), 1);
     }
     if (request.method() === 'PATCH') {
       for (const row of result) Object.assign(row, request.postDataJSON(), { updated_at: now });

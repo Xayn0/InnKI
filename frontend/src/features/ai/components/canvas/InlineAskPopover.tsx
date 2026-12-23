@@ -8,6 +8,7 @@ import type { AgentMode } from '../../protocol';
 import { isAnswerVisible } from '../../run/answerViews';
 import { runAssistant, stopAssistant } from '../../run/runAssistant';
 import { useIsRunning } from '../../state/assistantStore';
+import { afterNotice, useNoticeStore } from '../../state/noticeStore';
 import { AskField } from '../composer/AskField';
 import { QuickActions } from '../composer/QuickActions';
 import { InlineAnswer } from './InlineAnswer';
@@ -39,12 +40,13 @@ export function InlineAskPopover({
     [anchor],
   );
 
-  const ask = (instruction: string, mode?: AgentMode) => {
-    void runAssistant({ documentId, documentTitle, instruction, mode });
-    // An open panel already shows the answer, and a second copy would only cover the canvas.
-    if (isAnswerVisible(documentId)) onClose();
-    else setHasAsked(true);
-  };
+  const ask = (instruction: string, mode?: AgentMode) =>
+    afterNotice(() => {
+      void runAssistant({ documentId, documentTitle, instruction, mode });
+      // An open panel already shows the answer, and a second copy would only cover the canvas.
+      if (isAnswerVisible(documentId)) onClose();
+      else setHasAsked(true);
+    });
   const stop = () => stopAssistant(documentId);
 
   return (
@@ -66,6 +68,10 @@ export function InlineAskPopover({
           // On a tablet with a keyboard, typing starts in the field all the same.
           const isTyping = event.key.length === 1 && !event.ctrlKey && !event.metaKey;
           if (isTyping && event.target === event.currentTarget) fieldRef.current?.focus();
+        }}
+        onFocusOutside={(event) => {
+          // The notice takes the focus for a moment, and the question must still be here afterwards.
+          if (useNoticeStore.getState().waiting) event.preventDefault();
         }}
         onEscapeKeyDown={(event) => {
           if (!isRunning) return;

@@ -24,6 +24,8 @@ interface DialogContentProps {
   size?: keyof typeof SIZES;
   /** Removes header and padding, e.g. for a command palette. The title is still announced. */
   bare?: boolean;
+  /** Call `event.preventDefault()` to focus something else than the first control. */
+  onOpenAutoFocus?: (event: Event) => void;
   /** Call `event.preventDefault()` to keep focus from returning to where it was before. */
   onCloseAutoFocus?: (event: Event) => void;
   className?: string;
@@ -35,6 +37,7 @@ export function DialogContent({
   description,
   size = 'md',
   bare = false,
+  onOpenAutoFocus,
   onCloseAutoFocus,
   className,
   children,
@@ -46,6 +49,7 @@ export function DialogContent({
         // Radix warns about a missing description unless the attribute is explicitly unset.
         {...(description ? {} : { 'aria-describedby': undefined })}
         onInteractOutside={keepOpenForToasts}
+        onOpenAutoFocus={onOpenAutoFocus}
         onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
           'fixed top-[14dvh] left-1/2 z-50 max-h-[78dvh] w-[calc(100vw-2rem)] -translate-x-1/2 overflow-y-auto overscroll-contain rounded-lg bg-surface-raised text-sm text-fg shadow-popover outline-none',

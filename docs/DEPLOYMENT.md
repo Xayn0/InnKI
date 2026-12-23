@@ -73,6 +73,9 @@ The auth settings are in `supabase/config.toml`: addresses the app may return to
 rate limits, emails and Google. [supabase/README.md](../supabase/README.md) says how to apply them and where
 the Google and SMTP credentials come from. Changes made in the dashboard are overwritten by the next push.
 
+The privacy page and the terms name the consequences of the present plans: no backups, one day of logs at
+Supabase and a week at Railway. Change them together with a plan.
+
 The project is on the free plan of Supabase. **It makes no backups**, and a project that nobody uses for a week
 is paused. The database can hold 500 MB and all files together 1 GB; a full database refuses to save. Sessions
 cannot be ended after a fixed time, and passwords are not checked against lists of leaked ones. Move to the paid

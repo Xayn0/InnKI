@@ -125,7 +125,8 @@ function listOf<T extends { id: string }>(value: T[] | undefined, required: keyo
   );
 }
 
-function readContent(value: Partial<DocumentContent> | null): DocumentContent {
+/** The valid parts of a stored content. */
+export function readContent(value: Partial<DocumentContent> | null): DocumentContent {
   return {
     scene: readScene(value?.scene),
     camera: isCamera(value?.camera) ? value.camera : null,

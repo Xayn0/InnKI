@@ -36,7 +36,7 @@ function signInAndRender() {
   authStore.setState({ status: 'signed-in', user: USER });
   return render(
     <TooltipProvider>
-      <ImportOffer isWorthMoving={isWorthMoving} />
+      <ImportOffer isWorthMoving={isWorthMoving} next={<p>What comes next</p>} />
       <Toaster />
     </TooltipProvider>,
   );
@@ -55,8 +55,17 @@ afterEach(async () => {
 
 it('stays quiet when there is nothing to import', async () => {
   signInAndRender();
-  await listDocumentsOnDevice();
+  expect(await screen.findByText('What comes next')).toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('lets the next dialog follow only once it is answered', async () => {
+  await createGuestDraft('Sets');
+  signInAndRender();
+  const decline = await screen.findByRole('button', { name: 'Keep on this device' });
+  expect(screen.queryByText('What comes next')).not.toBeInTheDocument();
+  await userEvent.click(decline);
+  expect(screen.getByText('What comes next')).toBeInTheDocument();
 });
 
 it('does not count documents without own work', async () => {

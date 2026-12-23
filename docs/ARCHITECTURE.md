@@ -64,7 +64,7 @@ InnKI/
 │  │  │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
 │  │  │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
 │  │  │  ├─ auth/                Supabase auth state + UI
-│  │  │  └─ account/             Profile, plan and usage, download, deletion
+│  │  │  └─ account/             Profile, plan and waitlist, permission to read notes, download, deletion
 │  │  ├─ services/persistence/   Repository interfaces + IndexedDB and Supabase implementations
 │  │  ├─ services/api/           Requests to the InnKI API
 │  │  ├─ shared/ui/              Design-system primitives (Button, IconButton, Dialog, Menu, ...)
@@ -72,6 +72,7 @@ InnKI/
 │  │  └─ styles/globals.css      Design tokens (light/dark) → Tailwind theme
 │  ├─ privacy.html, terms.html   Plain pages next to the app
 │  ├─ e2e/                       Playwright tests against the production build
+│  ├─ scripts/                   exportSharedNotes.ts: makes the notes in admin.shared_notes readable
 │  ├─ pwa.config.ts              Manifest and service worker
 │  └─ csp.config.ts              Content-Security-Policy of the production build
 ├─ backend/                      FastAPI app (see §5)
@@ -318,6 +319,12 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
     with a server-only secret and stores the ciphertext in Supabase. Their runs then use it automatically.
   - Guests keep the key in tab memory only and send it with each run (`X-InnKI-Provider`,
     `X-InnKI-Api-Key`). The backend uses it for that request and forgets it.
+- **Notice before the first question** (`state/noticeStore.ts`): once per browser, guests included, the user
+  is told that questions go to AI companies and that providers of free models may keep them. Every way of
+  asking passes through `afterNotice`, which holds the question back until the user continues. On Cancel,
+  the text stays in the field and nothing was sent. It is left out for models that only an account of the
+  user can answer. "Auto" is not one of them, even with an account connected, because the chain can go on to
+  the server's keys (4.4).
 - **Used-up plan**: a run that fails with `plan_limit` shows the server's message with the date of renewal,
   and a button to connect an AI account instead of "Try again".
 
@@ -411,7 +418,8 @@ reloads by itself, because someone may be drawing.
 ### 3.8 Accounts (`features/auth`, `features/account`)
 
 `auth` is about who the user is: signing in and out, passwords, and the session. `account` is about what
-belongs to them: profile, plan, download and deletion. The workspace puts both into the settings.
+belongs to them: profile, plan, their answers about notes and the waitlist, download and deletion. The
+workspace puts both into the settings.
 
 **Signing in.** The dialog offers Google and email with password. It asks Supabase's public
 `/auth/v1/settings` whether Google is switched on and shows the button only then. After a sign-up it looks
@@ -437,9 +445,21 @@ one-time code (PKCE):
 - Before the page is left, the open documents are saved. A guest's work is in IndexedDB, and the offer to
   move it into the account appears after the return as after any sign-in.
 
+**May the developer read my notes?** (`account/components/ReadingQuestion.tsx`)
+- Asked once after the first sign-in, however the user signed in. One dialog at a time: it follows after a new
+  password and after the offer to move documents (`next` of `ImportOffer`).
+- The two buttons look alike and neither is preselected. Closing the dialog is stored as a no, because it is
+  not a yes, and asking again would be nagging. When the answer cannot be loaded, nothing is asked.
+- The words are in `lib/readingText.ts` with a number, which is stored with the answer. A new number asks
+  everyone again. The view `admin.shared_notes` names the same number, so raising it takes a migration too.
+- The settings show the same words with a switch.
+
 **Settings.**
 - Profile: name and picture from `profiles`. Only the name can be changed.
 - Plan and usage come from `GET /api/account`. All calls to our API go through `services/api/sendRequest.ts`.
+- Waitlist for Pro: join and leave, below the plan. It names no price and no date, because there are none.
+- What belongs to the user and is read from Supabase directly (profile, both answers) goes through
+  `state/createAccountStore.ts`, which loads it once, however many components show it.
 - Password: changing it asks for the current one, setting a first one for a Google account does not. When
   Supabase wants a recent sign-in, the dialog asks for it (`SignInAgain`).
 - Deleting needs the typed address. If the API answers `reauthentication_required`, the user signs in again
@@ -452,7 +472,8 @@ ids, so it cannot overwrite anything and also works in another account. Nothing 
 it goes through the same validation as the clipboard.
 
 **Privacy and terms** are `privacy.html` and `terms.html` next to `index.html`, plain pages without scripts.
-They say what the code does, so they change together with what is stored, sent or recorded.
+They say what the code does, so they change together with what is stored, sent, recorded or read. They
+promise only what the code, a contract or the operator's own conduct ensures.
 
 ---
 
@@ -685,7 +706,8 @@ user's reach, and only an administrator can delete a user, so the API has one ke
 - It is used for three things: booking and recording runs, and deleting an account. Requests that a user makes
   for their own data go out with the user's token.
 - In the database, it can read and write `ai_runs` and `subscriptions` and read `plans`. The rights to
-  documents, folders and stored AI keys were taken from its role, and it never had any to `admin`.
+  documents, folders and stored AI keys were taken from its role, and it never had any to `admin`, to the
+  permissions to read notes or to the waitlist.
 - It can still do everything in Supabase Auth and Storage: read, create and delete users and all files.
   Whoever has it could also sign in as any user, and so reach their documents. Treat it like the database
   password.
@@ -748,8 +770,12 @@ subscriptions (user_id uuid pk → auth.users, plan_id → plans, status, curren
                current_period_end, cancel_at_period_end, stripe_customer_id, stripe_subscription_id)
 ai_runs       (id uuid pk, user_id → auth.users (set null), is_guest, status, error_code, service, model,
                paid_by, counts_toward_plan, input_tokens, output_tokens, cost_usd, duration_ms, started_at)
+reading_permissions (user_id uuid pk → auth.users, is_granted, text_version, answered_at,
+               pseudonym)        -- the last two are filled in by the database
+pro_waitlist  (user_id uuid pk → auth.users, joined_at)
+admin.reading_answers (id, user_id → auth.users, is_granted, text_version, answered_at)
 admin.activity_events (id, user_id → auth.users (set null), kind, detail, happened_at)
-admin.users_overview, activity_feed, daily_stats, ai_usage                  -- views for the owner
+admin.users_overview, activity_feed, daily_stats, ai_usage, shared_notes, pro_waitlist   -- views for the owner
 ```
 
 One database serves everyone, and row-level security keeps the users apart. That is the usual design for an
@@ -789,10 +815,25 @@ not give.
   (`security_invoker`), so they would show nothing even if the schema were exposed by mistake.
 - Triggers write the events: sign-up, document created or deleted, PDF added, plan changed, account deleted,
   and once per person and day that they worked on documents. An event that cannot be written is only logged.
-- It shows activity, never content: no titles, no text, no drawings, no prompts.
+- It shows activity, never content: no titles, no text, no drawings, no prompts. `shared_notes` is the one
+  exception, see below.
 - When an account is deleted, its events and runs stay without the reference to the user, so that sign-ups
   and costs of past days remain right. After a year, a nightly job (`private.tidy_records`, pg_cron) deletes
   events and runs.
+
+**Notes that people share with the developer**
+- `reading_permissions` holds one answer per user. Users read and change only their own, and only the answer
+  and the version of the text: time and pseudonym come from the database. No row means no.
+- `admin.shared_notes` shows the documents of those who agree right now to the present text. It is a view, so
+  taking the permission back works at once. It names people by a random pseudonym that is stored with the
+  answer. Folders, files, names and addresses are not in it.
+- A trigger copies every answer to `admin.reading_answers`, because we have to be able to prove a permission
+  after it was taken back. When that fails, a yes is refused and a no still counts.
+- Strokes cannot be read in a table, so `npm run shared-notes` (`frontend/scripts/exportSharedNotes.ts`) turns
+  the view into web pages with the code of the download (3.8). It asks the database through the Supabase CLI
+  as the owner of the project, and needs no key. Contents are checked like any other foreign data, and the
+  pages allow no scripts.
+- `admin.pro_waitlist` shows the addresses of those who want one email about Pro.
 
 ---
 
@@ -805,7 +846,7 @@ not give.
 | Chain of Responsibility | `llm/chain.py` | Ordered provider fallback |
 | Adapter | `llm/anthropic_provider.py`, `llm/openai_provider.py` | Translate neutral messages to each API |
 | Repository | `services/persistence` | Local vs cloud storage behind one interface |
-| Factory | `createSceneStore`, `create_app`, `llm/gateway.py` | Build configured objects in one place |
+| Factory | `createSceneStore`, `createAccountStore`, `create_app`, `llm/gateway.py` | Build configured objects in one place |
 | Registry | canvas handles, raster providers, workspace actions, agent tool registry | Look up implementations by key |
 | Observer | zustand stores, canvas `subscribe` | Decoupled change notification |
 | Dependency inversion | `RasterProvider` | The canvas renders PDFs without depending on pdf.js |
@@ -831,10 +872,11 @@ is the opposite: it bypasses RLS and exists only on Railway (4.7). The auth sett
 - **Frontend unit** (Vitest): geometry, placement, clustering, commands/history, SSE parser,
   proposal materialization, repositories (with `fake-indexeddb`), components with logic of their own.
 - **Frontend e2e** (Playwright, `frontend/e2e`): drawing with an emulated pen and touch, undo, eraser,
-  lasso, tabs, split view, reload, PDF, AI proposals (accept, reject, failure), inline ask, offline
-  start, damaged data, accounts and the security policy. The tests run in Chromium against the production
-  build under `/InnKI/`, with a stand-in for the agent API and for Supabase. `npm run e2e` builds and serves
-  the app by itself.
+  lasso, tabs, split view, reload, PDF, AI proposals (accept, reject, failure), inline ask, offline start,
+  damaged data, accounts, the question about reading notes, the waitlist, the notice before the first
+  question and the security policy. The notice counts as read and the question as answered in all other
+  tests. The tests run in Chromium against the production build under `/InnKI/`, with a stand-in for the
+  agent API and for Supabase. `npm run e2e` builds and serves the app by itself.
 - **Backend** (pytest): protocol round-trips, sandbox allowlist and escape attempts, tools, the
   runner loop with a scripted fake provider, the fallback chain, routes (SSE framing, auth, limits).
 - **CI** runs all of these on every push. Not covered by any automated test: real pens and tablets, Safari,

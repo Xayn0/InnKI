@@ -95,7 +95,7 @@ export function CredentialsForm(props: CredentialsFormProps) {
         )}
       </div>
       <p className="mt-3 text-center text-xs text-pretty text-fg-muted">
-        By continuing, you accept the{' '}
+        By continuing, you confirm that you are at least 16 and accept the{' '}
         <a href={LEGAL_PAGES.terms} target="_blank" rel="noreferrer" className="underline">
           terms
         </a>

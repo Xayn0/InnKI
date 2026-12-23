@@ -109,7 +109,11 @@ More examples the AI must handle well:
   auto-accept they are created right away, and a notice says where. Cleaning up never happens without
   asking, because it removes handwriting.
 - Inline ask: lasso, then ✨, then a small prompt next to the selection.
-- Model picker: **Auto** (the best model available), plus specific models.
+- Model picker: **Auto** (the best model available), plus specific models. Auto goes on to free models when
+  nothing else is available, because there is no money for AI.
+- **Before the very first question** in a browser, a short notice says that questions go to AI companies, that
+  providers of free models may keep them, and to leave out what is confidential. It is not shown when only the
+  user's own AI account can answer.
 - **Bring your own AI**: "Connect OpenRouter" (OAuth) or paste an API key. Users then pay for their
   own usage. A guest's key stays in the open tab; an account stores it encrypted.
 
@@ -120,10 +124,16 @@ More examples the AI must handle well:
 - Email addresses are confirmed, and a forgotten password is replaced through a link in an email.
 - **Plans** limit the AI answers per month and the space for files. The settings show what is used. At the
   limit, the assistant says when it renews and offers to connect an AI account of one's own. There are no
-  payments yet, so nothing in the app names a price or offers an upgrade.
+  payments, so nothing in the app names a price or offers an upgrade. Instead, there is a **waitlist for
+  Pro**: join or leave it in the settings, and get one email when Pro is available. No promises about dates
+  or features.
+- **May the developer read my notes?** is asked once after the first sign-in, with two equal answers. The app
+  works the same either way, and the answer can be changed in the settings at any time. Uploaded files are
+  never included, and the developer sees a random name instead of the person.
 - **The user's data is theirs**: they can download everything in one file that is readable without InnKI and
   can be opened again, sign out on all devices, and delete the account with all that belongs to it.
-- A privacy page and terms say in plain words what is stored, where, and what the operator can see.
+- A privacy page and terms say in plain words what is stored, where, and what the operator can see. They
+  promise nothing that InnKI cannot ensure: it is an early test version without backups, for people from 16.
 
 ## Non-goals for the MVP
 Real-time collaboration, automatic handwriting recognition while writing, shape recognition,

@@ -9,11 +9,12 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "lint": "oxlint",
-    "format": "prettier --write \"{src,e2e}/**/*.{ts,tsx,css}\" \"*.ts\"",
-    "format:check": "prettier --check \"{src,e2e}/**/*.{ts,tsx,css}\" \"*.ts\"",
+    "format": "prettier --write \"{src,e2e,scripts}/**/*.{ts,tsx,css}\" \"*.ts\"",
+    "format:check": "prettier --check \"{src,e2e,scripts}/**/*.{ts,tsx,css}\" \"*.ts\"",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "shared-notes": "node scripts/exportSharedNotes.ts"
   },
   "dependencies": {
     "@radix-ui/react-context-menu": "^2.5.1",
