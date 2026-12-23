@@ -650,4 +650,97 @@ describe('inside placement and moving', () => {
       expect(rectContainsRect(BOX, secondMove.proposal.elements[0]!)).toBe(true);
     }
   });
+
+  it('keeps replaced accepted strokes and redone pending adds inside an enclosing rectangle', async () => {
+    const insidePoem = {
+      ...stroke('inner-poem', rect(170, 160, 220, 80)),
+      groupId: 'inner-g',
+    };
+    const enclosedScene = sceneOf(
+      wallStroke('top', 100, 100, 500, 100),
+      wallStroke('right', 500, 100, 500, 320),
+      wallStroke('bottom', 100, 290, 500, 320),
+      wallStroke('left', 100, 100, 100, 290),
+      insidePoem,
+    );
+    const enclosedContext = contextWith([
+      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      { id: 'ink-2', bounds: rect(170, 160, 220, 80), elementIds: ['inner-poem'] },
+    ]);
+
+    writeOneStroke.mockReset();
+    writeOneStroke.mockImplementationOnce(async () => ({
+      strokes: [stroke('big', rect(0, 0, 480, 240))],
+      size: { width: 480, height: 240 },
+    }));
+    writeOneStroke.mockImplementationOnce(async () => ({
+      strokes: [stroke('fit', rect(0, 0, 240, 100))],
+      size: { width: 240, height: 100 },
+    }));
+
+    const replaced = await materializeProposal(
+      {
+        id: 'rep-1',
+        kind: 'replace',
+        style: 'handwriting',
+        regionIds: ['ink-2'],
+        markdown: '\\textcolor{red}{Sun} \\textcolor{blue}{rises}',
+      },
+      enclosedContext,
+      () => ({ scene: enclosedScene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (replaced?.proposal?.kind !== 'replace') throw new Error('Expected replace');
+    const replacedEl = replaced.proposal.elements[0]!;
+    expect(replacedEl.x).toBeGreaterThan(BOX.x);
+    expect(replacedEl.y).toBeGreaterThan(BOX.y);
+    expect(replacedEl.x + replacedEl.width).toBeLessThan(BOX.x + BOX.width);
+    expect(replacedEl.y + replacedEl.height).toBeLessThan(300);
+
+    const pendingAdd: PendingProposal = {
+      id: 'pending-inside',
+      kind: 'add',
+      data: { kind: 'markdown', markdown: 'old' },
+      elements: [stroke('p-stroke', rect(170, 160, 200, 80))],
+    };
+    const redoCtx = contextWith([
+      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      {
+        id: 'p-stroke',
+        kind: 'ink',
+        bounds: rect(170, 160, 200, 80),
+        elementIds: ['p-stroke'],
+        proposalId: 'pending-inside',
+      },
+    ]);
+    writeOneStroke.mockImplementationOnce(async () => ({
+      strokes: [stroke('redone', rect(0, 0, 200, 80))],
+      size: { width: 200, height: 80 },
+    }));
+    const redone = await materializeProposal(
+      {
+        id: 'rep-2',
+        kind: 'replace',
+        style: 'handwriting',
+        regionIds: ['p-stroke'],
+        markdown: 'new',
+      },
+      redoCtx,
+      () => ({
+        scene: sceneOf(
+          wallStroke('top', 100, 100, 500, 100),
+          wallStroke('right', 500, 100, 500, 320),
+          wallStroke('bottom', 100, 290, 500, 320),
+          wallStroke('left', 100, 100, 100, 290),
+        ),
+        viewport,
+        zoom: 1,
+        pending: [pendingAdd],
+      }),
+      writersOf(SIZE),
+    );
+    expect(redone?.takesBack).toEqual(['pending-inside']);
+    if (redone?.proposal?.kind !== 'add') throw new Error('Expected add');
+    expect(rectContainsRect(BOX, redone.proposal.elements[0]!)).toBe(true);
+  });
 });

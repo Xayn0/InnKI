@@ -39,7 +39,7 @@ export function toStrokes(lines: readonly PenLine[], ink: Ink, hand: Hand): Stro
       author: 'ai',
       createdAt,
       tool: 'pen',
-      color: ink.color,
+      color: line.color ?? ink.color,
       size: ink.size,
       simulatePressure: false,
       ...box,

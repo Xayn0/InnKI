@@ -2,6 +2,8 @@
  * Writes a formula. KaTeX has understood the LaTeX already and describes the structure as MathML,
  * so this is only the layout, with the proportions of handwriting.
  */
+import type { InkColor } from '@/features/canvas/model/types';
+import { parseColorToken } from '@/shared/lib/inkColor';
 import { combine, EMPTY_BOX, type Box } from '../layout/box';
 import { arrangeGrid, type Alignment } from '../layout/grid';
 import { joinPieces, type Piece } from '../layout/pieces';
@@ -35,6 +37,7 @@ export interface MathStyle {
   /** An exponent or index. Its letters are too small for the curls they have in formulas. */
   isScript?: boolean;
   firm?: boolean;
+  color?: InkColor;
 }
 
 const SCRIPT_SIZE = 0.66;
@@ -60,8 +63,13 @@ const STRIKES: Record<string, Strike> = {
 };
 const ACCENTS = new Set('^~ˇ˘‾¯ˉ˙¨´`\u20d7→←⏞⏟');
 
-export function mathStyle(size: number, display: boolean, firm?: boolean): MathStyle {
-  return { size, smallest: SMALLEST * size, display, firm };
+export function mathStyle(
+  size: number,
+  display: boolean,
+  firm?: boolean,
+  color?: InkColor,
+): MathStyle {
+  return { size, smallest: SMALLEST * size, display, firm, color };
 }
 
 export function writeMath(node: Element, style: MathStyle, hand: Hand): Box {
@@ -86,7 +94,13 @@ function atomsOf(node: Element, style: MathStyle, hand: Hand): Atom[] {
       return node.children.length === 0 ? [EMPTY_ATOM] : atomsOfChildren(node, style, hand);
     case 'mstyle': {
       const display = node.getAttribute('displaystyle');
-      const inner = display === null ? style : { ...style, display: display === 'true' };
+      const mathcolor = node.getAttribute('mathcolor');
+      const color = mathcolor ? parseColorToken(mathcolor) : null;
+      const inner = {
+        ...style,
+        display: display === null ? style.display : display === 'true',
+        color: color ?? style.color,
+      };
       return atomsOfChildren(node, inner, hand);
     }
     case 'mspace':
@@ -146,6 +160,10 @@ function coreOperator(node: Element): Element | null {
 /* ------------------------------------------- Elements ------------------------------------------- */
 
 function writeElement(node: Element, style: MathStyle, hand: Hand, reach?: Reach): Box {
+  return tint(writeElementBox(node, style, hand, reach), style.color);
+}
+
+function writeElementBox(node: Element, style: MathStyle, hand: Hand, reach?: Reach): Box {
   const { size } = style;
   const [first, second, third] = node.children;
   /** Writes a child in the given style. The base passes on how tall it has to be. */
@@ -297,8 +315,16 @@ function shrink(style: MathStyle, factor: number): MathStyle {
   return { ...style, size: Math.max(style.smallest, style.size * factor), display: false };
 }
 
-function textStyle({ size, firm }: MathStyle): TextStyle {
-  return { size, firm };
+function tint(box: Box, color?: InkColor): Box {
+  if (!color) return box;
+  return {
+    ...box,
+    lines: box.lines.map((line) => (line.color !== undefined ? line : { ...line, color })),
+  };
+}
+
+function textStyle({ size, firm, color }: MathStyle): TextStyle {
+  return { size, firm, color };
 }
 
 function letterStyle(node: Element, style: MathStyle): TextStyle {
@@ -307,6 +333,7 @@ function letterStyle(node: Element, style: MathStyle): TextStyle {
   return {
     size: style.size,
     firm: style.firm || variant.includes('bold'),
+    color: style.color,
     letters: variant === 'double-struck' ? variant : isCurled ? 'math' : 'text',
   };
 }

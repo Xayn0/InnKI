@@ -22,10 +22,12 @@ import {
   findPosition,
   findRoomInPlaceOf,
   insideArea,
+  placeInside,
   startOfPaper,
   type Surroundings,
 } from './blockPlacement';
 import { composeResult, newBlock, WRITERS, type Writers } from './composeResult';
+import { enclosingInterior } from './innerBox';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
 import { changesAnyOf, type PendingProposal } from './PendingProposal';
 import { placeMark } from './placeMark';
@@ -212,24 +214,47 @@ async function replace(
 ): Promise<Materialized> {
   const { context, lookAround, writers } = workplace;
   const before = lookAround();
-  const area = findOriginal(regionIds, context, before).area;
+  const beforeOriginal = findOriginal(regionIds, context, before);
+  const area = beforeOriginal.area;
   if (!area) {
     // The user erased the original during the run. The clean version is still what they asked for.
     const anchor = { regionId: regionIds[0] };
     return addNew({ id, style, anchor, placement: 'auto' }, data, workplace);
   }
-  const options = { style, width: widthWithin(area.width), near: area, originalWidth: area.width };
+  const beforeEnclosing = enclosingInterior(
+    area,
+    beforeOriginal.elements.map((element) => element.id),
+    before.scene,
+  );
+  const options = {
+    style,
+    width: widthWithin(area.width),
+    near: area,
+    originalWidth: area.width,
+    fitInside: beforeEnclosing ?? undefined,
+  };
   const result = await composeResult(data, { ...options, surroundings: before }, writers);
 
   const surroundings = lookAround();
   const { elements, pending, area: currentArea } = findOriginal(regionIds, context, surroundings);
   const takesBack = pending.map((earlier) => earlier.id);
-  const position = findRoomInPlaceOf(
-    currentArea ?? area,
-    elements.map((element) => element.id),
-    result.size,
-    without(surroundings, takesBack),
-  );
+  const elementIds = elements.map((element) => element.id);
+  const enclosing = enclosingInterior(currentArea ?? area, elementIds, surroundings.scene);
+  const position = enclosing
+    ? placeInside(
+        result.size,
+        enclosing,
+        without(surroundings, takesBack).pending.filter(
+          (proposal) => !changesAnyOf(proposal, elementIds),
+        ),
+        surroundings.scene,
+      )
+    : findRoomInPlaceOf(
+        currentArea ?? area,
+        elementIds,
+        result.size,
+        without(surroundings, takesBack),
+      );
   const content = result.placeAt(position);
   const target = targetOf(elements);
   return {

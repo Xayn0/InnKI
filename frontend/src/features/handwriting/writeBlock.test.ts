@@ -118,4 +118,24 @@ describe('writeByHand', () => {
       size: { width: 0, height: 0 },
     });
   });
+
+  it('colors individual words when \\textcolor spans appear in prose', async () => {
+    const strokes = await strokesOf(
+      markdown('\\textcolor{red}{hello} \\textcolor{#3cb44b}{world} plain'),
+    );
+    const colors = new Set(strokes.map(({ color }) => color));
+    expect(colors).toContain('ink.red');
+    expect(colors).toContain('#3cb44b');
+    expect(colors).toContain('ink.blue');
+  });
+
+  it('preserves \\textcolor colors inside math formulas including fraction bars', async () => {
+    const strokes = await strokesOf(
+      markdown('$\\textcolor{red}{x} + \\textcolor{#4363d8}{\\frac{1}{2}}$'),
+    );
+    const colors = new Set(strokes.map(({ color }) => color));
+    expect(colors).toContain('ink.red');
+    expect(colors).toContain('#4363d8');
+    expect(colors).toContain('ink.blue');
+  });
 });

@@ -4,7 +4,7 @@ Each fix is applied only where the original could not have been intended.
 """
 
 import re
-from itertools import pairwise
+from collections.abc import Callable
 
 from app.agent.protocol import AnswerStyle
 from app.agent.tools.base import ToolInputError
@@ -21,6 +21,11 @@ _DISPLAY_MATH = re.compile(r"\\\[(.+?)\\\]", re.DOTALL)
 _INLINE_MATH = re.compile(r"\\\((.+?)\\\)", re.DOTALL)
 
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
+_CODE_OR_MATH = re.compile(r"```.*?```|`[^`\n]*`|\$\$.*?\$\$|(?<!\\)\$[^$\n]+\$", re.DOTALL)
+_HTML_COLOR = re.compile(
+    r"\\textcolor\s*\[html\]\s*\{#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})\}", re.IGNORECASE
+)
+_STRAY_COLOR_SPACE = re.compile(r"(\\textcolor\{[^{}]+\}\{[^{}]+\})\\(?=[ \t])")
 _DOLLAR = re.compile(r"(?<!\\)\$")
 _TABLE_ROW = re.compile(r"^[ ]*\|.*\|[ ]*$", re.MULTILINE)
 _MATH_SPAN = re.compile(r"(?<!\\)\$[^$\n]+\$")
@@ -37,6 +42,8 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
     text = _LOST_RETURN.sub(lambda _: r"\r", text)
     text = _DISPLAY_MATH.sub(lambda match: f"$${match[1]}$$", text)
     text = _INLINE_MATH.sub(lambda match: f"${match[1].strip()}$", text)
+    text = _map_outside(_CODE, text, _normalize_html_color)
+    text = _map_outside(_CODE_OR_MATH, text, _strip_color_space_escape)
     text = _TABLE_ROW.sub(_protect_pipes, text).strip()
 
     if not text:
@@ -49,14 +56,45 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
     return _keep_line_breaks(text) if style == "handwriting" else text
 
 
+def _map_outside(pattern: re.Pattern[str], text: str, transform: Callable[[str], str]) -> str:
+    parts: list[str] = []
+    cursor = 0
+    for match in pattern.finditer(text):
+        parts.append(transform(text[cursor : match.start()]))
+        parts.append(match[0])
+        cursor = match.end()
+    parts.append(transform(text[cursor:]))
+    return "".join(parts)
+
+
+def _normalize_html_color(text: str) -> str:
+    return _HTML_COLOR.sub(lambda match: rf"\textcolor{{#{match[1]}}}", text)
+
+
+def _strip_color_space_escape(text: str) -> str:
+    return _STRAY_COLOR_SPACE.sub(r"\1", text)
+
+
+def _strip_hard_break(line: str) -> str:
+    stripped = line.rstrip()
+    if stripped.endswith("\\") and not stripped.endswith("\\\\"):
+        return stripped[:-1].rstrip()
+    return line
+
+
 def _keep_line_breaks(text: str) -> str:
     """Written by hand, every line stands on its own. Markdown would join the lines of a paragraph,
     unless they end in two spaces.
     """
     lines = text.split("\n")
-    for i, (line, next_line) in enumerate(pairwise(lines)):
-        if _is_paragraph(line) and _is_paragraph(next_line):
-            lines[i] = f"{line.rstrip()}  "
+    for i, line in enumerate(lines):
+        if not _is_paragraph(line):
+            continue
+        cleaned = _strip_hard_break(line)
+        if i + 1 < len(lines) and _is_paragraph(lines[i + 1]):
+            lines[i] = f"{cleaned.rstrip()}  "
+        else:
+            lines[i] = cleaned
     return "\n".join(lines)
 
 

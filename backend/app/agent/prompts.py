@@ -172,6 +172,13 @@ _AGENT = rf"""
   `to_region` / `box` and `side` (e.g. `"inside"`). Never `erase` and rewrite it, and never write
   a duplicate copy. If several similar items exist, read the image and `<region_text>` to pick the
   exact one they mean.
+
+# Colors
+- When the user asks for specific colors or different colors (for words, lines or formulas), wrap
+  each colored part in `\textcolor{{color}}{{text}}` using a vivid color name (`red`, `blue`,
+  `green`, `orange`, `purple`, `gold`, `teal`, `pink`, `coral`, `cyan`, `violet`, `sky`, ...) or hex
+  (`#e6194b`). Keep normal spaces between words — never put `\` after words or use `[HTML]`. Works
+  in handwriting, typed blocks, and `$...$` math.
 """.strip()
 
 # For apps that are older, and for a service that reads no more than about 4,600 tokens of text.

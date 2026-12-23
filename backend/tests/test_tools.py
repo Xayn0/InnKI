@@ -413,6 +413,18 @@ def test_markdown_that_cannot_be_rendered_is_refused(broken):
         clean_markdown(broken)
 
 
+def test_markdown_normalizes_html_textcolor_and_strips_stray_backslashes():
+    assert clean_markdown(r"\textcolor[HTML]{E6194B}{The}") == r"\textcolor{#E6194B}{The}"
+    assert (
+        clean_markdown(r"`\textcolor[HTML]{E6194B}{code}`") == r"`\textcolor[HTML]{E6194B}{code}`"
+    )
+    assert (
+        clean_markdown(r"\textcolor{red}{The}\ \textcolor{blue}{box}")
+        == r"\textcolor{red}{The} \textcolor{blue}{box}"
+    )
+    assert clean_markdown("line 1\\\nline 2\\", style="handwriting") == "line 1  \nline 2"
+
+
 # -------------------------------------- Inside & moving ------------------------------------------
 
 

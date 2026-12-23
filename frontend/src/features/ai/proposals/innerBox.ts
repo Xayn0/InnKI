@@ -5,7 +5,21 @@
  * rectangle whose bottom slopes downward) and tall or wide header text merged into the same region
  * are cleared cleanly. Falls back to a simple inset when there are no enclosing walls.
  */
-import { rectsIntersect, type Rect, type SceneData, type StrokeElement } from '@/features/canvas';
+import {
+  clusterStrokes,
+  inflateRect,
+  rectArea,
+  rectBottom,
+  rectCenter,
+  rectContainsPoint,
+  rectContainsRect,
+  rectRight,
+  rectsIntersect,
+  type ElementId,
+  type Rect,
+  type SceneData,
+  type StrokeElement,
+} from '@/features/canvas';
 
 type Span = [start: number, end: number];
 
@@ -146,6 +160,75 @@ function largestGap(rangeStart: number, rangeEnd: number, spans: readonly Span[]
   }
   if (rangeEnd > cursor && rangeEnd - cursor > best[1] - best[0]) best = [cursor, rangeEnd];
   return best;
+}
+
+/**
+ * Finds the safe interior of the smallest hand-drawn frame enclosing `area`, or null if `area` is
+ * not surrounded on all four sides (e.g. a line in an open paragraph).
+ */
+export function enclosingInterior(
+  area: Rect,
+  exceptIds: readonly ElementId[],
+  scene: SceneData,
+): Rect | null {
+  const excluded = new Set(exceptIds);
+  const innerLimit = inflateRect(area, 4);
+  const outerStrokes = Object.values(scene.elements).filter(
+    (element): element is StrokeElement =>
+      element.type === 'stroke' &&
+      !excluded.has(element.id) &&
+      !rectContainsRect(innerLimit, element),
+  );
+  if (outerStrokes.length === 0) return null;
+
+  const strictlySurrounds = (bounds: Rect) =>
+    bounds.x < area.x &&
+    rectRight(bounds) > rectRight(area) &&
+    bounds.y < area.y &&
+    rectBottom(bounds) > rectBottom(area);
+
+  const candidates: Rect[] = [];
+  for (const stroke of outerStrokes) {
+    if (strictlySurrounds(stroke)) candidates.push(stroke);
+  }
+  const byId = new Map(outerStrokes.map((stroke) => [stroke.id, stroke]));
+  for (const cluster of clusterStrokes(outerStrokes)) {
+    if (!strictlySurrounds(cluster.bounds)) continue;
+    const members = cluster.elementIds.flatMap((id) => byId.get(id) ?? []);
+    if (surroundsAllSides(area, cluster.bounds, members)) candidates.push(cluster.bounds);
+  }
+  if (candidates.length === 0) return null;
+
+  const container = candidates.toSorted((a, b) => rectArea(a) - rectArea(b))[0]!;
+  const withoutReplaced: SceneData = {
+    ...scene,
+    elements: Object.fromEntries(
+      Object.entries(scene.elements).filter(([id]) => !excluded.has(id)),
+    ),
+    order: scene.order.filter((id) => !excluded.has(id)),
+  };
+  const inner = innerBoxOf(container, withoutReplaced);
+  return rectContainsPoint(inner, rectCenter(area)) ? inner : null;
+}
+
+function surroundsAllSides(area: Rect, bounds: Rect, members: readonly StrokeElement[]): boolean {
+  const strips: Rect[] = [
+    { x: area.x, y: bounds.y, width: area.width, height: Math.max(1, area.y - bounds.y) },
+    {
+      x: area.x,
+      y: rectBottom(area),
+      width: area.width,
+      height: Math.max(1, rectBottom(bounds) - rectBottom(area)),
+    },
+    { x: bounds.x, y: area.y, width: Math.max(1, area.x - bounds.x), height: area.height },
+    {
+      x: rectRight(area),
+      y: area.y,
+      width: Math.max(1, rectRight(bounds) - rectRight(area)),
+      height: area.height,
+    },
+  ];
+  return strips.every((strip) => members.some((stroke) => rectsIntersect(stroke, strip)));
 }
 
 function clamp(value: number, min: number, max: number): number {

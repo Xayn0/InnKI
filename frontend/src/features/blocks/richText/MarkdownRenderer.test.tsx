@@ -39,4 +39,32 @@ describe('MarkdownRenderer', () => {
   it('shows broken LaTeX instead of failing', () => {
     expect(renderMarkdown('$\\frac{1$ and more')).toHaveTextContent('and more');
   });
+
+  it('renders safe \\textcolor and \\textcolor[HTML] spans with validated colors', () => {
+    const container = renderMarkdown(
+      '\\textcolor{red}{hello} \\textcolor[HTML]{E6194B}{world} \\textcolor{red}{**bold**}',
+    );
+    const spans = container.querySelectorAll('span[data-ink-color]');
+    expect(spans).toHaveLength(3);
+    expect(spans[0]).toHaveAttribute('data-ink-color', 'ink.red');
+    expect((spans[0] as HTMLElement).style.color).toBe('var(--ink-red, var(--ink-default))');
+    expect(spans[0]).toHaveTextContent('hello');
+    expect(spans[1]).toHaveAttribute('data-ink-color', '#e6194b');
+    expect(spans[1]).toHaveStyle({ color: '#e6194b' });
+    expect(spans[1]).toHaveTextContent('world');
+    expect(spans[2]?.querySelector('strong')).toHaveTextContent('bold');
+  });
+
+  it('unwraps unsafe or invalid colors without emitting style attributes', () => {
+    const container = renderMarkdown('\\textcolor{red;background:url(x)}{safe}');
+    expect(container.querySelector('[data-ink-color], [style]')).not.toBeInTheDocument();
+    expect(container).toHaveTextContent('safe');
+  });
+
+  it('keeps raw HTML spans as literal text and leaves inline code untouched', () => {
+    const container = renderMarkdown('<span style="color:red">hi</span> `\\textcolor{red}{code}`');
+    expect(container.querySelector('span[data-ink-color], span[style]')).not.toBeInTheDocument();
+    expect(container).toHaveTextContent('<span style="color:red">hi</span>');
+    expect(container.querySelector('code')).toHaveTextContent('\\textcolor{red}{code}');
+  });
 });

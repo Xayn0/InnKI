@@ -1,4 +1,5 @@
 /** Writes letters next to each other, no two of them exactly alike. */
+import type { InkColor } from '@/features/canvas/model/types';
 import { GLYPH_HEIGHT, type Glyph, type LetterStyle } from '../glyphs/findGlyph';
 import { lettersOf } from '../glyphs/lettersOf';
 import { advance } from '../glyphs/outline';
@@ -11,6 +12,8 @@ export interface TextStyle {
   size: number;
   /** Bold text. */
   firm?: boolean;
+  /** Optional stroke color override. */
+  color?: InkColor;
   letters?: LetterStyle;
 }
 
@@ -64,7 +67,7 @@ export function writeText(text: string, style: TextStyle, hand: Hand): Box {
 
     const lines = vary(glyph, hand).map((line): PenLine => {
       const placed = mapLine(line, (point) => ({ x: (x + point.x) * scale, y: point.y * scale }));
-      return { ...placed, firm: style.firm };
+      return { ...placed, firm: style.firm, color: style.color };
     });
     let [stem] = lines;
     const runsOn = previous !== null && RUNS_ON.test(previous.letter + letter);

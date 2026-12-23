@@ -678,6 +678,32 @@ def draw_move_inside(sheet: Sheet):
     return check
 
 
+def draw_colored_words(sheet: Sheet):
+    """A prompt above a rectangle with a 2-line poem already written inside it."""
+    sheet.write("write me a poem right in the rectangle", 160, 175, 38)
+    sheet.frame((180, 280, 760, 510), tilt_bottom=20)
+    poem = sheet.write("The box is wide,\nwords rest inside.", 230, 350, 32)
+
+    def check(result: Result) -> Checks:
+        replaces = result.of(ReplaceProposal)
+        markdown = replaces[0].markdown if replaces else ""
+        colors = {
+            c.strip().lower() for c in re.findall(r"\\textcolor\{([^{}]+)\}\{[^{}]+\}", markdown)
+        }
+        lines = [line for line in markdown.splitlines() if line.strip()]
+        return {
+            "replaces the poem": len(replaces) == 1 and poem in replaces[0].region_ids,
+            "by hand": bool(replaces) and replaces[0].style == "handwriting",
+            "uses 5+ distinct colors": len(colors) >= 5,
+            "no [HTML] syntax": "[html]" not in markdown.lower(),
+            "no trailing backslash": not re.search(r"\\(?:\s|$)", markdown),
+            "keeps lines together": len(lines) <= 4,
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
 BY_HAND = {"answerStyle": "handwriting"}
 
 SCENARIOS = [
@@ -720,4 +746,5 @@ SCENARIOS = [
     Scenario("pdf-solve", "solve 2b", draw_pdf_solution, BY_HAND),
     Scenario("inside-box", "do what it says", draw_inside_box, BY_HAND),
     Scenario("move-inside", "move that poem inside the rectangle", draw_move_inside, BY_HAND),
+    Scenario("colored-words", "make every word a different color", draw_colored_words, BY_HAND),
 ]

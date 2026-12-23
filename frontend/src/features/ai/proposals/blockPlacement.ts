@@ -82,7 +82,7 @@ export function findPosition(
 }
 
 /** Centers content inside `inner`, nudging around other pending ghosts inside the same box. */
-function placeInside(
+export function placeInside(
   size: Size,
   inner: Rect,
   pending: readonly PendingProposal[],

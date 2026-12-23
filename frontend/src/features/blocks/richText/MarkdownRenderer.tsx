@@ -10,13 +10,15 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { cn } from '@/shared/lib/cn';
+import { cssColorOf } from '@/shared/lib/inkColor';
 import type { MarkdownProps } from '../components/Markdown';
 import { fitToWidth } from './fitToWidth';
 import { Formula } from './Formula';
 import './markdown.css';
+import { remarkColorSpans } from './remarkColorSpans';
 import { remarkOwnLineMath } from './remarkOwnLineMath';
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkOwnLineMath];
+const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkOwnLineMath, remarkColorSpans];
 
 const COMPONENTS: Components = {
   // remark-math emits formulas as code with these class names.
@@ -43,6 +45,17 @@ const COMPONENTS: Components = {
     </a>
   ),
   img: ({ alt }) => <span>{alt}</span>,
+  span: ({ node, children, ...props }) => {
+    const inkColor = node?.properties?.['data-ink-color'];
+    if (typeof inkColor === 'string') {
+      return (
+        <span {...props} data-ink-color={inkColor} style={{ color: cssColorOf(inkColor) }}>
+          {children}
+        </span>
+      );
+    }
+    return <span {...props}>{children}</span>;
+  },
 };
 
 export function MarkdownRenderer({ children, minScale = 0.8, className }: MarkdownProps) {

@@ -571,6 +571,132 @@ test('moves accepted handwritten text inside a drawn rectangle as one undo step'
     .toBe(true);
 });
 
+test('replaces a handwritten poem inside a rectangle with multicolored words and keeps it inside', async ({
+  page,
+}) => {
+  await drawWithPen(page, line({ x: 340, y: 380 }, { x: 410, y: 400 }, 6));
+  await drawWithPen(page, rectPath(300, 420, 740, 610));
+  await expectSavedElements(page, 3);
+  const userRect = (await savedElementsByAuthor(page))
+    .filter((el) => el.author === 'user')
+    .reduce((widest, current) => (current.width > widest.width ? current : widest));
+
+  let step = 0;
+  await stubAgent(page, ({ canvas }) => {
+    step += 1;
+    const rectRegion = canvas.regions.reduce((widest, current) =>
+      current.rect.width > widest.rect.width ? current : widest,
+    );
+    if (step === 1) {
+      return run('', {
+        id: 'poem-1',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: 'Sun climbs slow  \nwind is still',
+        anchor: { regionId: rectRegion.id },
+        placement: 'inside',
+        width: 'medium',
+      });
+    }
+    const poemRegion = canvas.regions.find(
+      (region) => region.id !== rectRegion.id && region.rect.y > rectRegion.rect.y,
+    );
+    if (!poemRegion) throw new Error('Expected the accepted poem region inside the rectangle.');
+    return run('', {
+      id: 'color-1',
+      kind: 'replace',
+      style: 'handwriting',
+      regionIds: [poemRegion.id],
+      markdown:
+        '\\textcolor{red}{Sun} \\textcolor{#3cb44b}{climbs} \\textcolor{blue}{slow}  \n' +
+        '\\textcolor{purple}{wind} \\textcolor{orange}{is} \\textcolor{gold}{still}',
+    });
+  });
+
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await ask(page, 'write a poem inside the box');
+  await acceptButton(page).first().click();
+  await expect(acceptButton(page)).toHaveCount(0);
+
+  const readAi = () =>
+    page.evaluate(async () => {
+      const settle = <T>(request: IDBRequest<T>) =>
+        new Promise<T>((resolve, reject) => {
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      const database = await settle(indexedDB.open('innki'));
+      const contents = (await settle(
+        database.transaction('contents').objectStore('contents').getAll(),
+      )) as Array<{
+        content: {
+          scene: {
+            elements: Record<
+              string,
+              {
+                author: string;
+                color?: string;
+                x: number;
+                y: number;
+                width: number;
+                height: number;
+              }
+            >;
+            order: string[];
+          };
+        };
+      }>;
+      database.close();
+      return contents.flatMap(({ content }) =>
+        content.scene.order.flatMap((id) => {
+          const element = content.scene.elements[id];
+          return element?.author === 'ai' ? [element] : [];
+        }),
+      );
+    });
+
+  await expect
+    .poll(async () => {
+      const ai = await readAi();
+      return ai.length > 0 && new Set(ai.map((el) => el.color)).size === 1;
+    })
+    .toBe(true);
+
+  await ask(page, 'make every word a different color');
+  await page.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Replace', exact: true })).toHaveCount(0);
+
+  await expect
+    .poll(async () => {
+      const ai = await readAi();
+      const colors = new Set(ai.map((el) => el.color));
+      const allInside = ai.every(
+        (b) =>
+          b.x > userRect.x &&
+          b.y > userRect.y &&
+          b.x + b.width < userRect.x + userRect.width &&
+          b.y + b.height < userRect.y + userRect.height,
+      );
+      return ai.length > 0 && colors.size >= 5 && allInside;
+    })
+    .toBe(true);
+
+  await tool(page, 'Undo').click();
+  await expect
+    .poll(async () => {
+      const ai = await readAi();
+      const allInside = ai.every(
+        (b) =>
+          b.x > userRect.x &&
+          b.y > userRect.y &&
+          b.x + b.width < userRect.x + userRect.width &&
+          b.y + b.height < userRect.y + userRect.height,
+      );
+      return ai.length > 0 && new Set(ai.map((el) => el.color)).size === 1 && allInside;
+    })
+    .toBe(true);
+});
+
 test('connects an OpenAI key and chooses a model from the account', async ({ page }) => {
   await stubAgent(page, () => run('OK'));
   await page.route(`${API_URL}/api/own-models/openai`, async (route) => {

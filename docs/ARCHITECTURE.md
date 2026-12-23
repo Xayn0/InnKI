@@ -231,8 +231,10 @@ commands and reveal output. When a document is open in both editor groups, the v
 
 Renders `BlockElement` data as HTML:
 - `markdown`: `react-markdown` + `remark-gfm` (tables) + `remark-math`, with formulas rendered by KaTeX
-  directly. (`rehype-katex` bundles an older KaTeX that does not match our stylesheet.) The text comes
-  from a model, so raw HTML is shown as text and images are never loaded.
+  directly. (`rehype-katex` bundles an older KaTeX that does not match our stylesheet.) Safe
+  `\textcolor{color}{text}` spans (`remarkColorSpans`) pass through the shared allowlist in
+  `shared/lib/inkColor.ts` so both typed blocks and handwriting support colored text without enabling
+  raw HTML. The text comes from a model, so raw HTML is shown as text and images are never loaded.
 - `graph`: SVG node-link diagram with deterministic layouts (circle, layered, grid, force).
 - `plot`: SVG line plot of pre-sampled series with axes and labels.
 
@@ -281,8 +283,9 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
   blank area and `composeResult` wraps/scales the result to fit inside it. `annotate` becomes an
   `AnnotationElement` over the target. `edit` replaces a block's content. `erase` marks elements for
   removal. `replace` puts a block or handwritten result in the place of its originals, which are often
-  handwriting, or as close as possible when it needs more room and would cover other work. A button
-  switches between the two for comparison, and accepting is one undo step. `move` moves pending
+  handwriting, refitting inside an enclosing drawn frame via `enclosingInterior` + `placeInside`, or
+  as close as possible when it needs more room and would cover other work. A button switches between
+  the two for comparison, and accepting is one undo step. `move` moves pending
   proposals directly without duplicating them, or moves accepted elements (scaling strokes down
   proportionally if needed to fit `'inside'`, preserving pressure and `groupId`) using synthetic
   `#move` ghost ids so preview rendering never collides with faded originals; accepting is one
