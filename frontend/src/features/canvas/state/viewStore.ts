@@ -12,8 +12,8 @@ import type { Camera, ElementId, Point, Size, TextElement } from '../model/types
 /** What the active tool is doing. Exactly one gesture can be in progress at a time. */
 export type Interaction =
   | { kind: 'idle' }
-  /** `points` are absolute world samples; `predicted` ones are shown but never stored. */
-  | { kind: 'drawing'; points: number[]; predicted: number[]; style: StrokeStyle }
+  /** `points` are absolute world samples. */
+  | { kind: 'drawing'; points: number[]; style: StrokeStyle }
   | { kind: 'erasing'; ids: ReadonlySet<ElementId>; at: Point; radius: number }
   | { kind: 'lassoing'; path: Point[] }
   /** The selected elements are shown shifted by `offset` until the drag ends. */

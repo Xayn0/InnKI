@@ -27,8 +27,6 @@ export interface ToolPointerEvent {
   current: PointerSample;
   /** All positions since the previous event, oldest first. */
   samples: PointerSample[];
-  /** Where the browser expects the pointer to go next. For display only. */
-  predicted: PointerSample[];
 }
 
 export interface Tool {

@@ -18,8 +18,9 @@ export interface StrokeStyle {
 const POINT_STRIDE = 3;
 
 const FREEHAND_OPTIONS: Record<InkTool, StrokeOptions> = {
-  // Little streamlining: more would round off the corners of small handwriting.
-  pen: { thinning: 0.62, smoothing: 0.5, streamline: 0.35 },
+  // Little streamlining: more would round off the corners of small handwriting, and the end of
+  // the line would visibly settle behind the pen.
+  pen: { thinning: 0.62, smoothing: 0.5, streamline: 0.2 },
   // A marker tip has a constant width and blunt ends.
   highlighter: {
     thinning: 0,

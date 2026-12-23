@@ -6,6 +6,7 @@
  *   - A pen always wins. While one is near, touches are palms and are ignored.
  *   - What the user has written is never thrown away. A finger that has started to write keeps
  *     writing, whatever else touches the screen, and a stroke the system interrupts is kept.
+ *   - The side button of a pen erases while it is pressed, also in the middle of a stroke.
  *   - Two fingers that land before either has drawn anything pinch.
  *   - Tapping with two fingers undoes, with three redoes, unless a hand may just be resting.
  */
@@ -157,6 +158,7 @@ export class PointerRouter {
         ? this.gesture.move(event.pointerId, this.toScreen(event), event.timeStamp)
         : null;
     if (this.active?.pointerId === event.pointerId) {
+      if (event.pointerType === 'pen') this.followPenButtons(event);
       this.active.tool.onPointerMove(this.toToolEvent(event));
     } else if (move && !this.active) {
       this.options.camera.pinch(move);
@@ -213,6 +215,20 @@ export class PointerRouter {
       tool.onPointerDown(tap);
       tool.onPointerUp(tap);
     }
+  }
+
+  /** Changes to the eraser and back when a button is pressed or released during a stroke. */
+  private followPenButtons(event: PointerEvent): void {
+    const { tools } = this.options;
+    const intent = classifyPointer(event, this.inputMode(event));
+    if (!this.active || intent.kind !== 'tool') return;
+    const isErasing = this.active.tool === tools.eraser;
+    if (isErasing === (intent.tool === 'eraser')) return;
+    this.interruptTool();
+    const { pointerId, pointerType } = event;
+    this.active = { pointerId, pointerType, tool: tools[intent.tool] };
+    this.active.tool.onPointerDown(this.toToolEvent(event));
+    this.updateCursor();
   }
 
   /** A finger that is writing goes on; another contact is then the hand that holds it. */
@@ -284,7 +300,6 @@ export class PointerRouter {
         event.pointerType === 'pen' || event.pointerType === 'touch' ? event.pointerType : 'mouse',
       current: samples.at(-1) ?? toSample(event),
       samples,
-      predicted: (event.getPredictedEvents?.() ?? []).map(toSample),
     };
   }
 

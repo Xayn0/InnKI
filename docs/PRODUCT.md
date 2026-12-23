@@ -46,12 +46,12 @@ More examples the AI must handle well:
 ### Ink canvas
 - Infinite canvas. Pan with a finger, two fingers, middle mouse, space+drag or the hand tool.
   Zoom with pinch, ctrl/⌘ + wheel, trackpad pinch or +/−. Zoom range 10%–800%.
-- **Pen**: pressure-sensitive, smoothed, low latency (coalesced + predicted pointer events).
+- **Pen**: pressure-sensitive, smoothed, low latency (coalesced pointer events).
   Theme-aware colors (black ink turns light on dark paper), 3 sizes.
 - **Highlighter**: translucent, drawn under the ink.
-- **Eraser**: stroke eraser. The hardware eraser end switches to it automatically.
+- **Eraser**: stroke eraser. The pen's side button (while held) and its eraser end switch to it.
 - **Ink is never lost**: only the user can remove what they wrote. Interrupted strokes, a resting
-  hand or a pressed side button must not delete anything.
+  hand must not delete anything.
 - **Lasso**: free-form selection, then move, delete, duplicate, copy, or ✨ Ask AI about the selection.
 - **Text**: tap to type (keyboard users).
 - **Palm rejection**: once a pen is detected, touch pans and zooms instead of drawing. A

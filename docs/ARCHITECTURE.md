@@ -174,8 +174,9 @@ canvas never imports pdf.js.
 **Input** (`engine/input`). A `PointerRouter` classifies every pointer:
 - What the user has written is never thrown away. A stroke that the system interrupts
   (`pointercancel`, common on tablets) is kept as far as it got.
-- `pen`: draws with the active tool. The eraser end switches to the eraser. The button on the side
-  does nothing, because it is easily pressed by accident.
+- `pen`: draws with the active tool. The eraser end and the side button erase, also when the
+  button is pressed in the middle of a stroke. So does the right mouse button, which is how some
+  drivers report the side button.
 - `touch`: one finger draws if finger drawing is on, and pans if it is off. The first contact of a pen
   switches it off once; the user can turn it back on. Two fingers pan and pinch-zoom, unless the
   first has already started to write: then the second is the resting hand and is ignored. Two- and
@@ -183,7 +184,8 @@ canvas never imports pdf.js.
   every touch is ignored as a resting hand (palm rejection).
 - `mouse`: left button uses the active tool, middle button or space+drag pans, the wheel pans,
   and ctrl/⌘ + wheel or a trackpad pinch zooms.
-- Coalesced events (`getCoalescedEvents`) give full-resolution ink; predicted events reduce latency.
+- Coalesced events (`getCoalescedEvents`) give full-resolution ink. Predicted events are
+  not used: in fast handwriting they are wrong at every turn and flicker around the tip.
 
 **Tools** (Strategy pattern, `tools/`). Each tool implements one interface
 (`onPointerDown / Move / Up / Cancel`, cursor) and turns pointer input into previews and commands:

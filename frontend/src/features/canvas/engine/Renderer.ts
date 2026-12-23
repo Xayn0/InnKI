@@ -179,11 +179,11 @@ export class Renderer {
 
     const { interaction, camera } = this.view.getState();
     if (interaction.kind === 'drawing') {
-      const { points, predicted, style } = interaction;
+      const { points, style } = interaction;
       const [x = 0, y = 0] = points;
       const onPage = isOnPage(pdfPages(this.store.getState().scene), { x, y });
       context.fillStyle = (onPage ? inkOnWhite : this.colors.resolve)(style.color);
-      context.fill(outlinePath(points.concat(predicted), style));
+      context.fill(outlinePath(points, style));
     } else if (interaction.kind === 'erasing') {
       context.strokeStyle = this.colors.token('--fg-subtle');
       context.lineWidth = 1 / camera.zoom;

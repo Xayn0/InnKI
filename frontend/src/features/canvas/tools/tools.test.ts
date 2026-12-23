@@ -43,7 +43,7 @@ function event([x, y]: XY, pointerType: ToolPointerEvent['pointerType'] = 'pen')
   const screen = { x, y };
   const world = screenToWorld(view.getState().camera, screen);
   const current: PointerSample = { screen, world, pressure: 0.7, time };
-  return { pointerType, current, samples: [current], predicted: [] };
+  return { pointerType, current, samples: [current] };
 }
 
 /** Presses at the first point, moves through the rest, and returns the tool without releasing. */
