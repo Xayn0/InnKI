@@ -40,6 +40,13 @@ export interface PointerRouterOptions {
 
 /** How long after its last sign of life a pen still counts as near. */
 const PEN_NEARBY_MS = 300;
+/**
+ * A tip can touch so lightly at first that it reports no pressure. If there is still none after
+ * this long, it is an eraser button, and stays one when the pen is then pressed on the tablet.
+ */
+const LIGHT_TOUCH_MS = 25;
+/** Going from hovering to touching can end one contact and start the next. */
+const ERASER_GAP_MS = 80;
 /** So soon after writing, several contacts are the writing hand and not a tap to undo. */
 const RESTING_HAND_MS = 1000;
 /** Tools that a finger can use by tapping, even while fingers otherwise only pan. */
@@ -52,13 +59,17 @@ interface SafariGestureEvent extends UIEvent {
   clientY: number;
 }
 
+/** `assumed` until it is clear that this is not a tip that touches very lightly at first. */
+type SilentEraser = 'assumed' | 'certain';
+
 /** The pointer that is using a tool right now. */
 interface ActivePointer {
   pointerId: number;
   pointerType: string;
   tool: Tool;
-  /** It is only taken for an eraser because it has no pressure (see isSilentEraser). */
-  isAssumedEraser: boolean;
+  /** Set when it erases only because it has no pressure (see detectSilentEraser). */
+  silentEraser: SilentEraser | null;
+  startedAt: number;
 }
 
 export class PointerRouter {
@@ -71,6 +82,7 @@ export class PointerRouter {
   private panKeyHeld = false;
   private lastPenAt = -Infinity;
   private lastToolAt = -Infinity;
+  private lastSilentEraserAt = -Infinity;
   /** Where the surface is on the page, refreshed at the start of each gesture. */
   private bounds: DOMRect;
 
@@ -155,9 +167,9 @@ export class PointerRouter {
     }
     const isExtraFinger = this.gesture.fingers > 1;
     if (intent.kind === 'tool' && !this.active && !isExtraFinger) {
-      const isAssumedEraser = this.isSilentEraser(event);
+      const silentEraser = this.detectSilentEraser(event);
       const tool = this.grabsSelection(event, intent.tool) ? 'lasso' : intent.tool;
-      this.startTool(event, isAssumedEraser ? 'eraser' : tool, isAssumedEraser);
+      this.startTool(event, silentEraser ? 'eraser' : tool, silentEraser);
     }
     this.updateCursor();
     onPress();
@@ -229,20 +241,33 @@ export class PointerRouter {
     }
   }
 
-  private startTool(event: PointerEvent, name: ToolName, isAssumedEraser = false): void {
+  private startTool(
+    event: PointerEvent,
+    name: ToolName,
+    silentEraser: SilentEraser | null = null,
+  ): void {
     const { pointerId, pointerType } = event;
     const tool = this.options.tools[name];
-    this.active = { pointerId, pointerType, tool, isAssumedEraser };
+    this.active = {
+      pointerId,
+      pointerType,
+      tool,
+      silentEraser,
+      startedAt: event.timeStamp,
+    };
     tool.onPointerDown(this.toToolEvent(event));
   }
 
   /**
-   * The eraser button of some pens, such as XP-Pen's, does not reach the browser: it reports an
-   * ordinary pen tip. But that tip has no pressure at all, which is impossible when writing.
+   * The eraser button of some pens, such as XP-Pen's, does not reach the browser as one. While it
+   * is held, a pen that only hovers already counts as touching, with no pressure at all. That is
+   * impossible when writing.
    */
-  private isSilentEraser(event: PointerEvent): boolean {
+  private detectSilentEraser(event: PointerEvent): SilentEraser | null {
     const isPlainTip = event.pointerType === 'pen' && event.buttons === 1;
-    return isPlainTip && event.pressure === 0 && this.options.settings.getState().penHasPressure;
+    if (!isPlainTip || !this.options.settings.getState().penHasPressure) return null;
+    if (event.timeStamp - this.lastSilentEraserAt < ERASER_GAP_MS) return 'certain';
+    return event.pressure === 0 ? 'assumed' : null;
   }
 
   /** Pressing on the selection means to move it, even while the pen is set to write. */
@@ -257,9 +282,12 @@ export class PointerRouter {
     const { tools } = this.options;
     const intent = classifyPointer(event, this.inputMode(event));
     if (!this.active || intent.kind !== 'tool') return;
-    if (this.active.isAssumedEraser) {
-      if (event.pressure === 0) return;
-      // It is a tip after all, only touching very lightly at first. Nothing must be erased.
+    if (this.active.silentEraser) {
+      const contactMs = event.timeStamp - this.active.startedAt;
+      if (contactMs >= LIGHT_TOUCH_MS) this.active.silentEraser = 'certain';
+      if (this.active.silentEraser === 'certain') this.lastSilentEraserAt = event.timeStamp;
+      if (this.active.silentEraser === 'certain' || event.pressure === 0) return;
+      // It is a tip after all. Nothing must be erased.
       this.cancelTool();
     } else {
       const isErasing = this.active.tool === tools.eraser;

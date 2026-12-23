@@ -233,6 +233,26 @@ describe('an eraser button that the browser does not recognize', () => {
     expect(strokeWidths()).toHaveLength(0);
   });
 
+  it('goes on erasing when the pen is pressed on the tablet after hovering', () => {
+    scribble(10, written, 0);
+    scribble(200, written, 200);
+    // Hovers away from any ink first, then touches and moves over the second line.
+    scribble(130, [0, 0, 0, 0, 0, 0, 0, 0.2, 0.4, 0.4, 0.4, 0.4], 400);
+    expect(strokeWidths()).toHaveLength(1);
+  });
+
+  it('goes on erasing when touching starts a new contact', () => {
+    scribble(10, written, 0);
+    tip('pointerdown', 300, 0, 200);
+    for (let time = 205; time <= 260; time += 5) tip('pointermove', 300, 0, time);
+    tip('pointerup', 300, 0, 262);
+    scribble(20, [0.2, 0.3, 0.4], 270);
+    expect(strokeWidths()).toHaveLength(0);
+    // The next stroke, a normal moment later, writes again.
+    scribble(10, written, 700);
+    expect(strokeWidths()).toHaveLength(1);
+  });
+
   it('writes, and erases nothing, when pressure follows after a very light start', () => {
     scribble(10, written, 0);
     scribble(20, [0, 0.1, 0.2, 0.3], 200);

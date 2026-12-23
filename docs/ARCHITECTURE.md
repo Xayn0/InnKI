@@ -154,8 +154,9 @@ live in a global `toolStore`.
    `transform` follows the camera, so React re-renders only when content changes, not on every pan frame.
 3. *Ink canvas*: highlighter, ink and AI marks. It is above the HTML, so that ink drawn on a block is
    not hidden behind it.
-4. *Live canvas*: only the stroke being drawn. It must not use the `desynchronized` hint: many Android
-   devices then show the layer as a solid sheet that hides everything below it.
+4. *Live canvas*: only the stroke being drawn. On Windows it uses the `desynchronized` hint, so that ink
+   keeps up with a pen. Elsewhere it must not: many Android devices then show the layer as a solid
+   sheet that hides everything below it.
 5. *SVG overlay*: lasso path and selection box.
 6. *Controls*: toolbar, selection toolbar, text editor, and the ✓/✗ pills of pending proposals. They
    keep their size at every zoom.
@@ -176,8 +177,8 @@ canvas never imports pdf.js.
   (`pointercancel`, common on tablets) is kept as far as it got.
 - `pen`: draws with the active tool. The eraser end or button erases, also when it is
   pressed in the middle of a stroke. Browsers do not recognize the eraser button of some pens (XP-Pen);
-  it shows as a tip without any pressure, and is taken for an eraser once the pen has shown that it
-  can report pressure. The side button draws a lasso, and so does the right mouse
+  it shows as a contact without any pressure while the pen still hovers, and is taken for an eraser
+  once the pen has shown that it can report pressure. The side button draws a lasso, and so does the right mouse
   button, which is how some drivers report it. A selection can be dragged with any drawing tool.
 - `touch`: one finger draws if finger drawing is on, and pans if it is off. The first contact of a pen
   switches it off once; the user can turn it back on. Two fingers pan and pinch-zoom, unless the
