@@ -49,7 +49,9 @@ More examples the AI must handle well:
 - **Pen**: pressure-sensitive, smoothed, low latency (coalesced pointer events).
   Theme-aware colors (black ink turns light on dark paper), 3 sizes.
 - **Highlighter**: translucent, drawn under the ink.
-- **Eraser**: stroke eraser. The pen's side button (while held) and its eraser end switch to it.
+- **Eraser**: stroke eraser. The pen's eraser button (while held) and its eraser end switch to it.
+- **Pen buttons work as in OneNote**: one erases, the other one draws a lasso. The selection can
+  then be dragged with the tip alone.
 - **Ink is never lost**: only the user can remove what they wrote. Interrupted strokes, a resting
   hand must not delete anything.
 - **Lasso**: free-form selection, then move, delete, duplicate, copy, or ✨ Ask AI about the selection.

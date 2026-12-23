@@ -174,9 +174,9 @@ canvas never imports pdf.js.
 **Input** (`engine/input`). A `PointerRouter` classifies every pointer:
 - What the user has written is never thrown away. A stroke that the system interrupts
   (`pointercancel`, common on tablets) is kept as far as it got.
-- `pen`: draws with the active tool. The eraser end and the side button erase, also when the
-  button is pressed in the middle of a stroke. So does the right mouse button, which is how some
-  drivers report the side button.
+- `pen`: draws with the active tool. The eraser end or button erases, also when it is
+  pressed in the middle of a stroke. The side button draws a lasso, and so does the right mouse
+  button, which is how some drivers report it. A selection can be dragged with any drawing tool.
 - `touch`: one finger draws if finger drawing is on, and pans if it is off. The first contact of a pen
   switches it off once; the user can turn it back on. Two fingers pan and pinch-zoom, unless the
   first has already started to write: then the second is the resting hand and is ignored. Two- and

@@ -6,13 +6,16 @@
  *   - A pen always wins. While one is near, touches are palms and are ignored.
  *   - What the user has written is never thrown away. A finger that has started to write keeps
  *     writing, whatever else touches the screen, and a stroke the system interrupts is kept.
- *   - The side button of a pen erases while it is pressed, also in the middle of a stroke.
+ *   - The eraser button of a pen erases while it is pressed, also in the middle of a stroke. The
+ *     other button selects. What is selected can then be dragged without holding any button.
  *   - Two fingers that land before either has drawn anything pinch.
  *   - Tapping with two fingers undoes, with three redoes, unless a hand may just be resting.
  */
+import { rectContainsPoint } from '../../model/geometry';
 import type { Point } from '../../model/types';
 import type { SceneStore } from '../../state/sceneStore';
-import type { ToolName, useToolStore } from '../../state/toolStore';
+import { selectionScreenRect } from '../../state/selectionBounds';
+import { isStyledTool, type ToolName, type useToolStore } from '../../state/toolStore';
 import type { ViewStore } from '../../state/viewStore';
 import { screenToWorld } from '../../model/camera';
 import type { PointerSample, Tool, ToolPointerEvent } from '../../tools/Tool';
@@ -144,7 +147,8 @@ export class PointerRouter {
     const isExtraFinger = this.gesture.fingers > 1;
     if (intent.kind === 'tool' && !this.active && !isExtraFinger) {
       const { pointerId, pointerType } = event;
-      this.active = { pointerId, pointerType, tool: tools[intent.tool] };
+      const tool = this.grabsSelection(event, intent.tool) ? 'lasso' : intent.tool;
+      this.active = { pointerId, pointerType, tool: tools[tool] };
       this.active.tool.onPointerDown(this.toToolEvent(event));
     }
     this.updateCursor();
@@ -217,7 +221,14 @@ export class PointerRouter {
     }
   }
 
-  /** Changes to the eraser and back when a button is pressed or released during a stroke. */
+  /** Pressing on the selection means to move it, even while the pen is set to write. */
+  private grabsSelection(event: PointerEvent, tool: ToolName): boolean {
+    if (!isStyledTool(tool)) return false;
+    const box = selectionScreenRect(this.options.store, this.options.view);
+    return box !== null && rectContainsPoint(box, this.toScreen(event));
+  }
+
+  /** Changes to the eraser and back when its button is pressed or released during a stroke. */
   private followPenButtons(event: PointerEvent): void {
     const { tools } = this.options;
     const intent = classifyPointer(event, this.inputMode(event));
