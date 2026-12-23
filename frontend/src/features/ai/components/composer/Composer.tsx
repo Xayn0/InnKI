@@ -3,6 +3,7 @@ import { isDocument } from '../../proposals/PendingProposal';
 import type { AgentMode } from '../../protocol';
 import { runAssistant, stopAssistant } from '../../run/runAssistant';
 import { updateSession, useIsRunning, useSession } from '../../state/assistantStore';
+import { afterNotice } from '../../state/noticeStore';
 import { openAssistantSettings } from '../../state/settingsDialogStore';
 import { useSettingsStore } from '../../state/settingsStore';
 import { AnswerStyleMenu } from './AnswerStyleMenu';
@@ -28,12 +29,15 @@ export function Composer({ documentId, documentTitle, isPdf }: ComposerProps) {
   const hasSelection = canvas === 'selection';
 
   const setDraft = (text: string) => updateSession(documentId, { draft: text });
-  const send = () => {
-    setDraft('');
-    void runAssistant({ documentId, documentTitle, instruction: draft.trim() });
-  };
+  const send = () =>
+    afterNotice(() => {
+      setDraft('');
+      void runAssistant({ documentId, documentTitle, instruction: draft.trim() });
+    });
   const runAction = (instruction: string, actionMode?: AgentMode) =>
-    void runAssistant({ documentId, documentTitle, instruction, mode: actionMode });
+    afterNotice(
+      () => void runAssistant({ documentId, documentTitle, instruction, mode: actionMode }),
+    );
 
   return (
     <div className="flex flex-col gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">

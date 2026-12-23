@@ -20,9 +20,43 @@ Open the project in the [Supabase dashboard](https://supabase.com/dashboard/proj
 | `activity_feed` | What people did, newest first, in sentences |
 | `daily_stats` | Sign-ups, active users, new documents, AI runs and cost for each of the last 90 days |
 | `ai_usage` | Which AI models answered in the last 30 days, how often they failed and what they cost |
+| `shared_notes` | Documents and conversations of the people who allow you to read them right now, see below |
+| `pro_waitlist` | Who wants one email when Pro is available, and since when |
 
-They are read-only and show activity, never what someone wrote. Days begin at midnight UTC. Entries are
+They are read-only. All but `shared_notes` show activity, never what someone wrote. Days begin at midnight UTC. Entries are
 deleted after a year. When someone deletes their account, its entries stay as "A former user".
+
+## Read notes that people share
+
+After the first sign-in, everyone is asked whether the developer may read their notes. `admin.shared_notes`
+shows the documents of those who said yes, under a random name instead of their own. When someone takes the
+permission back, their documents disappear from it at once.
+
+Handwriting is stored as strokes, which nobody can read in a table. This turns everything in the view into web
+pages, with a list in `shared-notes/index.html`. It needs Node.js and the `supabase` CLI, signed in with
+`supabase login`:
+
+```sh
+cd frontend && npm run shared-notes
+```
+
+What the users were told binds you:
+
+- **Read only what is in this view.** `public.documents` holds the documents of everyone, also of those who
+  said no. Open one there only if its owner asks for help with it, if the law requires it, or if a fault or
+  misuse cannot be dealt with in any other way.
+- Use the notes only to find problems and improve InnKI. Do not pass them on, do not train AI with them, and do
+  not paste them into an AI service. Do not try to find out who a person is.
+- **Delete the folder `shared-notes/` when you have read it.** It is not in Git, and each run replaces it.
+- When the question should say something new, change it in `frontend/src/features/account/lib/readingText.ts`,
+  raise its number there and in the view (a new migration), and change the privacy page. Everyone is asked
+  again.
+
+## Pro waitlist
+
+People can join and leave it in the settings. They were promised one email when Pro is available, and nothing
+else. When that day comes, write to the addresses in `admin.pro_waitlist` (in Bcc, so that nobody sees the
+others), and then empty the table `public.pro_waitlist`.
 
 ## Plans
 
@@ -71,6 +105,8 @@ npm --prefix frontend run format
 
 - Every table has row-level security. Signed-in users can reach only rows of their own. Signed-out
   visitors have no access to any table.
+- The answer about reading notes and the place on the waitlist can be read and changed only by the user. The
+  time and the pseudonym come from the database. The server key of the API has no access to either.
 - Folders, documents and stored AI keys belong to the user, who can change them freely. Of the profile
   they can change only the name. They can read their subscription and the plans, and change neither.
 - A new table in `public` is closed: its migration has to grant what each role may do, and to turn on
@@ -125,5 +161,7 @@ Things to know:
   even when the owner of the address signs up and confirms it. So the app asks for the password after a
   confirmation instead of signing in right away: the owner's one fails, and resetting it locks the other
   person out. Sign-ups that nobody confirms are deleted after a day.
+- **Replies to these emails reach the Gmail address that sends them.** The privacy page names that as the
+  private way to contact the operator, so read them. Copies of what was sent stay in the mailbox.
 - **Gmail sends about 500 emails a day**, and `email_sent` allows 30 per hour for all users together.
   With more sign-ups than that, move to a mail service with an address of our own domain.

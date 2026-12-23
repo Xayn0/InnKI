@@ -4,6 +4,7 @@ export type * from './protocol';
 export { AssistantPanel, type AssistantPanelProps } from './components/panel/AssistantPanel';
 export { ProposalActions } from './components/canvas/ProposalActions';
 export { InlineAskPopover, type InlineAskPopoverProps } from './components/canvas/InlineAskPopover';
+export { AssistantNotice } from './components/AssistantNotice';
 export { AssistantSettings } from './components/settings/AssistantSettings';
 export { useAssistantStatus } from './hooks/useAssistantStatus';
 

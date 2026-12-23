@@ -3,6 +3,7 @@ import {
   DeleteAccountSection,
   PlanSection,
   ProfileSection,
+  ReadingSection,
   SignInSection,
 } from '@/features/account';
 import { useAuth } from '@/features/auth';
@@ -19,9 +20,10 @@ export function AccountSettings() {
       {user ? (
         <>
           <ProfileSection email={user.email} />
-          <PlanSection />
+          <PlanSection user={user} />
           <SignInSection user={user} saveDocuments={flushSessions} />
           <DataSection user={user} saveDocuments={flushSessions} />
+          <ReadingSection user={user} />
           <SignOutSection />
           <DeleteAccountSection user={user} saveDocuments={flushSessions} />
         </>

@@ -21,6 +21,9 @@ venv/
 !.env.example
 .secrets/
 
+# Notes of users who allow it, made readable by "npm run shared-notes". Never commit.
+shared-notes/
+
 # Supabase local state
 supabase/.branches/
 supabase/.temp/

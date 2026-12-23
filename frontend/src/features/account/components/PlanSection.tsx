@@ -1,11 +1,15 @@
+import type { AuthUser } from '@/features/auth';
 import { Button, SettingsRow } from '@/shared/ui';
 import type { AccountUsage } from '../api/accountApi';
 import { useUsage } from '../hooks/useUsage';
 import { formatRenewal, formatSize } from '../lib/formatUsage';
 import { UsageMeter } from './UsageMeter';
+import { WaitlistSection } from './WaitlistSection';
+
+const PRO_PLAN = 'pro';
 
 /** The plan, with this month's answers of the assistant and the space that files take up. */
-export function PlanSection() {
+export function PlanSection({ user }: { user: AuthUser }) {
   const { state, reload } = useUsage();
   switch (state.status) {
     case 'loading':
@@ -23,7 +27,12 @@ export function PlanSection() {
         </SettingsRow>
       );
     case 'ready':
-      return <Plan usage={state.usage} />;
+      return (
+        <>
+          <Plan usage={state.usage} />
+          {state.usage.plan.id !== PRO_PLAN && <WaitlistSection user={user} />}
+        </>
+      );
   }
 }
 

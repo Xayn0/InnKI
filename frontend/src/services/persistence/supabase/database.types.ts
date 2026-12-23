@@ -175,6 +175,22 @@ export type Database = {
         };
         Relationships: [];
       };
+      pro_waitlist: {
+        Row: {
+          joined_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          joined_at?: string;
+          user_id?: string;
+        };
+        Update: {
+          joined_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       profiles: {
         Row: {
           avatar_url: string | null;
@@ -222,6 +238,31 @@ export type Database = {
           owner_id?: string;
           provider?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      reading_permissions: {
+        Row: {
+          answered_at: string;
+          is_granted: boolean;
+          pseudonym: string;
+          text_version: number;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          answered_at?: string;
+          is_granted: boolean;
+          pseudonym?: string;
+          text_version: number;
+          user_id?: string;
+        };
+        Update: {
+          answered_at?: string;
+          is_granted?: boolean;
+          pseudonym?: string;
+          text_version?: number;
+          user_id?: string;
         };
         Relationships: [];
       };

@@ -6,6 +6,7 @@ import { firstSubstituteId } from '../../lib/substitute';
 import { isDocument } from '../../proposals/PendingProposal';
 import { retryAssistant, stopAssistant } from '../../run/runAssistant';
 import { useSession } from '../../state/assistantStore';
+import { afterNotice } from '../../state/noticeStore';
 import { AssistantAnswer } from '../thread/AssistantAnswer';
 import { ProposedDocument } from '../thread/ProposedDocument';
 
@@ -39,7 +40,7 @@ export function InlineAnswer({ documentId, documentTitle, onNothingToRead }: Inl
           <AssistantAnswer
             answer={answer}
             explainsSubstitute={answer.id === substituteId}
-            onRetry={() => retryAssistant(documentId, documentTitle)}
+            onRetry={() => afterNotice(() => retryAssistant(documentId, documentTitle))}
           />
         )}
         {proposedDocuments.map((proposal) => (

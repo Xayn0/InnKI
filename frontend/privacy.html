@@ -1,5 +1,8 @@
 <!doctype html>
-<!-- Describes what the code does. Change it together with what is stored, sent or recorded. -->
+<!--
+  Describes what the code and the operator do. Change it together with what is stored, sent, recorded or
+  read. Promise nothing here that the code, a contract or the operator's own conduct does not ensure.
+-->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -21,20 +24,34 @@
       <h1>Privacy</h1>
       <p>Last changed on 23 December 2026</p>
       <p>
-        InnKI is a scratchpad for handwriting with an AI assistant. This page says what it stores,
-        where, who can see it, and how you get it back or delete it. InnKI shows no ads, does not
-        sell data and does not track you on other sites.
+        InnKI is a scratchpad for handwriting with an AI assistant. It is a free student project in an
+        early test version. This page says what InnKI stores, who can see it, and how you get it back or
+        delete it. InnKI shows no ads, does not sell data and does not follow you on other sites.
+      </p>
+      <p>The most important points:</p>
+      <ul>
+        <li>Without an account, your documents stay in your browser.</li>
+        <li>What you ask the assistant goes to companies that run AI models.</li>
+        <li>
+          The operator of InnKI reads your documents only if you allow it. There is no technical lock
+          that would make it impossible.
+        </li>
+        <li>There are no backups. Keep a copy of what matters to you.</li>
+      </ul>
+      <p>
+        InnKI is not made for sensitive information, for example about health, religion or other people.
+        Please leave it out.
       </p>
 
       <h2>Without an account</h2>
       <p>
-        Your documents, PDFs and pictures stay in your browser. Nobody else can see them, and InnKI
-        cannot bring them back if you clear the browser’s data. They leave your device only when you
-        ask the assistant something, see below.
+        Your documents, PDFs and pictures stay in your browser. They leave your device only when you ask
+        the assistant something, see below. If you clear the browser’s data, they are gone, and nobody
+        can bring them back.
       </p>
       <p>
-        The browser also keeps settings such as the theme, the open tabs and the size of the panels,
-        and, if you sign in, your sign-in. InnKI sets no cookies for ads or statistics.
+        The browser also keeps settings such as the theme and the open tabs, and, if you sign in, your
+        sign-in. The app needs this to work. InnKI uses no cookies or statistics that follow you.
       </p>
 
       <h2>With an account</h2>
@@ -42,60 +59,97 @@
       <ul>
         <li>
           <b>Your sign-in:</b> your email address, a protected form of your password that cannot be
-          turned back into the password, and when and from which IP address and browser you signed
-          in.
+          turned back into the password, and when and from which IP address and browser you signed in.
         </li>
         <li>
-          <b>With Google:</b> your name, your email address, the address of your profile picture and
-          the number Google has for you. InnKI gets nothing else from your Google account, such as
-          emails, contacts or files. It uses what it gets only to sign you in and to show your name
-          and picture.
+          <b>With Google:</b> your name, your email address, the address of your profile picture and the
+          number Google has for you. InnKI gets nothing else from your Google account, such as emails,
+          contacts or files. It uses what it gets only to sign you in and to show your name and picture.
         </li>
         <li>
-          <b>Your work:</b> folders, documents with everything on them, conversations with the
-          assistant, PDFs and pictures.
+          <b>Your work:</b> folders, documents with everything on them, conversations with the assistant,
+          PDFs and pictures.
         </li>
         <li><b>Your plan,</b> and how much of it you have used.</li>
         <li>
-          <b>Keys to AI accounts of your own,</b> if you connect any. They are encrypted. Without an
-          account, such a key stays in the open tab and is sent along with each question.
+          <b>Your answers:</b> whether the developer may read your notes, with the time and the version
+          of the question, and whether and since when you are on the waitlist for Pro.
+        </li>
+        <li>
+          <b>Keys to AI accounts of your own,</b> if you connect any. They are stored encrypted, and
+          InnKI’s server decrypts them to use them. Without an account, such a key stays in the open tab
+          and is sent along with each question.
         </li>
       </ul>
+      <p>
+        You do not have to give any of this. Without an email address, there is no account, but you can
+        use InnKI without one.
+      </p>
 
       <h2>What the assistant sends</h2>
       <p>
-        Only when you ask it something. Then your question, pictures of the part of the document you
-        choose, the text on it, the title and the conversation so far go through InnKI’s server to
-        the company that runs the AI model. InnKI’s server does not store them, and they are not in
+        Only when you ask it something. Then your question, pictures of the part of the document that it
+        looks at, the text on it, the title and the conversation so far go through InnKI’s server to a
+        company that runs an AI model. InnKI does not send your name, email or IP address along, but what
+        you write can show who you are. InnKI’s server does not store the questions, and they are not in
         its logs.
       </p>
       <p>
-        By default, that company is <a href="https://openrouter.ai/privacy">OpenRouter</a>, which
-        passes the question on to the provider of the model, for example
-        <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, or it is
-        <a href="https://groq.com/privacy-policy">Groq</a>. InnKI can also ask Anthropic directly.
-        With an AI account of your own, it is the company you chose. Their rules apply there, and
-        some of them are outside the European Union. Providers of free models may keep questions and
-        use them to improve their models, so do not ask about anything confidential.
-      </p>
-
-      <h2>What the operator of InnKI sees</h2>
-      <p>
-        To run InnKI, its operator looks at activity, not at content. For each account, that is: the
-        email address and name, how and when someone signed up and was last seen, the plan, the
-        number of documents and the space they take, and that documents were created, edited or
-        deleted. For each question to the assistant, also those of guests: when it was, which model
-        answered, how long it took, what it cost and whether it worked. These records contain no
-        titles, texts, drawings or questions, and are deleted after a year.
+        With the model “Auto”, InnKI uses its own accounts at
+        <a href="https://openrouter.ai/privacy">OpenRouter</a>, which passes the question on to a
+        provider of the model, at <a href="https://groq.com/privacy-policy">Groq</a>, or at
+        <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>. When no other model is
+        available, a free one answers. <b>Providers of free models may keep what is sent and use it,</b>
+        for example to train their models. InnKI cannot prevent that, and cannot have it deleted there.
+        So do not send anything confidential.
       </p>
       <p>
-        You should also know: documents in an account are encrypted on the way and on the servers’
-        disks, but not in a way that shuts out whoever runs the database. The operator could
-        technically open them, and does so only if you ask for help with a document or if the law
-        requires it.
+        With an AI account of your own, the company you chose answers, and its rules apply. With “Auto”,
+        InnKI’s accounts step in when yours cannot answer.
       </p>
 
-      <h2>Where it is</h2>
+      <h2>What the operator can see</h2>
+      <p>
+        InnKI is run by one person, who also develops it. This person has access to the database and so
+        could technically open everything that is stored with an account, including documents and files.
+        Documents are encrypted on the way and on the servers’ disks, but not against the operator. Your
+        password cannot be read. What is only in your browser cannot be seen either.
+      </p>
+      <h3>To run InnKI</h3>
+      <p>
+        The operator looks at activity, not at content. For each account, that is: the email address and
+        name, how and when someone signed up and was last seen, the plan, the number of documents and the
+        space they take, and that documents were created, edited or deleted. For each question to the
+        assistant, also those of guests: when it was, which model answered, how long it took, what it
+        cost and whether it worked. These records contain no titles, texts, drawings or questions.
+      </p>
+      <h3>If you allow the developer to read your notes</h3>
+      <p>
+        InnKI asks you once after the first sign-in, and you can change your answer at any time under
+        Settings, Account. If you say yes, the operator may read the titles and contents of all your
+        documents and your conversations with the assistant, to find problems and improve InnKI. They are
+        shown under a random name, without your email or name, but what you wrote can show who you are.
+        PDFs and pictures that you uploaded are not included. The operator does not pass your notes on and
+        does not train AI with them.
+      </p>
+      <p>
+        To read handwriting, the operator turns the documents into pages on their own computer and deletes
+        them after reading. When you take the permission back, your documents disappear at once from what
+        the operator gets to see, and no new pages are made. What was read before stays lawful.
+      </p>
+      <h3>If you do not allow it</h3>
+      <p>
+        The operator does not read your documents. The only exceptions are that you ask for help with one,
+        that the law requires it, or that a fault or misuse cannot be dealt with in any other way.
+      </p>
+
+      <h2>The waitlist for Pro</h2>
+      <p>
+        If you join it, the operator sees your email address and the date, and uses them only to send you
+        one email when Pro is available. You can leave the list at any time in the same place.
+      </p>
+
+      <h2>Who else gets data, and where</h2>
       <table>
         <tr>
           <th scope="col">Company</th>
@@ -105,12 +159,17 @@
         <tr>
           <td><a href="https://supabase.com/privacy">Supabase</a></td>
           <td>Accounts, documents and files</td>
-          <td>Frankfurt, Germany</td>
+          <td>Stored in Frankfurt, Germany. The company also works in the USA and Singapore</td>
         </tr>
         <tr>
           <td><a href="https://railway.com/legal/privacy">Railway</a></td>
           <td>InnKI’s server, between the app and the AI</td>
-          <td>Amsterdam, Netherlands</td>
+          <td>Amsterdam, Netherlands. The company is in the USA</td>
+        </tr>
+        <tr>
+          <td>OpenRouter, Groq, Anthropic and the providers behind OpenRouter</td>
+          <td>Answers of the assistant</td>
+          <td>Mostly USA. The providers can be in any country</td>
         </tr>
         <tr>
           <td>
@@ -120,53 +179,140 @@
             >
           </td>
           <td>Delivers the app itself</td>
-          <td>Worldwide</td>
+          <td>Worldwide, also USA</td>
         </tr>
         <tr>
           <td><a href="https://policies.google.com/privacy">Google</a></td>
           <td>
-            Signing in with Google and your profile picture, if you use that, and sending emails
-            about your account
+            Signing in with Google and your profile picture, if you use that, and the mailbox that sends
+            and receives InnKI’s emails
           </td>
-          <td>Worldwide</td>
+          <td>Worldwide, also USA</td>
         </tr>
       </table>
       <p>
-        Like every host, these companies see your IP address and may keep it in technical logs for a
-        while. InnKI’s server uses it to limit how many questions guests can ask in a short time.
+        These companies see your IP address when your browser talks to them, and may keep it in technical
+        logs. That is the case for Supabase, Railway, GitHub and Google, but not for the AI companies,
+        which only see InnKI’s server, unless you connect an account there. InnKI’s server uses your IP address to limit how many questions
+        guests can ask in a short time.
       </p>
+      <p>
+        <b>Outside the European Union,</b> the law often protects your data less, and authorities can get
+        at it more easily. Google and GitHub state that they take part in the EU-US Data Privacy
+        Framework, which the EU has recognized. Supabase and OpenRouter state that they use the standard
+        contractual clauses of the EU. For the others, and for the providers behind OpenRouter, do not
+        count on such a safeguard. Your question goes there because it cannot be answered without them.
+      </p>
+
+      <h2>How long it is kept</h2>
+      <ul>
+        <li>
+          <b>Your account and your work:</b> until you delete them, or until InnKI ends. An account whose
+          email address is never confirmed is deleted after about a day.
+        </li>
+        <li>
+          <b>Your place on the waitlist:</b> until you leave it, delete your account, or have got the one
+          email.
+        </li>
+        <li><b>Records of activity:</b> one year.</li>
+        <li>
+          <b>Technical logs</b> with IP addresses: the operator can see those of Supabase for one day and
+          those of Railway for up to a week at present. How long the companies keep their own is up to them.
+        </li>
+        <li>
+          <b>Emails</b> between you and InnKI: they stay in the operator’s mailbox until they are deleted
+          there. You can ask for that.
+        </li>
+        <li><b>What went to AI companies:</b> as long as their rules say.</li>
+      </ul>
 
       <h2>Take it with you, or delete it</h2>
       <ul>
         <li>
-          <b>Download:</b> under Settings, Account, “Your data”, you get everything in one file. You
-          can read it without InnKI and open it here again.
-        </li>
-        <li><b>Delete a document:</b> it is gone from the server at once, with its files.</li>
-        <li>
-          <b>Delete your account:</b> under Settings, Account. This deletes your sign-in, documents,
-          files, keys and plan. What remains are the records of activity from above, without your
-          name, address or anything else that leads to you.
+          <b>Download:</b> under Settings, Account, “Your data”, you get everything in one file. You can
+          read it without InnKI and open it here again.
         </li>
         <li>
-          <b>Without an account:</b> delete the documents in the app, or clear the browser’s data
-          for this site.
+          <b>Delete a document:</b> it is removed from the database at once, together with files that no
+          other document uses.
+        </li>
+        <li>
+          <b>Delete your account:</b> under Settings, Account. This removes your sign-in, documents,
+          files, keys, plan, your answers and your place on the waitlist at once. The records of activity
+          stay until their year is over, but without your name, address or anything else that leads to
+          you.
+        </li>
+        <li>
+          <b>Without an account:</b> delete the documents in the app, or clear the browser’s data for this
+          site.
         </li>
       </ul>
       <p>
-        InnKI stores your data to provide the app you asked for, and records activity because it has
-        to know whether the app works and what it costs. If the data protection law of the European
-        Union applies to you, you can also ask for a copy of your data, have it corrected or
-        deleted, object to its use, and complain to a data protection authority.
+        InnKI makes no backups, so what is deleted cannot be brought back. Deleting does not reach the
+        technical logs, the emails and what went to AI companies, see above.
       </p>
 
-      <h2>Contact</h2>
-      <!-- The operator has to add a name and an address for private messages here. -->
+      <h2>Why InnKI may do this</h2>
+      <p>The General Data Protection Regulation of the EU (GDPR) asks for a reason for each use:</p>
+      <ul>
+        <li>
+          <b>To give you what you asked for</b> (Article 6(1)(b)): your account, your documents, your
+          plan, the answers of the assistant, and sending your question abroad for them (Article
+          49(1)(b)).
+        </li>
+        <li>
+          <b>Because you agreed</b> (Article 6(1)(a)): reading your notes, and the waitlist. You can take
+          that back at any time under Settings, Account.
+        </li>
+        <li>
+          <b>Because InnKI has a legitimate interest</b> (Article 6(1)(f)): records of activity, technical
+          logs and limits, to know whether the app works, what it costs, and to stop misuse.
+        </li>
+      </ul>
+      <p>InnKI makes no automated decisions about you that have legal or similar effects.</p>
+
+      <h2>Your rights</h2>
       <p>
-        InnKI is run by <a href="https://github.com/Xayn0">Xayn0</a>. You can ask questions
-        <a href="https://github.com/Xayn0/InnKI/issues">on GitHub</a>. Everybody can read them
-        there, so leave out personal data.
+        You can ask for a copy of your data, have it corrected, deleted or its use restricted, get it in a
+        form that other programs can read, and take back a permission. You can object to what InnKI does
+        because of a legitimate interest. For most of it, Settings, Account is enough. For the rest, write
+        to the operator, see below. You can also complain to a data protection authority, for example the
+        one where you live.
       </p>
+
+      <h2>Age</h2>
+      <p>
+        InnKI is for people who are at least 16. If you know of an account of someone younger, tell the
+        operator, so that it can be deleted.
+      </p>
+
+      <h2>Changes</h2>
+      <p>
+        When this page changes, the date at the top changes too. You can compare
+        <a href="https://github.com/Xayn0/InnKI/commits/main/frontend/privacy.html"
+          >all earlier versions</a
+        >
+        on GitHub. If the question whether the developer may read your notes changes, InnKI asks you again,
+        and your earlier answer no longer counts.
+      </p>
+
+      <h2 id="contact">Contact</h2>
+      <!-- OPERATOR: the name of the operator and an address belong here (Article 13 of the GDPR). -->
+      <p>
+        InnKI is run by one person, not by a company:
+        <a href="https://github.com/Xayn0">Xayn0 on GitHub</a>, who is also responsible for your data.
+      </p>
+      <ul>
+        <li>
+          <b>Privately:</b> reply to any email that you got from InnKI. If you have an account but no email,
+          for example because you sign in with Google, choose “Forgot password?” when signing in. You get
+          an email that you can reply to, and you do not have to use its link.
+        </li>
+        <li>
+          <b>In public:</b> ask <a href="https://github.com/Xayn0/InnKI/issues">on GitHub</a>. Everybody
+          can read it there, so leave out personal data.
+        </li>
+      </ul>
     </main>
   </body>
 </html>

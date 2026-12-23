@@ -5,6 +5,7 @@ import { firstSubstituteId } from '../../lib/substitute';
 import { isDocument } from '../../proposals/PendingProposal';
 import { retryAssistant } from '../../run/runAssistant';
 import { useSession } from '../../state/assistantStore';
+import { afterNotice } from '../../state/noticeStore';
 import { AssistantAnswer } from './AssistantAnswer';
 import { ProposedDocument } from './ProposedDocument';
 import { ThreadIntro } from './ThreadIntro';
@@ -49,7 +50,7 @@ export function Thread({ documentId, documentTitle, isPdf }: ThreadProps) {
                 explainsSubstitute={message.id === substituteId}
                 onRetry={
                   index === thread.length - 1
-                    ? () => retryAssistant(documentId, documentTitle)
+                    ? () => afterNotice(() => retryAssistant(documentId, documentTitle))
                     : undefined
                 }
               />

@@ -4,6 +4,8 @@ import { pickFiles } from '@/shared/lib/pickFiles';
 import { Button, SettingsRow } from '@/shared/ui';
 import { fetchUsage } from '../api/accountApi';
 import { useProfile } from '../state/profileStore';
+import { useReadingPermission } from '../state/readingPermissionStore';
+import { useWaitlist } from '../state/waitlistStore';
 
 /** Loaded when it is needed, because few people ever do. */
 const loadArchiveActions = () => import('../archive/archiveActions');
@@ -17,6 +19,8 @@ interface DataSectionProps {
 /** Everything of the user in one file, and the way back into the app. */
 export function DataSection({ user, saveDocuments }: DataSectionProps) {
   const profile = useProfile();
+  const permission = useReadingPermission();
+  const waitlist = useWaitlist();
   const [isBusy, setIsBusy] = useState(false);
 
   const whileBusy = async (task: () => Promise<void>) => {
@@ -33,7 +37,11 @@ export function DataSection({ user, saveDocuments }: DataSectionProps) {
     // The documents matter most, so the download does not fail with the usage.
     const usage = user && (await fetchUsage().catch(() => null));
     const { downloadArchive } = await loadArchiveActions();
-    await downloadArchive(user && { ...user, ...profile, usage });
+    const answers = {
+      developerMayRead: permission.status === 'ready' ? permission.value : null,
+      onProWaitlistSince: waitlist.status === 'ready' ? waitlist.value : null,
+    };
+    await downloadArchive(user && { ...user, ...profile, usage, ...answers });
   };
 
   const open = () =>
