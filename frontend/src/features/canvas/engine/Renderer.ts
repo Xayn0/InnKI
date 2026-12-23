@@ -7,7 +7,6 @@
  *   ink       highlighter, pen strokes, AI marks (above blocks, so blocks can be written on)
  *   live      the stroke being drawn, or the eraser ring
  */
-import { isWindows } from '@/shared/lib/platform';
 import type { SceneState, SceneStore } from '../state/sceneStore';
 import type { ViewState, ViewStore } from '../state/viewStore';
 import { changedArea } from './damage';
@@ -48,10 +47,9 @@ export class Renderer {
   constructor(layers: CanvasLayers, store: SceneStore, view: ViewStore) {
     this.layers = layers;
     this.backdrop = context2d(layers.backdrop, { alpha: false });
-    // Shows new ink without waiting for the rest of the page, so that it keeps up with the pen.
-    // Only on Windows, where pen tablets are used: many Android phones and tablets then show this
-    // layer as a solid sheet that hides everything below it, which our tests cannot reproduce.
-    this.live = context2d(layers.live, { desynchronized: isWindows });
+    // Never `desynchronized`: phones and Windows laptops have shown this layer as a solid sheet then,
+    // which hides everything below it. Automated browsers, and so our tests, do not reproduce that.
+    this.live = context2d(layers.live);
     this.ink = new InkLayer(layers.ink, context2d(layers.ink), () => this.invalidate('inkContent'));
     this.store = store;
     this.view = view;
@@ -137,14 +135,8 @@ export class Renderer {
       this.ink.paint(frame, contentChanged);
     }
 
-    const isIdle = this.view.getState().interaction.kind === 'idle';
-    if (contentChanged && isIdle && this.dirty.has('live')) {
-      // The low-latency live layer can reach the screen before the others. Keeping a finished
-      // stroke on it for one more frame avoids a flicker while it moves to the ink layer.
-      this.invalidate('live');
-    } else if (this.dirty.delete('live')) {
-      this.paintLive();
-    }
+    // In the same frame as the ink layer, so a finished stroke moves from one to the other unseen.
+    if (this.dirty.delete('live')) this.paintLive();
   }
 
   /** Repaints right away: resizing clears the bitmaps, and waiting for a frame would flash. */

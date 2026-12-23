@@ -154,9 +154,8 @@ live in a global `toolStore`.
    `transform` follows the camera, so React re-renders only when content changes, not on every pan frame.
 3. *Ink canvas*: highlighter, ink and AI marks. It is above the HTML, so that ink drawn on a block is
    not hidden behind it.
-4. *Live canvas*: only the stroke being drawn. On Windows it uses the `desynchronized` hint, so that ink
-   keeps up with a pen. Elsewhere it must not: many Android devices then show the layer as a solid
-   sheet that hides everything below it.
+4. *Live canvas*: only the stroke being drawn. It must not use the `desynchronized` hint: Android phones and
+   Windows laptops have then shown the layer as a solid sheet that hides everything below it.
 5. *SVG overlay*: lasso path and selection box.
 6. *Controls*: toolbar, selection toolbar, text editor, and the ✓/✗ pills of pending proposals. They
    keep their size at every zoom.
