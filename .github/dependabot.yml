@@ -1,0 +1,13 @@
+# The workflows name every action by commit, so that nobody can change what runs here by moving a tag.
+# This proposes the updates, once a month in a single pull request.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
