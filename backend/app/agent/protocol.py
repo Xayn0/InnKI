@@ -109,7 +109,7 @@ class AgentRunRequest(WireModel):
 # --------------------------------------------------------------------------------------------
 
 AnnotationStyle = Literal["circle", "underline", "arrow", "highlight", "check", "cross"]
-Placement = Literal["auto", "right", "below", "left", "above"]
+Placement = Literal["auto", "right", "below", "left", "above", "inside"]
 WidthHint = Literal["narrow", "medium", "wide"]
 
 
@@ -236,6 +236,16 @@ class DocumentProposal(WireModel):
     sections: list[DocumentSection] = Field(min_length=1)
 
 
+class MoveProposal(WireModel):
+    """Moves existing or pending regions to a new spot on the canvas."""
+
+    id: str
+    kind: Literal["move"] = "move"
+    region_ids: list[str] = Field(min_length=1)
+    anchor: Anchor
+    placement: Placement = "inside"
+
+
 CanvasProposal = Annotated[
     WriteProposal
     | GraphProposal
@@ -244,7 +254,8 @@ CanvasProposal = Annotated[
     | EditProposal
     | EraseProposal
     | ReplaceProposal
-    | DocumentProposal,
+    | DocumentProposal
+    | MoveProposal,
     Field(discriminator="kind"),
 ]
 

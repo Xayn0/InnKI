@@ -36,7 +36,7 @@ test('handwriting is cleaned up in place with three taps', async ({ page }) => {
   await expect(page.getByRole('complementary', { name: 'Assistant' })).toBeHidden();
   const clean = block(page, 'Clean version');
   await expect(clean).toBeInViewport({ ratio: 1 });
-  expect(requests[0]).toMatchObject({ version: 2, instruction: 'Clean up my notes.' });
+  expect(requests[0]).toMatchObject({ version: 3, instruction: 'Clean up my notes.' });
 
   await page.getByRole('button', { name: 'Replace', exact: true }).tap();
   await expect(page.getByRole('button', { name: 'Replace', exact: true })).toBeHidden();

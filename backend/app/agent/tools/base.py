@@ -25,6 +25,7 @@ class ToolContext:
     regions: RegionIndex
     # How results look unless the model chooses the other style.
     answer_style: AnswerStyle
+    protocol_version: int = 3
 
 
 @dataclass(frozen=True)
@@ -68,9 +69,11 @@ class RegionTarget(BaseModel):
         "its image. Omit for the whole region.",
     )
 
-    def resolve(self, regions: RegionIndex) -> Anchor:
+    def resolve(self, regions: RegionIndex, *, allow_free_box: bool = False) -> Anchor:
         if self.region:
             region = require_region(regions, self.region)
+        elif allow_free_box and self.box is not None:
+            return Anchor(rect=self.box)
         else:
             candidates = regions.candidates()
             if not candidates:

@@ -2,6 +2,7 @@
 import {
   clusterStrokes,
   groupIntoRows,
+  inReadingOrder,
   rectBottom,
   rectUnion,
   sceneElements,
@@ -78,11 +79,33 @@ type Writing = Pick<CanvasRegion, 'elementIds' | 'bounds'>;
 
 function findWriting(strokes: StrokeElement[], maxHeight: number): Writing[] {
   const byId = new Map(strokes.map((stroke) => [stroke.id, stroke]));
-  return clusterStrokes(strokes).flatMap((cluster) => {
+  const grouped = new Map<string, StrokeElement[]>();
+  const ungrouped: StrokeElement[] = [];
+  for (const stroke of strokes) {
+    if (stroke.groupId === undefined) {
+      ungrouped.push(stroke);
+      continue;
+    }
+    const members = grouped.get(stroke.groupId);
+    if (members) members.push(stroke);
+    else grouped.set(stroke.groupId, [stroke]);
+  }
+
+  const groupWritings = [...grouped.values()].flatMap((members) => {
+    const bounds = rectUnion(members);
+    if (!bounds) return [];
+    return bounds.height <= maxHeight
+      ? [{ elementIds: members.map(({ id }) => id), bounds }]
+      : splitBetweenLines(members, maxHeight);
+  });
+
+  const clusteredWritings = clusterStrokes(ungrouped).flatMap((cluster) => {
     if (cluster.bounds.height <= maxHeight) return [cluster];
     const members = cluster.elementIds.flatMap((id) => byId.get(id) ?? []);
     return splitBetweenLines(members, maxHeight);
   });
+
+  return inReadingOrder([...groupWritings, ...clusteredWritings]);
 }
 
 /** Divides a long text into pieces no taller than `maxHeight`, and never within a line. */

@@ -91,7 +91,7 @@ describe('runAssistant', () => {
     const run = runAssistant(question);
     await requestArrives();
     expect(requests[0]).toMatchObject({
-      version: 2,
+      version: 3,
       instruction: 'List the subsets',
       model: 'auto',
       canvas: { documentTitle: 'Sets', regions: [{ id: 'ink-1', kind: 'ink', image: 0 }] },

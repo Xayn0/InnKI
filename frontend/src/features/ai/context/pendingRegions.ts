@@ -34,7 +34,7 @@ function describe(proposal: PendingProposal, scene: SceneData): CanvasRegion | n
   const bounds = rectUnion(elements);
   if (!first || !bounds) return null;
   return {
-    id: first.groupId ?? first.id,
+    id: proposal.kind === 'move' ? proposal.id : (first.groupId ?? first.id),
     kind: first.type === 'stroke' ? 'ink' : first.type,
     elementIds: elements.map(({ id }) => id),
     bounds,

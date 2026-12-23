@@ -8,6 +8,7 @@ import type {
   AnnotationElement,
   BlockData,
   BlockElement,
+  CanvasElement,
   ElementId,
   Point,
   Size,
@@ -55,6 +56,13 @@ export type PendingChange =
       /** The user compares: only the original is visible for now. */
       showsOriginal: boolean;
     })
+  | {
+      id: string;
+      kind: 'move';
+      /** The moved elements in their destination coordinates, keeping their real ids. */
+      elements: CanvasElement[];
+      target: TargetElement[];
+    }
   | { id: string; kind: 'erase'; elementIds: ElementId[] };
 
 /** A new draft next to the current one. It has no place on this canvas. */
@@ -80,6 +88,8 @@ export function changesAnyOf(proposal: PendingProposal, ids: readonly ElementId[
 /** The elements that a proposal has a new version of. */
 export function changedElementIds(proposal: PendingProposal): ElementId[] {
   if (proposal.kind === 'edit') return [proposal.blockId];
-  if (proposal.kind === 'replace') return proposal.target.map(({ id }) => id);
+  if (proposal.kind === 'replace' || proposal.kind === 'move') {
+    return proposal.target.map(({ id }) => id);
+  }
   return [];
 }

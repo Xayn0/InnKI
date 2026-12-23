@@ -7,14 +7,27 @@
  * are not the user's yet, and the canvas should never show two versions of the same answer.
  */
 import { BLOCK_WIDTHS } from '@/features/blocks';
-import type { BlockData } from '@/features/canvas';
+import {
+  moveElement,
+  rectUnion,
+  type BlockData,
+  type CanvasElement,
+  type Rect,
+  type StrokeElement,
+} from '@/features/canvas';
 import { assertNever } from '@/shared/lib/assert';
 import type { RunContext } from '../context/buildRunContext';
 import type { Anchor, AnswerStyle, CanvasProposal, Placement, WidthHint } from '../protocol';
-import { findPosition, findRoomInPlaceOf, startOfPaper, type Surroundings } from './blockPlacement';
+import {
+  findPosition,
+  findRoomInPlaceOf,
+  insideArea,
+  startOfPaper,
+  type Surroundings,
+} from './blockPlacement';
 import { composeResult, newBlock, WRITERS, type Writers } from './composeResult';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
-import type { PendingProposal } from './PendingProposal';
+import { changesAnyOf, type PendingProposal } from './PendingProposal';
 import { placeMark } from './placeMark';
 import { resolveNeighbor } from './resolveAnchor';
 
@@ -69,6 +82,8 @@ export async function materializeProposal(
       const { regionIds, style, markdown, title } = proposal;
       return replace(id, regionIds, style, { kind: 'markdown', markdown, title }, workplace);
     }
+    case 'move':
+      return move(proposal, workplace);
     case 'erase':
       return erase(proposal, context, lookAround());
     case 'document': {
@@ -100,9 +115,17 @@ async function addNew(
   { context, lookAround, writers }: Workplace,
 ): Promise<Materialized> {
   const before = lookAround();
+  const fitInside =
+    placement === 'inside' ? (insideArea(anchor, context, before.scene) ?? undefined) : undefined;
   const near =
-    resolveNeighbor(anchor, context, before.scene)?.rect ?? startOfPaper(before.viewport);
-  const result = await composeResult(data, { style, width, near, surroundings: before }, writers);
+    fitInside ??
+    resolveNeighbor(anchor, context, before.scene)?.rect ??
+    startOfPaper(before.viewport);
+  const result = await composeResult(
+    data,
+    { style, width, near, fitInside, surroundings: before },
+    writers,
+  );
 
   const surroundings = lookAround();
   const takesBack = earlierVersions(data.title, context, surroundings.pending);
@@ -222,6 +245,184 @@ async function replace(
 function widthWithin(available: number): WidthHint {
   if (available >= BLOCK_WIDTHS.wide) return 'wide';
   return available >= BLOCK_WIDTHS.medium ? 'medium' : 'narrow';
+}
+
+/* ------------------------------------------- Moving ------------------------------------------- */
+
+const SMALLEST_MOVE_SCALE = 0.2;
+const MIN_MOVED_STROKE_SIZE = 1.2;
+
+async function move(
+  { id, regionIds, anchor, placement }: ProposalOf<'move'>,
+  { context, lookAround, writers }: Workplace,
+): Promise<Materialized | null> {
+  const before = lookAround();
+  const { elements, pending: earlier } = findOriginal(regionIds, context, before);
+  const elementIds = elements.map((element) => element.id);
+  const superseded = before.pending.filter(
+    (other) => other.kind === 'move' && !earlier.includes(other) && changesAnyOf(other, elementIds),
+  );
+  const takesBack = [...earlier, ...superseded].map((other) => other.id);
+  const fitInside =
+    placement === 'inside' ? (insideArea(anchor, context, before.scene) ?? undefined) : undefined;
+
+  const [onlyPending] = earlier;
+  if (earlier.length === 1 && onlyPending?.kind === 'add' && elements.length === 0) {
+    const currentArea = rectUnion(onlyPending.elements);
+    if (!currentArea) return null;
+    if (fitInside && exceeds(currentArea, fitInside)) {
+      const style: AnswerStyle = onlyPending.elements.some((el) => el.type === 'stroke')
+        ? 'handwriting'
+        : 'typed';
+      const result = await composeResult(
+        onlyPending.data,
+        { style, near: fitInside, fitInside, surroundings: before },
+        writers,
+      );
+      const position = findPosition(
+        result.size,
+        anchor,
+        placement,
+        context,
+        without(lookAround(), takesBack),
+      );
+      return { proposal: { id, kind: 'add', ...result.placeAt(position) }, takesBack };
+    }
+    const position = findPosition(
+      { width: currentArea.width, height: currentArea.height },
+      anchor,
+      placement,
+      context,
+      without(before, takesBack),
+    );
+    const offset = { x: position.x - currentArea.x, y: position.y - currentArea.y };
+    const shifted = onlyPending.elements.map((element) => moveElement(element, offset));
+    return {
+      proposal: { id, kind: 'add', data: onlyPending.data, elements: shifted },
+      takesBack,
+    };
+  }
+
+  if (
+    earlier.length === 1 &&
+    onlyPending?.kind === 'replace' &&
+    elementIds.every((elementId) => onlyPending.target.some((target) => target.id === elementId))
+  ) {
+    const currentArea = rectUnion(onlyPending.elements);
+    if (!currentArea) return null;
+    if (fitInside && exceeds(currentArea, fitInside)) {
+      const style: AnswerStyle = onlyPending.elements.some((el) => el.type === 'stroke')
+        ? 'handwriting'
+        : 'typed';
+      const result = await composeResult(
+        onlyPending.data,
+        { style, near: fitInside, fitInside, surroundings: before },
+        writers,
+      );
+      const position = findPosition(
+        result.size,
+        anchor,
+        placement,
+        context,
+        without(lookAround(), takesBack),
+        elementIds,
+      );
+      return {
+        proposal: {
+          id,
+          kind: 'replace',
+          ...result.placeAt(position),
+          target: onlyPending.target,
+          showsOriginal: false,
+        },
+        takesBack,
+      };
+    }
+    const position = findPosition(
+      { width: currentArea.width, height: currentArea.height },
+      anchor,
+      placement,
+      context,
+      without(before, takesBack),
+      elementIds,
+    );
+    const offset = { x: position.x - currentArea.x, y: position.y - currentArea.y };
+    const shifted = onlyPending.elements.map((element) => moveElement(element, offset));
+    return {
+      proposal: {
+        id,
+        kind: 'replace',
+        data: onlyPending.data,
+        elements: shifted,
+        target: onlyPending.target,
+        showsOriginal: false,
+      },
+      takesBack,
+    };
+  }
+
+  if (elements.length === 0) return null;
+  const area = rectUnion(elements);
+  if (!area) return null;
+  const isAllStrokes = elements.every(
+    (element): element is StrokeElement => element.type === 'stroke',
+  );
+  let movedElements: CanvasElement[];
+  if (fitInside && isAllStrokes && exceeds(area, fitInside)) {
+    const scale = Math.max(
+      SMALLEST_MOVE_SCALE,
+      Math.min(fitInside.width / area.width, fitInside.height / area.height),
+    );
+    const movedSize = { width: area.width * scale, height: area.height * scale };
+    const position = findPosition(
+      movedSize,
+      anchor,
+      placement,
+      context,
+      without(before, takesBack),
+      elementIds,
+    );
+    movedElements = elements.map((stroke) => scaleStrokeInto(stroke, area, position, scale));
+  } else {
+    const position = findPosition(
+      { width: area.width, height: area.height },
+      anchor,
+      placement,
+      context,
+      without(before, takesBack),
+      elementIds,
+    );
+    const offset = { x: position.x - area.x, y: position.y - area.y };
+    movedElements = elements.map((element) => moveElement(element, offset));
+  }
+
+  return {
+    proposal: { id, kind: 'move', elements: movedElements, target: targetOf(elements) },
+    takesBack,
+  };
+}
+
+function exceeds(area: Rect, box: Rect): boolean {
+  return area.width > box.width || area.height > box.height;
+}
+
+/** Scales a stroke uniformly around `origin` to `destination`, keeping pressure values untouched. */
+function scaleStrokeInto(
+  stroke: StrokeElement,
+  origin: Rect,
+  destination: { x: number; y: number },
+  scale: number,
+): StrokeElement {
+  return {
+    ...stroke,
+    x: destination.x + (stroke.x - origin.x) * scale,
+    y: destination.y + (stroke.y - origin.y) * scale,
+    width: stroke.width * scale,
+    height: stroke.height * scale,
+    size: Math.max(MIN_MOVED_STROKE_SIZE, stroke.size * scale),
+    // Points are flat [x0, y0, p0, x1, y1, p1, ...]; never scale pressure (index % 3 === 2).
+    points: stroke.points.map((value, index) => (index % 3 === 2 ? value : value * scale)),
+  };
 }
 
 /* ------------------------------------------- Removing ----------------------------------------- */

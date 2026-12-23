@@ -21,6 +21,7 @@ export interface RunRequest {
       id: string;
       kind: string;
       image: number;
+      rect: { x: number; y: number; width: number; height: number };
       selected: boolean;
       pending?: boolean;
     }>;

@@ -6,7 +6,7 @@
 export * from './model/types';
 export * from './model/geometry';
 export { markBounds, noteSize } from './model/annotation';
-export { occupiedAreas, pickElements, sceneElements } from './model/elements';
+export { moveElement, occupiedAreas, pickElements, sceneElements } from './model/elements';
 export * from './api';
 export { isCanvasElement, readScene } from './model/validation';
 

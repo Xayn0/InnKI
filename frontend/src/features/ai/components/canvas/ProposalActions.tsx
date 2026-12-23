@@ -14,6 +14,7 @@ const DEFAULT_LABELS = { accept: 'Accept', reject: 'Reject' };
 const LABELS: Partial<Record<PendingProposal['kind'], typeof DEFAULT_LABELS>> = {
   erase: { accept: 'Erase', reject: 'Keep it' },
   replace: { accept: 'Replace', reject: 'Keep the original' },
+  move: { accept: 'Move', reject: 'Keep it here' },
 };
 
 /** The accept / reject pill shown next to a pending proposal on the canvas. */

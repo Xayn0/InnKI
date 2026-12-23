@@ -3,7 +3,7 @@
  * hand. Where they go is decided afterwards.
  */
 import { nanoid } from 'nanoid';
-import { sizeBlock } from '@/features/blocks';
+import { BLOCK_WIDTHS, sizeBlock } from '@/features/blocks';
 import { useToolStore, type BlockData, type Point, type Rect, type Size } from '@/features/canvas';
 import { writeByHand, type HandwritingStyle } from '@/features/handwriting';
 import type { AnswerStyle, WidthHint } from '../protocol';
@@ -32,6 +32,8 @@ export interface CompositionOptions {
   originalWidth?: number;
   /** The writing that the result belongs to. */
   near: Rect;
+  /** When set, wraps and scales the result to fit inside this interior rectangle. */
+  fitInside?: Rect;
   surroundings: Surroundings;
 }
 
@@ -40,6 +42,7 @@ const LINE_WIDTHS: Record<WidthHint, number> = { narrow: 16, medium: 26, wide: 4
 /** A result may take up this much of the screen. Beyond that it is written smaller. */
 const MAX_SHARE_OF_SCREEN = 0.85;
 const SMALLEST_SCALE = 0.5;
+const SMALLEST_INSIDE_SCALE = 0.35;
 /** On a page without handwriting, a capital letter is this high on the screen, in pixels. */
 const DEFAULT_LETTER_PX = 22;
 
@@ -50,8 +53,20 @@ export async function composeResult(
 ): Promise<Composed> {
   const byHand = options.style === 'handwriting' ? await write(data, options, writers) : null;
   if (byHand) return byHand;
-  const size = await writers.size(data, options.width);
+  const size = await writers.size(data, widthFitting(options.width, options.fitInside));
   return { size, placeAt: (position) => ({ data, elements: [newBlock(data, size, position)] }) };
+}
+
+function widthFitting(
+  width: WidthHint | undefined,
+  fitInside: Rect | undefined,
+): WidthHint | undefined {
+  if (!fitInside) return width;
+  if (fitInside.width < BLOCK_WIDTHS.medium) return 'narrow';
+  if (fitInside.width < BLOCK_WIDTHS.wide && (width === 'wide' || width === undefined)) {
+    return 'medium';
+  }
+  return width;
 }
 
 export function newBlock(data: BlockData, size: Size, { x, y }: Point) {
@@ -70,7 +85,7 @@ export function newBlock(data: BlockData, size: Size, { x, y }: Point) {
 /** Null when it cannot be written by hand. It is typeset then, which is better than nothing. */
 async function write(
   data: BlockData,
-  { width = 'medium', originalWidth, near, surroundings }: CompositionOptions,
+  { width = 'medium', originalWidth, near, fitInside, surroundings }: CompositionOptions,
   writers: Writers,
 ): Promise<Composed | null> {
   const { scene, viewport, zoom } = surroundings;
@@ -80,17 +95,41 @@ async function write(
     width: viewport.width * MAX_SHARE_OF_SCREEN,
     height: viewport.height * MAX_SHARE_OF_SCREEN,
   };
+  const limit = fitInside
+    ? {
+        width: Math.min(fitInside.width, screen.width),
+        height: Math.min(fitInside.height, screen.height),
+      }
+    : screen;
+  const baseHeight = fitInside
+    ? Math.min(hand.letterHeight, Math.max(12, fitInside.height * 0.45))
+    : hand.letterHeight;
+  const minScale = fitInside
+    ? Math.min(SMALLEST_INSIDE_SCALE, 10 / Math.max(baseHeight, 1))
+    : SMALLEST_SCALE;
   const writeAt = (scale: number) => {
-    const style: HandwritingStyle = { ...hand, letterHeight: hand.letterHeight * scale };
+    const style: HandwritingStyle = { ...hand, letterHeight: baseHeight * scale };
     const line = Math.max(LINE_WIDTHS[width] * style.letterHeight, originalWidth ?? 0);
-    return writers.write(data, style, Math.min(line, screen.width));
+    return writers.write(data, style, Math.min(line, limit.width));
   };
 
-  let { strokes, size } = await writeAt(1);
+  let scale = 1;
+  let { strokes, size } = await writeAt(scale);
   if (strokes.length === 0) return null;
   // As on paper: whoever has a lot to write next to large letters writes smaller.
-  const fit = Math.min(1, screen.width / size.width, screen.height / size.height);
-  if (fit < 1) ({ strokes, size } = await writeAt(Math.max(SMALLEST_SCALE, fit)));
+  const passes = fitInside ? 3 : 1;
+  for (let pass = 0; pass < passes; pass += 1) {
+    const fit = Math.min(
+      1,
+      limit.width / Math.max(size.width, 1),
+      limit.height / Math.max(size.height, 1),
+    );
+    if (fit >= 1 || scale <= minScale) break;
+    const nextScale = Math.max(minScale, scale * fit * (fitInside ? 0.96 : 1));
+    if (nextScale >= scale) break;
+    scale = nextScale;
+    ({ strokes, size } = await writeAt(scale));
+  }
 
   const groupId = nanoid();
   return {

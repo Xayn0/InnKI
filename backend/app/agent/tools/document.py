@@ -11,9 +11,19 @@ from app.agent.protocol import (
     ContextRegionKind,
     DocumentProposal,
     DocumentSection,
+    MoveProposal,
+    PixelRect,
+    Placement,
     ReplaceProposal,
 )
-from app.agent.tools.base import Tool, ToolContext, ToolInputError, ToolOutcome, require_region
+from app.agent.tools.base import (
+    RegionTarget,
+    Tool,
+    ToolContext,
+    ToolInputError,
+    ToolOutcome,
+    require_region,
+)
 from app.agent.tools.canvas import Done, StyledInput, new_proposal_id, proposed, shown_title
 from app.agent.tools.markdown import clean_markdown
 
@@ -198,3 +208,77 @@ def _section(number: int, section: SectionInput, style: AnswerStyle) -> Document
         return DocumentSection(title=section.title, markdown=markdown)
     except ToolInputError as error:
         raise ToolInputError(f"Section {number}: {error}") from error
+
+
+# -------------------------------------------- Move -----------------------------------------------
+
+
+class MoveInput(BaseModel):
+    regions: list[str] = Field(
+        min_length=1,
+        description="Ids of the regions to move (on the canvas or PENDING).",
+    )
+    to_region: str | None = Field(
+        default=None,
+        description="Id of the region to place them inside or next to (e.g. a drawn box). "
+        "Omit only when giving `box` for a blank space in image 1.",
+    )
+    box: PixelRect | None = Field(
+        default=None,
+        description="The part of `to_region` (or a blank space in image 1) in pixels of its "
+        "image. Omit for the whole `to_region`.",
+    )
+    side: Placement = Field(
+        default="inside",
+        description="Where relative to `to_region` / `box`: 'inside' for a drawn box, circle "
+        "or blank space; or 'right', 'below', 'left', 'above', 'auto'.",
+    )
+    done: Done = False
+
+
+class MoveRegions(Tool[MoveInput]):
+    name = "move_regions"
+    description = (
+        "Move existing content or a PENDING result to a new spot on the canvas — for example "
+        "inside a drawn box or beside another region — without erasing and rewriting it."
+    )
+    input_type = MoveInput
+    running_label = "Moving it"
+
+    async def run(self, args: MoveInput, context: ToolContext) -> ToolOutcome:
+        found = _find_replaceable(args.regions, context)
+        for region in found:
+            if region.kind == "pdf-page":
+                raise ToolInputError(
+                    f"'{region.id}' is a PDF page and cannot be moved. Leave it out."
+                )
+        moving_ids = {region.id for region in found}
+        if args.to_region and args.to_region in moving_ids:
+            raise ToolInputError(
+                f"Cannot move '{args.to_region}' relative to itself. Name a different "
+                "`to_region` or give a `box` for the destination."
+            )
+        if not args.to_region and not args.box:
+            raise ToolInputError(
+                "Give `to_region` (such as a drawn box) or `box` for where to move it."
+            )
+        anchor = RegionTarget(region=args.to_region, box=args.box).resolve(
+            context.regions,
+            allow_free_box=args.to_region is None and args.box is not None,
+        )
+        proposal = MoveProposal(
+            id=new_proposal_id(),
+            region_ids=[region.id for region in found],
+            anchor=anchor,
+            placement=args.side,
+        )
+        context.regions.mark_gone(found)
+        if all(region.pending for region in found):
+            label = "Moved 1 result" if len(found) == 1 else f"Moved {len(found)} results"
+        else:
+            label = (
+                "Suggested moving 1 item"
+                if len(found) == 1
+                else f"Suggested moving {len(found)} items"
+            )
+        return proposed(proposal, done=args.done, label=label)

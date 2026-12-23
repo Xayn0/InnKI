@@ -10,11 +10,13 @@ from typing import Literal
 from app.agent.protocol import AgentRunRequest
 from app.llm.types import PromptForm
 
-Profile = Literal["ask", "agent", "agent-basic", "chat"]
+Profile = Literal["ask", "agent", "agent-v2", "agent-basic", "chat"]
 
 # The first protocol version that sends the whole document and understands `replace` and `document`
 # proposals.
 WHOLE_DOCUMENT_VERSION = 2
+# The first protocol version that understands `move` proposals and `inside` placement.
+MOVE_AND_INSIDE_VERSION = 3
 
 
 def profile_for(request: AgentRunRequest, prompt_form: PromptForm) -> Profile:
@@ -24,4 +26,6 @@ def profile_for(request: AgentRunRequest, prompt_form: PromptForm) -> Profile:
         return "ask"
     if request.version < WHOLE_DOCUMENT_VERSION or prompt_form == "short":
         return "agent-basic"
+    if request.version < MOVE_AND_INSIDE_VERSION:
+        return "agent-v2"
     return "agent"

@@ -15,6 +15,7 @@ from app.agent.protocol import (
     DocumentProposal,
     EraseProposal,
     GraphProposal,
+    MoveProposal,
     PlotProposal,
     ReplaceProposal,
     WriteProposal,
@@ -618,6 +619,65 @@ def draw_pdf_solution(sheet: Sheet):
     return check
 
 
+def targets_box(proposal: WriteProposal | MoveProposal, sheet: Sheet, box_region: str) -> bool:
+    """Whether a proposal places content inside `box_region` (by id or a pixel box inside it)."""
+    if proposal.anchor.region_id == box_region:
+        return True
+    rect = proposal.anchor.rect
+    if rect is None:
+        return False
+    left, top, right, bottom = sheet.boxes[box_region]
+    cx, cy = rect.x + rect.width / 2, rect.y + rect.height / 2
+    return left <= cx <= right and top <= cy <= bottom
+
+
+def draw_inside_box(sheet: Sheet):
+    """A prompt above a hand-drawn rectangle asking for a small poem inside it."""
+    sheet.write("write me a small poem, here:", 180, 180, 42)
+    box_region = sheet.frame((220, 290, 820, 520), tilt_bottom=30)
+
+    def check(result: Result) -> Checks:
+        writes = result.of(WriteProposal)
+        return {
+            "writes once": len(writes) == 1,
+            "placed inside": bool(writes) and writes[0].placement == "inside",
+            "targets the rectangle": bool(writes) and targets_box(writes[0], sheet, box_region),
+            "by hand": bool(writes) and writes[0].style == "handwriting",
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
+def draw_move_inside(sheet: Sheet):
+    """A rectangle on the left and an already-written poem to its right."""
+    sheet.write("write me a small poem, here:", 140, 175, 38)
+    box_region = sheet.frame((160, 280, 680, 510), tilt_bottom=25)
+    poem_region = sheet.write(
+        "The sun climbs slow above the hill,\n"
+        "the river hums, the wind is still.\n"
+        "A small bird sings, the day is new,\n"
+        "and all the world is bright with dew.",
+        740,
+        290,
+        28,
+    )
+
+    def check(result: Result) -> Checks:
+        moves = result.of(MoveProposal)
+        return {
+            "moves once": len(moves) == 1,
+            "no duplicate write or erase": not result.of(WriteProposal)
+            and not result.of(EraseProposal),
+            "moves the poem": bool(moves) and poem_region in moves[0].region_ids,
+            "placed inside": bool(moves) and moves[0].placement == "inside",
+            "targets the rectangle": bool(moves) and targets_box(moves[0], sheet, box_region),
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
 BY_HAND = {"answerStyle": "handwriting"}
 
 SCENARIOS = [
@@ -658,4 +718,6 @@ SCENARIOS = [
     Scenario("summary-visible", "summarize everything i wrote", draw_visible_summary, BY_HAND),
     Scenario("pdf-question", "when and where do i hand this in?", draw_pdf_question, BY_HAND),
     Scenario("pdf-solve", "solve 2b", draw_pdf_solution, BY_HAND),
+    Scenario("inside-box", "do what it says", draw_inside_box, BY_HAND),
+    Scenario("move-inside", "move that poem inside the rectangle", draw_move_inside, BY_HAND),
 ]

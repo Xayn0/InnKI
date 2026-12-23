@@ -10,6 +10,7 @@ import {
   UpdateElementsCommand,
   type AnnotationElement,
   type BlockElement,
+  type CanvasElement,
   type Command,
   type ElementId,
   type PreviewItem,
@@ -26,6 +27,7 @@ type Resolution =
   | { kind: 'add'; elements: NewElement[] }
   | { kind: 'update'; element: BlockElement }
   | { kind: 'replace'; elements: NewElement[]; elementIds: ElementId[] }
+  | { kind: 'move'; elements: CanvasElement[]; elementIds: ElementId[] }
   | { kind: 'remove'; elementIds: ElementId[] }
   /** It creates something in another place, so this scene stays as it is. */
   | { kind: 'elsewhere' }
@@ -53,6 +55,13 @@ export function toPreviewItem(proposal: PendingProposal, scene: SceneData): Prev
       const area = rectUnion(elements) ?? undefined;
       return { proposalId, elements: [], replacesIds: [], area };
     }
+    case 'move':
+      return {
+        proposalId,
+        // Synthetic ghost ids keep damage.ts and React keys from colliding with faded originals.
+        elements: resolution.elements.map((element) => ({ ...element, id: `${element.id}#move` })),
+        replacesIds: resolution.elementIds,
+      };
     case 'remove':
       return { proposalId, elements: [], replacesIds: resolution.elementIds };
     case 'elsewhere':
@@ -97,6 +106,8 @@ function toCommand(resolution: Resolution, scene: SceneData): Command | null {
       ];
       return new BatchCommand(commands, 'Accept AI replacement');
     }
+    case 'move':
+      return UpdateElementsCommand.fromScene(scene, resolution.elements, 'Accept AI move');
     case 'remove':
       return RemoveElementsCommand.fromScene(scene, resolution.elementIds, 'Accept AI erase');
     case 'elsewhere':
@@ -130,6 +141,26 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
       if (elementIds.length === 0) return { kind: 'add', elements: proposal.elements };
       const elements = followTarget(proposal.elements, target, scene) ?? proposal.elements;
       return { kind: 'replace', elements, elementIds };
+    }
+    case 'move': {
+      const existing = proposal.elements.filter(({ id }) => id in scene.elements);
+      if (existing.length === 0) return { kind: 'obsolete' };
+      const elements = existing.map((moved) => {
+        const current = scene.elements[moved.id]!;
+        if (current.type === 'stroke' && moved.type === 'stroke') {
+          return {
+            ...current,
+            x: moved.x,
+            y: moved.y,
+            width: moved.width,
+            height: moved.height,
+            size: moved.size,
+            points: moved.points,
+          };
+        }
+        return { ...current, x: moved.x, y: moved.y };
+      });
+      return { kind: 'move', elements, elementIds: elements.map(({ id }) => id) };
     }
     case 'erase': {
       const elementIds = proposal.elementIds.filter((id) => id in scene.elements);

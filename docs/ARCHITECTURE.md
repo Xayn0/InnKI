@@ -258,8 +258,9 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
 ```
 
 - **Context builder** (`context/`): the AI gets to read the whole document. `findRegions` lists what is
-  on it: ink clusters get ids `ink-N`; blocks and text use their element ids and include their source
-  text. `planImages` (pure) decides on the pictures:
+  on it: strokes sharing a `groupId` (such as an accepted AI handwritten result) stay together as one
+  `ink-N` region, while ungrouped strokes are clustered via `clusterStrokes`; blocks and text use their
+  element ids and include their source text. `planImages` (pure) decides on the pictures:
   - The first one is what the user means: the lasso selection with its surroundings, else what is on
     screen, else the nearest work. Writing that the edge of the screen cuts off is completed.
   - Up to five more follow the rest of the content, in reading order. Empty paper is left out, and no
@@ -273,12 +274,19 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
   It sends the Supabase access token when signed in, plus the user's own provider key when they
   connected one. Runs are abortable (a Stop button).
 - **Proposal materializer**: turns each `CanvasProposal` into a pending change. `write`, `graph` and
-  `plot` become `BlockElement`s: their size comes from `sizeBlock`, and their position from
-  `findPlacement` (anchor = the referenced region, obstacles = everything in the scene plus earlier
-  ghosts). `annotate` becomes an `AnnotationElement` over the target. `edit` replaces a block's
-  content. `erase` marks elements for removal. `replace` puts a block in the place of its originals,
-  which are often handwriting, or as close as possible when it needs more room and would cover other
-  work. A button switches between the two for comparison, and accepting is one undo step.
+  `plot` become `BlockElement`s (or grouped strokes when written by hand): their size comes from
+  `sizeBlock` or `writeByHand`, and their position from `findPosition` / `findPlacement` (anchor = the
+  referenced region, obstacles = everything in the scene plus earlier ghosts). When `placement` is
+  `'inside'`, `resolveContainer` + `innerBoxOf` find the empty interior of a hand-drawn box, circle or
+  blank area and `composeResult` wraps/scales the result to fit inside it. `annotate` becomes an
+  `AnnotationElement` over the target. `edit` replaces a block's content. `erase` marks elements for
+  removal. `replace` puts a block or handwritten result in the place of its originals, which are often
+  handwriting, or as close as possible when it needs more room and would cover other work. A button
+  switches between the two for comparison, and accepting is one undo step. `move` moves pending
+  proposals directly without duplicating them, or moves accepted elements (scaling strokes down
+  proportionally if needed to fit `'inside'`, preserving pressure and `groupId`) using synthetic
+  `#move` ghost ids so preview rendering never collides with faded originals; accepting is one
+  `UpdateElementsCommand`.
 - **New documents**: a `document` proposal has no place on the canvas. It waits among the pending changes
   and is shown as a card in the thread. Documents belong to the workspace, so the workspace registers the
   function that creates one with `setDocumentCreator` when the app starts (dependency inversion). It is
@@ -409,8 +417,8 @@ reloads by itself, because someone may be drawing.
    - For each tool call, it validates the arguments (Pydantic). Invalid calls get an error result,
      so the model can repair them. Valid calls are executed:
      - Canvas tools (`write_on_canvas`, `draw_graph`, `plot_function`, `annotate`, `edit_block`,
-       `erase`, `redo_results`, `replace_regions`, `create_canvas`) emit a `proposal` event and tell the
-       model that it was proposed.
+       `erase`, `redo_results`, `replace_regions`, `create_canvas`, `move_regions`) emit a `proposal`
+       event and tell the model that it was proposed.
      - `compute` runs exact math in the sandbox and returns the result to the model.
      - Each execution emits `activity` events, which become the progress rows in the panel.
    - It stops when the model makes no more tool calls, or marks its proposals as the complete
@@ -436,14 +444,16 @@ reloads by itself, because someone may be drawing.
 | `redo_results` | Put a new version in the place of a pending result | proposal `replace` |
 | `replace_regions` | Put a clean version in the place of what the user wrote. One call per coherent piece | proposal `replace` |
 | `create_canvas` | A new draft with a title and sections, next to the current one | proposal `document` |
+| `move_regions` | Move existing or pending regions to a new spot (including `'inside'` a drawn box) | proposal `move` |
 | `compute` | Exact evaluation: SymPy algebra/calculus/matrices, combinatorics, sequences | text result to the model |
 
 A **profile** (`agent/profiles.py`) decides which prompt and tools a model gets:
 
 | Profile | For | Tools |
 |---|---|---|
-| `agent` | agent mode | all |
-| `agent-basic` | agent mode in apps older than protocol version 2, which do not understand the two newest proposals, and on routes with a short prompt (4.4) | all but `redo_results`, `replace_regions` and `create_canvas` |
+| `agent` | agent mode from protocol version 3 | all |
+| `agent-v2` | agent mode in protocol version 2 clients, which do not understand `move` or `inside` placement | all but `move_regions` |
+| `agent-basic` | agent mode in apps older than protocol version 2, which do not understand the newest proposals, and on routes with a short prompt (4.4) | all but `redo_results`, `replace_regions`, `create_canvas` and `move_regions` |
 | `ask` | ask mode; the answer goes to the chat | `compute` |
 | `chat` | models that cannot use tools (4.4), in both modes | none |
 

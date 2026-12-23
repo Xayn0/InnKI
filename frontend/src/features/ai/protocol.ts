@@ -20,9 +20,10 @@ import type { AnnotationStyle, GraphSpec, PlotSpec } from '@/features/canvas/mod
 
 /**
  * Sent with every request. The backend offers what older clients do not understand, such as
- * `replace` and `document` proposals, only from the version that introduced it.
+ * `replace`, `document`, `move` proposals and `inside` placement, only from the version that
+ * introduced it.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** The backend refuses a request beyond these. Texts are counted in characters. */
 export const LIMITS = {
@@ -122,8 +123,8 @@ export interface AgentRunRequest {
 
 /* ---------------------------------- Proposals -------------------------------------------- */
 
-/** Which side of the anchor to place new content. "auto" lets the client choose free space. */
-export type Placement = 'auto' | 'right' | 'below' | 'left' | 'above';
+/** Which side of the anchor to place new content. "inside" puts it inside a drawn box or blank space. */
+export type Placement = 'auto' | 'right' | 'below' | 'left' | 'above' | 'inside';
 
 /** What new content relates to. regionId is preferred; rect is a fallback in snapshot pixels. */
 export interface Anchor {
@@ -188,6 +189,14 @@ export type CanvasProposal =
       style: AnswerStyle;
       title: string;
       sections: DocumentSection[];
+    }
+  /** Moves existing or pending regions to a new spot on the canvas. One undo step. */
+  | {
+      id: string;
+      kind: 'move';
+      regionIds: string[];
+      anchor: Anchor;
+      placement: Placement;
     };
 
 export interface DocumentSection {

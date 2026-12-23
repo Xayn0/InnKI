@@ -316,3 +316,46 @@ it('keeps pending changes while the tab is closed and shows them when it opens a
   expect(scene().order).toContain('new');
   reopened.close();
 });
+
+describe('moves', () => {
+  const moveProposal: PendingProposal = {
+    id: 'move-1',
+    kind: 'move',
+    elements: [stroke('line', rect(450, 300, 200, 30))],
+    target: [{ id: 'line', x: LINE.x, y: LINE.y }],
+  };
+
+  it('uses synthetic ghost ids, fades the original, updates in place, and undoes in one step', () => {
+    addPending(DOC, moveProposal);
+    expect(ghosts()).toEqual([
+      {
+        proposalId: 'move-1',
+        elements: [stroke('line#move', rect(450, 300, 200, 30))],
+        replacesIds: ['line'],
+      },
+    ]);
+    expect(scene().elements['line']).toMatchObject(LINE);
+
+    acceptPending(DOC, 'move-1');
+    expect(scene().order).toEqual(['line', 'b']);
+    expect(scene().elements['line']).toMatchObject({ x: 450, y: 300 });
+    expect(ghosts()).toEqual([]);
+
+    canvas.store.getState().undo();
+    expect(scene().elements['line']).toMatchObject(LINE);
+  });
+
+  it('keeps the element in place when rejected', () => {
+    addPending(DOC, moveProposal);
+    rejectPending(DOC, 'move-1');
+    expect(scene().elements['line']).toMatchObject(LINE);
+    expect(ghosts()).toEqual([]);
+  });
+
+  it('becomes obsolete if the moved element is deleted', () => {
+    addPending(DOC, moveProposal);
+    removeByUser('line');
+    expect(getSession(DOC).pending).toEqual([]);
+    expect(ghosts()).toEqual([]);
+  });
+});

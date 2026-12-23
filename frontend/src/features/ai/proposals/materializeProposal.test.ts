@@ -407,3 +407,247 @@ describe('proposals about pending results', () => {
     expect((await react(again, [sameRun]))?.takesBack).toEqual([]);
   });
 });
+
+describe('inside placement and moving', () => {
+  const BOX = rect(100, 100, 400, 220);
+  function wallStroke(id: string, x1: number, y1: number, x2: number, y2: number) {
+    const minX = Math.min(x1, x2);
+    const minY = Math.min(y1, y2);
+    const points = Array.from({ length: 11 }, (_, i) => [
+      x1 + ((x2 - x1) * i) / 10 - minX,
+      y1 + ((y2 - y1) * i) / 10 - minY,
+      0.5,
+    ]).flat();
+    return {
+      ...stroke(
+        id,
+        rect(minX, minY, Math.max(1, Math.abs(x2 - x1)), Math.max(1, Math.abs(y2 - y1))),
+      ),
+      size: 4,
+      points,
+    };
+  }
+  const boxScene = sceneOf(
+    wallStroke('top', 100, 100, 500, 100),
+    wallStroke('right', 500, 100, 500, 320),
+    wallStroke('bottom', 100, 290, 500, 320),
+    wallStroke('left', 100, 100, 100, 290),
+    {
+      ...stroke('poem-1', rect(560, 120, 220, 40)),
+      groupId: 'poem-g',
+      size: 4,
+      points: [0, 0, 0.25, 100, 20, 0.8, 220, 40, 0.4],
+    },
+    {
+      ...stroke('poem-2', rect(560, 180, 220, 40)),
+      groupId: 'poem-g',
+      size: 4,
+      points: [0, 0, 0.3, 120, 20, 0.9, 220, 40, 0.5],
+    },
+  );
+  const boxContext = contextWith([
+    {
+      id: 'ink-1',
+      bounds: BOX,
+      elementIds: ['top', 'right', 'bottom', 'left'],
+    },
+    {
+      id: 'ink-2',
+      bounds: rect(560, 120, 220, 100),
+      elementIds: ['poem-1', 'poem-2'],
+    },
+  ]);
+
+  it('places handwritten and typed content strictly inside a drawn rectangle', async () => {
+    writeOneStroke.mockReset();
+    writeOneStroke.mockImplementationOnce(async () => ({
+      strokes: [stroke('big', rect(0, 0, 500, 260))],
+      size: { width: 500, height: 260 },
+    }));
+    writeOneStroke.mockImplementationOnce(async () => ({
+      strokes: [stroke('fit', rect(0, 0, 240, 100))],
+      size: { width: 240, height: 100 },
+    }));
+    const insideHand = await materializeProposal(
+      {
+        id: 'p-hand',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: 'A small poem',
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+        width: 'medium',
+      },
+      boxContext,
+      () => ({ scene: boxScene, viewport, zoom: 1, pending: [] }),
+      writersOf({ width: 200, height: 80 }),
+    );
+    expect(insideHand?.proposal?.kind).toBe('add');
+    if (insideHand?.proposal?.kind === 'add') {
+      const el = insideHand.proposal.elements[0]!;
+      expect(el.x).toBeGreaterThan(BOX.x);
+      expect(el.y).toBeGreaterThan(BOX.y);
+      expect(el.x + el.width).toBeLessThan(BOX.x + BOX.width);
+      // Sloped bottom border starts at y=290.
+      expect(el.y + el.height).toBeLessThan(300);
+    }
+    // Shrunk to fit in a second pass.
+    expect(writeOneStroke).toHaveBeenCalledTimes(2);
+    expect(writeOneStroke.mock.calls[1]![1].letterHeight).toBeLessThan(
+      writeOneStroke.mock.calls[0]![1].letterHeight,
+    );
+
+    const insideTyped = await materializeProposal(
+      {
+        id: 'p-typed',
+        kind: 'write',
+        style: 'typed',
+        markdown: 'Typed note',
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+        width: 'wide',
+      },
+      boxContext,
+      () => ({ scene: boxScene, viewport, zoom: 1, pending: [] }),
+      writersOf({ width: 200, height: 80 }),
+    );
+    if (insideTyped?.proposal?.kind !== 'add') throw new Error('Expected add');
+    const typedEl = insideTyped.proposal.elements[0]!;
+    expect(rectContainsRect(BOX, typedEl)).toBe(true);
+  });
+
+  it('places content inside a free pixel box with no regionId', async () => {
+    const freeBox = rect(600, 400, 260, 140);
+    const result = await materializeProposal(
+      {
+        id: 'p-free',
+        kind: 'write',
+        style: 'typed',
+        markdown: 'Here',
+        anchor: { rect: freeBox },
+        placement: 'inside',
+        width: 'narrow',
+      },
+      boxContext,
+      () => ({ scene: boxScene, viewport, zoom: 1, pending: [] }),
+      writersOf({ width: 140, height: 60 }),
+    );
+    if (result?.proposal?.kind !== 'add') throw new Error('Expected add');
+    expect(rectContainsRect(freeBox, result.proposal.elements[0]!)).toBe(true);
+  });
+
+  it('moves accepted strokes inside a tighter box while preserving pressure and groupId', async () => {
+    const tightBox = rect(100, 100, 180, 100);
+    const tightScene = sceneOf(
+      wallStroke('t', 100, 100, 280, 100),
+      wallStroke('r', 280, 100, 280, 200),
+      wallStroke('b', 100, 200, 280, 200),
+      wallStroke('l', 100, 100, 100, 200),
+      boxScene.elements['poem-1']!,
+      boxScene.elements['poem-2']!,
+    );
+    const tightContext = contextWith([
+      { id: 'ink-1', bounds: tightBox, elementIds: ['t', 'r', 'b', 'l'] },
+      { id: 'ink-2', bounds: rect(560, 120, 220, 100), elementIds: ['poem-1', 'poem-2'] },
+    ]);
+    const result = await materializeProposal(
+      {
+        id: 'm1',
+        kind: 'move',
+        regionIds: ['ink-2'],
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+      },
+      tightContext,
+      () => ({ scene: tightScene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (result?.proposal?.kind !== 'move') throw new Error('Expected move');
+    expect(result.takesBack).toEqual([]);
+    expect(result.proposal.target.map((t) => t.id)).toEqual(['poem-1', 'poem-2']);
+    const [first, second] = result.proposal.elements;
+    expect(first?.groupId).toBe('poem-g');
+    expect(second?.groupId).toBe('poem-g');
+    expect(first?.type).toBe('stroke');
+    if (first?.type === 'stroke') {
+      // Pressure samples (indices 2, 5, 8) must remain untouched.
+      expect([first.points[2], first.points[5], first.points[8]]).toEqual([0.25, 0.8, 0.4]);
+    }
+    expect(rectContainsRect(tightBox, first!)).toBe(true);
+    expect(rectContainsRect(tightBox, second!)).toBe(true);
+  });
+
+  it('moves a pending add without duplicating it, and retargets a pending move', async () => {
+    const waitingAdd: PendingProposal = {
+      id: 'pending-add',
+      kind: 'add',
+      ...typedResult('draft', rect(600, 120, 150, 80)),
+    };
+    const ctx = contextWith([
+      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      {
+        id: 'draft',
+        kind: 'block',
+        bounds: rect(600, 120, 150, 80),
+        elementIds: ['draft'],
+        proposalId: 'pending-add',
+      },
+      { id: 'ink-2', bounds: rect(560, 120, 220, 100), elementIds: ['poem-1', 'poem-2'] },
+    ]);
+    const movedAdd = await materializeProposal(
+      {
+        id: 'm-add',
+        kind: 'move',
+        regionIds: ['draft'],
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+      },
+      ctx,
+      () => ({ scene: boxScene, viewport, zoom: 1, pending: [waitingAdd] }),
+      writersOf(SIZE),
+    );
+    expect(movedAdd?.takesBack).toEqual(['pending-add']);
+    expect(movedAdd?.proposal?.kind).toBe('add');
+    if (movedAdd?.proposal?.kind === 'add') {
+      expect(rectContainsRect(BOX, movedAdd.proposal.elements[0]!)).toBe(true);
+    }
+
+    const waitingMove: PendingProposal = {
+      id: 'first-move',
+      kind: 'move',
+      elements: [boxScene.elements['poem-1']!, boxScene.elements['poem-2']!],
+      target: [
+        { id: 'poem-1', x: 560, y: 120 },
+        { id: 'poem-2', x: 560, y: 180 },
+      ],
+    };
+    const ctx2 = contextWith([
+      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      {
+        id: 'first-move',
+        kind: 'ink',
+        bounds: rect(560, 120, 220, 100),
+        elementIds: ['poem-1#move', 'poem-2#move'],
+        proposalId: 'first-move',
+      },
+    ]);
+    const secondMove = await materializeProposal(
+      {
+        id: 'm-2',
+        kind: 'move',
+        regionIds: ['first-move'],
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+      },
+      ctx2,
+      () => ({ scene: boxScene, viewport, zoom: 1, pending: [waitingMove] }),
+      writersOf(SIZE),
+    );
+    expect(secondMove?.takesBack).toEqual(['first-move']);
+    expect(secondMove?.proposal?.kind).toBe('move');
+    if (secondMove?.proposal?.kind === 'move') {
+      expect(secondMove.proposal.target.map((t) => t.id)).toEqual(['poem-1', 'poem-2']);
+      expect(rectContainsRect(BOX, secondMove.proposal.elements[0]!)).toBe(true);
+    }
+  });
+});

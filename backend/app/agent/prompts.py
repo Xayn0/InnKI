@@ -114,7 +114,7 @@ their request. You put results on the canvas next to their work, where they acce
 - Do not rewrite the solution unless asked.
 """.strip()
 
-_AGENT = rf"""
+_AGENT_V2 = rf"""
 {_CANVAS}
 
 {_PDF}
@@ -157,6 +157,21 @@ _AGENT = rf"""
   everything in it, and leave the current canvas alone.
 - Cover everything you see unless the user points at a part. One section per topic, short, with the
   formulas, and only what the notes say.
+""".strip()
+
+_AGENT = rf"""
+{_AGENT_V2}
+
+# Inside boxes and moving
+- When the user drew a box, rectangle, circle, or indicated a blank spot ("here", "in this box",
+  "inside the rectangle"), place the result there with `side: "inside"` targeting that box's
+  `region` (plus `box` if prompt text and box share one region, or just `box` with no `region` for
+  an unmarked blank area). Keep handwriting concise so it fits comfortably inside.
+- When the user asks to move existing content or a PENDING result ("put it inside that rect",
+  "move that poem", "wrong place"), call `move_regions` on its region id with the target
+  `to_region` / `box` and `side` (e.g. `"inside"`). Never `erase` and rewrite it, and never write
+  a duplicate copy. If several similar items exist, read the image and `<region_text>` to pick the
+  exact one they mean.
 """.strip()
 
 # For apps that are older, and for a service that reads no more than about 4,600 tokens of text.
@@ -213,6 +228,7 @@ _WITHOUT_TOOLS = rf"""
 
 SYSTEM_PROMPTS: dict[Profile, str] = {
     "agent": _AGENT,
+    "agent-v2": _AGENT_V2,
     "agent-basic": _AGENT_BASIC,
     "ask": _ASK,
     "chat": _WITHOUT_TOOLS,

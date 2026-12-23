@@ -31,7 +31,9 @@ export function findOriginal(
 ): Original {
   const earlier = pendingAmong(regionIds, context, pending);
   const targets = earlier.flatMap((proposal) => {
-    if (proposal.kind === 'replace') return proposal.target.map((target) => target.id);
+    if (proposal.kind === 'replace' || proposal.kind === 'move') {
+      return proposal.target.map((target) => target.id);
+    }
     return proposal.kind === 'edit' ? [proposal.blockId] : [];
   });
   const elements = removableElements(regionIds, context, scene, earlier, targets);

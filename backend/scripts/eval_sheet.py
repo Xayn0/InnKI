@@ -101,6 +101,17 @@ class Sheet:
         box = (min(xs) - radius, min(ys) - radius, max(xs) + radius, max(ys) + radius)
         return self.region([box], selected=selected)
 
+    def frame(self, box: Box, *, selected: bool = False, tilt_bottom: int = 0) -> str:
+        """A shaky hand-drawn rectangle, with an optional downward slope along its bottom edge."""
+        left, top, right, bottom = box
+        self._shaky_line(left, top, right, top)
+        self._shaky_line(right, top, right, bottom + tilt_bottom)
+        self._shaky_line(right, bottom + tilt_bottom, left, bottom)
+        self._shaky_line(left, bottom, left, top)
+        return self.region(
+            [(left, top, right, max(bottom, bottom + tilt_bottom))], selected=selected
+        )
+
     def block(self, content: str, box: Box, *, pending: bool = False) -> str:
         """A typeset result. Like in the app, the image only shows where it is."""
         region_id = f"block-{len(self._details) + 1}"

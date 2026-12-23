@@ -16,8 +16,17 @@ from tests.fakes import FakeMathEngine, document_canvas, region, run_request
 TOOLS = create_registries(FakeMathEngine())["agent"]
 
 
-def context_of(answer_style: AnswerStyle = "typed", *, canvas: dict | None = None) -> ToolContext:
-    return ToolContext(RegionIndex(run_request(canvas=canvas or {}).canvas), answer_style)
+def context_of(
+    answer_style: AnswerStyle = "typed",
+    *,
+    canvas: dict | None = None,
+    protocol_version: int = 3,
+) -> ToolContext:
+    return ToolContext(
+        RegionIndex(run_request(canvas=canvas or {}).canvas),
+        answer_style,
+        protocol_version=protocol_version,
+    )
 
 
 async def propose(
@@ -402,6 +411,102 @@ def test_markdown_is_repaired_where_the_intent_is_clear(written, rendered):
 def test_markdown_that_cannot_be_rendered_is_refused(broken):
     with pytest.raises(ToolInputError):
         clean_markdown(broken)
+
+
+# -------------------------------------- Inside & moving ------------------------------------------
+
+
+async def test_inside_placement_accepts_region_region_box_and_free_box():
+    on_region = await propose("write_on_canvas", markdown="hi", region="ink-1", side="inside")
+    assert on_region.placement == "inside"
+    assert on_region.anchor.region_id == "ink-1"
+
+    box = {"x": 120, "y": 140, "width": 100, "height": 80}
+    on_part = await propose(
+        "write_on_canvas", markdown="hi", region="ink-1", box=box, side="inside"
+    )
+    assert on_part.anchor.region_id == "ink-1"
+    assert on_part.anchor.rect.model_dump() == box
+
+    free_box = {"x": 500, "y": 400, "width": 200, "height": 120}
+    on_free = await propose("write_on_canvas", markdown="hi", box=free_box, side="inside")
+    assert on_free.anchor.region_id is None
+    assert on_free.anchor.rect.model_dump() == free_box
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("write_on_canvas", {"markdown": "hi", "region": "ink-1", "side": "inside"}),
+        (
+            "draw_graph",
+            {
+                "region": "ink-1",
+                "nodes": [{"id": "a"}],
+                "edges": [],
+                "directed": False,
+                "side": "inside",
+            },
+        ),
+        (
+            "plot_function",
+            {
+                "region": "ink-1",
+                "functions": [{"expression": "x"}],
+                "x_min": 0,
+                "x_max": 1,
+                "side": "inside",
+            },
+        ),
+    ],
+)
+async def test_inside_placement_clamps_to_auto_for_v2_clients(tool, arguments):
+    proposal = await propose(tool, context=context_of(protocol_version=2), **arguments)
+    assert proposal.placement == "auto"
+
+
+async def test_move_regions_supports_accepted_pending_and_free_box():
+    accepted = await propose("move_regions", regions=["ink-1"], to_region="block-7", side="inside")
+    assert accepted.to_wire() == {
+        "id": accepted.id,
+        "kind": "move",
+        "regionIds": ["ink-1"],
+        "anchor": {"regionId": "block-7"},
+        "placement": "inside",
+    }
+
+    call = ToolCall(
+        "1",
+        "move_regions",
+        json.dumps({"regions": ["p-1"], "to_region": "ink-1", "side": "inside"}),
+    )
+    outcome = await TOOLS.execute(call, context_of(canvas=WAITING))
+    assert outcome.label == "Moved 1 result"
+    assert outcome.proposal.region_ids == ["p-1"]
+
+    free_box = {"x": 500, "y": 400, "width": 200, "height": 120}
+    moved_free = await propose("move_regions", regions=["ink-1"], box=free_box, side="inside")
+    assert moved_free.anchor.region_id is None
+    assert moved_free.anchor.rect.model_dump() == free_box
+
+
+async def test_move_regions_rejects_invalid_moves():
+    pdf_canvas = {
+        "regions": [region("ink-1", image=0, x=0), region("page-1", image=0, x=0, kind="pdf-page")]
+    }
+    with pytest.raises(ToolInputError, match="PDF page"):
+        await propose("move_regions", pdf_canvas, regions=["page-1"], to_region="ink-1")
+
+    with pytest.raises(ToolInputError, match="relative to itself"):
+        await propose("move_regions", regions=["ink-1"], to_region="ink-1")
+
+    with pytest.raises(ToolInputError, match="Give `to_region`"):
+        await propose("move_regions", regions=["ink-1"])
+
+    context = context_of()
+    await propose("move_regions", context=context, regions=["ink-1"], to_region="block-7")
+    with pytest.raises(ToolInputError, match="already replaced ink-1"):
+        await propose("move_regions", context=context, regions=["ink-1"], to_region="block-7")
 
 
 # ------------------------------------------- Schemas ---------------------------------------------

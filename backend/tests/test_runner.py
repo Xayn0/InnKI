@@ -410,6 +410,38 @@ async def test_an_old_app_never_receives_a_proposal_it_does_not_know():
     assert "There is no tool 'replace_regions'" in tool_results(provider, step=1)[0][0]
 
 
+@pytest.mark.parametrize(
+    ("version", "prompt_form", "can_move"),
+    [(1, "full", False), (2, "full", False), (3, "short", False), (3, "full", True)],
+)
+async def test_only_v3_apps_and_long_prompts_get_move_regions(version, prompt_form, can_move):
+    provider = ScriptedProvider(turn("Hello"))
+    chain = chain_of(provider, prompt_form=prompt_form)
+
+    await collect(chain, run_request(version=version))
+
+    [request] = provider.requests
+    assert ("move_regions" in {tool.name for tool in request.tools}) is can_move
+    assert ("move_regions" in request.system) is can_move
+
+
+async def test_a_v2_app_never_receives_move_or_inside_placement():
+    move = ("move_regions", {"regions": ["ink-1"], "to_region": "block-7", "side": "inside"})
+    write_inside = (
+        "write_on_canvas",
+        {"markdown": "x", "region": "ink-1", "side": "inside", "done": True},
+    )
+    provider = ScriptedProvider(turn(calls=[move]), turn(calls=[write_inside]))
+
+    events = await collect(chain_of(provider), run_request(version=2))
+
+    assert "There is no tool 'move_regions'" in tool_results(provider, step=1)[0][0]
+    proposals = [event.proposal for event in events if isinstance(event, ProposalEvent)]
+    assert len(proposals) == 1
+    assert proposals[0].kind == "write"
+    assert proposals[0].placement == "auto"
+
+
 async def test_a_short_prompt_stays_short_in_every_step():
     provider = ScriptedProvider(turn(calls=[COMPUTE]), turn("4"))
     request = run_request(version=2, canvas=document_canvas())

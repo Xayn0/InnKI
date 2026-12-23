@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from app.agent.profiles import Profile
 from app.agent.tools.base import Tool, ToolContext, ToolInputError, ToolOutcome, input_schema
 from app.agent.tools.canvas import Annotate, DrawGraph, EditBlock, Erase, WriteOnCanvas
-from app.agent.tools.document import CreateCanvas, RedoResults, ReplaceRegions
+from app.agent.tools.document import CreateCanvas, MoveRegions, RedoResults, ReplaceRegions
 from app.agent.tools.math import Compute, MathEngine, PlotFunction
 from app.llm.types import ToolCall, ToolSpec
 
@@ -54,8 +54,10 @@ def create_registries(engine: MathEngine) -> dict[Profile, ToolRegistry]:
         Erase(),
         compute,
     ]
+    v2: list[Tool] = [*basic, RedoResults(), ReplaceRegions(), CreateCanvas()]
     return {
-        "agent": ToolRegistry([*basic, RedoResults(), ReplaceRegions(), CreateCanvas()]),
+        "agent": ToolRegistry([*v2, MoveRegions()]),
+        "agent-v2": ToolRegistry(v2),
         "agent-basic": ToolRegistry(basic),
         "ask": ToolRegistry([compute]),
         "chat": ToolRegistry([]),

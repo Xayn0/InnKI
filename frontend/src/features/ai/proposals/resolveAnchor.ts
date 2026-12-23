@@ -51,6 +51,23 @@ export function resolveAnchor(
   return whole ?? null;
 }
 
+/** The container that content goes inside. Trusts an explicit pixel box without snapping it. */
+export function resolveContainer(
+  anchor: Anchor,
+  context: RunContext,
+  scene: SceneData,
+): ResolvedAnchor | null {
+  const region = anchor.regionId === undefined ? undefined : context.regions.get(anchor.regionId);
+  const whole = region && currentPlace(region, scene);
+  const image = context.images[region?.image ?? 0];
+  const box = anchor.rect && image && toWorldRect(image, anchor.rect);
+
+  const isBoxUsable =
+    box && (!whole || rectContainsPoint(inflateRect(whole.rect, TOLERANCE), rectCenter(box)));
+  if (isBoxUsable) return { rect: box, elementIds: whole?.elementIds ?? [] };
+  return whole ?? null;
+}
+
 /** The work that new content is placed next to. Null when there is nothing on the canvas. */
 export function resolveNeighbor(
   anchor: Anchor,

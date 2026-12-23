@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from app.agent.profiles import MOVE_AND_INSIDE_VERSION
 from app.agent.protocol import (
     AnnotateProposal,
     AnnotationStyle,
@@ -79,8 +80,17 @@ def shown_title(title: str | None, style: AnswerStyle) -> str | None:
 class PlacedInput(RegionTarget):
     """Input shared by every tool that adds a new block."""
 
-    side: Placement = Field(default="auto", description="Side of the region to put it on.")
+    side: Placement = Field(
+        default="auto",
+        description="Where to put it relative to the region: 'inside' for a drawn box, circle or "
+        "blank space; otherwise 'right', 'below', 'left', 'above' or 'auto'.",
+    )
     title: str | None = Field(default=None, max_length=120, description="Plain text, no LaTeX.")
+
+    def resolve_placement(self, context: ToolContext) -> Placement:
+        if self.side == "inside" and context.protocol_version < MOVE_AND_INSIDE_VERSION:
+            return "auto"
+        return self.side
 
 
 # ------------------------------------------- Write -----------------------------------------------
@@ -106,13 +116,14 @@ class WriteOnCanvas(Tool[WriteInput]):
 
     async def run(self, args: WriteInput, context: ToolContext) -> ToolOutcome:
         style = args.style_in(context)
+        placement = args.resolve_placement(context)
         proposal = WriteProposal(
             id=new_proposal_id(),
             style=style,
             markdown=clean_markdown(args.markdown, style),
             title=shown_title(args.title, style),
-            anchor=args.resolve(context.regions),
-            placement=args.side,
+            anchor=args.resolve(context.regions, allow_free_box=placement == "inside"),
+            placement=placement,
             width=args.width,
         )
         return proposed(proposal, done=args.done, label="Wrote the result", detail=args.title)
@@ -167,13 +178,14 @@ class DrawGraph(Tool[GraphInput]):
             layout=args.layout,
         )
         style = args.style_in(context)
+        placement = args.resolve_placement(context)
         proposal = GraphProposal(
             id=new_proposal_id(),
             style=style,
             graph=graph,
             title=shown_title(args.title, style),
-            anchor=args.resolve(context.regions),
-            placement=args.side,
+            anchor=args.resolve(context.regions, allow_free_box=placement == "inside"),
+            placement=placement,
         )
         return proposed(proposal, done=args.done, label="Drew a graph", detail=args.title)
 

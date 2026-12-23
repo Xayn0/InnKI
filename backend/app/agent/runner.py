@@ -92,7 +92,11 @@ class AgentRunner:
             chain=chain,
             misses_own_keys=misses_own_keys,
             prompts={form: self._prompt(request, form) for form in get_args(PromptForm)},
-            context=ToolContext(RegionIndex(request.canvas), request.answer_style),
+            context=ToolContext(
+                RegionIndex(request.canvas),
+                request.answer_style,
+                protocol_version=request.version,
+            ),
             reading_label=_reading_label(request),
             limits=self._limits,
         )

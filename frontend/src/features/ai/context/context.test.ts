@@ -46,6 +46,41 @@ describe('findRegions', () => {
       },
     ]);
   });
+
+  it('keeps strokes sharing a groupId together as one region even across wide line spacing', () => {
+    const poem = [0, 1, 2, 3].map((i) => ({
+      ...stroke(`poem-${i}`, rect(400, 100 + i * 80, 180, 20)),
+      groupId: 'poem-group',
+    }));
+    const other = stroke('other', rect(100, 100, 100, 20));
+    const regions = findRegions(sceneOf(other, ...poem), [], 1000);
+    expect(regions.map(({ id, elementIds }) => ({ id, elementIds }))).toEqual([
+      { id: 'ink-1', elementIds: ['other'] },
+      { id: 'ink-2', elementIds: ['poem-0', 'poem-1', 'poem-2', 'poem-3'] },
+    ]);
+  });
+
+  it('still splits a grouped writing when it is taller than maxHeight', () => {
+    const poem = [0, 1, 2, 3].map((i) => ({
+      ...stroke(`poem-${i}`, rect(400, 100 + i * 80, 180, 20)),
+      groupId: 'poem-group',
+    }));
+    const regions = findRegions(sceneOf(...poem), [], 120);
+    expect(regions.length).toBeGreaterThan(1);
+    expect(regions.flatMap((r) => r.elementIds)).toEqual(['poem-0', 'poem-1', 'poem-2', 'poem-3']);
+  });
+
+  it('separates selected strokes even when they share a groupId with unselected ones', () => {
+    const poem = [0, 1].map((i) => ({
+      ...stroke(`poem-${i}`, rect(400, 100 + i * 80, 180, 20)),
+      groupId: 'poem-group',
+    }));
+    const regions = findRegions(sceneOf(...poem), ['poem-1'], 1000);
+    expect(regions.map(({ selected, elementIds }) => ({ selected, elementIds }))).toEqual([
+      { selected: true, elementIds: ['poem-1'] },
+      { selected: false, elementIds: ['poem-0'] },
+    ]);
+  });
 });
 
 describe('buildRunContext', () => {

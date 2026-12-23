@@ -43,7 +43,7 @@ Agent = Callable[[AgentRunRequest], AsyncIterator[AgentEvent]]
 
 EVENT = TypeAdapter(AgentEvent)
 # As sent by the current app, which understands every kind of proposal.
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 
 
 async def main() -> None:

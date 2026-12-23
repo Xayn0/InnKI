@@ -311,7 +311,7 @@ test('redoing a pending result replaces it in place instead of duplicating it', 
   let step = 0;
   await stubAgent(page, ({ canvas }) => {
     step += 1;
-    if (step === 1) return answerWithTable({ version: 2, instruction: '', canvas });
+    if (step === 1) return answerWithTable({ version: 3, instruction: '', canvas });
     const pendingId = canvas.regions.find((region) => region.pending)?.id;
     if (!pendingId) throw new Error('Expected a pending region in the second request.');
     return run('Redone by hand.', {
@@ -371,6 +371,204 @@ test('keeps multiple conversations per document, switches between them and delet
   await page.getByRole('button', { name: /Conversations:/ }).click();
   await expect(page.getByRole('button', { name: /^My second question/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^My first question/ })).toBeVisible();
+});
+
+async function savedElementsByAuthor(page: Page): Promise<
+  Array<{
+    id: string;
+    author: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }>
+> {
+  return page.evaluate(async () => {
+    const settle = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    const database = await settle(indexedDB.open('innki'));
+    const contents = (await settle(
+      database.transaction('contents').objectStore('contents').getAll(),
+    )) as Array<{
+      content: {
+        scene: {
+          elements: Record<
+            string,
+            { id: string; author: string; x: number; y: number; width: number; height: number }
+          >;
+          order: string[];
+        };
+      };
+    }>;
+    database.close();
+    return contents.flatMap(({ content }) =>
+      content.scene.order.flatMap((id) => {
+        const element = content.scene.elements[id];
+        return element
+          ? [
+              {
+                id: element.id,
+                author: element.author,
+                x: element.x,
+                y: element.y,
+                width: element.width,
+                height: element.height,
+              },
+            ]
+          : [];
+      }),
+    );
+  });
+}
+
+function rectPath(x1: number, y1: number, x2: number, y2: number): Array<{ x: number; y: number }> {
+  return [
+    ...line({ x: x1, y: y1 }, { x: x2, y: y1 }, 8),
+    ...line({ x: x2, y: y1 }, { x: x2, y: y2 }, 8),
+    ...line({ x: x2, y: y2 }, { x: x1, y: y2 }, 8),
+    ...line({ x: x1, y: y2 }, { x: x1, y: y1 }, 8),
+  ];
+}
+
+test('writes handwritten content inside a hand-drawn rectangle', async ({ page }) => {
+  await drawWithPen(page, rectPath(340, 420, 740, 600));
+  await expectSavedElements(page, 2);
+  const userRect = (await savedElementsByAuthor(page))
+    .filter((el) => el.author === 'user')
+    .reduce((lowest, current) => (current.y > lowest.y ? current : lowest));
+
+  await stubAgent(page, ({ canvas }) => {
+    const rectRegion = canvas.regions.reduce((lowest, current) =>
+      current.rect.y > lowest.rect.y ? current : lowest,
+    );
+    return run('', {
+      id: 'inside-1',
+      kind: 'write',
+      style: 'handwriting',
+      markdown: 'Soft winds blow\nacross the hill',
+      anchor: { regionId: rectRegion.id },
+      placement: 'inside',
+      width: 'medium',
+    });
+  });
+
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await ask(page, 'write a poem inside the box');
+  await acceptButton(page).first().click();
+  await expect(acceptButton(page)).toHaveCount(0);
+
+  await expect
+    .poll(async () => {
+      const ai = (await savedElementsByAuthor(page)).filter((el) => el.author === 'ai');
+      return (
+        ai.length > 0 &&
+        ai.every(
+          (b) =>
+            b.x > userRect.x &&
+            b.y > userRect.y &&
+            b.x + b.width < userRect.x + userRect.width &&
+            b.y + b.height < userRect.y + userRect.height,
+        )
+      );
+    })
+    .toBe(true);
+});
+
+test('moves accepted handwritten text inside a drawn rectangle as one undo step', async ({
+  page,
+}) => {
+  await drawWithPen(page, line({ x: 300, y: 380 }, { x: 370, y: 400 }, 6));
+  await drawWithPen(page, rectPath(280, 420, 560, 590));
+  await expectSavedElements(page, 3);
+  const userRect = (await savedElementsByAuthor(page))
+    .filter((el) => el.author === 'user')
+    .reduce((widest, current) => (current.width > widest.width ? current : widest));
+
+  let step = 0;
+  await stubAgent(page, ({ canvas }) => {
+    step += 1;
+    const rectRegion = canvas.regions.reduce((lowest, current) =>
+      current.rect.y > lowest.rect.y ? current : lowest,
+    );
+    if (step === 1) {
+      return run('', {
+        id: 'poem-1',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: 'Sun climbs slow\nwind is still',
+        anchor: { regionId: rectRegion.id },
+        placement: 'right',
+        width: 'narrow',
+      });
+    }
+    const poemRegion = canvas.regions.reduce((rightmost, current) =>
+      current.rect.x > rightmost.rect.x ? current : rightmost,
+    );
+    return run('', {
+      id: 'move-1',
+      kind: 'move',
+      regionIds: [poemRegion.id],
+      anchor: { regionId: rectRegion.id },
+      placement: 'inside',
+    });
+  });
+
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await ask(page, 'write a poem');
+  await acceptButton(page).first().click();
+  await expect(acceptButton(page)).toHaveCount(0);
+
+  let beforeMove: Array<{ id: string; x: number; y: number; width: number; height: number }> = [];
+  const overlapsRect = (b: { x: number; y: number; width: number; height: number }) =>
+    b.x < userRect.x + userRect.width &&
+    b.x + b.width > userRect.x &&
+    b.y < userRect.y + userRect.height &&
+    b.y + b.height > userRect.y;
+
+  await expect
+    .poll(async () => {
+      beforeMove = (await savedElementsByAuthor(page)).filter((el) => el.author === 'ai');
+      return beforeMove.length > 0 && beforeMove.every((b) => !overlapsRect(b));
+    })
+    .toBe(true);
+
+  await ask(page, 'move that poem inside the box');
+  await page.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Move', exact: true })).toHaveCount(0);
+
+  await expect
+    .poll(async () => {
+      const moved = (await savedElementsByAuthor(page)).filter((el) => el.author === 'ai');
+      return (
+        moved.length === beforeMove.length &&
+        moved.every(
+          (b) =>
+            b.x > userRect.x &&
+            b.y > userRect.y &&
+            b.x + b.width < userRect.x + userRect.width &&
+            b.y + b.height < userRect.y + userRect.height,
+        )
+      );
+    })
+    .toBe(true);
+
+  await tool(page, 'Undo').click();
+  await expect
+    .poll(async () => {
+      const undone = (await savedElementsByAuthor(page)).filter((el) => el.author === 'ai');
+      const byId = new Map(beforeMove.map((el) => [el.id, el]));
+      return (
+        undone.length === beforeMove.length &&
+        undone.every((b) => {
+          const orig = byId.get(b.id);
+          return orig !== undefined && Math.abs(b.x - orig.x) < 1 && Math.abs(b.y - orig.y) < 1;
+        })
+      );
+    })
+    .toBe(true);
 });
 
 test('connects an OpenAI key and chooses a model from the account', async ({ page }) => {
