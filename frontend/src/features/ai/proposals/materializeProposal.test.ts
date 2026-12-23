@@ -32,7 +32,7 @@ function materialize(
   pending: PendingProposal[] = [],
   size = SIZE,
 ) {
-  const lookAround = () => ({ scene: current, viewport, pending });
+  const lookAround = () => ({ scene: current, viewport, zoom: 1, pending });
   return materializeProposal(proposal, context, lookAround, async () => size);
 }
 
@@ -87,12 +87,24 @@ describe('new blocks', () => {
     expect(rectDistance(placed, LINE_2)).toBeLessThan(60);
   });
 
+  it.each([1, 0.5])('leave room for the accept button above them at zoom %s', async (zoom) => {
+    const line = sceneOf(stroke('line-1', LINE_1));
+    const pending = await materializeProposal(
+      { ...write({ regionId: 'ink-1' }), placement: 'below' } as CanvasProposal,
+      context,
+      () => ({ scene: line, viewport, zoom, pending: [] }),
+      async () => SIZE,
+    );
+    const top = pending?.kind === 'add' ? pending.element.y : 0;
+    expect((top - (LINE_1.y + LINE_1.height)) * zoom).toBeGreaterThanOrEqual(48);
+  });
+
   it('start inside the view on an empty canvas', async () => {
     const proposal = write({});
     const pending = await materializeProposal(
       proposal,
       contextWith([]),
-      () => ({ scene: sceneOf(), viewport, pending: [] }),
+      () => ({ scene: sceneOf(), viewport, zoom: 1, pending: [] }),
       async () => SIZE,
     );
     expect(pending?.kind === 'add' && rectContainsRect(viewport, pending.element)).toBe(true);
@@ -164,7 +176,7 @@ describe('erasing', () => {
     const pending = await materializeProposal(
       { id: 'p', kind: 'erase', regionIds: ['page', 'ink-1'] },
       pageContext,
-      () => ({ scene: withPage, viewport, pending: [] }),
+      () => ({ scene: withPage, viewport, zoom: 1, pending: [] }),
     );
     expect(pending).toEqual({ id: 'p', kind: 'erase', elementIds: ['line-1'] });
   });

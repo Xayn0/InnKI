@@ -93,8 +93,15 @@ class TokenUsage:
 
 
 @dataclass(frozen=True)
+class Waiting:
+    """The provider is busy. The turn goes on after this pause. Comes from the fallback chain."""
+
+    seconds: float
+
+
+@dataclass(frozen=True)
 class TurnStarted:
-    """The provider accepted the request. Always the first event of a stream."""
+    """The provider accepted the request. Always the first event of its stream."""
 
 
 @dataclass(frozen=True)

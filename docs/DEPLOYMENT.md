@@ -33,8 +33,10 @@ and does not wait for CI, although it does stop if the type check or build fails
 | `GROQ_API_KEY` | <https://console.groq.com/keys> | **yes** |
 | `ANTHROPIC_API_KEY` | <https://platform.claude.com/settings/keys>. Optional, not set in production yet | **yes** |
 
-Railway supplies `PORT`; do not set it. Optional settings such as rate limits have defaults in
-`backend/app/core/config.py`.
+Railway supplies `PORT`; do not set it. The `Dockerfile` sets `CLIENT_IP_HEADER=X-Real-IP`, the
+header by which guests are told apart for rate limiting. Railway's edge overwrites it on every
+request. Behind any other proxy, check that first, or guests can forge it. Other optional settings
+such as rate limits have defaults in `backend/app/core/config.py`.
 
 `CREDENTIALS_ENCRYPTION_KEY` encrypts the AI keys that users save to their account. Generate one with:
 
@@ -112,10 +114,15 @@ This uploads `backend/` **as it is on disk**, including uncommitted changes, and
 so never add `--no-gitignore`. `--ci` ends when the build does, so check that the service answers:
 
 ```sh
-curl --fail https://api-production-26fb5788.up.railway.app/api/models
+curl --fail https://api-production-26fb5788.up.railway.app/api/health
 ```
 
 If it does not, read the logs in the Railway dashboard.
+
+Railway does not apply `backend/railway.json` to this service, and stops reading such files
+altogether on 2027-01-01. Until the health check path `/api/health` is set in the service's
+settings (Settings → Deploy), Railway switches to a new version before it has started, and the API
+answers 502 for a few seconds during every deployment.
 
 ### Frontend
 
@@ -160,6 +167,11 @@ data, take a copy with `supabase db dump --data-only -f <file outside the reposi
 
 The API uses whichever providers have a key and skips the rest. When paid models are unavailable it
 falls back to free ones, so running out of credit lowers answer quality instead of stopping the app.
+
+Do not count on the free ones. The free OpenRouter models share their capacity with everyone and can
+be unavailable for hours, and the free Groq account allows 200,000 tokens a day for the whole server,
+which is about 15 to 30 requests from users. Buying 10 OpenRouter credits, once, enables Claude and
+raises the limit for free OpenRouter models from 50 to 1,000 requests a day.
 
 - **Add OpenRouter credit:** <https://openrouter.ai/settings/credits>, signed in to the account that
   owns `OPENROUTER_API_KEY`. No redeploy is needed. A spending limit on the key itself, if there is

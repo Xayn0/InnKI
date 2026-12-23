@@ -15,9 +15,16 @@ export interface AssistantPanelProps {
   documentId: string | null;
   documentTitle: string;
   onClose?: () => void;
+  /** The user wants to look at a change on the canvas, which the panel may be covering. */
+  onShowCanvas?: () => void;
 }
 
-export function AssistantPanel({ documentId, documentTitle, onClose }: AssistantPanelProps) {
+export function AssistantPanel({
+  documentId,
+  documentTitle,
+  onClose,
+  onShowCanvas,
+}: AssistantPanelProps) {
   useAssistantShortcuts(documentId);
   useLoadAssistantAccount();
 
@@ -31,7 +38,7 @@ export function AssistantPanel({ documentId, documentTitle, onClose }: Assistant
       ) : (
         <>
           <Thread key={documentId} documentId={documentId} documentTitle={documentTitle} />
-          <PendingBar documentId={documentId} />
+          <PendingBar documentId={documentId} onShowCanvas={onShowCanvas} />
           <Composer documentId={documentId} documentTitle={documentTitle} />
         </>
       )}

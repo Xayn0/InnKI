@@ -1,12 +1,9 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PaneErrorBoundary } from './PaneErrorBoundary';
 
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-});
+afterEach(() => vi.restoreAllMocks());
 
 it('contains a crash to its pane and can try again', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -8,7 +8,11 @@ function setup() {
     () => new Promise<void>((resolve, reject) => pending.push({ resolve, reject })),
   );
   const statuses: SaveStatus[] = [];
-  const autosave = new Autosave({ save, onStatusChange: (status) => statuses.push(status) });
+  const autosave = new Autosave({
+    pauseMs: 1500,
+    save,
+    onStatusChange: (status) => statuses.push(status),
+  });
 
   const settle = async (outcome: 'success' | 'failure') => {
     const current = pending.shift();

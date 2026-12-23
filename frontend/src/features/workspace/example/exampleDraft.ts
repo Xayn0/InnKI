@@ -13,9 +13,10 @@ import {
   type SceneData,
   type StrokeElement,
 } from '@/features/canvas/model/types';
-import type { CreateDocumentInput } from '@/services/persistence';
+import type { CreateDocumentInput, DocumentContent } from '@/services/persistence';
 import { EXAMPLE_STROKES } from './exampleInk';
 
+export const EXAMPLE_TITLE = 'Subsets of S';
 const ID_PREFIX = 'example-';
 const PEN_SIZE = 4;
 /** Top-left corner of the answer, to the right of the handwriting. */
@@ -42,7 +43,7 @@ export async function createExampleDraft(): Promise<CreateDocumentInput> {
   };
   return {
     kind: 'draft',
-    title: 'Subsets of S',
+    title: EXAMPLE_TITLE,
     folderId: null,
     content: { scene, camera: null, thread: [] },
   };
@@ -51,6 +52,11 @@ export async function createExampleDraft(): Promise<CreateDocumentInput> {
 /** The ids of example elements that are still in the scene. */
 export function exampleElementIds(scene: SceneData): ElementId[] {
   return scene.order.filter((id) => id.startsWith(ID_PREFIX));
+}
+
+/** False for an empty draft and for the example as long as nobody has added anything to it. */
+export function hasOwnWork({ scene, thread }: DocumentContent): boolean {
+  return thread.length > 0 || scene.order.some((id) => !id.startsWith(ID_PREFIX));
 }
 
 function strokeElement(id: ElementId, points: Point[]): StrokeElement {

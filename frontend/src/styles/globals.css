@@ -14,7 +14,6 @@
  * Stacking order: dialogs, menus and popovers z-50, tooltips z-60, toasts z-70.
  */
 @import 'tailwindcss';
-@import 'katex/dist/katex.min.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
 

@@ -3,11 +3,12 @@
  * ends once no tab shows the document any more and its last changes are saved.
  */
 import { create } from 'zustand';
-import { getRepositories } from '@/services/persistence';
+import { getRepositories, PersistenceError, type DocumentMeta } from '@/services/persistence';
 import { openDocumentIds } from '../model/editorLayout';
 import { useEditorStore } from '../state/editorStore';
 import { useLibraryStore } from '../state/libraryStore';
 import type { SaveStatus } from './Autosave';
+import { offerDeletedDocument } from './deletedDocument';
 import { DocumentSession } from './DocumentSession';
 import { dismissSaveFailure, reportSaveFailure } from './saveFailure';
 
@@ -29,7 +30,7 @@ export function openSession(documentId: string): void {
 
   const loading: SessionEntry = { status: 'loading' };
   setEntry(documentId, loading);
-  DocumentSession.load(documentId, getRepositories().workspace, (status, error) =>
+  DocumentSession.load(documentId, getRepositories(), (status, error) =>
     updateSaveStatus(documentId, status, error),
   ).then(
     (session) => {
@@ -60,6 +61,19 @@ export function discardSession(documentId: string): void {
   if (entry?.status === 'ready') entry.session.dispose();
   removeEntry(documentId);
   dismissSaveFailure(documentId);
+}
+
+/**
+ * Closes a document that was deleted in another window or on another device. Saving it would fail
+ * forever, so what is on screen is offered as a new draft instead.
+ */
+export function closeDeletedDocument(document: DocumentMeta): void {
+  const content = getSession(document.id)?.getContent();
+  discardSession(document.id);
+  useLibraryStore.getState().forget(document.id);
+  const remaining = useLibraryStore.getState().documents.map(({ id }) => id);
+  useEditorStore.getState().retain(new Set(remaining));
+  offerDeletedDocument(document, content);
 }
 
 /** Saves all open documents now and returns the sessions for which that failed. */
@@ -100,6 +114,12 @@ async function endSession(documentId: string, entry: SessionEntry): Promise<void
 function updateSaveStatus(documentId: string, saveStatus: SaveStatus, error: unknown): void {
   const entry = getEntry(documentId);
   if (entry?.status !== 'ready') return;
+  if (error instanceof PersistenceError && error.code === 'not-found') {
+    const document = useLibraryStore.getState().documents.find(({ id }) => id === documentId);
+    if (document) closeDeletedDocument(document);
+    else discardSession(documentId);
+    return;
+  }
   setEntry(documentId, { ...entry, saveStatus });
 
   if (saveStatus === 'unsaved') useLibraryStore.getState().noteEdit(documentId);

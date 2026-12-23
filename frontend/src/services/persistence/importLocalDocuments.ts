@@ -26,10 +26,13 @@ export interface ImportResult {
 export async function importLocalDocuments(
   local: LocalRepositories,
   cloud: Repositories,
+  documentIds: readonly string[],
   onProgress: (done: number, total: number) => void = () => {},
 ): Promise<ImportResult> {
   const folderIds = await copyFolders(local, cloud);
-  const documents = await local.workspace.listDocuments();
+  const documents = (await local.workspace.listDocuments()).filter(({ id }) =>
+    documentIds.includes(id),
+  );
   const cloudIds = new Set((await cloud.workspace.listDocuments()).map((document) => document.id));
 
   const result: ImportResult = { imported: 0, failed: [] };

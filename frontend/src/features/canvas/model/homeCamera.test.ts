@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { blockOf, pageOf, sceneOf } from '../testing/fixtures';
 import { visibleWorldRect, worldRectToScreen } from './camera';
 import { rectContainsRect } from './geometry';
-import { homeCamera, ORIGIN_CAMERA } from './homeCamera';
+import { homeCamera, ORIGIN_CAMERA, resizeCamera } from './homeCamera';
 import { createEmptyScene } from './types';
 
 const viewport = { width: 900, height: 700 };
@@ -33,5 +33,28 @@ describe('homeCamera', () => {
     expect(first.x).toBeGreaterThanOrEqual(0);
     expect(first.y).toBeGreaterThan(60);
     expect(first.y).toBeLessThan(120);
+  });
+});
+
+describe('resizeCamera', () => {
+  const page = { x: 0, y: 0, width: 816, height: 1056 };
+  const scene = sceneOf(pageOf('page', page));
+  const narrow = { width: 460, height: 700 };
+
+  it('keeps a PDF at page width, on the same line', () => {
+    const home = homeCamera(scene, viewport);
+    const reading = { ...home, y: home.y + 500 };
+    const camera = resizeCamera(reading, scene, viewport, narrow);
+    expect(rectContainsRect(visibleWorldRect(camera, narrow), { ...page, y: 600, height: 1 })).toBe(
+      true,
+    );
+    expect(camera.y + 76 / camera.zoom).toBeCloseTo(reading.y + 76 / reading.zoom);
+    expect(resizeCamera(camera, scene, narrow, viewport).zoom).toBeCloseTo(home.zoom);
+  });
+
+  it('leaves drafts and a zoom chosen by the user alone', () => {
+    const camera = { x: 10, y: 20, zoom: 2 };
+    expect(resizeCamera(camera, scene, viewport, narrow)).toBe(camera);
+    expect(resizeCamera(ORIGIN_CAMERA, createEmptyScene(), viewport, narrow)).toBe(ORIGIN_CAMERA);
   });
 });

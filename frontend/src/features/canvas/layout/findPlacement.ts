@@ -31,7 +31,7 @@ export interface PlacementRequest {
   preferred: PlacementSide;
   /** Minimum clearance to the anchor and obstacles. Default 24. */
   gap?: number;
-  /** Positions inside this rect are preferred (soft constraint). */
+  /** Positions completely inside this rect are preferred (soft constraint). */
   viewport?: Rect;
 }
 
@@ -60,6 +60,10 @@ const SIDE_COST_REQUESTED = [0, 160, 200, 240] as const;
 const SIDE_COST_AUTO = [0, 40, 180, 220] as const;
 /** Cost of being completely outside the viewport; partly outside costs its share. */
 const OFFSCREEN_COST = 600;
+/** Extra cost of being cut off at all: a table without its last column is not readable. */
+const CUT_OFF_COST = 200;
+/** Losing less than this share is losing only the frame. */
+const NEGLIGIBLE_SHARE = 0.02;
 
 const SLIDE_STEPS = 10;
 /** Absorbs floating point error, so a spot that exactly touches an obstacle counts as free. */
@@ -80,7 +84,7 @@ export function findPlacement(request: PlacementRequest): Point {
         rectDistance(anchor, spot) * DISTANCE_COST +
         Math.abs(slide) * SLIDE_COST +
         (sideCosts[rank] ?? 0) +
-        (viewport ? shareOutside(spot, viewport) * OFFSCREEN_COST : 0);
+        (viewport ? costOutside(spot, viewport) : 0);
       // Strictly cheaper only: ties keep the earlier candidate, which makes this deterministic.
       if (cost < best.cost) best = { position: { x: spot.x, y: spot.y }, cost };
     }
@@ -158,7 +162,8 @@ function slideOffsets(side: Side, anchor: Rect, size: Size, viewport?: Rect): nu
   return offsets;
 }
 
-function shareOutside(rect: Rect, viewport: Rect): number {
+function costOutside(rect: Rect, viewport: Rect): number {
   const visible = intersection(rect, viewport);
-  return 1 - (visible ? rectArea(visible) / Math.max(rectArea(rect), 1) : 0);
+  const share = 1 - (visible ? rectArea(visible) / Math.max(rectArea(rect), 1) : 0);
+  return share * OFFSCREEN_COST + (share > NEGLIGIBLE_SHARE ? CUT_OFF_COST : 0);
 }

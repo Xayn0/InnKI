@@ -73,11 +73,12 @@ export function createMemoryRepositories(mode: Repositories['mode']): MemoryRepo
       },
       async loadContent(id) {
         const content = contents.get(id);
-        if (!content) throw new PersistenceError('not-found', 'This document no longer exists.');
+        if (!content) throw documentNotFound();
         return content;
       },
       async saveContent(id, content) {
         requireConnection();
+        if (!contents.has(id)) throw documentNotFound();
         contents.set(id, content);
       },
       async deleteDocument(id) {
@@ -93,4 +94,8 @@ export function createMemoryRepositories(mode: Repositories['mode']): MemoryRepo
     },
   };
   return repositories;
+}
+
+function documentNotFound(): PersistenceError {
+  return new PersistenceError('not-found', 'This document no longer exists.');
 }

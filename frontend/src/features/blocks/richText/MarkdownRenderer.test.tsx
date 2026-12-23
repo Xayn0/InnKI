@@ -1,12 +1,12 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { Markdown } from './Markdown';
+import { MarkdownRenderer } from './MarkdownRenderer';
 
 function renderMarkdown(source: string): HTMLElement {
-  return render(<Markdown>{source}</Markdown>).container;
+  return render(<MarkdownRenderer>{source}</MarkdownRenderer>).container;
 }
 
-describe('Markdown', () => {
+describe('MarkdownRenderer', () => {
   it('renders $$...$$ on its own line as display math', () => {
     const container = renderMarkdown('Thus\n$$x = 1$$\n\n- $$y = 2$$\n- and $$z$$ inline');
     expect(container.querySelectorAll('.katex-display')).toHaveLength(2);

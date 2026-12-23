@@ -89,6 +89,8 @@ class OpenAICompatibleProvider:
         except openai.APIError as error:
             # An error sent inside a 200 stream. OpenRouter puts the upstream status in `code`.
             raise _from_stream_error(error) from error
+        if finish_reason is None:
+            raise LLMError("unavailable")
 
         tool_calls = tuple(ToolCall(c.id, c.name, c.arguments or "{}") for c in calls.values())
         yield TurnFinished(

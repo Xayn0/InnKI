@@ -4,7 +4,7 @@
  * The workspace talks only to these interfaces. Two implementations exist:
  *   - Local (IndexedDB): guests. Data stays in this browser, no account needed.
  *   - Supabase (Postgres + Storage, row-level security): signed-in users, synced everywhere.
- * The active implementation is chosen from the auth state (see createRepositories()).
+ * The active implementation is chosen from the auth state (see activeRepositories.ts).
  *
  * Ids are client-generated UUIDs (crypto.randomUUID()), so local drafts keep their identity
  * when they are imported into an account.
@@ -61,14 +61,21 @@ export interface CreateDocumentInput {
 
 export interface WorkspaceRepository {
   listFolders(): Promise<FolderRecord[]>;
-  createFolder(input: { id?: string; name: string; parentId: string | null }): Promise<FolderRecord>;
+  createFolder(input: {
+    id?: string;
+    name: string;
+    parentId: string | null;
+  }): Promise<FolderRecord>;
   updateFolder(id: string, patch: { name?: string; parentId?: string | null }): Promise<void>;
   /** Deletes the folder, its subfolders and every document inside them. */
   deleteFolder(id: string): Promise<void>;
 
   listDocuments(): Promise<DocumentMeta[]>;
   createDocument(input: CreateDocumentInput): Promise<DocumentMeta>;
-  updateDocumentMeta(id: string, patch: { title?: string; folderId?: string | null }): Promise<void>;
+  updateDocumentMeta(
+    id: string,
+    patch: { title?: string; folderId?: string | null },
+  ): Promise<void>;
   loadContent(id: string): Promise<DocumentContent>;
   saveContent(id: string, content: DocumentContent): Promise<void>;
   deleteDocument(id: string): Promise<void>;

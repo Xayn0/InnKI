@@ -3,7 +3,7 @@
  * Showing and measuring use the same markup, so a text's stored size matches what is shown.
  */
 import type { CSSProperties } from 'react';
-import katex from 'katex';
+import { getRichText, type RichText } from '@/features/blocks';
 import type { Size } from '../model/types';
 
 const MAX_TEXT_WIDTH = 640;
@@ -27,13 +27,13 @@ export function textStyle(fontSize: number) {
   } satisfies CSSProperties;
 }
 
-/** Safe HTML: everything outside formulas is escaped, and KaTeX runs without trusted commands. */
-export function renderTextHtml(text: string): string {
+/** Safe HTML: everything but the rendered formulas is escaped. Without `richText`, math stays text. */
+export function renderTextHtml(text: string, richText: RichText | null): string {
   let html = '';
   let end = 0;
   for (const match of text.matchAll(INLINE_MATH)) {
     html += escapeHtml(text.slice(end, match.index));
-    html += katex.renderToString(match[1] ?? '', { throwOnError: false });
+    html += richText?.renderFormula(match[1] ?? '', false) ?? escapeHtml(match[0]);
     end = match.index + match[0].length;
   }
   return html + escapeHtml(text.slice(end));
@@ -43,7 +43,7 @@ export function renderTextHtml(text: string): string {
 export function measureText(text: string, fontSize: number): Size {
   const probe = document.createElement('div');
   Object.assign(probe.style, textStyle(fontSize), { position: 'fixed', visibility: 'hidden' });
-  probe.innerHTML = renderTextHtml(text);
+  probe.innerHTML = renderTextHtml(text, getRichText());
   document.body.append(probe);
   const { width, height } = probe.getBoundingClientRect();
   probe.remove();

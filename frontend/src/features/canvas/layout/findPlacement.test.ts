@@ -93,6 +93,14 @@ describe('findPlacement and the viewport', () => {
     expect(rectContainsRect(viewport, spot)).toBe(true);
   });
 
+  it('gives up the requested side when the content would be cut off there', () => {
+    // Three quarters of it would fit on the right.
+    const viewport = { x: 380, y: 200, width: 470, height: 800 };
+    const spot = place({ viewport });
+    expect(spot.y).toBe(364);
+    expect(rectContainsRect(viewport, spot)).toBe(true);
+  });
+
   it('slides up to stay visible near the bottom edge', () => {
     const viewport = { x: 0, y: 0, width: 1200, height: 400 };
     const spot = place({ viewport });

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ImageElement, PdfPageElement } from '@/features/canvas/model/types';
-import { createRasterProvider } from './createRasterProvider';
+import { rectContainsRect, rectUnion } from '@/features/canvas/model/geometry';
+import type { ImageElement, PdfPageElement, Rect } from '@/features/canvas/model/types';
+import { createRasterProvider, type RasterRenderers } from './createRasterProvider';
 import type { Raster } from './raster';
+import type { RenderTile } from './DetailTiles';
 
 const base = { x: 0, y: 0, author: 'user', createdAt: 0 } as const;
 
@@ -13,7 +15,7 @@ function page(pageNumber: number, size = { width: 512, height: 512 }): PdfPageEl
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 /** Renders on demand: tests decide when each render finishes or fails. */
-function setup() {
+function setup({ renderTile = vi.fn<RenderTile>() } = {}) {
   const renders: Array<{
     name: string;
     signal: AbortSignal;
@@ -21,7 +23,7 @@ function setup() {
     fail: () => Promise<unknown>;
   }> = [];
 
-  const provider = createRasterProvider((element, width, signal) => {
+  const renderWhole: RasterRenderers['renderWhole'] = (element, width, signal) => {
     let resolve: (raster: Raster) => void = () => {};
     let reject: (error: Error) => void = () => {};
     const result = new Promise<Raster>((onResolve, onReject) => {
@@ -43,7 +45,8 @@ function setup() {
       },
     });
     return result;
-  });
+  };
+  const provider = createRasterProvider({ renderWhole, renderTile });
   const names = () => renders.map((render) => render.name);
   return { provider, renders, names };
 }
@@ -143,11 +146,16 @@ describe('createRasterProvider', () => {
   it('gives up on a failing page after three attempts until told to retry', async () => {
     const { provider, renders } = setup();
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const listener = vi.fn();
+    provider.subscribe(listener);
     provider.getRaster(page(1), 1);
     for (const attempt of [0, 1, 2]) {
+      expect(provider.hasFailed?.(page(1))).toBe(false);
       await wait(5000);
       await renders[attempt]?.fail();
     }
+    expect(provider.hasFailed?.(page(1))).toBe(true);
+    expect(listener).toHaveBeenCalledOnce();
     provider.getRaster(page(1), 1);
     provider.getRaster(page(1), 3);
     await wait(60_000);
@@ -155,6 +163,7 @@ describe('createRasterProvider', () => {
     expect(logged).toHaveBeenCalledOnce();
 
     provider.retryFailed();
+    expect(provider.hasFailed?.(page(1))).toBe(false);
     provider.getRaster(page(1), 1);
     await wait(0);
     expect(renders).toHaveLength(4);
@@ -193,5 +202,127 @@ describe('createRasterProvider', () => {
     provider.getRaster({ ...image, id: 'b', x: 900 }, 1);
     await wait(0);
     expect(renders).toHaveLength(1);
+  });
+
+  describe('getDetails', () => {
+    const LETTER = { width: 816, height: 1056 };
+    /** 800% zoom at devicePixelRatio 2. */
+    const SCALE = 16;
+    const visibleAt = (y: number) => ({ x: 300, y, width: 100, height: 64 });
+
+    async function setupTiles() {
+      const signals: AbortSignal[] = [];
+      const renderTile = vi.fn<RenderTile>(async (_page, { region }, signal) => {
+        signals.push(signal);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        const { width, height } = region;
+        return { image: { width, height, close: () => {} }, isFullDetail: false };
+      });
+      const { provider, renders } = setup({ renderTile });
+      provider.getRaster(page(1, LETTER), 1);
+      await wait(0);
+      await renders[0]?.finish();
+      const draw = (y: number, scale = SCALE) =>
+        provider.getDetails?.(page(1, LETTER), visibleAt(y), scale) ?? [];
+      return { provider, renderTile, signals, draw };
+    }
+
+    it('shows tiles at exactly the resolution of the screen, and then stops rendering', async () => {
+      const { renderTile, draw } = await setupTiles();
+      expect(draw(200)).toEqual([]);
+      await wait(2000);
+
+      const details = draw(200);
+      for (const { image, area } of details) expect(widthOf(image)).toBe(area.width * SCALE);
+      const bounds = rectUnion(details.map(({ area }) => area));
+      expect(bounds && rectContainsRect(bounds, visibleAt(200))).toBe(true);
+      const count = renderTile.mock.calls.length;
+      await wait(5000);
+      expect(renderTile).toHaveBeenCalledTimes(count);
+    });
+
+    it('needs no tiles while one bitmap of the whole page is sharp enough', async () => {
+      const { renderTile, draw } = await setupTiles();
+      expect(draw(200, 3)).toEqual([]);
+      await wait(1000);
+      expect(renderTile).not.toHaveBeenCalled();
+    });
+
+    it('renders ahead of a slow pan, so its tiles are ready when they come into view', async () => {
+      const { renderTile, draw } = await setupTiles();
+      draw(200);
+      await wait(2000);
+      const count = renderTile.mock.calls.length;
+      draw(212);
+      await wait(2000);
+      expect(renderTile.mock.calls.length).toBeGreaterThan(count);
+      const covered = rectUnion(draw(224).map(({ area }) => area));
+      expect(covered && rectContainsRect(covered, visibleAt(224))).toBe(true);
+    });
+
+    it('renders only the zoom level a pinch ends at', async () => {
+      const { renderTile, draw } = await setupTiles();
+      for (let scale = 8; scale <= SCALE; scale += 0.5) {
+        draw(200, scale);
+        await wait(16);
+      }
+      await wait(2000);
+      const scales = new Set(renderTile.mock.calls.map(([, tile]) => tile.scale));
+      expect(scales).toEqual(new Set([SCALE]));
+    });
+
+    it('drops tiles that scroll out of view before their turn', async () => {
+      const { renderTile, draw } = await setupTiles();
+      draw(100);
+      await wait(100);
+      for (let elapsed = 0; elapsed < 200; elapsed += 16) {
+        draw(900);
+        await wait(16);
+      }
+      await wait(2000);
+      const rows = renderTile.mock.calls.map(([, tile]) => tile.region.y / SCALE);
+      expect(Math.min(...rows)).toBeGreaterThan(800);
+    });
+
+    it('fills in with tiles of the previous zoom level until new ones are ready', async () => {
+      const { draw } = await setupTiles();
+      draw(200, 8);
+      await wait(2000);
+      const before = draw(200, 8).map(({ image }) => image);
+      expect(draw(200).map(({ image }) => image)).toEqual(before);
+      await wait(2000);
+      const after = draw(200).map(({ image }) => image);
+      expect(after.length).toBeGreaterThan(0);
+      expect(after.some((image) => before.includes(image))).toBe(false);
+    });
+
+    it('serves two views of the same page at different zoom levels', async () => {
+      const { provider, draw } = await setupTiles();
+      const drawBoth = () => [draw(100, 8), draw(800, SCALE)];
+      provider.subscribe(() => void drawBoth());
+      drawBoth();
+      await wait(10_000);
+      const [first = [], second = []] = drawBoth();
+      const isSharpAt = (scale: number) => (detail: { image: CanvasImageSource; area: Rect }) =>
+        widthOf(detail.image) === detail.area.width * scale;
+      expect(first.length > 0 && first.every(isSharpAt(8))).toBe(true);
+      expect(second.length > 0 && second.every(isSharpAt(SCALE))).toBe(true);
+    });
+
+    it('settles when two views need more tiles than the budget holds', async () => {
+      const { provider, renderTile } = await setupTiles();
+      const poster = page(1, { width: 4000, height: 4000 });
+      const drawAll = () => {
+        provider.getDetails?.(poster, { x: 0, y: 0, width: 300, height: 200 }, SCALE);
+        provider.getDetails?.(poster, { x: 2000, y: 0, width: 300, height: 200 }, SCALE);
+      };
+      provider.subscribe(drawAll);
+      drawAll();
+      await wait(20_000);
+      const count = renderTile.mock.calls.length;
+      drawAll();
+      await wait(20_000);
+      expect(renderTile).toHaveBeenCalledTimes(count);
+    });
   });
 });

@@ -33,6 +33,7 @@ from app.agent.protocol import (
 from app.agent.regions import RegionIndex
 from app.agent.tools.base import ToolInputError
 from app.agent.tools.registry import ToolRegistry
+from app.core.durations import describe_seconds
 from app.llm.base import LLMError
 from app.llm.chain import FallbackChain, NoRouteAvailable
 from app.llm.types import (
@@ -45,6 +46,7 @@ from app.llm.types import (
     ToolResultsMessage,
     TurnFinished,
     TurnStarted,
+    Waiting,
 )
 
 logger = logging.getLogger(__name__)
@@ -60,8 +62,9 @@ class AgentRunner:
     def start(self, request: AgentRunRequest, chain: FallbackChain) -> AgentEvents:
         """Check the request now (raises InvalidRequest) and return the run's event stream.
 
-        The stream starts with `run.started` and ends with `run.completed` or `run.failed`. When
-        no model could start, `run.failed` is its only event. Closing it stops all work.
+        The stream starts with `run.started` and ends with `run.completed` or `run.failed`. While
+        no model has started yet, the only events are waiting notices and a final `run.failed`.
+        Closing it stops all work.
         """
         run = _Run(
             tools=self._registries[request.mode],
@@ -97,6 +100,7 @@ class _Run:
         self._usage = TokenUsage()
         # Content of the proposals made so far.
         self._proposed: set[str] = set()
+        self._has_started = False
         self._has_spoken = False
         self._is_marked_done = False
 
@@ -173,16 +177,24 @@ class _Run:
         done. All that is missing then is its look back at its own results.
         """
         is_reading = step == 0
+        waiting: Waiting | None = None
         stream = self._chain.stream(self._system, self._messages, self._tools.specs)
         try:
             async with aclosing(stream) as events:
                 async for event in events:
-                    if is_reading and not isinstance(event, TurnStarted):
+                    if waiting:
+                        yield _wait_notice(step, waiting, is_over=True)
+                        waiting = None
+                    if is_reading and not isinstance(event, TurnStarted | Waiting):
                         is_reading = False
                         yield self._reading("done")
                     match event:
+                        case Waiting():
+                            waiting = event
+                            yield _wait_notice(step, waiting, is_over=False)
                         case TurnStarted():
-                            if step == 0:
+                            if not self._has_started:
+                                self._has_started = True
                                 for opening in self._opening_events():
                                     yield opening
                         case TextDelta(text):
@@ -202,7 +214,7 @@ class _Run:
             logger.warning("Run %s lost its model: %s", self._id, error)
             if self._is_marked_done:
                 return
-            raise _Stopped(failures.INTERRUPTED) from error
+            raise _Stopped(failures.explain_interruption(error)) from error
 
     def _opening_events(self) -> list[AgentEvent]:
         route = self._chain.pinned
@@ -266,6 +278,15 @@ class _Stopped(Exception):
 def _activity_id(step: int, call_id: str) -> str:
     """Providers only keep call ids unique within one turn."""
     return f"tool-{step}-{call_id}"
+
+
+def _wait_notice(step: int, waiting: Waiting, *, is_over: bool) -> Activity:
+    duration = describe_seconds(waiting.seconds)
+    return Activity(
+        id=f"waiting-{step}",
+        status="done" if is_over else "running",
+        label=f"Waited {duration}" if is_over else f"The AI is busy. Trying again in {duration}",
+    )
 
 
 def _reading_label(request: AgentRunRequest) -> str:

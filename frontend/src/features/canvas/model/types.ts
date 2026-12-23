@@ -132,12 +132,7 @@ export interface ImageElement extends ElementBase {
 }
 
 export type CanvasElement =
-  | StrokeElement
-  | TextElement
-  | BlockElement
-  | AnnotationElement
-  | PdfPageElement
-  | ImageElement;
+  StrokeElement | TextElement | BlockElement | AnnotationElement | PdfPageElement | ImageElement;
 
 export type ElementType = CanvasElement['type'];
 

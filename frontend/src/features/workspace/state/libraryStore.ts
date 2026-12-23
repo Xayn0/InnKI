@@ -11,7 +11,7 @@ import {
   type FolderRecord,
   type Repositories,
 } from '@/services/persistence';
-import { folderSubtree, type LibraryItem } from '../model/library';
+import { folderSubtree, mergeFetched, type LibraryItem } from '../model/library';
 
 interface LibraryState {
   /** `loading` covers startup and switching between guest and account. */
@@ -27,6 +27,8 @@ interface LibraryState {
   move(item: LibraryItem, folderId: string | null): Promise<void>;
   /** Returns the ids of all deleted documents: a folder takes its content with it. */
   remove(item: LibraryItem): Promise<string[]>;
+  /** Takes a document off the list that is already gone from the repository. */
+  forget(documentId: string): void;
   /** Moves the document to the top of "recently edited" lists. */
   noteEdit(documentId: string): void;
 }
@@ -72,9 +74,13 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     documents: [],
 
     async reload() {
+      const before = get();
       await whenDone(
         ({ workspace }) => Promise.all([workspace.listFolders(), workspace.listDocuments()]),
-        ([folders, documents]) => ({ folders, documents }),
+        ([folders, documents]) => ({
+          folders: mergeFetched(before.folders, get().folders, folders),
+          documents: mergeFetched(before.documents, get().documents, documents),
+        }),
       );
     },
 
@@ -125,6 +131,10 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
         }),
       );
       return removedDocuments.map((document) => document.id);
+    },
+
+    forget(documentId) {
+      set({ documents: get().documents.filter(({ id }) => id !== documentId) });
     },
 
     noteEdit(documentId) {

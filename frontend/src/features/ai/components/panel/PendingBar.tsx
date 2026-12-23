@@ -4,8 +4,13 @@ import { Button, IconButton, Tooltip } from '@/shared/ui';
 import { acceptPending, rejectPending, revealPending } from '../../run/pendingChanges';
 import { selectSession, useAssistantStore } from '../../state/assistantStore';
 
+interface PendingBarProps {
+  documentId: string;
+  onShowCanvas?: () => void;
+}
+
 /** Decides about all pending changes at once, like the review bar of a coding agent. */
-export function PendingBar({ documentId }: { documentId: string }) {
+export function PendingBar({ documentId, onShowCanvas }: PendingBarProps) {
   const pending = useAssistantStore((state) => selectSession(documentId)(state).pending);
   const [shownIndex, setShownIndex] = useState(0);
   if (pending.length === 0) return null;
@@ -16,6 +21,7 @@ export function PendingBar({ documentId }: { documentId: string }) {
     const proposal = pending[index];
     if (proposal) revealPending(documentId, proposal.id);
     setShownIndex(index + 1);
+    onShowCanvas?.();
   };
 
   return (

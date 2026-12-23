@@ -64,9 +64,7 @@ export const ContentItem = memo(function ContentItem({
     >
       {element.type === 'block' && <BlockView element={element} ghost={ghost} />}
       {element.type === 'text' && <TextView element={element} onPage={onPage} />}
-      {element.type === 'annotation' && (
-        <AnnotationNote annotation={element} onPage={onPage} ghost={ghost} />
-      )}
+      {element.type === 'annotation' && <AnnotationNote annotation={element} onPage={onPage} />}
     </div>
   );
 });

@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from app.core.durations import describe_seconds
 from app.core.errors import RateLimited
 
 
@@ -44,7 +45,7 @@ class RateLimiter:
         if bucket.tokens < 1:
             retry_after_s = math.ceil((1 - bucket.tokens) / self._per_second)
             raise RateLimited(
-                f"Too many requests. Try again in {_describe(retry_after_s)}.", retry_after_s
+                f"Too many requests. Try again in {describe_seconds(retry_after_s)}.", retry_after_s
             )
         bucket.tokens -= 1
 
@@ -61,9 +62,3 @@ class RateLimiter:
             for key, bucket in self._buckets.items()
             if self._tokens_at(bucket, now) < self._burst
         }
-
-
-def _describe(seconds: int) -> str:
-    if seconds < 90:
-        return f"{seconds} seconds"
-    return f"{math.ceil(seconds / 60)} minutes"

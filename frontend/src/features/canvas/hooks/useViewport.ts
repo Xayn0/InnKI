@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { homeCamera } from '../model/homeCamera';
+import { homeCamera, resizeCamera } from '../model/homeCamera';
 import type { SceneStore } from '../state/sceneStore';
 import type { ViewStore } from '../state/viewStore';
 
@@ -21,12 +21,12 @@ export function useViewport(
       const { camera, viewport: previous } = view.getState();
       // Hidden, e.g. in an inactive tab: keep the last known size.
       if (viewport.width === 0 || viewport.height === 0) return;
-      const isFirstLayout = previous.width === 0;
-      view.setState({
-        viewport,
-        camera:
-          isFirstLayout && !hasSavedCamera ? homeCamera(store.getState().scene, viewport) : camera,
-      });
+      const { scene } = store.getState();
+      if (previous.width > 0) {
+        view.setState({ viewport, camera: resizeCamera(camera, scene, previous, viewport) });
+      } else {
+        view.setState({ viewport, camera: hasSavedCamera ? camera : homeCamera(scene, viewport) });
+      }
     };
     measure();
     const observer = new ResizeObserver(measure);

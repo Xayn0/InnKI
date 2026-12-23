@@ -1,3 +1,4 @@
+import { useRichText } from '@/features/blocks';
 import { cn } from '@/shared/lib/cn';
 import { inkCssColor } from '../engine/palette';
 import {
@@ -13,11 +14,11 @@ interface AnnotationNoteProps {
   annotation: AnnotationElement;
   /** On a white PDF page, where text must be dark in every theme. */
   onPage: boolean;
-  ghost: boolean;
 }
 
 /** The short remark next to an AI mark. The mark itself is painted on the ink canvas. */
-export function AnnotationNote({ annotation, onPage, ghost }: AnnotationNoteProps) {
+export function AnnotationNote({ annotation, onPage }: AnnotationNoteProps) {
+  const richText = useRichText();
   const { x, y } = notePosition(annotation);
   return (
     <div
@@ -25,7 +26,6 @@ export function AnnotationNote({ annotation, onPage, ghost }: AnnotationNoteProp
         // The backing keeps a note readable when it ends up on top of printed text.
         'absolute w-max rounded-sm px-1 font-medium',
         onPage ? 'bg-white/85' : 'bg-paper/85',
-        ghost && 'opacity-60',
       )}
       style={{
         left: x,
@@ -36,7 +36,7 @@ export function AnnotationNote({ annotation, onPage, ghost }: AnnotationNoteProp
         color: inkCssColor(annotation.color, onPage),
       }}
       // Escaped by renderTextHtml; only KaTeX's own output is markup.
-      dangerouslySetInnerHTML={{ __html: renderTextHtml(annotation.note ?? '') }}
+      dangerouslySetInnerHTML={{ __html: renderTextHtml(annotation.note ?? '', richText) }}
     />
   );
 }

@@ -16,7 +16,7 @@ import { LocalWorkspaceRepository } from './local/LocalWorkspaceRepository';
 import type { Database } from './supabase/database.types';
 import { SupabaseAssetStore } from './supabase/SupabaseAssetStore';
 import { SupabaseWorkspaceRepository } from './supabase/SupabaseWorkspaceRepository';
-import type { DocumentMeta, Repositories } from './types';
+import type { DocumentContent, DocumentMeta, Repositories } from './types';
 
 const local = createLocalRepositories();
 let active: Repositories = local;
@@ -57,14 +57,19 @@ export function listDocumentsOnDevice(): Promise<DocumentMeta[]> {
   return local.workspace.listDocuments();
 }
 
-/** Moves all guest documents and folders into the connected account. */
+export function loadDocumentOnDevice(documentId: string): Promise<DocumentContent> {
+  return local.workspace.loadContent(documentId);
+}
+
+/** Moves the given guest documents into the connected account, along with the folders. */
 export async function importDocumentsFromDevice(
+  documentIds: readonly string[],
   onProgress?: (done: number, total: number) => void,
 ): Promise<ImportResult> {
   const account = active;
   if (account.mode !== 'cloud') throw new Error('Importing requires a signed-in user.');
   try {
-    return await importLocalDocuments(local, account, onProgress);
+    return await importLocalDocuments(local, account, documentIds, onProgress);
   } finally {
     // A new object makes subscribers reload, even after a partial import.
     if (active === account) activate({ ...account });

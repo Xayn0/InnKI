@@ -154,6 +154,21 @@ async def test_oversized_bodies_are_refused(make_client, chunked):
     assert response.status_code == 413
 
 
+async def test_an_oversized_upload_is_read_to_its_end_so_the_browser_gets_the_answer(make_client):
+    client = make_client(max_request_bytes=1_000)
+    sent = []
+
+    async def chunks():
+        for i in range(10):
+            sent.append(i)
+            yield b"x" * 500
+
+    response = await client.post("/api/agent/runs", content=chunks())
+
+    assert response.status_code == 413
+    assert len(sent) == 10
+
+
 # ------------------------------------------ User keys --------------------------------------------
 
 SECRET = "sk-or-v1-very-secret"
@@ -242,7 +257,7 @@ async def test_models_say_whether_this_server_can_run_them(client):
         "claude-opus-5-6": False,
         "claude-sonnet-5-6": False,
         "claude-haiku-5-5": False,
-        "claude-fable-5-1": False,
+        "claude-fable-5-2": False,
         "free": True,
     }
 

@@ -7,6 +7,7 @@ import { nanoid } from 'nanoid';
 import { sizeBlock } from '@/features/blocks';
 import {
   findPlacement,
+  rectBottom,
   rectsIntersect,
   type BlockData,
   type BlockElement,
@@ -27,6 +28,8 @@ import { fallbackAnchor, resolveAnchor } from './resolveAnchor';
 export interface Surroundings {
   scene: SceneData;
   viewport: Rect;
+  /** Screen pixels per world unit. */
+  zoom: number;
   pending: readonly PendingProposal[];
 }
 
@@ -38,8 +41,8 @@ type SizeBlock = (data: BlockData, hint?: WidthHint) => Promise<Size>;
 const NOTE_GAP = 12;
 /** An arrow needs some distance between the note and its target to be visible. */
 const ARROW_GAP = 40;
-/** Size of the accept and reject buttons at 100% zoom, and what the usual gap lacks for them. */
-const CONTROLS = { width: 140, height: 48, extraGap: 26 };
+/** Space for the accept and reject buttons above a ghost, in screen pixels at any zoom. */
+const CONTROLS = { width: 140, height: 50 };
 const AI_INK = 'ink.ai';
 
 /** Resolves to null when there is nothing to propose, e.g. everything to erase is gone. */
@@ -94,7 +97,7 @@ function findPosition(
   anchor: Anchor,
   preferred: Placement,
   context: RunContext,
-  { scene, pending, viewport }: Surroundings,
+  { scene, pending, viewport, zoom }: Surroundings,
 ): Point {
   const place = resolveAnchor(anchor, context, scene) ?? fallbackAnchor(context, scene);
   const request: PlacementRequest = {
@@ -105,25 +108,21 @@ function findPosition(
     viewport,
   };
   const position = findPlacement(request);
-  if (!coversWithControls(position, request)) return position;
 
-  // Right below other content, the accept and reject buttons would cover it. Leave room for them,
-  // but not at the price of a worse place: the buttons go away, the content stays.
-  const roomy = { ...size, height: size.height + CONTROLS.extraGap };
-  const { x, y } = findPlacement({ ...request, size: roomy });
-  const isSameSpot = Math.hypot(x - position.x, y - position.y) < CONTROLS.extraGap;
-  return isSameSpot ? { x, y: y + CONTROLS.extraGap } : position;
-}
-
-/** Whether the buttons above the top-right corner of a ghost would hide something. */
-function coversWithControls(position: Point, { size, anchor, obstacles }: PlacementRequest) {
+  // Right below other content, the accept and reject buttons would cover it. Move down to leave
+  // room for them, unless something is in the way: the buttons go away, the content stays.
   const controls = {
-    x: position.x + size.width - CONTROLS.width,
-    y: position.y - CONTROLS.height,
-    width: CONTROLS.width,
-    height: CONTROLS.height,
+    x: position.x + size.width - CONTROLS.width / zoom,
+    y: position.y - CONTROLS.height / zoom,
+    width: CONTROLS.width / zoom,
+    height: CONTROLS.height / zoom,
   };
-  return [anchor, ...obstacles].some((area) => rectsIntersect(area, controls));
+  const occupied = [request.anchor, ...request.obstacles];
+  const covered = occupied.filter((area) => rectsIntersect(area, controls));
+  if (covered.length === 0) return position;
+  const lower = { ...position, y: Math.max(...covered.map(rectBottom)) + controls.height };
+  const isFree = !occupied.some((area) => rectsIntersect(area, { ...lower, ...size }));
+  return isFree ? lower : position;
 }
 
 /** On an empty canvas, results start near the top left of the screen, as on a blank sheet. */

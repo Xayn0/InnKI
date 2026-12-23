@@ -90,3 +90,22 @@ export function uniqueName(base: string, taken: string[]): string {
 function sortByName(items: LibraryItem[]): LibraryItem[] {
   return items.sort((a, b) => nameOrder.compare(a.name, b.name));
 }
+
+/**
+ * The up-to-date list after a request for it. The user may have created or deleted something while
+ * the request was running, which `fetched` does not know about yet.
+ */
+export function mergeFetched<T extends { id: string }>(
+  before: readonly T[],
+  current: readonly T[],
+  fetched: readonly T[],
+): T[] {
+  const idsOf = (records: readonly T[]) => new Set(records.map(({ id }) => id));
+  const known = idsOf(before);
+  const kept = idsOf(current);
+  const found = idsOf(fetched);
+  return [
+    ...fetched.filter(({ id }) => kept.has(id) || !known.has(id)),
+    ...current.filter(({ id }) => !known.has(id) && !found.has(id)),
+  ];
+}

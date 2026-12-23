@@ -46,6 +46,16 @@ export function visibleWorldRect(camera: Camera, viewport: Size): Rect {
   };
 }
 
+/** The part of the visible world that is comfortable to read: clear of the toolbar and the edges. */
+export function readableWorldRect(camera: Camera, viewport: Size): Rect {
+  const free = freeArea(viewport, FRAME_INSETS);
+  return {
+    ...screenToWorld(camera, free),
+    width: free.width / camera.zoom,
+    height: free.height / camera.zoom,
+  };
+}
+
 /** Moves the content by a screen-space delta, so it follows the finger exactly. */
 export function panCamera(camera: Camera, delta: Point): Camera {
   return {

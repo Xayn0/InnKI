@@ -54,31 +54,37 @@ CRUD needs no custom server code: Supabase RLS already enforces "users only see 
 InnKI/
 ├─ frontend/                     React app
 │  └─ src/
-│     ├─ app/                    App shell composition, providers, global keyboard shortcuts
+│     ├─ app/                    Composition of the features, one-time setup, app updates
 │     ├─ config/env.ts           Typed VITE_* config
 │     ├─ features/
 │     │  ├─ canvas/              Ink engine: model, commands, store, renderer, input, tools, layout
-│     │  ├─ blocks/              Renderers for rich blocks (Markdown+KaTeX, graph, plot) + measuring
+│     │  ├─ blocks/              Rich blocks (Markdown + KaTeX, graph, plot) and measuring them
 │     │  ├─ ai/                  Assistant panel, agent client (SSE), context builder, proposals
-│     │  ├─ workspace/           Explorer, tabs, editor groups, document sessions, autosave
+│     │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
 │     │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
 │     │  └─ auth/                Supabase auth state + UI
 │     ├─ services/persistence/   Repository interfaces + IndexedDB and Supabase implementations
 │     ├─ shared/ui/              Design-system primitives (Button, IconButton, Dialog, Menu, ...)
-│     ├─ shared/lib/             Small generic helpers (cn, assertNever, debounce, ...)
+│     ├─ shared/lib/             Small generic helpers (cn, assertNever, shortcuts, ...)
 │     └─ styles/globals.css      Design tokens (light/dark) → Tailwind theme
+│  ├─ e2e/                       Playwright tests against the production build
+│  └─ pwa.config.ts              Manifest and service worker
 ├─ backend/                      FastAPI app (see §5)
 ├─ supabase/                     SQL migrations + config (see §6)
-├─ docs/                         PRODUCT.md, ARCHITECTURE.md
+├─ docs/                         PRODUCT.md, ARCHITECTURE.md, DEPLOYMENT.md
 └─ .github/workflows/            CI + GitHub Pages deploy
 ```
 
 **Feature boundaries.** A feature exposes its public API from `features/<name>/index.ts`. Other
-features import only from that index, never from internal files. The two exceptions are pure
-contract files that any feature may import directly: `features/canvas/model/types.ts` and
-`features/ai/protocol.ts`. Composition happens at the edges: the workspace's editor pane mounts
-a `CanvasView` and passes in AI components through render props. This keeps the canvas free of
-any AI imports.
+features import only from that index, never from internal files. The exceptions are pure files
+without dependencies of their own: `features/canvas/model/types.ts`, `features/canvas/model/geometry.ts`
+and `features/ai/protocol.ts`. The blocks and PDF features need the first two, because the canvas
+index imports blocks and would close an import cycle.
+
+Composition happens at the edges. The workspace's editor pane mounts a `CanvasView` and passes in AI
+components through render props, which keeps the canvas free of any AI imports. `app/App.tsx` puts the
+workspace next to the import offer of the auth feature, and `app/boot.ts` connects what has to be
+connected once: raster providers, theme, OpenRouter callback and service worker.
 
 ---
 
@@ -112,6 +118,7 @@ interface SceneState {
   preview: PreviewItem[];            // pending AI proposals, drawn as ghosts
   canUndo: boolean;
   canRedo: boolean;
+
   execute(command: Command): void;
   undo(): void;
   redo(): void;
@@ -121,27 +128,39 @@ interface SceneState {
 type SceneStore = StoreApi<SceneState>;
 ```
 
-The camera is view state, not content. It lives in the canvas view and is never part of undo.
-Tool settings (active tool, pen color and size, finger-drawing toggle) live in a global `toolStore`.
+The camera is view state, not content. It lives in a `viewStore` per mounted view, together with the
+gesture in progress, and is never part of undo. Two views of one document therefore share the scene
+but look at different places. Tool settings (active tool, pen color and size, finger-drawing toggle)
+live in a global `toolStore`.
 
 **Rendering** (`engine/`). Layered, back to front:
-1. *Paper canvas*: background pattern (dots, grid or lines) aligned to the camera.
-2. *Scene canvas* (Canvas 2D): PDF pages and images, then highlighter strokes, then ink strokes,
-   then annotations. Strokes are turned into outlines with `perfect-freehand` and cached as `Path2D`
-   per element. Elements outside the viewport are skipped. Redraws are batched to one
-   `requestAnimationFrame`.
-3. *Live ink canvas*: only the stroke being drawn, on a `desynchronized` low-latency context.
-4. *HTML layer*: blocks, text and preview chrome (the ✓/✗ pills). A single container with a CSS
+1. *Backdrop canvas*: the paper pattern (dots, grid or lines), PDF pages and images.
+2. *HTML layer*: blocks, typed text and the notes of AI marks. A single container with a CSS
    `transform` follows the camera, so React re-renders only when content changes, not on every pan frame.
-5. *SVG overlay*: lasso path, selection box and handles.
+3. *Ink canvas*: highlighter, ink and AI marks. It is above the HTML, so that ink drawn on a block is
+   not hidden behind it.
+4. *Live canvas*: only the stroke being drawn, on a `desynchronized` low-latency context.
+5. *SVG overlay*: lasso path and selection box.
+6. *Controls*: toolbar, selection toolbar, text editor, and the ✓/✗ pills of pending proposals. They
+   keep their size at every zoom.
+
+Strokes become outlines with `perfect-freehand` and are cached as `Path2D` per points array, so moved
+and duplicated strokes reuse their path. Redraws are batched to one `requestAnimationFrame`. Panning
+scrolls the pixels that are already there and paints only the strip that came into view, an edit
+repaints only the area it changed, and pinching a dense page stretches the bitmap and sharpens it
+once the fingers rest.
 
 PDF pages and images come from a pluggable `RasterProvider` (dependency inversion): the canvas asks
-for a bitmap of an element at a scale, and the PDF feature supplies it. The canvas never imports pdf.js.
+for a bitmap of an element at a scale, and the PDF feature supplies it. At high zoom, where a bitmap
+of the whole page would be too large, the provider adds sharper details of the visible part. The
+canvas never imports pdf.js.
 
 **Input** (`engine/input`). A `PointerRouter` classifies every pointer:
-- `pen`: draws with the active tool. The eraser end or barrel button (`buttons & 32`) switches to the eraser.
-- `touch`: if a pen has been seen ("pen mode", palm rejection) or finger drawing is off, one or two
-  fingers pan and pinch-zoom. Otherwise one finger draws. Two- and three-finger taps mean undo and redo.
+- `pen`: draws with the active tool. The eraser end or the barrel button switches to the eraser.
+- `touch`: one finger draws if finger drawing is on, and pans if it is off. The first contact of a pen
+  switches it off once; the user can turn it back on. Two fingers always pan and pinch-zoom, and two-
+  and three-finger taps mean undo and redo. While a pen is near, every touch is ignored as a resting
+  hand (palm rejection).
 - `mouse`: left button uses the active tool, middle button or space+drag pans, the wheel pans,
   and ctrl/⌘ + wheel or a trackpad pinch zooms.
 - Coalesced events (`getCoalescedEvents`) give full-resolution ink; predicted events reduce latency.
@@ -156,13 +175,19 @@ for a bitmap of an element at a scale, and the PDF feature supplies it. The canv
   order). These are what the AI "sees" as addressable things.
 - `findPlacement({ anchor, size, obstacles, preferred, viewport })` returns a top-left position for
   new content. It tries the preferred side first, then the others, sliding along each side at
-  increasing distances. It rejects any candidate that overlaps an obstacle (inflated by a gap) and
-  prefers positions inside the viewport. This is how AI output lands *near* the work it belongs to
-  without ever covering it. The AI picks the side; this algorithm guarantees the geometry.
+  increasing distances. It rejects any candidate that overlaps an obstacle (inflated by a gap), and
+  gives up the preferred side when the content would be cut off there. This is how AI output lands
+  *near* the work it belongs to without ever covering it. The AI picks the side; this algorithm
+  guarantees the geometry.
 
-**Snapshots** (`snapshot/`). `renderSnapshot(region, { maxSidePx })` renders paper, ink, PDF pages
-and images to an offscreen canvas, and draws blocks as labeled outlines (their text goes to the AI
-separately). The longest side is capped at 1568 px, a good size for Claude's vision.
+**Where a document opens** (`model/homeCamera.ts`). A saved camera is restored. Otherwise a draft shows
+all of its content, and a PDF the top of its first page at the width of the pane. A PDF at page width
+stays at page width when its pane is resized, for example by opening the assistant.
+
+**Snapshots** (`snapshot/`). `renderSnapshot(region, { maxSidePx })` renders ink, PDF pages and images to
+an offscreen canvas, always as dark ink on plain white: legible for the model, whatever the theme.
+Blocks become outlines labeled with their id (their text goes to the AI separately), typed text is
+drawn as its source. The longest side is capped at 1568 px, a good size for Claude's vision.
 
 **Public API** (`features/canvas/index.ts`):
 
@@ -170,6 +195,7 @@ separately). The longest side is capped at 1568 px, a good size for Claude's vis
 CanvasView                     // props: documentId, store, initialCamera, onCameraChange,
                                //        renderPreviewActions(proposalId), onAskAboutSelection(screenRect)
 createSceneStore, SceneStore, SceneState
+useToolStore                   // tool settings, for the settings dialog
 AddElementsCommand             // new AddElementsCommand(elements, label?)
 RemoveElementsCommand          // RemoveElementsCommand.fromScene(scene, ids, label?)
 UpdateElementsCommand          // UpdateElementsCommand.fromScene(scene, updatedElements, label?)
@@ -182,18 +208,27 @@ registerRasterProvider, RasterProvider
 
 Each mounted `CanvasView` registers a `CanvasHandle` (see `api.ts`) in a small registry keyed by
 document id. The AI feature uses it to read the scene, take snapshots, set previews, execute
-commands and reveal output.
+commands and reveal output. When a document is open in both editor groups, the view used last answers.
 
 ### 3.2 Blocks (`features/blocks`)
 
 Renders `BlockElement` data as HTML:
-- `markdown`: `react-markdown` + `remark-gfm` (tables) + `remark-math` / `rehype-katex` (math).
+- `markdown`: `react-markdown` + `remark-gfm` (tables) + `remark-math`, with formulas rendered by KaTeX
+  directly. (`rehype-katex` bundles an older KaTeX that does not match our stylesheet.) The text comes
+  from a model, so raw HTML is shown as text and images are never loaded.
 - `graph`: SVG node-link diagram with deterministic layouts (circle, layered, grid, force).
 - `plot`: SVG line plot of pre-sampled series with axes and labels.
 
 `measureBlock(data, width)` renders a block offscreen to learn its height, which the placement
-algorithm needs before it can place AI output. Public API: `BlockView({ element, ghost? })`,
-`measureBlock`, `BLOCK_WIDTHS` (`narrow` 280, `medium` 420, `wide` 640 world units).
+algorithm needs before it can place AI output. `sizeBlock(data, widthHint)` also picks a width that fits
+the content.
+
+The Markdown and math renderers are a third of the app's code, so they are a separate chunk
+(`richText/`), loaded with `loadRichText()`. Measuring a block and opening a document that contains
+typed content wait for it. If it cannot be loaded, the source text is shown.
+
+Public API: `BlockView({ element, ghost? })`, `Markdown`, `measureBlock`, `sizeBlock`, `loadRichText`,
+`useRichText`, `getRichText`, `BLOCK_WIDTHS` (`narrow` 280, `medium` 420, `wide` 640 world units).
 
 ### 3.3 AI assistant (`features/ai`)
 
@@ -215,14 +250,20 @@ User instruction ─▶ buildCanvasContext ─▶ streamAgentRun (POST + SSE) �
 - **Agent client**: `fetch` with a streaming body and a small SSE parser (`EventSource` cannot POST).
   It sends the Supabase access token when signed in, plus the user's own provider key when they
   connected one. Runs are abortable (a Stop button).
-- **Proposal materializer**: turns each `CanvasProposal` into `PreviewItem` elements. `write`,
-  `graph` and `plot` become `BlockElement`s: their width comes from the width hint, their height
-  from `measureBlock`, and their position from `findPlacement` (anchor = the referenced region,
-  obstacles = everything in the scene plus earlier previews). `annotate` becomes an
-  `AnnotationElement` over the target. `edit` replaces a block's content. `erase` marks elements
-  for removal.
-- **Assistant store**: threads per document, run state, pending proposals, auto-accept setting.
-  Accepting executes a command on the canvas (undoable). Accept all is one `BatchCommand`.
+- **Proposal materializer**: turns each `CanvasProposal` into a pending change. `write`, `graph` and
+  `plot` become `BlockElement`s: their size comes from `sizeBlock`, and their position from
+  `findPlacement` (anchor = the referenced region, obstacles = everything in the scene plus earlier
+  ghosts). `annotate` becomes an `AnnotationElement` over the target. `edit` replaces a block's
+  content. `erase` marks elements for removal.
+- **Runs** (`run/`) belong to a document, not to a component: a run goes on while the panel is closed
+  or another tab is in front. A result that lands off screen is brought into view, unless the user is
+  writing at that moment; then a toast offers to show it.
+- **Pending changes** (`run/pendingChanges.ts`) are kept apart from the scene and drawn as ghosts. They
+  are worked out again whenever the scene changes, so a mark follows ink that was moved. Accepting
+  executes a command on the canvas (undoable). Accept all is one `BatchCommand`.
+- **Stores**: `assistantStore` holds the thread, pending changes and unsent text of each document.
+  Preferences (model, mode, auto-accept) are remembered in the browser. Of a thread, only the text of
+  finished exchanges is saved with the document; pending changes are gone after a reload.
 - **Credentials ("bring your own AI")**: "Connect OpenRouter" uses OpenRouter's OAuth PKCE flow to
   get a key owned and paid for by the user. "Paste a key" (OpenRouter or Anthropic) is the manual
   alternative. Keys are **never written to browser storage**, as OpenRouter's rules require:
@@ -233,16 +274,35 @@ User instruction ─▶ buildCanvasContext ─▶ streamAgentRun (POST + SSE) �
 
 ### 3.4 Workspace (`features/workspace`)
 
-- `workspaceStore`: folders, document metadata, editor groups (`[{ id, tabs: docId[], activeTab }]`,
-  1 or 2 groups), the focused group, sidebar and AI panel visibility.
+State is split by how it changes and how long it lives (`state/`):
+
+| Store | Holds | Kept |
+|---|---|---|
+| `libraryStore` | folders and document metadata, mirrored from the active repository | in the repository |
+| `editorStore` | one or two editor groups with their tabs, and the focused group | in the browser, per guest/account |
+| `panelStore` | which side panels are open, their widths, expanded folders | in the browser |
+| `themeStore` | light, dark or system | in the browser |
+| `uiStore`, `tabDragStore` | the open dialog, renaming, a tab being dragged | not at all |
+| `sessionStore` (`sessions/`) | the open document sessions and their save status | not at all |
+
 - **Document sessions**: opening a document loads its content through the repository and creates a
-  scene store. It hydrates the AI thread and restores the camera. Changes are autosaved, debounced
-  (~1.5 s) and flushed on tab close or page hide. Each document has exactly one session, even when
-  it is shown in both groups.
+  scene store. It hydrates the AI thread and restores the camera. Each document has exactly one
+  session, even when it is shown in both groups, and it saves to the repository it was loaded from.
+- **Autosave** (`sessions/Autosave.ts`): changes are saved after a short pause (0.4 s in the browser,
+  1.5 s to an account), at least every 10 s, and when the page is hidden or the tab closes. Saves never
+  overlap, and failed ones are retried. Closing the page with unsaved changes asks first.
+- **Changes from elsewhere**: the lists are refreshed when the user returns to the app. A document that
+  was deleted in another window or on another device is closed, and what was on screen can be kept as a
+  new draft. The content of an open document is not refreshed.
+- **Switching between guest and account** (`lifecycle/`): the open documents are saved to where they came
+  from, then everything is loaded from the new repositories.
+- **Actions** (`actions/workspaceActions.ts`): one registry of commands feeds the keyboard shortcuts, the
+  command palette and the list of shortcuts in the settings.
 - **Editor pane**: composes `CanvasView` with AI chrome (`renderPreviewActions` → ✓/✗ pills,
   `onAskAboutSelection` → inline ask popover).
-- Layout: resizable sidebar | editor groups | AI panel. Below ~1024 px wide, the sidebar and AI
-  panel become overlay drawers.
+- **Layout**: resizable sidebar | editor groups | AI panel. Below 1024 px, the panels become drawers and
+  one editor group is shown. The canvas makes room for the open assistant, except on phones, where the
+  assistant steps aside as soon as a result is on the canvas.
 
 ### 3.5 Persistence (`services/persistence`)
 
@@ -251,15 +311,40 @@ Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, cont
 - `Local*` implementations use IndexedDB via `idb` and are used for guests.
 - `Supabase*` implementations use `@supabase/supabase-js`, with RLS-protected tables and Storage,
   and are used when signed in.
-- `getRepositories()` returns the active pair for the current auth state. On first sign-in, the user
-  is offered a one-shot import of local documents.
+- `getRepositories()` returns the active pair, and `subscribeToRepositories` tells when it changes. The
+  auth feature switches it with `connectAccount` and `disconnectAccount`, so that this layer does not
+  depend on any feature.
+- **No lost updates** (`lib/ContentSync.ts`): both implementations save through it. Writes are
+  conditional on the stored version. If another tab or device saved in between, the changes are merged
+  per element and chat message (`lib/mergeContent.ts`); where both changed the same one, the later save
+  wins.
+- **Import**: after sign-in, the user is offered to move the documents of this device into the account.
+  Only documents with work of their own count, not the untouched example. The offer comes back when new
+  ones were created. A local copy is deleted only once the account has it.
+- **Limits**: signed-in users need a connection to open a document that is not open yet, because cloud
+  documents are not cached on the device.
 
 ### 3.6 PDF (`features/pdf`)
 
-`importPdf(file)` stores the file in the `AssetStore`, reads the page sizes with pdf.js, and creates
-a document whose scene contains locked `pdf-page` elements stacked vertically. A `RasterProvider`
-renders pages on demand at the current zoom (cached, cancelled when offscreen) and decodes `image`
-assets. `extractPdfText(scene, worldRect)` gives the AI the text of the pages in view.
+`importPdf(file, assets)` reads the page sizes with pdf.js, stores the file in the `AssetStore`, and
+returns a scene of locked `pdf-page` elements stacked vertically, from which the workspace creates the
+document. A file that cannot be read is refused with a reason and never stored.
+
+A `RasterProvider` renders pages on demand at the current zoom and decodes `image` assets. It returns
+the best bitmap it has at once and renders a sharper one in the background. Bitmaps are kept in a cache
+with a fixed memory budget, and renders of pages that scrolled away are cancelled. pdf.js is loaded on
+first use and parses and paints in workers, so a complex page never blocks the pen.
+
+`extractPdfText(scene, worldRect)` gives the AI the text of the pages in view. For formulas the AI
+relies on the image, because extracted math loses its layout.
+
+### 3.7 Offline use and updates (`pwa.config.ts`, `app/offerUpdates.ts`)
+
+InnKI is a PWA. A service worker (generated by `vite-plugin-pwa`) downloads the app shell up front, so
+the app starts without a network, and guests can keep working. pdf.js, its resources and the math fonts
+are kept from their first use on. Calls to our API and to Supabase match no caching rule, so they always
+go to the network. A new version is downloaded in the background and offered with a toast. The app never
+reloads by itself, because someone may be drawing.
 
 ---
 
@@ -281,7 +366,9 @@ assets. `extractPdfText(scene, worldRect)` gives the AI the text of the pages in
        `erase`) emit a `proposal` event and tell the model "proposed, pending user approval".
      - `compute` runs exact math in the sandbox and returns the result to the model.
      - Each execution emits `activity` events, which become the progress rows in the panel.
-   - It stops when the model stops calling tools, then emits `run.completed` with usage.
+   - It stops when the model makes no more tool calls, or marks its proposals as the complete
+     answer. Then it emits `run.completed` with usage. If something goes wrong, the last event is
+     `run.failed` with a message for the user.
 4. The client materializes proposals into ghosts. The user accepts or rejects them.
 
 ### 4.2 Tools exposed to the model
@@ -323,10 +410,12 @@ In `ask` mode only `compute` is available, and the answer goes to the chat.
     (OpenRouter, Groq, …).
 - **Model catalog** (`llm/catalog.py`): public model ids (e.g. `claude-opus-5-5`) map to an ordered
   list of *routes* (provider + provider-specific model name). `auto` maps to the best available model.
+- **ModelGateway** (`llm/gateway.py`, Factory): builds the routes a caller may use, their own keys
+  first, and hands them to a chain. One chain serves one run.
 - **FallbackChain** (Chain of Responsibility): tries routes in order. It skips providers without
-  credentials, and falls through on rate limits, missing credit, auth or upstream errors that
-  happen *before* any output was streamed. Once streaming has started, an error fails the run;
-  the chain never silently switches models mid-answer.
+  credentials, falls through on rate limits, missing credit, auth or upstream errors, and tries busy
+  routes again after a pause. The route that answers is pinned for the rest of the run: the chain never
+  switches models mid-answer, and an error after output was streamed fails the run.
 - **User keys**: when the caller has a key (stored encrypted for signed-in users, or sent in
   headers by guests), routes using that key are tried first. User keys are never logged.
 - **Credential storage** (`credentials/`): keys are encrypted with Fernet (`CREDENTIALS_ENCRYPTION_KEY`,
@@ -334,8 +423,10 @@ In `ask` mode only `compute` is available, and the answer goes to the chat.
   caller's own JWT*, so RLS still applies and the backend needs no Supabase service-role key.
   The browser can see that a row exists but cannot decrypt it.
 
-Default routing: Claude Opus 5.6 (low effort, for scratchpad latency) → Claude Haiku 5.5 → free
-vision models (OpenRouter `:free`, Groq) so the app keeps working without paid credits. Claude
+Default routing (`auto`): Claude Opus 5.6 (low effort, for scratchpad latency) → Claude Haiku 5.5 → free
+vision models (OpenRouter `:free`, Groq) so the app keeps working without paid credits. The panel says
+so when a free model answered, because those misread handwriting more often. A model that the user
+picked by name is used or the run fails; it is never swapped for another one. Claude
 runs through the official `anthropic` SDK, either against the Anthropic API or against OpenRouter's
 Anthropic-compatible endpoint (`https://openrouter.ai/api`, Bearer auth).
 
@@ -343,15 +434,20 @@ Anthropic-compatible endpoint (`https://openrouter.ai/api`, Bearer auth).
 
 The model can't run arbitrary Python on our server. `compute` accepts one *expression* in a
 Python/SymPy subset:
-- The source is parsed with `ast`. Only an allowlist of node types passes: literals, names, calls
-  to allowlisted functions, arithmetic, comparisons, comprehensions, lambdas, subscripts. **Attribute
-  access is banned**, which closes the dunder escape routes.
+- The source is parsed with `ast` and evaluated by our own tree-walking interpreter, never with
+  `eval`. Only an allowlist of node types passes: literals, names, calls to allowlisted functions,
+  arithmetic, comparisons, comprehensions, lambdas, subscripts. **Attribute access is banned**, which
+  closes the dunder escape routes.
+- There are no strings that SymPy could parse as code. Quoted text is a symbol (`'A'`), a number (`'3'`)
+  or a label that can only be displayed.
 - Names resolve only against a curated namespace: SymPy functions (`simplify`, `expand`, `factor`,
   `solve`, `diff`, `integrate`, `limit`, `series`, `Matrix`, `det`, `inverse`, `rref`, `eigenvals`,
   …), safe builtins (`range`, `len`, `sum`, `sorted`, …) and helpers (`powerset`, `combinations`,
   `permutations`, `cartesian`, `iterate`, `compose`).
-- Evaluation runs in a child process with a wall-clock timeout and a memory limit. The output is a
-  plain string plus LaTeX, size-capped.
+- Evaluation runs in one of two pre-warmed child processes with a wall-clock timeout and, on Linux, a
+  memory limit. They get no API keys in their environment, and an audit hook refuses files, sockets and
+  subprocesses. The output is a plain string plus LaTeX. A result that is too large is an error, never a
+  shortened list.
 
 ### 4.6 Security and limits
 
@@ -369,15 +465,19 @@ Python/SymPy subset:
 ```
 backend/
 ├─ app/
-│  ├─ main.py               create_app(): composition root (settings, providers, routers, CORS)
+│  ├─ main.py               create_app(): composition root (settings, services, routers, CORS)
 │  ├─ core/                 config (pydantic-settings), auth (JWKS), rate_limit, errors, logging
-│  ├─ api/                  deps.py + routes/: health, models, agent (thin: validate → service)
+│  ├─ api/                  deps.py (who is calling, shared services), body_limit, error_handlers,
+│  │                        routes/: health, models, agent, credentials (thin: validate → service)
 │  ├─ agent/                protocol.py (wire contract), runner.py (loop), prompts.py, context.py,
-│  │                        tools/ (base, registry, canvas, compute)
-│  ├─ llm/                  types, base (protocol), anthropic_provider, openai_provider, chain, catalog
-│  ├─ credentials/          Fernet encryption + Supabase PostgREST store (as the calling user)
-│  └─ sandbox/              evaluator (AST allowlist), runner (child process, timeout, memory)
-├─ tests/                   pytest: protocol, sandbox, tools, runner (fake provider), routes
+│  │                        regions.py, failures.py, tools/ (base, registry, canvas, math, markdown)
+│  ├─ llm/                  types, base (protocol), anthropic_provider, openai_provider, catalog,
+│  │                        chain, gateway
+│  ├─ credentials/          cipher (Fernet), store (PostgREST as the calling user), vault (both)
+│  └─ sandbox/              interpreter, functions/ (allowlist), pool and worker (child processes),
+│                           lockdown, limits, sampling (plots), formatting, reference
+├─ scripts/                 eval_agent.py: runs the prompts against real models
+├─ tests/                   pytest: protocol, sandbox, tools, runner (fake provider), chain, routes
 ├─ requirements.txt         pinned runtime deps
 ├─ Dockerfile / railway.json
 └─ .env.example
@@ -396,6 +496,7 @@ folders   (id uuid pk, owner_id uuid → auth.users, parent_id uuid → folders 
 documents (id uuid pk, owner_id uuid → auth.users, folder_id uuid → folders (cascade),
            kind text check (kind in ('draft','pdf')), title text,
            content jsonb,            -- DocumentContent: { scene, camera, thread }
+           scene_asset_ids jsonb,    -- generated from content: the files used in the scene
            asset_id text, page_count int, created_at, updated_at)
 provider_credentials (owner_id uuid → auth.users, provider text check in ('openrouter','anthropic'),
            ciphertext text,          -- Fernet token; only the backend holds the key
@@ -404,6 +505,10 @@ provider_credentials (owner_id uuid → auth.users, provider text check in ('ope
 
 - RLS on all tables: `owner_id = auth.uid()` for select, insert, update and delete. `owner_id`
   defaults to `auth.uid()`.
+- The folder foreign keys include `owner_id`. Foreign key checks bypass RLS, so this is what keeps a row
+  from pointing at another user's folder. A trigger rejects folder cycles.
+- `scene_asset_ids` lets us find the files of a document, and check whether another one still uses them,
+  without downloading every scene. Deleting a document deletes the files that nothing else uses.
 - Storage bucket `assets` (private). Objects live under `<user id>/<asset id>`, and policies allow
   access only to the owner's prefix.
 - `updated_at` is maintained by trigger.
@@ -419,8 +524,8 @@ provider_credentials (owner_id uuid → auth.users, provider text check in ('ope
 | Chain of Responsibility | `llm/chain.py` | Ordered provider fallback |
 | Adapter | `llm/anthropic_provider.py`, `llm/openai_provider.py` | Translate neutral messages to each API |
 | Repository | `services/persistence` | Local vs cloud storage behind one interface |
-| Factory | `createSceneStore`, `create_app`, provider construction | Build configured objects in one place |
-| Registry | canvas handles, raster providers, agent tool registry | Look up implementations by key |
+| Factory | `createSceneStore`, `create_app`, `llm/gateway.py` | Build configured objects in one place |
+| Registry | canvas handles, raster providers, workspace actions, agent tool registry | Look up implementations by key |
 | Observer | zustand stores, canvas `subscribe` | Decoupled change notification |
 | Dependency inversion | `RasterProvider` | The canvas renders PDFs without depending on pdf.js |
 
@@ -441,7 +546,12 @@ by nature (the Supabase anon key is designed to be exposed and is protected by R
 
 - **Frontend unit** (Vitest): geometry, placement, clustering, commands/history, SSE parser,
   proposal materialization, repositories (with `fake-indexeddb`).
-- **Frontend e2e** (Playwright): draw with emulated pen and touch, lasso, undo, tabs/split,
-  PDF open, an AI run against a stubbed backend, accept/reject.
+- **Frontend e2e** (Playwright, `frontend/e2e`): drawing with an emulated pen and touch, undo, eraser,
+  lasso, tabs, split view, reload, PDF, AI proposals (accept, reject, failure), inline ask, and offline
+  start. The tests run in Chromium against the production build under `/InnKI/`, with a stubbed agent
+  API and without an account. `npm run e2e` builds and serves the app by itself.
 - **Backend** (pytest): protocol round-trips, sandbox allowlist and escape attempts, tools, the
   runner loop with a scripted fake provider, the fallback chain, routes (SSE framing, auth, limits).
+- **CI** runs all of these on every push. Not covered by any automated test: real pens and tablets, Safari,
+  live Supabase and real models. `backend/scripts/eval_agent.py` checks the prompts against real models by
+  hand.

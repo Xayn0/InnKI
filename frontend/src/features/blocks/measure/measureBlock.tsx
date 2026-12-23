@@ -10,6 +10,7 @@ import type { BlockData, Size } from '@/features/canvas/model/types';
 import { BLOCK_WIDTHS } from '../blockWidths';
 import { BlockFrame, FRAME_WIDTH } from '../components/BlockFrame';
 import { drawGraph } from '../graph/drawGraph';
+import { loadRichText } from '../richText/loadRichText';
 
 /** One step beyond "wide", for tables and matrices that would otherwise get tiny. */
 const EXTRA_WIDE = 900;
@@ -86,8 +87,9 @@ async function withOffscreenBlock<T>(data: BlockData, run: (measure: Measure) =>
   };
 
   try {
-    // flushSync has no effect inside a React effect; a microtask later it works for every caller.
-    await Promise.resolve();
+    // Waiting also takes us out of the React effect we may be called from. flushSync has no effect
+    // inside one.
+    await loadRichText();
     // The first render makes the browser load the fonts the block needs. Measure after that.
     measure(BLOCK_WIDTHS.medium);
     await document.fonts.ready;

@@ -50,5 +50,9 @@ export class ProposalPlacer {
 }
 
 function stateOf(canvas: CanvasHandle): CanvasState {
-  return { scene: canvas.getScene(), viewport: canvas.getViewportWorldRect() };
+  return {
+    scene: canvas.getScene(),
+    viewport: canvas.getReadableWorldRect(),
+    zoom: canvas.getZoom(),
+  };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { CameraController } from '../engine/CameraController';
 import { CanvasContext } from '../hooks/canvasContext';
 import { useCanvasEngine } from '../hooks/useCanvasEngine';
@@ -6,6 +6,7 @@ import { useCanvasHandle } from '../hooks/useCanvasHandle';
 import { useCanvasKeyboard } from '../hooks/useCanvasKeyboard';
 import { useClipboard } from '../hooks/useClipboard';
 import { useDeselectOnToolChange } from '../hooks/useDeselectOnToolChange';
+import { useReportCamera } from '../hooks/useReportCamera';
 import { useViewport } from '../hooks/useViewport';
 import { ORIGIN_CAMERA } from '../model/homeCamera';
 import { createViewStore } from '../state/viewStore';
@@ -48,19 +49,14 @@ export function CanvasStage({
   useCanvasHandle(documentId, root, context);
   useDeselectOnToolChange(store);
 
-  useEffect(
-    () =>
-      view.subscribe((state, previous) => {
-        if (state.camera !== previous.camera) onCameraChange?.(state.camera);
-      }),
-    [view, onCameraChange],
-  );
+  useReportCamera(context, initialCamera, onCameraChange);
 
   return (
     <CanvasContext value={context}>
       <div
         ref={root}
-        className="@container relative isolate size-full overflow-hidden bg-paper select-none [-webkit-touch-callout:none]"
+        // Clipped rather than hidden: browsers scroll hidden overflow to show the text cursor.
+        className="@container relative isolate size-full overflow-clip bg-paper select-none [-webkit-touch-callout:none]"
       >
         <canvas ref={backdrop} className={LAYER} />
         <ContentLayer />

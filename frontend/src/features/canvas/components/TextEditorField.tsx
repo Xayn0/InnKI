@@ -13,16 +13,16 @@ import { textStyle } from '../text/textMarkup';
  * cell gives it its size, so it grows while typing. Leaving the field saves.
  */
 export function TextEditorField({ element }: { element: TextElement }) {
-  const { store, view } = useCanvas();
+  const { store, view, camera } = useCanvas();
   const frameRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(element.text);
 
   useFollowView(() => {
-    const { camera } = view.getState();
-    const { x, y } = worldToScreen(camera, element);
+    const { camera: current } = view.getState();
+    const { x, y } = worldToScreen(current, element);
     if (frameRef.current) {
-      frameRef.current.style.transform = `translate(${x}px, ${y}px) scale(${camera.zoom})`;
+      frameRef.current.style.transform = `translate(${x}px, ${y}px) scale(${current.zoom})`;
     }
   });
 
@@ -31,6 +31,13 @@ export function TextEditorField({ element }: { element: TextElement }) {
     field?.focus({ preventScroll: true });
     field?.setSelectionRange(field.value.length, field.value.length);
   }, []);
+
+  // Keeps the text in view while it grows.
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (!frame || text === element.text) return;
+    camera.reveal({ ...element, width: frame.offsetWidth, height: frame.offsetHeight });
+  }, [text, element, camera]);
 
   const handleKeyDown = (event: KeyboardEvent) => {
     const isDone =

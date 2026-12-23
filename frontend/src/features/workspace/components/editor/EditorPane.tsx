@@ -7,6 +7,7 @@ import { errorMessage } from '../../lib/errorMessage';
 import type { DocumentSession } from '../../sessions/DocumentSession';
 import { openSession } from '../../sessions/sessionStore';
 import { useDocumentSession } from '../../sessions/useDocumentSession';
+import { useLibraryStore } from '../../state/libraryStore';
 import { ExampleNotice } from './ExampleNotice';
 
 export function EditorPane({ documentId }: { documentId: string }) {
@@ -32,6 +33,7 @@ export function EditorPane({ documentId }: { documentId: string }) {
 
 function DocumentCanvas({ session }: { session: DocumentSession }) {
   const { documentId, scene } = session;
+  const title = useLibraryStore((s) => s.documents.find(({ id }) => id === documentId)?.title);
   const [askAnchor, setAskAnchor] = useState<DOMRect | null>(null);
   const saveCamera = useCallback((camera: Camera) => session.setCamera(camera), [session]);
   const closeAsk = useCallback(() => setAskAnchor(null), []);
@@ -51,9 +53,14 @@ function DocumentCanvas({ session }: { session: DocumentSession }) {
         onAskAboutSelection={setAskAnchor}
       />
       {askAnchor && (
-        <InlineAskPopover documentId={documentId} anchor={askAnchor} onClose={closeAsk} />
+        <InlineAskPopover
+          documentId={documentId}
+          documentTitle={title}
+          anchor={askAnchor}
+          onClose={closeAsk}
+        />
       )}
-      <ExampleNotice store={scene} />
+      <ExampleNotice session={session} />
     </>
   );
 }

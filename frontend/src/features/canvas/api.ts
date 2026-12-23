@@ -38,6 +38,14 @@ export interface CanvasHandle {
   /** The world rectangle currently visible in the viewport. */
   getViewportWorldRect(): Rect;
 
+  /** The part of it that the toolbar leaves free. New content belongs here. */
+  getReadableWorldRect(): Rect;
+
+  /** Screen pixels per world unit. */
+  getZoom(): number;
+  /** Smoothly return to 100%. */
+  resetZoom(): void;
+
   /** Apply a command through the undo history. */
   execute(command: Command): void;
 

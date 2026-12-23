@@ -52,9 +52,9 @@ def _reason_for(status: int) -> FailureReason:
         return "bad_key"
     if status == 429:
         return "rate_limited"
-    if status >= 500 or status == 408:
-        return "unavailable"
-    return "rejected"
+    if 400 <= status < 500 and status != 408:
+        return "rejected"
+    return "unavailable"
 
 
 def _retry_after(headers: Mapping[str, str]) -> float | None:
@@ -68,6 +68,7 @@ class LLMProvider(Protocol):
     def stream(self, request: ModelRequest) -> AsyncGenerator[StreamEvent, None]:
         """Yield TurnStarted, then deltas, then TurnFinished. Raise LLMError on failure.
 
+        A stream that ends without saying why counts as a failure: its answer may be cut off.
         Closing the iterator early must abort the upstream request.
         """
         ...

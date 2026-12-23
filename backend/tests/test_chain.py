@@ -6,7 +6,7 @@ from app.core.errors import InvalidRequest
 from app.llm.base import LLMError
 from app.llm.chain import FallbackChain, NoRouteAvailable
 from app.llm.gateway import ModelGateway
-from app.llm.types import TextDelta, TurnStarted
+from app.llm.types import TextDelta, TurnStarted, Waiting
 from tests.fakes import ScriptedProvider, chain_of, turn
 
 
@@ -63,7 +63,7 @@ async def test_when_all_are_busy_the_routes_that_may_recover_are_tried_again():
     assert len(broke.requests) == 1
 
 
-async def test_a_busy_provider_gets_the_time_it_asks_for(monkeypatch):
+async def test_a_busy_provider_gets_the_time_it_asks_for_and_the_wait_is_announced(monkeypatch):
     pauses = []
 
     async def sleep(seconds):
@@ -71,11 +71,13 @@ async def test_a_busy_provider_gets_the_time_it_asks_for(monkeypatch):
 
     monkeypatch.setattr("app.llm.chain.asyncio.sleep", sleep)
     limited = LLMError("rate_limited", 429, retry_after_s=40)
-
     chain = chain_of(ScriptedProvider([limited], turn("one"), turn("two")))
 
-    assert [await answer(chain), await answer(chain)] == ["one", "two"]
-    assert pauses == [0, 40, 0]
+    events = [event async for event in chain.stream("system", [], [])]
+
+    assert events[:2] == [Waiting(40), TurnStarted()]
+    assert await answer(chain) == "two"
+    assert pauses == [40]
 
 
 async def test_a_pinned_route_is_retried_through_a_short_rate_limit():
@@ -105,6 +107,16 @@ async def test_an_error_after_streaming_began_is_not_hidden_by_another_model():
 
     with pytest.raises(LLMError):
         await answer(chain_of(ScriptedProvider(broken), backup))
+    assert backup.requests == []
+
+
+async def test_a_route_that_fails_before_writing_anything_is_asked_again():
+    """Claude reports overload inside a stream that has already started."""
+    overloaded = [TurnStarted(), LLMError("unavailable", 529)]
+    provider = ScriptedProvider(overloaded, turn("one"))
+    backup = ScriptedProvider(turn("other"))
+
+    assert await answer(chain_of(provider, backup)) == "one"
     assert backup.requests == []
 
 

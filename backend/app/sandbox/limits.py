@@ -25,4 +25,6 @@ MAX_PENDING_JOBS = 12  # running plus queued; further calls are refused
 MAX_JOBS_PER_WORKER = 200  # recycled afterwards, so SymPy's caches cannot grow for ever
 MAX_TIMEOUT_S = 30.0
 WORKER_STARTUP_TIMEOUT_S = 60.0
-WORKER_MEMORY_BYTES = 768 * 1024 * 1024
+# Address space, of which an idle worker needs a part. All workers at their limit plus the API have
+# to fit into the 1 GB of the production service, or the system kills whatever is largest.
+WORKER_MEMORY_BYTES = 400 * 1024 * 1024

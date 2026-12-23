@@ -22,7 +22,6 @@ from app.agent.protocol import (
     ProposalEvent,
     RunCompleted,
     RunFailed,
-    RunStarted,
 )
 from app.core.config import Settings
 from app.core.logging import configure_logging
@@ -114,8 +113,6 @@ def _print_report(scenario, events, checks: dict[str, bool], seconds: float, cha
             print(f"    repaired: {event.label}")
         elif isinstance(event, RunFailed):
             print(f"    FAILED: {event.error.code}")
-        elif isinstance(event, RunStarted):
-            continue
     for name, ok in checks.items():
         print(f"  {'ok  ' if ok else 'MISS'} {name}")
 

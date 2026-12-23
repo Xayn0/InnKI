@@ -1,6 +1,6 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/shared/ui';
 import { AuthFailure } from '../lib/authFailure';
 import type { AuthApi } from '../model/types';
@@ -20,8 +20,6 @@ beforeEach(() => {
     </TooltipProvider>,
   );
 });
-
-afterEach(cleanup);
 
 it('signs in and closes', async () => {
   signIn.mockImplementation(async () => authStore.setState({ status: 'signed-in' }));

@@ -9,7 +9,7 @@ interface QuickActionsProps {
 /** One-tap requests, so that common questions need no keyboard. */
 export function QuickActions({ onRun, disabled }: QuickActionsProps) {
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap gap-1 max-sm:grid max-sm:grid-cols-2">
       {QUICK_ACTIONS.map((action) => (
         <Button
           key={action.label}

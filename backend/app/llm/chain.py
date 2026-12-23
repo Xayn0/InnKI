@@ -2,7 +2,8 @@
 
 One chain serves one agent run. The first step tries the routes in order. The route that answers
 is then pinned for the rest of the run: Claude's thinking blocks are only valid on the model that
-wrote them, and switching models halfway through an answer would mislead the user.
+wrote them, and switching models halfway through an answer would mislead the user. A pinned route
+that is busy is waited for, unless it already wrote a part of this turn.
 """
 
 import asyncio
@@ -13,11 +14,19 @@ from dataclasses import dataclass
 
 from app.llm.base import LLMError, LLMProvider
 from app.llm.catalog import CatalogModel, RouteSpec
-from app.llm.types import Message, ModelRequest, StreamEvent, ToolSpec
+from app.llm.types import (
+    Message,
+    ModelRequest,
+    StreamEvent,
+    ToolSpec,
+    TurnStarted,
+    Waiting,
+)
 
 logger = logging.getLogger(__name__)
 
 StreamEvents = AsyncGenerator[StreamEvent, None]
+ChainEvents = AsyncGenerator[StreamEvent | Waiting, None]
 
 
 @dataclass(frozen=True)
@@ -64,36 +73,52 @@ class FallbackChain:
 
     async def stream(
         self, system: str, messages: Sequence[Message], tools: Sequence[ToolSpec]
-    ) -> StreamEvents:
-        """Stream one model turn. `pinned` is set by the time the first event is yielded.
+    ) -> ChainEvents:
+        """Stream one model turn. `pinned` is set by the time TurnStarted is yielded.
 
+        TurnStarted comes again when a route accepted the request but had to be asked once more.
         Raises NoRouteAvailable when no route starts, and LLMError when the pinned route fails.
         """
         candidates = (self.pinned,) if self.pinned else self.routes
+        has_output = False
         for delay in (0.0, *self.RETRY_DELAYS_S):
-            requested = min((self._requested_delay(route) for route in candidates), default=0.0)
-            await asyncio.sleep(max(delay, requested))
+            pause = max(delay, min(map(self._requested_delay, candidates), default=0.0))
+            if pause:
+                yield Waiting(pause)
+                await asyncio.sleep(pause)
             for route in candidates:
                 request = _request(route.spec, system, messages, tools)
-                async with aclosing(route.provider.stream(request)) as events:
-                    try:
-                        first_event = await self._first_event(events)
-                    except LLMError as error:
-                        logger.warning("%s did not start: %s", route.spec.model, error)
-                        self._errors[route] = error
-                        continue
-                    self._errors.pop(route, None)
-                    self.pinned = route
-                    yield first_event
-                    async for event in events:
-                        yield event
+                try:
+                    async with aclosing(self._attempt(route, request)) as events:
+                        async for event in events:
+                            has_output |= not isinstance(event, TurnStarted)
+                            yield event
                     return
+                except LLMError as error:
+                    logger.warning("%s failed: %s", route.spec.model, error)
+                    self._errors[route] = error
+                    if has_output:
+                        raise
+                if self.pinned:
+                    # It accepted the request and then failed, before writing anything.
+                    candidates = (route,)
+                    break
             candidates = tuple(route for route in candidates if self._errors[route].is_transient)
             if not candidates:
                 break
         if self.pinned:
             raise self._errors[self.pinned]
         raise NoRouteAvailable(self.failures)
+
+    async def _attempt(self, route: Route, request: ModelRequest) -> StreamEvents:
+        """One try on one route, which is pinned as soon as it accepts the request."""
+        async with aclosing(route.provider.stream(request)) as events:
+            first_event = await self._first_event(events)
+            self._errors.pop(route, None)
+            self.pinned = route
+            yield first_event
+            async for event in events:
+                yield event
 
     def _requested_delay(self, route: Route) -> float:
         error = self._errors.get(route)

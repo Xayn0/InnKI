@@ -3,38 +3,50 @@
  * in the app shell; it renders nothing unless there is something to import.
  */
 import { useEffect, useState } from 'react';
-import { listDocumentsOnDevice } from '@/services/persistence';
+import {
+  listDocumentsOnDevice,
+  loadDocumentOnDevice,
+  type DocumentContent,
+} from '@/services/persistence';
 import { Button, Dialog, DialogClose, DialogContent, DialogFooter } from '@/shared/ui';
 import { declineImports, getDeclinedImports } from '../lib/declinedImports';
 import { countDocuments, runImport } from '../lib/runImport';
 import { useAuth } from '../useAuth';
 
-export function ImportOffer() {
-  const { user } = useAuth();
-  // The key discards an open offer when another user signs in.
-  return user && <ImportOfferDialog key={user.id} userId={user.id} />;
+interface ImportOfferProps {
+  /** Whether a document holds anything of the user's own. Must not change between renders. */
+  isWorthMoving: (content: DocumentContent) => boolean;
 }
 
-function ImportOfferDialog({ userId }: { userId: string }) {
+export function ImportOffer(props: ImportOfferProps) {
+  const { user } = useAuth();
+  // The key discards an open offer when another user signs in.
+  return user && <ImportOfferDialog key={user.id} userId={user.id} {...props} />;
+}
+
+function ImportOfferDialog({ userId, isWorthMoving }: ImportOfferProps & { userId: string }) {
   const [documentIds, setDocumentIds] = useState<string[]>([]);
 
   useEffect(() => {
     let isCurrent = true;
     const findDocuments = async () => {
       const declined = getDeclinedImports(userId);
-      const ids = (await listDocumentsOnDevice()).map((document) => document.id);
-      if (isCurrent) setDocumentIds(ids.filter((id) => !declined.has(id)));
+      const found: string[] = [];
+      for (const { id } of await listDocumentsOnDevice()) {
+        if (!declined.has(id) && isWorthMoving(await loadDocumentOnDevice(id))) found.push(id);
+      }
+      if (isCurrent) setDocumentIds(found);
     };
     // Browsers can block IndexedDB, for example in private windows. Then there are no documents.
     findDocuments().catch(() => {});
     return () => {
       isCurrent = false;
     };
-  }, [userId]);
+  }, [userId, isWorthMoving]);
 
   const accept = () => {
     setDocumentIds([]);
-    void runImport();
+    void runImport(documentIds);
   };
   const decline = () => {
     declineImports(userId, documentIds);

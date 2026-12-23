@@ -1,15 +1,10 @@
-/**
- * Rendered bitmaps at several resolutions per source, within a memory budget. The least recently
- * used bitmaps are released first.
- */
-import { BYTES_PER_PIXEL, releaseRaster, type Raster } from './raster';
+/** Rendered bitmaps of whole pages and images, at several resolutions per source. */
+import type { Raster } from './raster';
+import { RasterStore, type StoredRaster } from './RasterStore';
 
-interface CacheEntry {
-  key: string;
+interface CacheEntry extends StoredRaster {
   /** The requested width. The bitmap itself is smaller when the source has less detail. */
   width: number;
-  raster: Raster;
-  bytes: number;
 }
 
 export interface CachedRaster {
@@ -22,26 +17,21 @@ export interface CachedRaster {
 const MAX_DOWNSCALE = 2;
 
 export class RasterCache {
-  /** Least recently used first. */
-  private readonly entries = new Set<CacheEntry>();
-  private readonly entriesByKey = new Map<string, CacheEntry[]>();
-  private readonly maxBytes: number;
-  private bytes = 0;
+  private readonly store: RasterStore<CacheEntry>;
 
   constructor(maxBytes: number) {
-    this.maxBytes = maxBytes;
+    this.store = new RasterStore(maxBytes);
   }
 
   /** The best available bitmap: the smallest that is wide enough, otherwise the widest. */
   find(key: string, width: number): CachedRaster | null {
     let best: CacheEntry | null = null;
-    for (const entry of this.entriesByKey.get(key) ?? []) {
+    for (const entry of this.store.entriesFor(key)) {
       if (!best || isBetter(entry, best, width)) best = entry;
     }
     if (!best) return null;
 
-    this.entries.delete(best);
-    this.entries.add(best);
+    this.store.touch(best);
     const isLargeEnough = best.width >= width || best.raster.isFullDetail;
     return {
       image: best.raster.image,
@@ -50,27 +40,7 @@ export class RasterCache {
   }
 
   add(key: string, width: number, raster: Raster): void {
-    const bytes = raster.image.width * raster.image.height * BYTES_PER_PIXEL;
-    const entry: CacheEntry = { key, width, raster, bytes };
-    this.entries.add(entry);
-    this.entriesByKey.set(key, [...(this.entriesByKey.get(key) ?? []), entry]);
-    this.bytes += bytes;
-
-    for (const oldest of this.entries) {
-      if (this.bytes <= this.maxBytes || oldest === entry) return;
-      this.remove(oldest);
-    }
-  }
-
-  private remove(entry: CacheEntry): void {
-    const siblings = this.entriesByKey.get(entry.key) ?? [];
-    this.entriesByKey.set(
-      entry.key,
-      siblings.filter((sibling) => sibling !== entry),
-    );
-    this.entries.delete(entry);
-    this.bytes -= entry.bytes;
-    releaseRaster(entry.raster);
+    this.store.add({ key, width, raster });
   }
 }
 

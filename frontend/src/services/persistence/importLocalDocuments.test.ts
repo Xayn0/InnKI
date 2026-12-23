@@ -21,6 +21,11 @@ function createDraft(title: string, elementId = 'a') {
   return local.workspace.createDocument({ kind: 'draft', title, folderId: null, content });
 }
 
+async function importAll(onProgress?: (done: number, total: number) => void) {
+  const ids = (await local.workspace.listDocuments()).map(({ id }) => id);
+  return importLocalDocuments(local, cloud, ids, onProgress);
+}
+
 async function titles(repositories: Repositories): Promise<string[]> {
   return (await repositories.workspace.listDocuments()).map((document) => document.title).sort();
 }
@@ -40,7 +45,7 @@ describe('importLocalDocuments', () => {
       content,
     });
 
-    const result = await importLocalDocuments(local, cloud);
+    const result = await importAll();
 
     expect(result).toEqual({ imported: 1, failed: [] });
     expect((await cloud.workspace.listFolders()).map(({ id, name }) => ({ id, name }))).toEqual(
@@ -74,14 +79,14 @@ describe('importLocalDocuments', () => {
     });
     vi.spyOn(cloud.assets, 'put').mockRejectedValueOnce(new Error('offline'));
 
-    const first = await importLocalDocuments(local, cloud);
+    const first = await importAll();
 
     expect(first).toMatchObject({ imported: 1, failed: [{ title: 'Fails' }] });
     expect(await titles(local)).toEqual(['Fails']);
     expect(await local.workspace.listFolders()).toHaveLength(1);
     expect(await (await local.assets.get(assetId)).text()).toBe('pdf');
 
-    expect(await importLocalDocuments(local, cloud)).toEqual({ imported: 1, failed: [] });
+    expect(await importAll()).toEqual({ imported: 1, failed: [] });
     expect(await titles(cloud)).toEqual(['Arrives', 'Fails']);
     expect(await local.workspace.listFolders()).toEqual([]);
   });
@@ -91,10 +96,10 @@ describe('importLocalDocuments', () => {
     vi.spyOn(local.workspace, 'deleteDocumentIfUnchanged').mockRejectedValueOnce(
       new Error('tab closed'),
     );
-    await importLocalDocuments(local, cloud);
+    await importAll();
     expect(await titles(local)).toEqual(['Interrupted']);
 
-    await importLocalDocuments(local, cloud);
+    await importAll();
 
     expect(await cloud.workspace.listDocuments()).toMatchObject([{ id }]);
     expect(await titles(local)).toEqual([]);
@@ -105,11 +110,11 @@ describe('importLocalDocuments', () => {
     vi.spyOn(local.workspace, 'deleteDocumentIfUnchanged').mockRejectedValueOnce(
       new Error('tab closed'),
     );
-    await importLocalDocuments(local, cloud);
+    await importAll();
     const cloudEdit = contentWith([textElement('edited in the account')]);
     await cloud.workspace.saveContent(id, cloudEdit);
 
-    await importLocalDocuments(local, cloud);
+    await importAll();
 
     expect(await titles(cloud)).toEqual(['Sets', 'Sets (from this device)']);
     expect(await cloud.workspace.loadContent(id)).toEqual(cloudEdit);
@@ -125,7 +130,7 @@ describe('importLocalDocuments', () => {
       return createDocument(input);
     });
 
-    const result = await importLocalDocuments(local, cloud);
+    const result = await importAll();
 
     expect(result.failed).toHaveLength(1);
     expect((await local.workspace.loadContent(id)).scene.order).toEqual(['late edit']);
@@ -136,12 +141,20 @@ describe('importLocalDocuments', () => {
     await createDraft('Two');
     const onProgress = vi.fn();
 
-    await importLocalDocuments(local, cloud, onProgress);
+    await importAll(onProgress);
 
     expect(onProgress.mock.calls).toEqual([
       [0, 2],
       [1, 2],
       [2, 2],
     ]);
+  });
+
+  it('leaves documents alone that were not asked for', async () => {
+    const wanted = await createDraft('Sets');
+    await createDraft('Private');
+    await importLocalDocuments(local, cloud, [wanted.id]);
+    expect(await titles(cloud)).toEqual(['Sets']);
+    expect(await titles(local)).toEqual(['Private']);
   });
 });

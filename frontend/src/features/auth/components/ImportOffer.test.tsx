@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { cleanup, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createEmptyScene } from '@/features/canvas/model/types';
@@ -9,15 +9,21 @@ import {
   getRepositories,
   listDocumentsOnDevice,
   type Database,
+  type DocumentContent,
 } from '@/services/persistence';
 import { TooltipProvider, Toaster } from '@/shared/ui';
 import { authStore } from '../state/authStore';
 import { ImportOffer } from './ImportOffer';
 
+const EMPTY_TITLE = 'Nothing in it';
+const isWorthMoving = ({ thread }: DocumentContent) => thread.length > 0;
+
 const USER = { id: 'user-1', email: 'ada@example.com' };
 
 async function createGuestDraft(title: string) {
-  const content = { scene: createEmptyScene(), camera: null, thread: [] };
+  const message = { id: 'm1', role: 'user' as const, text: 'Hello', createdAt: '2026-01-01' };
+  const thread = title === EMPTY_TITLE ? [] : [message];
+  const content = { scene: createEmptyScene(), camera: null, thread };
   await getRepositories().workspace.createDocument({
     kind: 'draft',
     title,
@@ -30,7 +36,7 @@ function signInAndRender() {
   authStore.setState({ status: 'signed-in', user: USER });
   return render(
     <TooltipProvider>
-      <ImportOffer />
+      <ImportOffer isWorthMoving={isWorthMoving} />
       <Toaster />
     </TooltipProvider>,
   );
@@ -42,7 +48,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  cleanup();
   disconnectAccount();
   const { workspace } = getRepositories();
   for (const { id } of await workspace.listDocuments()) await workspace.deleteDocument(id);
@@ -52,6 +57,15 @@ it('stays quiet when there is nothing to import', async () => {
   signInAndRender();
   await listDocumentsOnDevice();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('does not count documents without own work', async () => {
+  await createGuestDraft(EMPTY_TITLE);
+  await createGuestDraft('Sets');
+  signInAndRender();
+  expect(await screen.findByRole('dialog')).toHaveAccessibleName(
+    'Move 1 document to your account?',
+  );
 });
 
 it('asks once, and again only when new documents were created', async () => {

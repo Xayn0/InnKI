@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { draft, folder } from '../testing/fixtures';
-import { explorerRows, folderPath, folderSubtree, uniqueName } from './library';
+import { explorerRows, folderPath, folderSubtree, mergeFetched, uniqueName } from './library';
 
 const folders = [folder('math'), folder('sets', 'math'), folder('code')];
 
@@ -55,5 +55,18 @@ describe('uniqueName', () => {
     expect(uniqueName('Untitled', [])).toBe('Untitled');
     expect(uniqueName('Untitled', ['Untitled', 'Untitled 3'])).toBe('Untitled 2');
     expect(uniqueName('Untitled', ['Untitled', 'Untitled 2'])).toBe('Untitled 3');
+  });
+});
+
+describe('mergeFetched', () => {
+  const [a, b, c] = [draft('a'), draft('b'), draft('c')];
+
+  it('takes over what was created and deleted elsewhere', () => {
+    expect(mergeFetched([a, b], [a, b], [b, c])).toEqual([b, c]);
+  });
+
+  it('keeps what the user created or deleted while the request was running', () => {
+    expect(mergeFetched([a], [a, b], [a])).toEqual([a, b]);
+    expect(mergeFetched([a, b], [a], [a, b])).toEqual([a]);
   });
 });

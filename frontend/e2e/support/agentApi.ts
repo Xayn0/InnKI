@@ -1,0 +1,55 @@
+/** A stand-in for the InnKI API. Each test says what the assistant answers. */
+import type { Page } from '@playwright/test';
+
+/** Does not exist, so a request that is not stubbed fails instead of reaching a real server. */
+export const API_URL = 'http://api.innki.test';
+
+const HEADERS = { 'access-control-allow-origin': '*' };
+
+/** The parts of an AgentRunRequest that the tests look at, see src/features/ai/protocol.ts. */
+export interface RunRequest {
+  instruction: string;
+  canvas: {
+    documentTitle: string;
+    focus: 'selection' | 'viewport';
+    regions: Array<{ id: string; kind: string; selected: boolean }>;
+    pdfText?: string;
+  };
+}
+
+/** An AgentEvent. */
+type RunEvent = { type: string } & Record<string, unknown>;
+
+/** Answers every run with the events from `answer`. Returns the requests that were made. */
+export async function stubAgent(
+  page: Page,
+  answer: (request: RunRequest) => RunEvent[],
+): Promise<RunRequest[]> {
+  const requests: RunRequest[] = [];
+  await page.route(`${API_URL}/api/models`, (route) =>
+    route.fulfill({ headers: HEADERS, json: { models: [], defaultModel: 'auto' } }),
+  );
+  await page.route(`${API_URL}/api/agent/runs`, async (route) => {
+    const request = route.request().postDataJSON() as RunRequest;
+    requests.push(request);
+    const frames = answer(request).map(
+      (event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+    );
+    await route.fulfill({
+      headers: HEADERS,
+      contentType: 'text/event-stream',
+      body: frames.join(''),
+    });
+  });
+  return requests;
+}
+
+/** A complete run that makes the given proposals and then says `text`. */
+export function run(text: string, ...proposals: object[]): RunEvent[] {
+  return [
+    { type: 'run.started', runId: 'run-1', model: { id: 'claude-opus-5-6', label: 'Claude' } },
+    ...proposals.map((proposal) => ({ type: 'proposal', proposal })),
+    { type: 'message.delta', text },
+    { type: 'run.completed' },
+  ];
+}

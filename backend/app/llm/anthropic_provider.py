@@ -6,6 +6,8 @@ base URL and key differ. Behavior of current Claude models that shapes this file
 - Thinking is always on, so depth is controlled with `effort` alone.
 - Thinking blocks must be sent back unchanged between tool steps (see AssistantMessage.raw).
 - Forcing a tool returns 400, so `tool_choice` keeps its default (auto) and the prompt steers.
+- Notes longer than a sentence or two before a tool call arrive as thinking, whose text is not
+  returned. The prompt asks for one short sentence, which arrives as text.
 """
 
 import json
@@ -52,6 +54,15 @@ STOP_REASONS: dict[str | None, StopReason] = {
     "refusal": "refusal",
 }
 
+# An error inside a started stream still has HTTP status 200, so its type has to tell what it is.
+STATUS_FOR_ERROR_TYPE: dict[str | None, int] = {
+    "billing_error": 402,
+    "rate_limit_error": 429,
+    "api_error": 500,
+    "timeout_error": 504,
+    "overloaded_error": 529,
+}
+
 
 class AnthropicProvider:
     def __init__(self, client: anthropic.AsyncAnthropic) -> None:
@@ -65,6 +76,7 @@ class AnthropicProvider:
             "text": request.system,
             "cache_control": CACHE_BREAKPOINT,
         }
+        is_complete = False
         try:
             async with self._client.messages.stream(
                 model=request.model,
@@ -84,9 +96,17 @@ class AnthropicProvider:
                         and event.content_block.type == "tool_use"
                     ):
                         yield ToolCallStarted(event.content_block.id, event.content_block.name)
+                    elif event.type == "message_stop":
+                        is_complete = True
+                if not is_complete:
+                    raise LLMError("unavailable")
                 yield _finish(await stream.get_final_message())
+        except anthropic.EnforcedSpendLimitReachedError as error:
+            # Also a 429, but it lasts until the account's next billing period.
+            raise LLMError("no_credit", error.status_code) from error
         except anthropic.APIStatusError as error:
-            raise LLMError.from_response(error.status_code, error.response.headers) from error
+            status = STATUS_FOR_ERROR_TYPE.get(error.type, error.status_code)
+            raise LLMError.from_response(status, error.response.headers) from error
         except anthropic.APIError as error:
             raise LLMError("unavailable") from error
 

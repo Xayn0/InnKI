@@ -8,6 +8,9 @@ import anthropic
 import httpx2
 import pytest
 
+from app.agent.protocol import ProposalEvent, RunCompleted
+from app.agent.runner import AgentRunner
+from app.agent.tools.registry import create_registries
 from app.llm.base import LLMError
 from app.llm.catalog import Account
 from app.llm.chain import FallbackChain
@@ -28,6 +31,7 @@ from app.llm.types import (
     TurnStarted,
     UserMessage,
 )
+from tests.fakes import FakeMathEngine, run_request
 
 QUESTION = UserMessage((ImagePart("image/png", "aW1n"), TextPart("Request: add")))
 TOOL = ToolSpec("compute", "Computes.", {"type": "object", "properties": {}})
@@ -62,7 +66,15 @@ async def collect(chain: FallbackChain, messages: list[Message]) -> list[StreamE
 THINKING = {"type": "thinking", "thinking": "", "signature": "sig-abc"}
 
 
-def claude_stream() -> httpx2.Response:
+def sse(*events: dict) -> httpx2.Response:
+    body = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+    return httpx2.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+
+def claude_stream(
+    tool: str = "compute", arguments: str = '{"expression": "1 + 1"}'
+) -> httpx2.Response:
+    """Thinking, a sentence and a tool call, the way the Messages API streams them."""
     message = {
         "id": "msg_1",
         "type": "message",
@@ -73,9 +85,10 @@ def claude_stream() -> httpx2.Response:
         "stop_sequence": None,
         "usage": {"input_tokens": 5, "cache_read_input_tokens": 90, "output_tokens": 1},
     }
-    tool_use = {"type": "tool_use", "id": "toolu_1", "name": "compute", "input": {}}
-    fragments = ['{"expression": ', '"1 + 1"}']
-    events = [
+    tool_use = {"type": "tool_use", "id": "toolu_1", "name": tool, "input": {}}
+    middle = len(arguments) // 2
+    fragments = [arguments[:middle], arguments[middle:]]
+    return sse(
         {"type": "message_start", "message": message},
         {"type": "content_block_start", "index": 0, "content_block": {**THINKING, "signature": ""}},
         {
@@ -107,9 +120,7 @@ def claude_stream() -> httpx2.Response:
             "usage": {"output_tokens": 20},
         },
         {"type": "message_stop"},
-    ]
-    body = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
-    return httpx2.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+    )
 
 
 async def test_claude_stream_becomes_neutral_events():
@@ -157,6 +168,36 @@ async def test_claude_request_avoids_what_current_models_reject():
     assert body["model"] == "anthropic/claude-opus-5.6"
     assert body["output_config"] == {"effort": "medium"}
     assert not {"tool_choice", "thinking", "temperature"} & body.keys()
+
+
+async def test_claude_caches_the_fixed_part_and_the_conversation_so_far():
+    upstream = Upstream(claude_stream(), claude_stream())
+    chain = upstream.chain("claude-opus-5-6", "anthropic")
+    message = (await collect(chain, [QUESTION]))[-1].message
+    await collect(chain, [QUESTION, message, ToolResultsMessage((ToolResult("toolu_1", "2"),))])
+
+    for body in (upstream.body(0), upstream.body(1)):
+        assert "cache_control" in body["system"][-1]
+        blocks = [block for message in body["messages"] for block in message["content"]]
+        assert ["cache_control" in block for block in blocks].index(True) == len(blocks) - 1
+
+
+async def test_a_whole_run_on_claude():
+    """From request to proposal. Only the network and the math engine are not real."""
+    compute = '{"expression": "2 + 2", "purpose": "the sum"}'
+    write = '{"markdown": "$4$", "region": "ink-1", "title": "Sum", "done": true}'
+    upstream = Upstream(claude_stream("compute", compute), claude_stream("write_on_canvas", write))
+    runner = AgentRunner(create_registries(FakeMathEngine()), max_steps=8)
+
+    chain = upstream.chain("claude-opus-5-6", "anthropic")
+    events = [event async for event in runner.start(run_request(), chain)]
+
+    [proposal] = [event.proposal for event in events if isinstance(event, ProposalEvent)]
+    assert (proposal.markdown, proposal.anchor.region_id) == ("$4$", "ink-1")
+    assert isinstance(events[-1], RunCompleted)
+    [_, replayed, results] = upstream.body(1)["messages"]
+    assert replayed["content"][0] == THINKING
+    assert results["content"][0]["content"] == "4\nLaTeX: 4"
 
 
 @pytest.mark.parametrize(
@@ -242,7 +283,10 @@ def usage(prompt: int, completion: int) -> dict:
 
 
 async def test_broken_arguments_are_not_replayed_to_the_server():
-    broken = chat_stream(tool_fragment(0, '{"expression": "1', id="a", name="compute"))
+    broken = chat_stream(
+        tool_fragment(0, '{"expression": "1', id="a", name="compute"),
+        choice({}, finish_reason="tool_calls"),
+    )
     upstream = Upstream(broken, chat_stream(choice({"content": "Ok"}, "stop")))
     chain = upstream.chain("free", "groq")
     message = (await collect(chain, [QUESTION]))[-1].message
@@ -331,6 +375,51 @@ async def test_an_error_inside_a_successful_stream_counts_as_a_failure():
     error = await first_failure(Upstream(stream).chain("free", "groq"))
 
     assert error.reason == "rate_limited"
+
+
+@pytest.mark.parametrize(
+    ("error_type", "reason"),
+    [
+        ("overloaded_error", "unavailable"),
+        ("rate_limit_error", "rate_limited"),
+        ("billing_error", "no_credit"),
+        ("something_new", "unavailable"),
+    ],
+)
+async def test_a_claude_error_inside_a_successful_stream_keeps_its_meaning(error_type, reason):
+    stream = sse({"type": "error", "error": {"type": error_type, "message": "x"}})
+
+    error = await first_failure(Upstream(stream).chain("claude-opus-5-6", "anthropic"))
+
+    assert error.reason == reason
+
+
+async def test_a_spend_limit_is_not_mistaken_for_a_busy_moment():
+    details = {"error_code": "enforced_spend_limit_reached"}
+    error_body = {"type": "rate_limit_error", "message": "x", "details": details}
+    refused = httpx2.Response(429, json={"type": "error", "error": error_body})
+
+    error = await first_failure(Upstream(refused).chain("claude-opus-5-6", "anthropic"))
+
+    assert error.reason == "no_credit"
+
+
+@pytest.mark.parametrize(
+    ("model_id", "answer"),
+    [
+        ("claude-opus-5-6", claude_stream().text.partition("event: message_delta")[0]),
+        ("claude-opus-5-6", ""),
+        ("free", chat_stream(choice({"content": "The ans"})).text),
+        ("free", ""),
+    ],
+)
+async def test_an_answer_that_just_stops_counts_as_a_failure(model_id: str, answer: str):
+    headers = {"content-type": "text/event-stream"}
+    response = httpx2.Response(200, headers=headers, text=answer)
+
+    error = await first_failure(Upstream(response).chain(model_id, "openrouter"))
+
+    assert error.reason == "unavailable"
 
 
 async def first_failure(chain: FallbackChain) -> LLMError:

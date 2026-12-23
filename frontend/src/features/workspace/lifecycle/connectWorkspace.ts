@@ -12,17 +12,20 @@ import { toast } from '@/shared/ui';
 import {
   createEditorLayout,
   openDocument,
+  openDocumentIds,
   parseEditorLayout,
   retainDocuments,
 } from '../model/editorLayout';
 import type { DocumentSession } from '../sessions/DocumentSession';
-import { discardAllSessions, flushSessions } from '../sessions/sessionStore';
+import { closeDeletedDocument, discardAllSessions, flushSessions } from '../sessions/sessionStore';
 import { useEditorStore } from '../state/editorStore';
 import { documentTitle, useLibraryStore } from '../state/libraryStore';
 import { useUiStore } from '../state/uiStore';
 import { createExampleDraft } from '../example/exampleDraft';
 
 const WELCOMED_KEY = 'innki.welcomed';
+/** Returning to the app fires several events at once, and quick switching should cost nothing. */
+const MIN_REFRESH_INTERVAL_MS = 5000;
 
 /** Where the loaded documents came from, or null before the first load. */
 let connected: WorkspaceRepository | null = null;
@@ -32,6 +35,20 @@ let queue: Promise<void> = Promise.resolve();
 
 export function connectWorkspace(): Promise<void> {
   queue = queue.then(() => connect(getRepositories()));
+  return queue;
+}
+
+let lastRefreshAt = -Infinity;
+
+/**
+ * Picks up what changed elsewhere. Call it when the user returns to the app. It stays quiet when
+ * that fails, because the user did not ask for it and the next return tries again.
+ */
+export function refreshLibrary(): Promise<void> {
+  const isDue = performance.now() - lastRefreshAt >= MIN_REFRESH_INTERVAL_MS;
+  if (!isDue || useLibraryStore.getState().status !== 'ready') return Promise.resolve();
+  lastRefreshAt = performance.now();
+  queue = queue.then(reloadLibrary).catch(() => {});
   return queue;
 }
 
@@ -67,13 +84,21 @@ async function connect(repositories: Repositories): Promise<void> {
 
 async function refresh(): Promise<void> {
   try {
-    await useLibraryStore.getState().reload();
-    useEditorStore.getState().retain(knownDocumentIds());
+    await reloadLibrary();
   } catch {
     toast.error('Could not refresh your documents', {
       action: { label: 'Try again', onClick: () => void connectWorkspace() },
     });
   }
+}
+
+/** Updates the lists, and closes documents that no longer exist. */
+async function reloadLibrary(): Promise<void> {
+  const open = openDocumentIds(useEditorStore.getState().layout);
+  const shown = useLibraryStore.getState().documents.filter(({ id }) => open.has(id));
+  await useLibraryStore.getState().reload();
+  const known = knownDocumentIds();
+  shown.filter(({ id }) => !known.has(id)).forEach(closeDeletedDocument);
 }
 
 /** Saves and closes all documents. What cannot be saved is copied to the new repository. */

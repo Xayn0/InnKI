@@ -184,6 +184,39 @@ async def test_a_failure_in_the_middle_of_an_answer_fails_the_run():
     assert backup.requests == []
 
 
+async def test_a_run_waits_for_a_busy_model_and_says_so(monkeypatch):
+    monkeypatch.setattr(FallbackChain, "RETRY_DELAYS_S", (0.01,))
+    limited = [LLMError("rate_limited", 429)]
+    provider = ScriptedProvider(turn(calls=[COMPUTE]), limited, turn(calls=[WRITE]))
+
+    events = await collect(chain_of(provider))
+
+    notices = [(e.label, e.status) for e in events if isinstance(e, Activity) and "wait" in e.id]
+    assert notices == [
+        ("The AI is busy. Trying again in 1 second", "running"),
+        ("Waited 1 second", "done"),
+    ]
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_a_model_that_starts_twice_is_announced_once():
+    overloaded = [TurnStarted(), LLMError("unavailable", 529)]
+
+    events = await collect(chain_of(ScriptedProvider(overloaded, turn("Hello"))))
+
+    assert len([event for event in events if isinstance(event, RunStarted)]) == 1
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_a_run_that_loses_its_model_to_a_long_limit_says_when_to_come_back():
+    limited = [LLMError("rate_limited", 429, retry_after_s=1200)]
+
+    events = await collect(chain_of(ScriptedProvider(turn(calls=[COMPUTE]), limited)))
+
+    assert events[-1].error.code == "interrupted"
+    assert "Try again in about 20 minutes" in events[-1].error.message
+
+
 async def test_losing_the_model_after_the_request_was_done_is_not_a_failure():
     lost = [LLMError("rate_limited", 429, retry_after_s=3600)]
     provider = ScriptedProvider(turn(calls=[COMPUTE, WRITE]), lost)
@@ -193,13 +226,35 @@ async def test_losing_the_model_after_the_request_was_done_is_not_a_failure():
     assert isinstance(events[-1], RunCompleted)
 
 
+@pytest.mark.parametrize(
+    ("waits", "advice"),
+    [
+        ([40, None], "Try again in about 40 seconds"),
+        ([3000, None], "Try again in a few minutes"),
+        ([3000, 1200], "Try again in about 20 minutes"),
+    ],
+)
+async def test_the_advice_when_to_retry_is_as_exact_as_the_providers_were(waits, advice):
+    limited = [LLMError("rate_limited", 429, retry_after_s=wait) for wait in waits]
+    # Each provider refuses the first try and both retries.
+    providers = [ScriptedProvider(*[[error]] * 3) for error in limited]
+
+    events = await collect(chain_of(*providers))
+
+    assert advice in events[-1].error.message
+
+
 async def test_a_run_without_any_working_model_only_reports_the_failure():
-    limited = LLMError("rate_limited", 429, retry_after_s=3600)
+    limited = LLMError("rate_limited", 429, retry_after_s=600)
 
     events = await collect(chain_of(ScriptedProvider([limited])))
 
     assert [type(event) for event in events] == [RunFailed]
     assert events[0].error.code == "rate_limited"
+    assert events[0].error.message == (
+        "Model 0 is busy right now. Try again in about 10 minutes, or connect your own key in "
+        "the settings."
+    )
 
 
 async def test_the_user_is_told_when_their_own_key_did_not_work():

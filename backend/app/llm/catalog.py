@@ -1,7 +1,8 @@
 """The models InnKI offers, and the routes that can serve each one, best first.
 
-Pure data: change models here and nowhere else. Slugs were checked against
-https://openrouter.ai/api/v1/models and Groq's /models on 2026-12-22.
+Pure data: change models here and nowhere else. Names were checked on 2026-12-23 against
+https://platform.claude.com/docs/en/models/overview, https://openrouter.ai/api/v1/models and
+Groq's /models.
 """
 
 from dataclasses import dataclass, replace
@@ -62,9 +63,6 @@ def _claude(
     )
 
 
-# UNCONFIRMED: `claude-opus-5-6` and `claude-sonnet-5-6` follow Anthropic's naming pattern, but
-# were not checked against the Anthropic API (no key was available). If one is wrong, that route
-# answers 404 and the chain moves on to OpenRouter, whose slugs are confirmed.
 OPUS = _claude(
     "claude-opus-5-6",
     "Claude Opus 5.6",
@@ -90,10 +88,10 @@ HAIKU = _claude(
     max_tokens=16_000,
 )
 FABLE = _claude(
-    "claude-fable-5-1",
-    "Claude Fable 5.1",
+    "claude-fable-5-2",
+    "Claude Fable 5.2",
     "deep",
-    "anthropic/claude-fable-5.1",
+    "anthropic/claude-fable-5.2",
     effort="high",
     max_tokens=32_000,
 )

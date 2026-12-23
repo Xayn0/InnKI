@@ -97,8 +97,22 @@ export type CanvasProposal =
       placement: Placement;
       width: WidthHint;
     }
-  | { id: string; kind: 'graph'; graph: GraphSpec; title?: string; anchor: Anchor; placement: Placement }
-  | { id: string; kind: 'plot'; plot: PlotSpec; title?: string; anchor: Anchor; placement: Placement }
+  | {
+      id: string;
+      kind: 'graph';
+      graph: GraphSpec;
+      title?: string;
+      anchor: Anchor;
+      placement: Placement;
+    }
+  | {
+      id: string;
+      kind: 'plot';
+      plot: PlotSpec;
+      title?: string;
+      anchor: Anchor;
+      placement: Placement;
+    }
   | { id: string; kind: 'annotate'; target: Anchor; style: AnnotationStyle; note?: string }
   | { id: string; kind: 'edit'; blockId: string; markdown: string }
   | { id: string; kind: 'erase'; regionIds: string[] };
@@ -117,7 +131,13 @@ export type AgentEvent =
   /** Streamed chat text. In agent mode this is kept to a terse summary unless the user asked a question. */
   | { type: 'message.delta'; text: string }
   /** Progress row for the activity log, e.g. "Computing all subsets of {1,2,3,4}". Updated by id. */
-  | { type: 'activity'; id: string; status: 'running' | 'done' | 'error'; label: string; detail?: string }
+  | {
+      type: 'activity';
+      id: string;
+      status: 'running' | 'done' | 'error';
+      label: string;
+      detail?: string;
+    }
   | { type: 'proposal'; proposal: CanvasProposal }
   | { type: 'run.completed'; usage?: { inputTokens: number; outputTokens: number } }
   | { type: 'run.failed'; error: { code: string; message: string } };

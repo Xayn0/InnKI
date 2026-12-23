@@ -1,7 +1,7 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { SegmentedControl } from './SegmentedControl';
 
 const THEMES = [
@@ -20,8 +20,6 @@ function ThemePicker() {
 const radio = (name: string) => screen.getByRole('radio', { name });
 
 describe('SegmentedControl', () => {
-  afterEach(cleanup);
-
   it('selects the clicked option', async () => {
     render(<ThemePicker />);
     await userEvent.click(radio('Dark'));

@@ -5,8 +5,10 @@ import type { AssistantMessage } from '../state/thread';
 import { isAnswerVisible } from './answerViews';
 
 /** Content counts as seen when at least this share of it is on screen. */
-const MIN_VISIBLE = 0.6;
+const MIN_VISIBLE = 0.95;
 const MAX_TOAST_LENGTH = 240;
+/** Up to this length, the text next to changes on the canvas only sums them up. */
+const MAX_SUMMARY_LENGTH = 160;
 
 /** Brings a new change into view. While the user is busy, it only offers to. */
 export function showOnCanvas(canvas: CanvasHandle, area: Rect, isUserBusy: boolean): void {
@@ -26,7 +28,7 @@ export function showOnCanvas(canvas: CanvasHandle, area: Rect, isUserBusy: boole
 }
 
 function isOnScreen(canvas: CanvasHandle, area: Rect): boolean {
-  const visible = intersection(area, canvas.getViewportWorldRect());
+  const visible = intersection(area, canvas.getReadableWorldRect());
   return visible !== null && rectArea(visible) >= MIN_VISIBLE * rectArea(area);
 }
 
@@ -41,9 +43,10 @@ export function announceAnswer(
 ): void {
   if (isAnswerVisible(documentId)) return;
   const id = `assistant-answer-${documentId}`;
+  const isOnlySummary = changeCount > 0 && text.length <= MAX_SUMMARY_LENGTH;
   if (failure) {
     toast.error('The assistant could not finish', { id, description: failure.message });
-  } else if (text) {
+  } else if (text && !isOnlySummary) {
     const description = shorten(text);
     toast.info('The assistant answered in the chat', { id, description, duration: 12_000 });
   } else if (changeCount > 0 && !getCanvas(documentId)) {

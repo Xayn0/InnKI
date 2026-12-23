@@ -12,6 +12,7 @@ export {
   getRepositories,
   importDocumentsFromDevice,
   listDocumentsOnDevice,
+  loadDocumentOnDevice,
   subscribeToRepositories,
   useRepositories,
 } from './activeRepositories';

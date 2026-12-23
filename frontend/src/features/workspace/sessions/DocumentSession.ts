@@ -4,9 +4,16 @@
  * show it (see sessionStore).
  */
 import { getThread, hydrateThread, subscribeToThread } from '@/features/ai';
-import { createSceneStore, type Camera, type SceneStore } from '@/features/canvas';
-import type { DocumentContent, WorkspaceRepository } from '@/services/persistence';
+import { loadRichText } from '@/features/blocks';
+import { createSceneStore, type Camera, type SceneData, type SceneStore } from '@/features/canvas';
+import type { DocumentContent, Repositories } from '@/services/persistence';
 import { Autosave, type AutosaveOptions } from './Autosave';
+
+/**
+ * How long to wait for a pause in the writing. In this browser it is short, because closing the tab
+ * loses what is not saved by then. An account is saved to less often to keep the traffic low.
+ */
+const SAVE_PAUSE_MS: Record<Repositories['mode'], number> = { local: 400, cloud: 1500 };
 
 export class DocumentSession {
   readonly documentId: string;
@@ -17,24 +24,27 @@ export class DocumentSession {
 
   static async load(
     documentId: string,
-    repository: WorkspaceRepository,
+    repositories: Repositories,
     onStatusChange: AutosaveOptions['onStatusChange'],
   ): Promise<DocumentSession> {
-    const content = await repository.loadContent(documentId);
-    return new DocumentSession(documentId, content, repository, onStatusChange);
+    const content = await repositories.workspace.loadContent(documentId);
+    // Otherwise the source of blocks and formulas would flash up first.
+    if (hasRichText(content.scene)) await loadRichText();
+    return new DocumentSession(documentId, content, repositories, onStatusChange);
   }
 
   private constructor(
     documentId: string,
     content: DocumentContent,
-    repository: WorkspaceRepository,
+    { workspace, mode }: Repositories,
     onStatusChange: AutosaveOptions['onStatusChange'],
   ) {
     this.documentId = documentId;
     this.scene = createSceneStore(content.scene);
     this.camera = content.camera;
     this.autosave = new Autosave({
-      save: () => repository.saveContent(documentId, this.getContent()),
+      pauseMs: SAVE_PAUSE_MS[mode],
+      save: () => workspace.saveContent(documentId, this.getContent()),
       onStatusChange,
     });
 
@@ -75,4 +85,10 @@ export class DocumentSession {
     this.autosave.stop();
     for (const stop of this.unsubscribe) stop();
   }
+}
+
+function hasRichText(scene: SceneData): boolean {
+  return Object.values(scene.elements).some(
+    ({ type }) => type === 'block' || type === 'text' || type === 'annotation',
+  );
 }

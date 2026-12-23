@@ -1,12 +1,12 @@
 import { ImportOffer } from '@/features/auth';
-import { Workspace } from '@/features/workspace';
+import { hasOwnWork, Workspace } from '@/features/workspace';
 import { Toaster, TooltipProvider } from '@/shared/ui';
 
 export function App() {
   return (
     <TooltipProvider>
       <Workspace />
-      <ImportOffer />
+      <ImportOffer isWorthMoving={hasOwnWork} />
       <Toaster />
     </TooltipProvider>
   );

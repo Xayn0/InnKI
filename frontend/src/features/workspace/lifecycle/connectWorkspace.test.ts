@@ -13,7 +13,7 @@ import {
 import { useEditorStore } from '../state/editorStore';
 import { useLibraryStore } from '../state/libraryStore';
 import { createMemoryRepositories, type MemoryRepositories } from '../testing/memoryRepositories';
-import { connectWorkspace } from './connectWorkspace';
+import { connectWorkspace, refreshLibrary } from './connectWorkspace';
 
 const active = vi.hoisted(() => ({ repositories: null as unknown }));
 
@@ -120,6 +120,38 @@ describe('document sessions', () => {
     closeTab('notes');
     await vi.waitFor(() => expect(useSessionStore.getState().entries).toEqual({}));
     expect(isStrokeSaved(guest, 'notes')).toBe(true);
+  });
+});
+
+describe('documents deleted elsewhere', () => {
+  const lastToast = () => useToastStore.getState().toasts.at(-1);
+
+  it('stops saving, closes the document and can keep a copy of it', async () => {
+    const session = await open('notes');
+    await guest.workspace.deleteDocument('notes');
+    draw(session);
+    await session.flush();
+
+    expect(useSessionStore.getState().entries).toEqual({});
+    expect(useLibraryStore.getState().documents).toEqual([]);
+    expect(openDocumentIds(useEditorStore.getState().layout).size).toBe(0);
+
+    lastToast()?.action?.onClick();
+    await vi.waitFor(() => expect(useLibraryStore.getState().documents).toHaveLength(1));
+    const [copy] = useLibraryStore.getState().documents;
+    expect(copy?.title).toBe('notes');
+    expect(isStrokeSaved(guest, copy?.id ?? '')).toBe(true);
+  });
+
+  it('notices on return to the app, along with new documents', async () => {
+    await open('notes');
+    await guest.workspace.deleteDocument('notes');
+    guest.seed('from-tablet');
+    await refreshLibrary();
+
+    expect(useLibraryStore.getState().documents.map(({ id }) => id)).toEqual(['from-tablet']);
+    expect(openDocumentIds(useEditorStore.getState().layout).size).toBe(0);
+    expect(lastToast()?.message).toContain('“notes” was deleted');
   });
 });
 

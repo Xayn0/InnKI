@@ -1,4 +1,8 @@
-"""Rejects request bodies above a size limit, before they are held in memory."""
+"""Rejects request bodies above a size limit, before they are held in memory.
+
+The rest of a rejected body is read and dropped. Answering in the middle of an upload would reset
+the connection, and the browser would report a network failure instead of our answer.
+"""
 
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -18,6 +22,8 @@ class BodySizeLimitMiddleware:
             message = await receive()
             received += len(message.get("body", b""))
             if received > self._max_bytes:
+                while message.get("more_body"):
+                    message = await receive()
                 raise HTTPException(413, "The request is too large.")
             return message
 

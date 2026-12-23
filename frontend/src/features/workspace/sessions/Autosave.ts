@@ -10,12 +10,13 @@
 export type SaveStatus = 'saved' | 'unsaved' | 'saving' | 'failed';
 
 export interface AutosaveOptions {
+  /** How long the changes have to pause before they are saved. */
+  pauseMs: number;
   save: () => Promise<void>;
   /** Called on every status change; `error` comes with `failed`. */
   onStatusChange: (status: SaveStatus, error?: unknown) => void;
 }
 
-const PAUSE_MS = 1500;
 /** Someone who writes without pausing still gets a save this often. */
 const MAX_WAIT_MS = 10_000;
 const FIRST_RETRY_MS = 3000;
@@ -105,7 +106,7 @@ export class Autosave {
   private scheduleAfterPause(): void {
     const now = Date.now();
     this.firstChangeAt ??= now;
-    this.schedule(Math.min(PAUSE_MS, this.firstChangeAt + MAX_WAIT_MS - now));
+    this.schedule(Math.min(this.options.pauseMs, this.firstChangeAt + MAX_WAIT_MS - now));
   }
 
   private schedule(delay: number): void {

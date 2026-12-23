@@ -12,6 +12,8 @@ export type PanelName = 'sidebar' | 'assistant';
 
 /** Below this width the side panels are drawers and only one editor group is shown. */
 const COMPACT_QUERY = '(width < 64rem)';
+/** Below this width, Tailwind's `sm`, a drawer leaves no room for the canvas beside it. */
+const PHONE_QUERY = '(width < 40rem)';
 
 export const PANEL_LIMITS: Record<PanelName, { min: number; max: number; initial: number }> = {
   sidebar: { min: 200, max: 400, initial: 248 },
@@ -91,6 +93,10 @@ export function selectIsPanelOpen(panel: PanelName, isCompact: boolean) {
 
 export function isCompactScreen(): boolean {
   return window.matchMedia(COMPACT_QUERY).matches;
+}
+
+export function isPhoneScreen(): boolean {
+  return window.matchMedia(PHONE_QUERY).matches;
 }
 
 export function useIsCompactScreen(): boolean {
