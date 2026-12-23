@@ -1,39 +1,40 @@
 import { Folder, House } from 'lucide-react';
-import { subtreeIds } from '@/services/persistence';
-import { moveItem } from '../../actions/libraryActions';
+import { moveItems } from '../../actions/moveItems';
 import { folderPath, type LibraryItem } from '../../model/library';
+import { checkMove, describeItems } from '../../model/moving';
 import { useLibraryStore } from '../../state/libraryStore';
 import { Palette, PaletteItem } from './Palette';
 
 interface MoveDialogProps {
-  item: LibraryItem;
+  items: LibraryItem[];
   onClose: () => void;
 }
 
-/** Picks the folder an item moves to. Places where it cannot go are left out. */
-export function MoveDialog({ item, onClose }: MoveDialogProps) {
+/** Picks the folder that items move to. Places where they cannot go are left out. */
+export function MoveDialog({ items, onClose }: MoveDialogProps) {
   const folders = useLibraryStore((s) => s.folders);
-  const excluded = item.type === 'folder' ? subtreeIds(folders, item.id) : new Set<string>();
+  const isPossible = (folderId: string | null) =>
+    checkMove(items, folderId, folders).type === 'allowed';
   const targets = folders
-    .filter(({ id }) => id !== item.parentId && !excluded.has(id))
+    .filter(({ id }) => isPossible(id))
     .map(({ id }) => ({ id, path: folderPath(folders, id).join(' / ') }))
     .sort((a, b) => a.path.localeCompare(b.path));
 
   const moveTo = (folderId: string | null) => {
     onClose();
-    void moveItem(item, folderId);
+    void moveItems(items, folderId);
   };
 
   return (
     <Palette
-      title={`Move “${item.name}”`}
-      placeholder={`Move “${item.name}” to…`}
+      title={`Move ${describeItems(items)}`}
+      placeholder={`Move ${describeItems(items)} to…`}
       emptyText={
         folders.length === 0 ? 'Create a folder first, then move this into it.' : 'No such folder.'
       }
       onClose={onClose}
     >
-      {item.parentId !== null && (
+      {isPossible(null) && (
         <PaletteItem
           id="top-level"
           searchText="Top level"

@@ -1,0 +1,38 @@
+import { FolderInput, Trash2, X } from 'lucide-react';
+import { IconButton } from '@/shared/ui';
+import { selectedItems, useExplorerStore } from '../../state/explorerStore';
+import { useUiStore } from '../../state/uiStore';
+
+/** Takes the place of the explorer's heading while the user chooses items by tapping them. */
+export function ChoosingBar() {
+  const count = useExplorerStore((s) => s.selection.ids.size);
+  const clear = useExplorerStore((s) => s.clear);
+  const openDialog = useUiStore((s) => s.openDialog);
+
+  return (
+    <div role="toolbar" aria-label="Selected items" className="flex flex-1 items-center">
+      <p aria-live="polite" className="flex-1 text-xs font-medium text-fg">
+        {count} selected
+      </p>
+      <IconButton
+        label="Move to…"
+        size="sm"
+        disabled={count === 0}
+        onClick={() => openDialog({ type: 'move', items: selectedItems() })}
+      >
+        <FolderInput />
+      </IconButton>
+      <IconButton
+        label="Delete"
+        size="sm"
+        disabled={count === 0}
+        onClick={() => openDialog({ type: 'delete', items: selectedItems() })}
+      >
+        <Trash2 />
+      </IconButton>
+      <IconButton label="Stop selecting" size="sm" onClick={clear}>
+        <X />
+      </IconButton>
+    </div>
+  );
+}

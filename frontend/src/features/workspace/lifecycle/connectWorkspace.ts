@@ -19,6 +19,7 @@ import {
 import type { DocumentSession } from '../sessions/DocumentSession';
 import { closeDeletedDocument, discardAllSessions, flushSessions } from '../sessions/sessionStore';
 import { useEditorStore } from '../state/editorStore';
+import { useExplorerStore } from '../state/explorerStore';
 import { documentTitle, useLibraryStore } from '../state/libraryStore';
 import { useUiStore } from '../state/uiStore';
 import { createExampleDraft } from '../example/exampleDraft';
@@ -66,6 +67,7 @@ async function connect(repositories: Repositories): Promise<void> {
   // Hides the editors, so that nothing can be written while the documents are exchanged.
   useLibraryStore.setState({ status: 'loading' });
   useUiStore.setState({ dialog: null, renaming: null });
+  useExplorerStore.getState().clear();
   await leaveDocuments(repositories.workspace);
   connected = null;
 

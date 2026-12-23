@@ -11,6 +11,7 @@ import {
   type DocumentMeta,
   type FolderRecord,
   type Repositories,
+  type WorkspaceRepository,
 } from '@/services/persistence';
 import { mergeFetched, type LibraryItem } from '../model/library';
 
@@ -49,12 +50,29 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
   type FolderChange = Partial<Pick<FolderRecord, 'name' | 'parentId'>>;
   type DocumentChange = Partial<Pick<DocumentMeta, 'title' | 'folderId'>>;
 
+  /** The running save of each item. A later one waits, so that it cannot be overtaken. */
+  const saves = new Map<string, Promise<void>>();
+  async function saveInOrder(
+    id: string,
+    save: (repository: WorkspaceRepository) => Promise<void>,
+  ): Promise<void> {
+    const { workspace } = getRepositories();
+    const running = saves.get(id) ?? Promise.resolve();
+    const next = running.catch(() => {}).then(() => save(workspace));
+    saves.set(id, next);
+    try {
+      await next;
+    } finally {
+      if (saves.get(id) === next) saves.delete(id);
+    }
+  }
+
   async function updateFolder(id: string, change: FolderChange, previous: FolderChange) {
     set(({ folders }) => ({ folders: patch(folders, id, change) }));
     try {
-      await getRepositories().workspace.updateFolder(id, change);
+      await saveInOrder(id, (workspace) => workspace.updateFolder(id, change));
     } catch (error) {
-      set(({ folders }) => ({ folders: patch(folders, id, previous) }));
+      set(({ folders }) => ({ folders: takeBack(folders, id, change, previous) }));
       throw error;
     }
   }
@@ -62,9 +80,9 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
   async function updateDocument(id: string, change: DocumentChange, previous: DocumentChange) {
     set(({ documents }) => ({ documents: patch(documents, id, change) }));
     try {
-      await getRepositories().workspace.updateDocumentMeta(id, change);
+      await saveInOrder(id, (workspace) => workspace.updateDocumentMeta(id, change));
     } catch (error) {
-      set(({ documents }) => ({ documents: patch(documents, id, previous) }));
+      set(({ documents }) => ({ documents: takeBack(documents, id, change, previous) }));
       throw error;
     }
   }
@@ -157,4 +175,17 @@ function patch<T extends { id: string }>(
   changes: Partial<NoInfer<T>>,
 ): T[] {
   return records.map((record) => (record.id === id ? { ...record, ...changes } : record));
+}
+
+/** Undoes a change, unless the user has changed the same thing again in the meantime. */
+function takeBack<T extends { id: string }>(
+  records: T[],
+  id: string,
+  change: Partial<NoInfer<T>>,
+  previous: Partial<NoInfer<T>>,
+): T[] {
+  const record = records.find((candidate) => candidate.id === id);
+  const keys = Object.keys(change) as Array<keyof T>;
+  const isCurrent = record !== undefined && keys.every((key) => record[key] === change[key]);
+  return isCurrent ? patch(records, id, previous) : records;
 }

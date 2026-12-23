@@ -2,11 +2,14 @@
 import { FilePlus2, FileUp, FolderPlus, Search, type LucideIcon } from 'lucide-react';
 import { IconButton, Kbd } from '@/shared/ui';
 import { getWorkspaceAction, type WorkspaceActionId } from '../../actions/workspaceActions';
+import { useExplorerStore } from '../../state/explorerStore';
+import { ChoosingBar } from '../explorer/ChoosingBar';
 import { Explorer } from '../explorer/Explorer';
 import { AccountEntry } from './AccountEntry';
 
 export function Sidebar() {
   const quickOpen = getWorkspaceAction('quick-open');
+  const isChoosing = useExplorerStore((s) => s.isChoosing);
 
   return (
     <div className="flex h-full flex-col bg-surface-sidebar pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
@@ -37,14 +40,18 @@ export function Sidebar() {
       </div>
 
       <div className="flex shrink-0 items-center pr-1.5 pb-1 pl-4">
-        <h2 className="flex-1 text-xs font-medium text-fg-muted">Documents</h2>
-        <ActionButton id="new-draft" icon={FilePlus2} />
-        <ActionButton id="upload-pdf" icon={FileUp} />
-        <ActionButton id="new-folder" icon={FolderPlus} />
+        {isChoosing ? (
+          <ChoosingBar />
+        ) : (
+          <>
+            <h2 className="flex-1 text-xs font-medium text-fg-muted">Documents</h2>
+            <ActionButton id="new-draft" icon={FilePlus2} />
+            <ActionButton id="upload-pdf" icon={FileUp} />
+            <ActionButton id="new-folder" icon={FolderPlus} />
+          </>
+        )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <Explorer />
-      </div>
+      <Explorer />
 
       <AccountEntry />
     </div>

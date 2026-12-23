@@ -1,40 +1,49 @@
 import { subtreeIds } from '@/services/persistence';
 import { ConfirmDialog } from '@/shared/ui';
-import { deleteItem } from '../../actions/libraryActions';
+import { deleteItems } from '../../actions/libraryActions';
 import type { LibraryItem } from '../../model/library';
+import { describeItems } from '../../model/moving';
 import { useLibraryStore } from '../../state/libraryStore';
 
 interface DeleteDialogProps {
-  item: LibraryItem;
+  /** None of them is inside another one. */
+  items: LibraryItem[];
   onClose: () => void;
 }
 
-export function DeleteDialog({ item, onClose }: DeleteDialogProps) {
-  const contentCount = useContentCount(item);
-  const kind = item.type === 'folder' ? 'folder' : item.kind === 'pdf' ? 'PDF' : 'draft';
+export function DeleteDialog({ items, onClose }: DeleteDialogProps) {
+  const contentCount = useContentCount(items);
 
   return (
     <ConfirmDialog
       open
       onOpenChange={onClose}
-      title={`Delete “${item.name}”?`}
+      title={`Delete ${describeItems(items)}?`}
       description={
         contentCount > 0
           ? `This also deletes the ${contentCount === 1 ? 'document' : `${contentCount} documents`} inside. It cannot be undone.`
           : 'This cannot be undone.'
       }
-      confirmLabel={`Delete ${kind}`}
+      confirmLabel={`Delete ${describeKind(items)}`}
       tone="danger"
-      onConfirm={() => void deleteItem(item)}
+      onConfirm={() => void deleteItems(items)}
     />
   );
 }
 
-/** How many documents a folder contains, including its subfolders. */
-function useContentCount(item: LibraryItem): number {
+function describeKind(items: LibraryItem[]): string {
+  const [item] = items;
+  if (!item || items.length > 1) return `${items.length} items`;
+  if (item.type === 'folder') return 'folder';
+  return item.kind === 'pdf' ? 'PDF' : 'draft';
+}
+
+/** How many documents the folders among the items contain, including those in subfolders. */
+function useContentCount(items: LibraryItem[]): number {
   return useLibraryStore(({ folders, documents }) => {
-    if (item.type !== 'folder') return 0;
-    const subtree = subtreeIds(folders, item.id);
-    return documents.filter(({ folderId }) => folderId !== null && subtree.has(folderId)).length;
+    const deleted = new Set(
+      items.flatMap(({ type, id }) => (type === 'folder' ? [...subtreeIds(folders, id)] : [])),
+    );
+    return documents.filter(({ folderId }) => folderId !== null && deleted.has(folderId)).length;
   });
 }
