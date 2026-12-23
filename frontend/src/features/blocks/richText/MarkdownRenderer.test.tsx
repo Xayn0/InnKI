@@ -1,6 +1,8 @@
 import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { MarkdownErrorBoundary } from './MarkdownErrorBoundary';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { MAX_MARKDOWN_DEPTH } from './remarkMaxDepth';
 
 function renderMarkdown(source: string): HTMLElement {
   return render(<MarkdownRenderer>{source}</MarkdownRenderer>).container;
@@ -66,5 +68,67 @@ describe('MarkdownRenderer', () => {
     expect(container.querySelector('span[data-ink-color], span[style]')).not.toBeInTheDocument();
     expect(container).toHaveTextContent('<span style="color:red">hi</span>');
     expect(container.querySelector('code')).toHaveTextContent('\\textcolor{red}{code}');
+  });
+
+  it('caps deeply nested blockquotes, lists, and formulas while keeping realistic math', () => {
+    const quotes = renderMarkdown(`${'> '.repeat(400)}deep`);
+    expect(quotes.querySelectorAll('blockquote').length).toBeLessThanOrEqual(MAX_MARKDOWN_DEPTH);
+    expect(quotes).toHaveTextContent('deep');
+
+    const nestedList = Array.from({ length: 40 }, (_, i) => `${'  '.repeat(i)}- item`).join('\n');
+    const lists = renderMarkdown(nestedList);
+    expect(lists.querySelectorAll('ul').length).toBeLessThanOrEqual(MAX_MARKDOWN_DEPTH);
+    expect(lists).toHaveTextContent('item');
+
+    const deepFrac = `$${'\\frac{1}{'.repeat(40)}x${'}'.repeat(40)}$`;
+    const fracContainer = renderMarkdown(deepFrac);
+    expect(fracContainer.querySelector('.katex')).not.toBeInTheDocument();
+    expect(fracContainer).toHaveTextContent('\\frac{1}{');
+
+    const cfrac = `$${'\\frac{1}{1+'.repeat(7)}x${'}'.repeat(7)}$`;
+    expect(renderMarkdown(cfrac).querySelector('.katex')).toBeInTheDocument();
+  });
+
+  it('shows link hosts unless the label matches the URL, and blocks unsafe schemes', () => {
+    const container = renderMarkdown(
+      [
+        '[Full solution](https://evil.example/?notes=secret)',
+        'https://bare.example/path',
+        '[https://good.example](https://evil.example)',
+        '[mail](mailto:hi@example.com)',
+        '[run](javascript:alert(1))',
+        '[note](#footnote)',
+      ].join('\n\n'),
+    );
+    const links = Array.from(container.querySelectorAll('a'));
+    expect(links).toHaveLength(4);
+    expect(links[0]).toHaveAttribute('title', 'https://evil.example/?notes=secret');
+    expect(links[0]).toHaveTextContent('Full solution (evil.example)');
+    expect(links[1]).toHaveTextContent(/^https:\/\/bare\.example\/path$/);
+    expect(links[2]).toHaveTextContent('https://good.example (evil.example)');
+    expect(links[3]).toHaveAttribute('href', 'mailto:hi@example.com');
+    expect(container).toHaveTextContent('run');
+    expect(container).toHaveTextContent('note');
+  });
+
+  it('recovers from render errors when source changes', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    function ThrowOnBad({ value }: { value: string }) {
+      if (value === 'bad') throw new Error('boom');
+      return <span>{value}</span>;
+    }
+    const { container, rerender } = render(
+      <MarkdownErrorBoundary source="bad">
+        <ThrowOnBad value="bad" />
+      </MarkdownErrorBoundary>,
+    );
+    expect(container).toHaveTextContent('bad');
+    rerender(
+      <MarkdownErrorBoundary source="good">
+        <ThrowOnBad value="good" />
+      </MarkdownErrorBoundary>,
+    );
+    expect(container.querySelector('span')).toHaveTextContent('good');
+    spy.mockRestore();
   });
 });

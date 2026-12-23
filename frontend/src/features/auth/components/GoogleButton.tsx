@@ -10,13 +10,15 @@ export interface GoogleButtonProps {
   purpose: 'google' | 'again';
   /** Saves the open work, because the page is left for Google. */
   beforeLeaving: () => Promise<unknown>;
+  /** Optional gate checked before leaving for Google (e.g. sign-up terms checkbox). */
+  onBeforeSubmit?: () => boolean;
 }
 
 /**
  * "Continue with Google". Its logo, colors and wording follow Google's branding rules, see
  * https://developers.google.com/identity/branding-guidelines.
  */
-export function GoogleButton({ purpose, beforeLeaving }: GoogleButtonProps) {
+export function GoogleButton({ purpose, beforeLeaving, onBeforeSubmit }: GoogleButtonProps) {
   const { isPending, error, run } = useAuthAction();
   const [isLeaving, setIsLeaving] = useState(false);
   const isBusy = isPending || isLeaving;
@@ -29,6 +31,7 @@ export function GoogleButton({ purpose, beforeLeaving }: GoogleButtonProps) {
   }, []);
 
   const leave = async () => {
+    if (onBeforeSubmit && !onBeforeSubmit()) return;
     const result = await run(async () => {
       await beforeLeaving();
       await authStore.getState().signInWithGoogle(purpose);

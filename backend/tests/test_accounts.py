@@ -151,3 +151,30 @@ async def test_without_the_server_key_nothing_is_deleted(make_client, supabase):
 
     assert (await delete(client, signed_in(supabase))).status_code == 503
     assert (await client.get("/api/account", headers=signed_in(supabase))).status_code == 200
+
+
+async def test_usage_ignores_extra_columns(client, supabase, monkeypatch):
+    usage = supabase._usage
+
+    def with_extra(user_id: str) -> dict[str, object]:
+        return {**usage(user_id), "future_field": 123}
+
+    monkeypatch.setattr(supabase, "_usage", with_extra)
+    response = await client.get("/api/account", headers=signed_in(supabase))
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("body", [b"[]", b"null", b"<html>", b"[{}]", b"{}"])
+async def test_usage_rejects_unreadable_answers_as_unavailable(body):
+    from app.core.auth import AuthenticatedUser
+    from app.core.errors import ServiceUnavailable
+    from app.users.accounts import AccountService
+
+    http = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=body))
+    )
+    service = AccountService("https://project.supabase.test", "anon-key", http, None)
+    user = AuthenticatedUser(id="user-1", access_token="tok", signed_in_at=time.time())
+    async with http:
+        with pytest.raises(ServiceUnavailable):
+            await service.usage(user)

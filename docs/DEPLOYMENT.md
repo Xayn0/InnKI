@@ -14,6 +14,11 @@ shell (Git Bash on Windows) and run from the repository root unless stated other
 
 The Railway project id is `f458d71e-29cd-4d4f-bf78-bbcce963ac45`. It is an identifier, not a secret.
 
+> **Shared GitHub Pages origin:** `https://xayn0.github.io/InnKI/` shares the `https://xayn0.github.io`
+> origin (including `localStorage`, IndexedDB, and API CORS allowance) with any other GitHub Pages
+> site published under the same account. Move InnKI to its own custom domain before inviting broad
+> public users whose data matters, and never publish untrusted third-party scripts on sibling Pages sites.
+
 GitHub Actions does the rest:
 
 | Workflow | Runs | What it does |

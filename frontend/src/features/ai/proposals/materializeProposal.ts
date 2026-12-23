@@ -12,6 +12,7 @@ import {
   rectUnion,
   type BlockData,
   type CanvasElement,
+  type ElementId,
   type Rect,
   type StrokeElement,
 } from '@/features/canvas';
@@ -29,7 +30,7 @@ import {
 import { composeResult, newBlock, WRITERS, type Writers } from './composeResult';
 import { enclosingInterior } from './innerBox';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
-import { changesAnyOf, type PendingProposal } from './PendingProposal';
+import { changesAnyOf, type PendingProposal, type Result } from './PendingProposal';
 import { placeMark } from './placeMark';
 import { resolveNeighbor } from './resolveAnchor';
 
@@ -293,39 +294,18 @@ async function move(
 
   const [onlyPending] = earlier;
   if (earlier.length === 1 && onlyPending?.kind === 'add' && elements.length === 0) {
-    const currentArea = rectUnion(onlyPending.elements);
-    if (!currentArea) return null;
-    if (fitInside && exceeds(currentArea, fitInside)) {
-      const style: AnswerStyle = onlyPending.elements.some((el) => el.type === 'stroke')
-        ? 'handwriting'
-        : 'typed';
-      const result = await composeResult(
-        onlyPending.data,
-        { style, near: fitInside, fitInside, surroundings: before },
-        writers,
-      );
-      const position = findPosition(
-        result.size,
-        anchor,
-        placement,
-        context,
-        without(lookAround(), takesBack),
-      );
-      return { proposal: { id, kind: 'add', ...result.placeAt(position) }, takesBack };
-    }
-    const position = findPosition(
-      { width: currentArea.width, height: currentArea.height },
+    const moved = await movePendingResult(onlyPending, {
       anchor,
       placement,
+      fitInside,
       context,
-      without(before, takesBack),
-    );
-    const offset = { x: position.x - currentArea.x, y: position.y - currentArea.y };
-    const shifted = onlyPending.elements.map((element) => moveElement(element, offset));
-    return {
-      proposal: { id, kind: 'add', data: onlyPending.data, elements: shifted },
+      before,
+      lookAround,
       takesBack,
-    };
+      elementIds: [],
+      writers,
+    });
+    return moved ? { proposal: { id, kind: 'add', ...moved }, takesBack } : null;
   }
 
   if (
@@ -333,55 +313,47 @@ async function move(
     onlyPending?.kind === 'replace' &&
     elementIds.every((elementId) => onlyPending.target.some((target) => target.id === elementId))
   ) {
-    const currentArea = rectUnion(onlyPending.elements);
-    if (!currentArea) return null;
-    if (fitInside && exceeds(currentArea, fitInside)) {
-      const style: AnswerStyle = onlyPending.elements.some((el) => el.type === 'stroke')
-        ? 'handwriting'
-        : 'typed';
-      const result = await composeResult(
-        onlyPending.data,
-        { style, near: fitInside, fitInside, surroundings: before },
-        writers,
-      );
-      const position = findPosition(
-        result.size,
-        anchor,
-        placement,
-        context,
-        without(lookAround(), takesBack),
-        elementIds,
-      );
-      return {
-        proposal: {
-          id,
-          kind: 'replace',
-          ...result.placeAt(position),
-          target: onlyPending.target,
-          showsOriginal: false,
-        },
-        takesBack,
-      };
-    }
+    const moved = await movePendingResult(onlyPending, {
+      anchor,
+      placement,
+      fitInside,
+      context,
+      before,
+      lookAround,
+      takesBack,
+      elementIds,
+      writers,
+    });
+    return moved
+      ? {
+          proposal: {
+            id,
+            kind: 'replace',
+            ...moved,
+            target: onlyPending.target,
+            showsOriginal: false,
+          },
+          takesBack,
+        }
+      : null;
+  }
+
+  if (earlier.length === 1 && onlyPending?.kind === 'edit') {
     const position = findPosition(
-      { width: currentArea.width, height: currentArea.height },
+      onlyPending.size,
       anchor,
       placement,
       context,
       without(before, takesBack),
       elementIds,
     );
-    const offset = { x: position.x - currentArea.x, y: position.y - currentArea.y };
-    const shifted = onlyPending.elements.map((element) => moveElement(element, offset));
+    const original = before.scene.elements[onlyPending.blockId];
+    const offset = original
+      ? { x: position.x - original.x, y: position.y - original.y }
+      : onlyPending.offset;
+    const replacement = { ...onlyPending.replacement, x: position.x, y: position.y };
     return {
-      proposal: {
-        id,
-        kind: 'replace',
-        data: onlyPending.data,
-        elements: shifted,
-        target: onlyPending.target,
-        showsOriginal: false,
-      },
+      proposal: { ...onlyPending, id, offset, replacement },
       takesBack,
     };
   }
@@ -424,6 +396,67 @@ async function move(
   return {
     proposal: { id, kind: 'move', elements: movedElements, target: targetOf(elements) },
     takesBack,
+  };
+}
+
+async function movePendingResult(
+  pending: Result,
+  options: {
+    anchor: ProposalOf<'move'>['anchor'];
+    placement: Placement;
+    fitInside: Rect | undefined;
+    context: RunContext;
+    before: Surroundings;
+    lookAround: () => Surroundings;
+    takesBack: string[];
+    elementIds: ElementId[];
+    writers: Writers;
+  },
+): Promise<Result | null> {
+  const {
+    anchor,
+    placement,
+    fitInside,
+    context,
+    before,
+    lookAround,
+    takesBack,
+    elementIds,
+    writers,
+  } = options;
+  const currentArea = rectUnion(pending.elements);
+  if (!currentArea) return null;
+  if (fitInside && exceeds(currentArea, fitInside)) {
+    const style: AnswerStyle = pending.elements.some((el) => el.type === 'stroke')
+      ? 'handwriting'
+      : 'typed';
+    const result = await composeResult(
+      pending.data,
+      { style, near: fitInside, fitInside, surroundings: before },
+      writers,
+    );
+    const position = findPosition(
+      result.size,
+      anchor,
+      placement,
+      context,
+      without(lookAround(), takesBack),
+      elementIds,
+    );
+    return result.placeAt(position);
+  }
+  const position = findPosition(
+    { width: currentArea.width, height: currentArea.height },
+    anchor,
+    placement,
+    context,
+    without(before, takesBack),
+    elementIds,
+  );
+  const offset = { x: position.x - currentArea.x, y: position.y - currentArea.y };
+  return {
+    data: pending.data,
+    elements: pending.elements.map((element) => moveElement(element, offset)),
   };
 }
 

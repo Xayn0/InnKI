@@ -9,11 +9,11 @@ rate limit and the daily budget still apply.
 import asyncio
 import logging
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from app.agent.runner import RunReport
 from app.core.errors import AuthenticationError, PlanLimitReached
@@ -29,12 +29,16 @@ RESERVE_TIMEOUT_S = 2.0
 CLOSE_TIMEOUT_S = 5.0
 
 
-@dataclass(frozen=True)
-class Allowance:
+class Allowance(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     is_allowed: bool
     run_limit: int | None
     plan_name: str
     renews_at: datetime
+
+
+_ALLOWANCE_LIST = TypeAdapter(list[Allowance])
 
 
 class RunLedger:
@@ -64,8 +68,17 @@ class RunLedger:
                 raise AuthenticationError("This account no longer exists.") from error
             logger.warning("The allowance could not be checked, the run goes on", exc_info=error)
             return None
-        row = response.json()[0]
-        return Allowance(**{**row, "renews_at": datetime.fromisoformat(row["renews_at"])})
+        try:
+            rows = _ALLOWANCE_LIST.validate_json(response.content)
+        except ValidationError as error:
+            logger.warning(
+                "The allowance answer could not be read, the run goes on", exc_info=error
+            )
+            return None
+        if not rows:
+            logger.warning("The allowance answer was empty, the run goes on")
+            return None
+        return rows[0]
 
     def save(self, row: dict[str, Any]) -> None:
         """Write a finished run down, in the background."""

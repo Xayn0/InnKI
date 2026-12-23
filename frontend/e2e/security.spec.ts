@@ -1,5 +1,7 @@
 /** Data and markup from elsewhere must not break a document, run code or carry anything away. */
 import { expect, test as unwatchedTest, type Page } from '@playwright/test';
+import { strToU8, zipSync } from 'fflate';
+import { run, stubAgent } from './support/agentApi.ts';
 import { expectInk, expectSavedElements, openEmptyDraft } from './support/app.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
@@ -78,6 +80,102 @@ unwatchedTest('the security policy stops foreign scripts and requests', async ({
   );
   expect(reachesOutside).toBe(false);
   await expect(page).toHaveTitle('InnKI');
+});
+
+test('a crafted download with 400 nested quotes opens and reloads without crashing', async ({
+  page,
+}) => {
+  const docId = 'crafted-quotes';
+  const library = {
+    format: 'innki',
+    version: 1,
+    folders: [],
+    documents: [
+      {
+        id: docId,
+        kind: 'draft',
+        title: 'Crafted',
+        folderId: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    files: [],
+  };
+  const content = {
+    scene: {
+      elements: {
+        b1: {
+          id: 'b1',
+          type: 'block',
+          author: 'ai',
+          createdAt: 0,
+          x: 100,
+          y: 100,
+          width: 400,
+          height: 200,
+          data: { kind: 'markdown', markdown: `${'> '.repeat(400)}deep` },
+        },
+      },
+      order: ['b1'],
+    },
+    camera: null,
+    thread: [],
+  };
+  const archive = Buffer.from(
+    zipSync({
+      'innki/library.json': strToU8(JSON.stringify(library)),
+      [`innki/${docId}.json`]: strToU8(JSON.stringify(content)),
+    }),
+  );
+
+  await openEmptyDraft(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'Account' }).click();
+  const choosing = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Open a download…' }).click();
+  await (
+    await choosing
+  ).setFiles({
+    name: 'crafted.zip',
+    mimeType: 'application/zip',
+    buffer: archive,
+  });
+  await expect(page.getByText(/^1 document is in “Download opened on/)).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).first().click();
+  await page.getByRole('treeitem', { name: /^Download opened on/ }).click();
+  await page.getByRole('treeitem', { name: 'Crafted' }).click();
+  await expect(page.getByText('deep')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText('deep')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('deep')).toBeVisible();
+});
+
+test('an answer with constructor color leaves the app usable after reload', async ({ page }) => {
+  await stubAgent(page, () => run('\\textcolor{constructor}{safe-word}'));
+  await openEmptyDraft(page);
+  await drawWithPen(page, STROKE);
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('Test color');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('safe-word')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();
+});
+
+test('18 quotes around a deeply nested hat formula do not crash the tab', async ({ page }) => {
+  const payload = `${'> '.repeat(18)}$${'\\hat{'.repeat(20)}x${'}'.repeat(20)}$`;
+  await stubAgent(page, () => run(payload));
+  await openEmptyDraft(page);
+  await drawWithPen(page, STROKE);
+  await page.getByRole('button', { name: 'Show assistant' }).click();
+  await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('Test nesting');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText(/\\hat\{/)).toBeVisible();
+  await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();
 });
 
 /** Pastes what another web page could have put on the clipboard. */

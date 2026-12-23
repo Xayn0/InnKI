@@ -64,9 +64,15 @@ def create_registries(engine: MathEngine) -> dict[Profile, ToolRegistry]:
     }
 
 
+MAX_LISTED_PROBLEMS = 20
+
+
 def _explain(error: ValidationError) -> str:
+    all_errors = error.errors(include_url=False, include_input=False)
     problems = [
         f"- {'.'.join(str(part) for part in problem['loc']) or 'input'}: {problem['msg']}"
-        for problem in error.errors(include_url=False, include_input=False)
+        for problem in all_errors[:MAX_LISTED_PROBLEMS]
     ]
+    if (remaining := len(all_errors) - MAX_LISTED_PROBLEMS) > 0:
+        problems.append(f"... and {remaining} more of the same kind.")
     return "Invalid arguments. Fix these and call the tool again:\n" + "\n".join(problems)

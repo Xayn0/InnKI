@@ -743,4 +743,116 @@ describe('inside placement and moving', () => {
     if (redone?.proposal?.kind !== 'add') throw new Error('Expected add');
     expect(rectContainsRect(BOX, redone.proposal.elements[0]!)).toBe(true);
   });
+
+  it('moves a pending replace into a tighter box and beside a region, and keeps a pending edit', async () => {
+    const tightBox = rect(100, 100, 180, 100);
+    const tightScene = sceneOf(
+      wallStroke('t', 100, 100, 280, 100),
+      wallStroke('r', 280, 100, 280, 200),
+      wallStroke('b', 100, 200, 280, 200),
+      wallStroke('l', 100, 100, 100, 200),
+      boxScene.elements['poem-1']!,
+    );
+    const waitingReplace: PendingProposal = {
+      id: 'pending-replace',
+      kind: 'replace',
+      data: { kind: 'markdown', markdown: 'Clean poem' },
+      elements: [block('rep-block', rect(560, 120, 220, 100))],
+      target: [{ id: 'poem-1', x: 560, y: 120 }],
+      showsOriginal: true,
+    };
+    const ctx = contextWith([
+      { id: 'ink-1', bounds: tightBox, elementIds: ['t', 'r', 'b', 'l'] },
+      {
+        id: 'rep-block',
+        kind: 'block',
+        bounds: rect(560, 120, 220, 100),
+        elementIds: ['rep-block'],
+        proposalId: 'pending-replace',
+      },
+    ]);
+    const movedTight = await materializeProposal(
+      {
+        id: 'mr-tight',
+        kind: 'move',
+        regionIds: ['rep-block'],
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+      },
+      ctx,
+      () => ({ scene: tightScene, viewport, zoom: 1, pending: [waitingReplace] }),
+      writersOf({ width: 120, height: 60 }),
+    );
+    expect(movedTight?.takesBack).toEqual(['pending-replace']);
+    expect(movedTight?.proposal?.kind).toBe('replace');
+    if (movedTight?.proposal?.kind === 'replace') {
+      expect(movedTight.proposal.target).toEqual([{ id: 'poem-1', x: 560, y: 120 }]);
+      expect(rectContainsRect(tightBox, movedTight.proposal.elements[0]!)).toBe(true);
+    }
+
+    const movedBeside = await materializeProposal(
+      {
+        id: 'mr-right',
+        kind: 'move',
+        regionIds: ['rep-block'],
+        anchor: { regionId: 'ink-1' },
+        placement: 'right',
+      },
+      ctx,
+      () => ({ scene: tightScene, viewport, zoom: 1, pending: [waitingReplace] }),
+      writersOf(SIZE),
+    );
+    expect(movedBeside?.takesBack).toEqual(['pending-replace']);
+    expect(movedBeside?.proposal?.kind).toBe('replace');
+    if (movedBeside?.proposal?.kind === 'replace') {
+      expect(movedBeside.proposal.elements[0]!.x).toBeGreaterThanOrEqual(
+        tightBox.x + tightBox.width,
+      );
+    }
+
+    const originalBlock = block('b1', rect(560, 120, 150, 80));
+    const editedData = { kind: 'markdown' as const, markdown: 'New edited text' };
+    const waitingEdit: PendingProposal = {
+      id: 'pending-edit',
+      kind: 'edit',
+      blockId: 'b1',
+      data: editedData,
+      size: { width: 150, height: 80 },
+      offset: { x: 0, y: 0 },
+      replacement: { ...originalBlock, data: editedData },
+    };
+    const editCtx = contextWith([
+      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      {
+        id: 'b1',
+        kind: 'block',
+        bounds: rect(560, 120, 150, 80),
+        elementIds: ['b1'],
+        proposalId: 'pending-edit',
+      },
+    ]);
+    const movedEdit = await materializeProposal(
+      {
+        id: 'me-1',
+        kind: 'move',
+        regionIds: ['b1'],
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+      },
+      editCtx,
+      () => ({
+        scene: sceneOf(...Object.values(boxScene.elements), originalBlock),
+        viewport,
+        zoom: 1,
+        pending: [waitingEdit],
+      }),
+      writersOf(SIZE),
+    );
+    expect(movedEdit?.takesBack).toEqual(['pending-edit']);
+    expect(movedEdit?.proposal?.kind).toBe('edit');
+    if (movedEdit?.proposal?.kind === 'edit') {
+      expect(movedEdit.proposal.data).toEqual(editedData);
+      expect(movedEdit.proposal.replacement.data).toEqual(editedData);
+    }
+  });
 });

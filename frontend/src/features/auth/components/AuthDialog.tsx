@@ -1,6 +1,7 @@
 /** Dialog for signing in, creating an account and getting a new password. */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { assertNever } from '@/shared/lib/assert';
+import { LEGAL_PAGES } from '@/shared/lib/legalPages';
 import { Dialog, DialogContent } from '@/shared/ui';
 import { CredentialsForm } from './CredentialsForm';
 import { ForgotPasswordForm } from './ForgotPasswordForm';
@@ -50,7 +51,26 @@ function AuthDialogContent({
 }: AuthDialogContentProps) {
   const [view, setView] = useState<AuthView>(firstView);
   const [email, setEmail] = useState('');
-  const shared = { email, onEmailChange: setEmail, onViewChange: setView };
+  const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
+  const [termsError, setTermsError] = useState<string | null>(null);
+  const termsRef = useRef<HTMLInputElement>(null);
+
+  const changeView = (next: AuthView) => {
+    setHasAcceptedTerms(false);
+    setTermsError(null);
+    setView(next);
+  };
+  const checkTerms = () => {
+    if (hasAcceptedTerms) {
+      setTermsError(null);
+      return true;
+    }
+    setTermsError('Confirm that you are at least 16 and accept the terms.');
+    termsRef.current?.focus();
+    return false;
+  };
+  const shared = { email, onEmailChange: setEmail, onViewChange: changeView };
+  const isSignUp = view.type === 'sign-up';
 
   return (
     <DialogContent size="sm" {...describe(view)}>
@@ -59,14 +79,57 @@ function AuthDialogContent({
           <FormMessage tone="info">{view.notice}</FormMessage>
         </div>
       )}
-      {(view.type === 'sign-in' || view.type === 'sign-up') && (
+      {isSignUp && (
+        <div className="mb-4 flex flex-col gap-2">
+          <label className="flex cursor-pointer items-start gap-2.5 text-xs text-pretty text-fg-muted">
+            <input
+              ref={termsRef}
+              type="checkbox"
+              checked={hasAcceptedTerms}
+              aria-invalid={termsError ? true : undefined}
+              aria-describedby={termsError ? 'signup-terms-error' : undefined}
+              onChange={(event) => {
+                setHasAcceptedTerms(event.target.checked);
+                if (event.target.checked) setTermsError(null);
+              }}
+              className="mt-0.5 size-4 shrink-0 cursor-pointer accent-accent"
+            />
+            <span>
+              I am at least 16, accept the{' '}
+              <a href={LEGAL_PAGES.terms} target="_blank" rel="noreferrer" className="underline">
+                terms
+              </a>
+              , and have read the{' '}
+              <a href={LEGAL_PAGES.privacy} target="_blank" rel="noreferrer" className="underline">
+                privacy page
+              </a>
+              .
+            </span>
+          </label>
+          {termsError && (
+            <div id="signup-terms-error">
+              <FormMessage tone="error">{termsError}</FormMessage>
+            </div>
+          )}
+        </div>
+      )}
+      {(view.type === 'sign-in' || isSignUp) && (
         <>
-          <GoogleSection purpose="google" beforeLeaving={beforeLeaving} />
-          <CredentialsForm mode={view.type} onSignedIn={onSignedIn} {...shared} />
+          <GoogleSection
+            purpose="google"
+            beforeLeaving={beforeLeaving}
+            onBeforeSubmit={isSignUp ? checkTerms : undefined}
+          />
+          <CredentialsForm
+            mode={view.type}
+            onSignedIn={onSignedIn}
+            onBeforeSubmit={isSignUp ? checkTerms : undefined}
+            {...shared}
+          />
         </>
       )}
       {view.type === 'forgot-password' && <ForgotPasswordForm {...shared} />}
-      {view.type === 'inbox' && <InboxNotice view={view} onViewChange={setView} />}
+      {view.type === 'inbox' && <InboxNotice view={view} onViewChange={changeView} />}
     </DialogContent>
   );
 }

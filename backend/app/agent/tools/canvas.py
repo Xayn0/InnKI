@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.agent.profiles import MOVE_AND_INSIDE_VERSION
 from app.agent.protocol import (
+    MAX_REGIONS,
     AnnotateProposal,
     AnnotationStyle,
     AnswerStyle,
@@ -278,7 +279,7 @@ class EditBlock(Tool[EditInput]):
 
 
 class EraseInput(BaseModel):
-    regions: list[str] = Field(min_length=1, description="Region ids.")
+    regions: list[str] = Field(min_length=1, max_length=MAX_REGIONS, description="Region ids.")
     done: Done = False
 
 

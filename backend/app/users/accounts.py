@@ -2,9 +2,9 @@
 
 import logging
 import time
-from dataclasses import dataclass
 
 import httpx
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from app.core.auth import AuthenticatedUser
 from app.core.errors import (
@@ -28,9 +28,10 @@ MAX_FILE_REQUESTS = 20
 DELETE_TIMEOUT_S = 30.0
 
 
-@dataclass(frozen=True)
-class AccountUsage:
+class AccountUsage(BaseModel):
     """A row of the database function `account_usage`. A limit of None means unlimited."""
+
+    model_config = ConfigDict(frozen=True)
 
     plan_id: str
     plan_name: str
@@ -40,6 +41,9 @@ class AccountUsage:
     ai_runs_limit: int | None
     storage_used_bytes: int
     storage_limit_bytes: int | None
+
+
+_ACCOUNT_USAGE_LIST = TypeAdapter(list[AccountUsage])
 
 
 class AccountService:
@@ -58,7 +62,13 @@ class AccountService:
 
     async def usage(self, user: AuthenticatedUser) -> AccountUsage:
         response = await self._ask_as(user, "POST", "/rest/v1/rpc/account_usage")
-        return AccountUsage(**response.json()[0])
+        try:
+            rows = _ACCOUNT_USAGE_LIST.validate_json(response.content)
+        except ValidationError as error:
+            raise ServiceUnavailable("Your account cannot be reached right now.") from error
+        if not rows:
+            raise ServiceUnavailable("Your account cannot be reached right now.")
+        return rows[0]
 
     async def delete(self, user: AuthenticatedUser, email: str) -> None:
         """Delete the account with all files and data. `email` is what the user typed to confirm."""

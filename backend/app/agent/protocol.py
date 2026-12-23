@@ -72,6 +72,9 @@ class Snapshot(WireModel):
     height_px: int = Field(gt=0, le=4096)
 
 
+MAX_REGIONS = 500
+
+
 class CanvasContext(WireModel):
     document_title: str = Field(default="Untitled", max_length=200)
     focus: Literal["selection", "viewport"]
@@ -82,7 +85,7 @@ class CanvasContext(WireModel):
     more_snapshots: list[Snapshot] = Field(default_factory=list, max_length=5)
     # False when the document holds more than what is shown.
     is_complete: bool = True
-    regions: list[ContextRegion] = Field(default_factory=list, max_length=500)
+    regions: list[ContextRegion] = Field(default_factory=list, max_length=MAX_REGIONS)
     pdf_text: str | None = Field(default=None, max_length=60_000)
 
 

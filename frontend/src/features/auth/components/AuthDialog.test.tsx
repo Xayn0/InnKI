@@ -61,10 +61,33 @@ it('shows why signing in failed and stays open', async () => {
 
 it('asks to confirm the email when the project requires it', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Create an account' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: /I am at least 16/ }));
   await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com');
   await userEvent.type(screen.getByLabelText('Password'), 'long enough{Enter}');
 
   expect(await screen.findByRole('dialog', { name: 'Confirm your email' })).toBeInTheDocument();
+});
+
+it('requires confirming age and terms before creating an account or using Google on sign-up', async () => {
+  await userEvent.click(screen.getByRole('button', { name: 'Create an account' }));
+  const terms = screen.getByRole('checkbox', { name: /I am at least 16/ });
+  expect(terms).not.toBeChecked();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+  expect(signInWithGoogle).not.toHaveBeenCalled();
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Confirm that you are at least 16 and accept the terms.',
+  );
+  expect(terms).toHaveFocus();
+
+  await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com');
+  await userEvent.type(screen.getByLabelText('Password'), 'long enough{Enter}');
+  expect(signUp).not.toHaveBeenCalled();
+  expect(terms).toHaveFocus();
+
+  await userEvent.click(terms);
+  await userEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+  expect(signInWithGoogle).toHaveBeenCalledWith('google');
 });
 
 it('asks to confirm the email when someone signs in too early', async () => {

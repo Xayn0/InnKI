@@ -9,7 +9,7 @@ export const test = base.extend<{ hasReadNotice: boolean; noticeRead: void; poli
   noticeRead: [
     async ({ page, hasReadNotice }, runTest) => {
       if (hasReadNotice) {
-        await page.addInitScript(() => localStorage.setItem('innki.assistant-notice', '1'));
+        await page.addInitScript(() => localStorage.setItem('innki.assistant-notice', '2'));
       }
       await runTest();
     },

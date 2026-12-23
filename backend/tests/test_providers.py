@@ -320,6 +320,28 @@ async def test_broken_arguments_are_not_replayed_to_the_server():
     assert tool == {"role": "tool", "tool_call_id": "a", "content": "Invalid JSON"}
 
 
+async def test_too_many_tool_calls_in_one_turn_fails():
+    fragments = [tool_fragment(i, "{}", id=f"c{i}", name="compute") for i in range(101)]
+    upstream = Upstream(chat_stream(*fragments, choice({}, finish_reason="tool_calls")))
+
+    error = await first_failure(upstream.chain("own:groq:qwen", "groq"))
+
+    assert error.reason == "unavailable"
+
+
+async def test_oversized_tool_arguments_fail():
+    stream = chat_stream(
+        tool_fragment(0, "a" * 600_000, id="c0", name="compute"),
+        tool_fragment(0, "b" * 500_000),
+        choice({}, finish_reason="tool_calls"),
+    )
+    upstream = Upstream(stream)
+
+    error = await first_failure(upstream.chain("own:groq:qwen", "groq"))
+
+    assert error.reason == "unavailable"
+
+
 # ------------------------------------------ Stopping ---------------------------------------------
 
 

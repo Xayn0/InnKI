@@ -13,11 +13,13 @@ import { useAuthAction } from './useAuthAction';
 interface CredentialsFormProps extends AuthViewProps {
   mode: 'sign-in' | 'sign-up';
   onSignedIn: () => void;
+  /** Optional gate checked before creating an account (e.g. sign-up terms checkbox). */
+  onBeforeSubmit?: () => boolean;
 }
 
 /** Email and password, for both signing in and creating an account. */
 export function CredentialsForm(props: CredentialsFormProps) {
-  const { mode, email, onEmailChange, onViewChange, onSignedIn } = props;
+  const { mode, email, onEmailChange, onViewChange, onSignedIn, onBeforeSubmit } = props;
   const isSignUp = mode === 'sign-up';
   const [problems, setProblems] = useState<{ email?: string | null; password?: string | null }>({});
   const { isPending, error, run } = useAuthAction();
@@ -36,6 +38,7 @@ export function CredentialsForm(props: CredentialsFormProps) {
       form.querySelector<HTMLInputElement>(`[name=${invalidField}]`)?.focus();
       return;
     }
+    if (onBeforeSubmit && !onBeforeSubmit()) return;
 
     const { signIn, signUp } = authStore.getState();
     const result = await run(() => (isSignUp ? signUp : signIn)(email.trim(), password));
@@ -94,17 +97,19 @@ export function CredentialsForm(props: CredentialsFormProps) {
           </Button>
         )}
       </div>
-      <p className="mt-3 text-center text-xs text-pretty text-fg-muted">
-        By continuing, you confirm that you are at least 16 and accept the{' '}
-        <a href={LEGAL_PAGES.terms} target="_blank" rel="noreferrer" className="underline">
-          terms
-        </a>
-        . What is stored is on the{' '}
-        <a href={LEGAL_PAGES.privacy} target="_blank" rel="noreferrer" className="underline">
-          privacy page
-        </a>
-        .
-      </p>
+      {!isSignUp && (
+        <p className="mt-3 text-center text-xs text-pretty text-fg-muted">
+          By continuing, you confirm that you are at least 16 and accept the{' '}
+          <a href={LEGAL_PAGES.terms} target="_blank" rel="noreferrer" className="underline">
+            terms
+          </a>
+          . What is stored is on the{' '}
+          <a href={LEGAL_PAGES.privacy} target="_blank" rel="noreferrer" className="underline">
+            privacy page
+          </a>
+          .
+        </p>
+      )}
     </>
   );
 }
