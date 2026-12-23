@@ -21,6 +21,12 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     theme_color: '#ffffff',
     background_color: '#ffffff',
     categories: ['education', 'productivity'],
+    file_handlers: [
+      {
+        action: './',
+        accept: { 'application/vnd.innki+zip': ['.innki'] },
+      },
+    ],
     icons: [
       { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
       { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
