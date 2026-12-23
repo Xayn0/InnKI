@@ -48,6 +48,7 @@ test('a question about a selection survives the notice', async ({ page }) => {
   const popover = page.getByRole('dialog', { name: 'Ask about the selection' });
   await field(page).fill('What is this?');
   await field(page).press('Enter');
+  await expect(notice(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(notice(page)).toBeHidden();
   await expect(field(page)).toBeFocused();
