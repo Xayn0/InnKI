@@ -42,8 +42,8 @@ export function AskField({
   };
 
   return (
-    <div className="rounded-lg border border-border-strong bg-surface-raised transition-colors duration-100 focus-within:border-accent">
-      {header && <div className="flex px-2 pt-2">{header}</div>}
+    <div className="rounded-lg border border-border-strong bg-surface-raised transition-colors duration-100 focus-within:border-fg-subtle">
+      {header && <div className="flex gap-0.5 px-1.5 pt-1.5">{header}</div>}
       <label htmlFor={id} className="sr-only">
         Ask the assistant
       </label>

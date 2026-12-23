@@ -18,12 +18,28 @@ import { getSession, updateSession } from '../state/assistantStore';
 import { createDocument } from './documentCreator';
 import { followCanvas } from './followCanvas';
 
-export function addPending(documentId: string, proposal: PendingProposal): void {
+/** Adds a proposal, in the place of the earlier ones that `takesBack` lists. */
+export function addPending(
+  documentId: string,
+  proposal: PendingProposal,
+  takesBack: readonly string[] = [],
+): void {
   const { pending } = getSession(documentId);
   // A second new version of the same work takes the place of the first. Both would show it twice.
   const ids = changedElementIds(proposal);
-  const others = pending.filter((other) => !changesAnyOf(other, ids));
+  const others = pending.filter(
+    (other) => !takesBack.includes(other.id) && !changesAnyOf(other, ids),
+  );
   setPending(documentId, [...others, proposal]);
+}
+
+/** Removes proposals that the AI itself takes back, for example to do them differently. */
+export function takeBackPending(documentId: string, proposalIds: readonly string[]): void {
+  const { pending } = getSession(documentId);
+  setPending(
+    documentId,
+    pending.filter(({ id }) => !proposalIds.includes(id)),
+  );
 }
 
 /**
@@ -66,13 +82,13 @@ const documentsInProgress = new Set<string>();
 
 async function acceptDocument(
   documentId: string,
-  { id, title, sections }: PendingDocument,
+  { id, style, title, sections }: PendingDocument,
   isAutomatic: boolean,
 ): Promise<void> {
   if (documentsInProgress.has(id)) return;
   documentsInProgress.add(id);
   try {
-    const isCreated = await createDocument({ title, sections }, { documentId, isAutomatic });
+    const isCreated = await createDocument({ style, title, sections }, { documentId, isAutomatic });
     // Otherwise it stays, so that the user can try again.
     if (isCreated) rejectPending(documentId, id);
   } finally {

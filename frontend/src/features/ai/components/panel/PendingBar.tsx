@@ -33,7 +33,7 @@ export function PendingBar({ documentId, onShowCanvas }: PendingBarProps) {
   };
 
   return (
-    <div className="mx-3 mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-ai-border bg-ai-soft p-1.5">
+    <div className="mx-3 mb-2 flex flex-wrap items-center gap-1.5 rounded-lg bg-accent-soft p-1.5">
       <p role="status" className="mr-auto pl-1.5 text-sm">
         {pending.length === 1 ? '1 change' : `${pending.length} changes`}
       </p>
@@ -51,7 +51,7 @@ export function PendingBar({ documentId, onShowCanvas }: PendingBarProps) {
       <Tooltip content="Put on the canvas" shortcut="Mod+Enter" side="top">
         <Button
           size="sm"
-          variant="ai"
+          variant="primary"
           className={TOUCH_WIDTH}
           onClick={() => void acceptPending(documentId)}
         >

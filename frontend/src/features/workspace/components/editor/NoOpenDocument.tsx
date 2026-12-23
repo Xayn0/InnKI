@@ -16,7 +16,7 @@ export function NoOpenDocument() {
   const uploadPdf = getWorkspaceAction('upload-pdf');
 
   return (
-    <div className="flex h-full flex-col items-center justify-center overflow-y-auto p-6">
+    <div className="glide flex h-full flex-col items-center justify-center overflow-y-auto p-6">
       <div className="w-full max-w-72">
         <h1 className="text-base font-semibold text-balance">
           {recent.length > 0 ? 'Pick up where you left off' : 'Start with a blank page'}

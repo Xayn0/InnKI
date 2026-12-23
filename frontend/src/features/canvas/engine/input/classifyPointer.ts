@@ -27,8 +27,8 @@ export interface InputMode {
 const MIDDLE_BUTTON = 1;
 const RIGHT_BUTTON = 2;
 /**
- * Bits of `buttons` for the button on the side of a pen and for its eraser end. Drivers also report
- * a button that is set to "eraser" as the eraser end.
+ * Bits of `buttons` for the button on the side of a pen and for its eraser end. The eraser button
+ * of pens that have two reports itself as an eraser end. What they do is what OneNote does.
  */
 const SIDE_BUTTON_BIT = 2;
 const ERASER_BIT = 32;
@@ -38,9 +38,8 @@ const PALM_CONTACT_PX = 70;
 export function classifyPointer(pointer: PointerDescription, mode: InputMode): PointerIntent {
   switch (pointer.pointerType) {
     case 'pen':
-      if (pointer.buttons & (SIDE_BUTTON_BIT | ERASER_BIT)) {
-        return { kind: 'tool', tool: 'eraser' };
-      }
+      if (pointer.buttons & ERASER_BIT) return { kind: 'tool', tool: 'eraser' };
+      if (pointer.buttons & SIDE_BUTTON_BIT) return { kind: 'tool', tool: 'lasso' };
       return { kind: 'tool', tool: mode.panKeyHeld ? 'hand' : mode.tool };
 
     case 'touch':
@@ -56,7 +55,7 @@ export function classifyPointer(pointer: PointerDescription, mode: InputMode): P
     default:
       if (pointer.button === MIDDLE_BUTTON) return { kind: 'tool', tool: 'hand' };
       // The side button of a pen, for drivers that present the tablet as a mouse.
-      if (pointer.button === RIGHT_BUTTON) return { kind: 'tool', tool: 'eraser' };
+      if (pointer.button === RIGHT_BUTTON) return { kind: 'tool', tool: 'lasso' };
       if (pointer.button !== 0) return { kind: 'ignore' };
       return { kind: 'tool', tool: mode.panKeyHeld ? 'hand' : mode.tool };
   }

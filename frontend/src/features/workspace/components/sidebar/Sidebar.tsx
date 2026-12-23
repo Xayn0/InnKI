@@ -1,5 +1,5 @@
 /** The left panel: search, the document tree and the account. */
-import { FilePlus2, FileUp, FolderPlus, PanelLeft, Search, type LucideIcon } from 'lucide-react';
+import { FilePlus2, FileUp, FolderPlus, Search, type LucideIcon } from 'lucide-react';
 import { IconButton, Kbd } from '@/shared/ui';
 import { getWorkspaceAction, type WorkspaceActionId } from '../../actions/workspaceActions';
 import { Explorer } from '../explorer/Explorer';
@@ -10,7 +10,8 @@ export function Sidebar() {
 
   return (
     <div className="flex h-full flex-col bg-surface-sidebar pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-      <div className="flex h-10 shrink-0 items-center gap-2 pr-1.5 pl-4 pointer-coarse:h-12">
+      {/* The button that hides the sidebar lies in the corner, see PanelToggle. */}
+      <div className="flex h-10 shrink-0 items-center gap-2 pr-1.5 pl-12 pointer-coarse:h-12 pointer-coarse:pl-14">
         <img
           src={`${import.meta.env.BASE_URL}logo.svg`}
           alt=""
@@ -21,7 +22,6 @@ export function Sidebar() {
         <span translate="no" className="flex-1 font-semibold">
           InnKI
         </span>
-        <ActionButton id="toggle-sidebar" icon={PanelLeft} label="Hide sidebar" />
       </div>
 
       <div className="px-2 pt-1 pb-3">
@@ -54,18 +54,12 @@ export function Sidebar() {
 interface ActionButtonProps {
   id: WorkspaceActionId;
   icon: LucideIcon;
-  label?: string;
 }
 
-function ActionButton({ id, icon: Icon, label }: ActionButtonProps) {
+function ActionButton({ id, icon: Icon }: ActionButtonProps) {
   const action = getWorkspaceAction(id);
   return (
-    <IconButton
-      label={label ?? action.label}
-      shortcut={action.shortcut}
-      size="sm"
-      onClick={action.run}
-    >
+    <IconButton label={action.label} shortcut={action.shortcut} size="sm" onClick={action.run}>
       <Icon />
     </IconButton>
   );

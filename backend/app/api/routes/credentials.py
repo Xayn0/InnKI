@@ -11,33 +11,37 @@ from app.agent.protocol import (
     SaveCredentialRequest,
 )
 from app.api.deps import UserDep, VaultDep
+from app.credentials.store import StoredCredential
+from app.llm.accounts import account_key
 
 router = APIRouter()
 
 
 @router.get("/credentials", response_model_exclude_none=True)
 async def list_credentials(user: UserDep, vault: VaultDep) -> CredentialsResponse:
-    updated_at = {row.provider: row.updated_at for row in await vault.find_all(user)}
+    saved = {row.provider: row for row in await vault.find_all(user)}
     return CredentialsResponse(
-        credentials=[
-            CredentialInfo(
-                provider=provider,
-                connected=provider in updated_at,
-                updated_at=updated_at.get(provider),
-            )
-            for provider in get_args(ProviderId)
-        ]
+        credentials=[_describe(provider, saved.get(provider)) for provider in get_args(ProviderId)]
     )
 
 
-@router.put("/credentials/{provider}")
+@router.put("/credentials/{provider}", response_model_exclude_none=True)
 async def save_credential(
     provider: ProviderId, body: SaveCredentialRequest, user: UserDep, vault: VaultDep
 ) -> CredentialInfo:
-    saved = await vault.save(user, provider, body.api_key.strip())
-    return CredentialInfo(provider=provider, connected=True, updated_at=saved.updated_at)
+    key = account_key(provider, body.api_key, body.base_url)
+    return _describe(provider, await vault.save(user, provider, key))
 
 
 @router.delete("/credentials/{provider}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_credential(provider: ProviderId, user: UserDep, vault: VaultDep) -> None:
     await vault.delete(user, provider)
+
+
+def _describe(provider: ProviderId, row: StoredCredential | None) -> CredentialInfo:
+    return CredentialInfo(
+        provider=provider,
+        connected=row is not None,
+        base_url=row and row.base_url,
+        updated_at=row and row.updated_at,
+    )

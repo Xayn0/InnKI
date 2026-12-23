@@ -2,6 +2,8 @@ import { AddElementsCommand } from '../commands/AddElementsCommand';
 import { createStrokeElement, type StrokeStyle } from '../model/stroke';
 import type { InkTool as InkToolName } from '../model/types';
 import { IDLE } from '../state/viewStore';
+import { noteWriting } from '../state/writing';
+import { DOT_CURSOR } from './cursors';
 import type { PointerSample, Tool, ToolContext, ToolPointerEvent } from './Tool';
 
 /**
@@ -17,7 +19,7 @@ const PRESSURE_RESPONSE = 0.3;
  * handwriting the prediction is wrong at every turn, and thin tails flicker around the tip.
  */
 export class InkTool implements Tool {
-  readonly cursor = 'crosshair';
+  readonly cursor = DOT_CURSOR;
   private readonly name: InkToolName;
   private readonly context: ToolContext;
   private points: number[] = [];
@@ -51,6 +53,7 @@ export class InkTool implements Tool {
   onPointerUp(): void {
     // The release event repeats the last position with zero pressure, so it is not recorded.
     if (this.style) {
+      noteWriting();
       const stroke = createStrokeElement(this.points, this.style);
       this.context.store.getState().execute(new AddElementsCommand([stroke], 'Draw stroke'));
     }
@@ -78,6 +81,7 @@ export class InkTool implements Tool {
 
   private show(): void {
     if (!this.style) return;
+    noteWriting();
     this.context.view.setState({
       interaction: { kind: 'drawing', points: this.points, style: this.style },
     });

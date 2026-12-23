@@ -1,0 +1,144 @@
+/** Turns running text with formulas into pieces that can be broken into lines. */
+import { combine, lineArt, type Box } from '../layout/box';
+import type { Piece } from '../layout/pieces';
+import { WORD_SPACE, writeText } from '../layout/writeText';
+import { mathPieces, mathStyle } from '../math/writeMath';
+import type { Hand } from '../pen/Hand';
+import { looseLine, loosePolyline } from '../pen/shapes';
+
+export interface Writing {
+  /** Height of a capital letter. */
+  size: number;
+  maxWidth: number;
+  hand: Hand;
+  firm?: boolean;
+  struck?: boolean;
+}
+
+/** Space between a word and a formula that touch in the source, as in "$x$-axis". */
+const TOUCHING = 0.18;
+/** Formulas that cannot be broken get smaller, down to this share of the size. */
+const SMALLEST_FORMULA = 0.6;
+
+/** What comes before the next piece. */
+type Before = 'nothing' | 'space' | 'line';
+
+export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
+  const pieces: Piece[] = [];
+  let before: Before = 'nothing';
+
+  const add = (added: readonly Piece[], { size, hand }: Writing) => {
+    const [first, ...rest] = added;
+    if (!first) return;
+    const gap = before === 'nothing' ? TOUCHING : WORD_SPACE * (1 + hand.vary(0.3));
+    const breakable = before !== 'nothing';
+    pieces.push({ ...first, gap: gap * size, breakable, startsLine: before === 'line' }, ...rest);
+    before = 'nothing';
+  };
+
+  const visit = (node: Node, current: Writing) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      for (const part of (node.textContent ?? '').split(/(\s+)/)) {
+        if (part.trim() !== '') add(writeWord(part, current), current);
+        else if (part !== '' && before === 'nothing') before = 'space';
+      }
+      return;
+    }
+    if (!(node instanceof Element)) return;
+    const visitChildren = (style: Writing) =>
+      node.childNodes.forEach((child) => visit(child, style));
+
+    if (node.classList.contains('katex-display')) {
+      before = 'line';
+      add(writeFormula(node, true, current), current);
+      before = 'line';
+      return;
+    }
+    if (node.classList.contains('katex')) {
+      add(writeFormula(node, false, current), current);
+      return;
+    }
+    switch (node.localName) {
+      case 'br':
+        before = 'line';
+        return;
+      case 'strong':
+      case 'b':
+        visitChildren({ ...current, firm: true });
+        return;
+      case 'del':
+        visitChildren({ ...current, struck: true });
+        return;
+      case 'input':
+        add([checkbox(node.hasAttribute('checked'), current)], current);
+        before = 'space';
+        return;
+      default:
+        visitChildren(current);
+    }
+  };
+
+  for (const node of nodes) visit(node, writing);
+  return pieces;
+}
+
+const RIGHT_TO_LEFT = /\p{Script=Arabic}|\p{Script=Hebrew}/u;
+
+/** Usually one piece. A word that is longer than a line, such as an address, is cut. */
+function writeWord(word: string, writing: Writing): Piece[] {
+  const { size, maxWidth, hand, firm, struck } = writing;
+  const box = writeText(word, { size, firm }, hand);
+  const characters = [...word];
+  if (box.width > maxWidth && characters.length > 1) {
+    const half = Math.ceil(characters.length / 2);
+    const [start, end] = [characters.slice(0, half), characters.slice(half)];
+    const rest = writeWord(end.join(''), writing);
+    return [
+      ...writeWord(start.join(''), writing),
+      ...rest.map((piece) => ({ ...piece, breakable: true })),
+    ];
+  }
+  return [
+    {
+      box: struck ? strike(box, size, hand) : box,
+      gap: 0,
+      breakable: false,
+      isRightToLeft: RIGHT_TO_LEFT.test(word),
+    },
+  ];
+}
+
+function writeFormula(node: Element, display: boolean, writing: Writing): Piece[] {
+  const math = node.querySelector('math');
+  // Formulas that KaTeX cannot read are shown as their source.
+  if (!math) return writeWord(node.textContent, writing);
+  const { size, maxWidth, hand, firm } = writing;
+  const pieces = mathPieces(math, mathStyle(size, display, firm), hand);
+  const widest = Math.max(...pieces.map(({ box }) => box.width));
+  if (widest <= maxWidth) return pieces;
+  const smaller = size * Math.max(SMALLEST_FORMULA, maxWidth / widest);
+  return mathPieces(math, mathStyle(smaller, display, firm), hand);
+}
+
+function strike(box: Box, size: number, hand: Hand): Box {
+  const y = -0.28 * size;
+  const line = looseLine({ x: -0.08 * size, y }, { x: box.width + 0.08 * size, y }, size, hand);
+  return combine([{ box, x: 0, y: 0 }, lineArt([line])], box.width);
+}
+
+/** For task lists. */
+function checkbox(isChecked: boolean, { size, hand }: Writing): Piece {
+  const side = 0.62 * size;
+  const corners = [
+    { x: 0, y: -side },
+    { x: 0, y: 0 },
+    { x: side, y: 0 },
+    { x: side, y: -side },
+    { x: 0, y: -side },
+  ];
+  const frame = lineArt([loosePolyline(corners, size, hand)]);
+  const parts = [frame];
+  if (isChecked)
+    parts.push({ box: writeText('✓', { size: 0.8 * size }, hand), x: 0.1 * size, y: 0 });
+  return { box: combine(parts, side), gap: 0, breakable: false };
+}

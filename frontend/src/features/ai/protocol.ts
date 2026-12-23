@@ -31,6 +31,7 @@ export const LIMITS = {
   regions: 500,
   regionText: 20_000,
   turnText: 20_000,
+  pdfText: 60_000,
   moreSnapshots: 5,
 } as const;
 

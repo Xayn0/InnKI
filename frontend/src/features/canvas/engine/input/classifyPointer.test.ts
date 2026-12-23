@@ -20,11 +20,12 @@ describe('classifyPointer', () => {
     });
   });
 
-  it('erases with the eraser end or the side button, whatever tool is active', () => {
+  it('erases with the eraser of the pen and selects with its side button', () => {
     const eraser = { kind: 'tool', tool: 'eraser' };
+    const lasso = { kind: 'tool', tool: 'lasso' };
     expect(classifyPointer(pointer('pen', { button: 5, buttons: 32 }), mode)).toEqual(eraser);
-    expect(classifyPointer(pointer('pen', { button: 2, buttons: 2 }), mode)).toEqual(eraser);
-    expect(classifyPointer(pointer('pen', { button: 0, buttons: 3 }), mode)).toEqual(eraser);
+    expect(classifyPointer(pointer('pen', { button: 2, buttons: 2 }), mode)).toEqual(lasso);
+    expect(classifyPointer(pointer('pen', { button: 0, buttons: 3 }), mode)).toEqual(lasso);
   });
 
   it('pans with fingers unless finger drawing is on', () => {
@@ -46,7 +47,7 @@ describe('classifyPointer', () => {
     expect(classifyPointer(pointer('touch', { width: 95 }), drawing).kind).toBe('ignore');
   });
 
-  it('uses the left mouse button for the tool, the middle one to pan and the right one to erase', () => {
+  it('uses the left mouse button for the tool, the middle one to pan and the right one to select', () => {
     expect(classifyPointer(pointer('mouse'), mode)).toEqual({ kind: 'tool', tool: 'pen' });
     expect(classifyPointer(pointer('mouse', { button: 1, buttons: 4 }), mode)).toEqual({
       kind: 'tool',
@@ -54,7 +55,7 @@ describe('classifyPointer', () => {
     });
     expect(classifyPointer(pointer('mouse', { button: 2, buttons: 2 }), mode)).toEqual({
       kind: 'tool',
-      tool: 'eraser',
+      tool: 'lasso',
     });
   });
 

@@ -18,9 +18,14 @@ export function occupiedAreas(
   except: readonly ElementId[] = [],
 ): Rect[] {
   const elements = Object.values(scene.elements).filter(({ id }) => !except.includes(id));
-  const items = pending.flatMap((proposal) => toPreviewItem(proposal, scene) ?? []);
-  const ghosts = items.flatMap((item) => item.elements);
-  return [...[...elements, ...ghosts].flatMap(areasOf), ...items.flatMap(({ area }) => area ?? [])];
+  const ghosts = pending.flatMap((proposal) => {
+    const { elements: shown = [], area } = toPreviewItem(proposal, scene) ?? {};
+    // The gaps between the strokes of a handwritten result belong to it.
+    const isHandwritten = shown.some(({ type }) => type === 'stroke');
+    const whole = area ?? (isHandwritten ? rectUnion(shown) : null);
+    return whole ? [whole] : shown.flatMap(areasOf);
+  });
+  return [...elements.flatMap(areasOf), ...ghosts];
 }
 
 /** Bounding box of everything a proposal shows, or of what it would remove. */

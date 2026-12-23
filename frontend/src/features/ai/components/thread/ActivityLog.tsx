@@ -62,7 +62,7 @@ export function ActivityLog({ activities, isRunning }: ActivityLogProps) {
 function ActivityRow({ activity: { status, label, detail } }: { activity: Activity }) {
   return (
     <li className="flex list-none items-start gap-2 leading-5 text-fg-muted [&_svg]:mt-0.75 [&_svg]:size-3.5 [&_svg]:shrink-0">
-      {status === 'running' && <Spinner className="text-ai" />}
+      {status === 'running' && <Spinner />}
       {status === 'done' && <Check aria-hidden className="text-success" />}
       {status === 'error' && <CircleAlert aria-label="Problem" className="text-warning" />}
       <span className="min-w-0">

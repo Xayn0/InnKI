@@ -8,10 +8,13 @@ export function useWorkspaceShortcuts(): void {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const action = WORKSPACE_ACTIONS.find(
-        ({ shortcut }) => shortcut !== undefined && matchesShortcut(event, shortcut),
+        ({ shortcut, shortcutAlias }) =>
+          (shortcut !== undefined && matchesShortcut(event, shortcut)) ||
+          (shortcutAlias !== undefined && matchesShortcut(event, shortcutAlias)),
       );
       // Option+letter types a character on a Mac, so text fields keep those keys.
-      if (!action || (event.altKey && isTyping(event))) return;
+      const typesCharacter = event.altKey && !event.ctrlKey && !event.metaKey;
+      if (!action || (typesCharacter && isTyping(event))) return;
 
       // Even an unavailable action keeps the browser from printing or bookmarking instead.
       event.preventDefault();

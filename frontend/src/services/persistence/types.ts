@@ -35,10 +35,12 @@ export interface DocumentMeta {
   pageCount?: number;
 }
 
-/** A message in a document's AI thread, as persisted. */
+/** A message to or from the AI about a document, as persisted. */
 export interface StoredChatMessage extends ChatTurn {
   id: string;
   createdAt: string;
+  /** The conversation it belongs to. Missing for the first one, which used to be the only one. */
+  threadId?: string;
 }
 
 /** The heavy part of a document, loaded when it is opened. */
@@ -46,6 +48,7 @@ export interface DocumentContent {
   scene: SceneData;
   /** Last camera position, restored on open. Null means "fit content". */
   camera: Camera | null;
+  /** The messages of all conversations. Within each of them they are in order. */
   thread: StoredChatMessage[];
 }
 

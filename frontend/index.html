@@ -17,7 +17,7 @@
     <meta name="apple-mobile-web-app-title" content="InnKI" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <!-- Browser chrome matches the surface token of the active theme (styles/globals.css). -->
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#fcfbf9" />
     <script>
       // Applies the stored theme before first paint, so dark mode never flashes white.
       // The app's theme store takes over from here and uses the same key and values.
@@ -32,7 +32,7 @@
           theme === 'dark' ||
           (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.classList.toggle('dark', dark);
-        if (dark) document.querySelector('meta[name=theme-color]').content = '#191919';
+        if (dark) document.querySelector('meta[name=theme-color]').content = '#232220';
       })();
     </script>
   </head>

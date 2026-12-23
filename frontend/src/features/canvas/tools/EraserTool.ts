@@ -2,6 +2,7 @@ import { RemoveElementsCommand } from '../commands/RemoveElementsCommand';
 import { marksAlongPath } from '../model/hitTest';
 import type { ElementId, Point } from '../model/types';
 import { IDLE } from '../state/viewStore';
+import { ringCursor } from './cursors';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
 
 /** Radius in screen pixels, so the eraser gets more precise when zoomed in. */
@@ -59,14 +60,4 @@ export class EraserTool implements Tool {
     this.touched = new Set();
     this.context.view.setState({ interaction: IDLE });
   }
-}
-
-/** A circle the size of the eraser, visible on light and dark paper. */
-function ringCursor(radius: number): string {
-  const size = radius * 2 + 2;
-  const center = size / 2;
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">` +
-    `<circle cx="${center}" cy="${center}" r="${radius}" fill="white" fill-opacity=".5" stroke="gray"/></svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${center} ${center}, crosshair`;
 }

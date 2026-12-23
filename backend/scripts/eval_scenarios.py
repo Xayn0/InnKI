@@ -6,13 +6,14 @@ and the correct content, not for a particular wording.
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import combinations
 
 from app.agent.protocol import (
     AnnotateProposal,
     CanvasProposal,
     DocumentProposal,
+    EraseProposal,
     GraphProposal,
     PlotProposal,
     ReplaceProposal,
@@ -44,6 +45,8 @@ class Scenario:
     name: str
     instruction: str
     draw: Callable[[Sheet], Callable[[Result], Checks]]
+    # Other fields of the request.
+    settings: dict = field(default_factory=dict)
 
 
 # ------------------------------------------ Reading output ---------------------------------------
@@ -54,7 +57,12 @@ def plain(text: str) -> str:
     text = re.sub(r"\\(emptyset|varnothing)", "∅", text)
     text = re.sub(r"\\(left|right|quad|qquad|displaystyle|,|;|!| )", "", text)
     text = re.sub(r"\\(cdot|times)", "*", text)
-    return re.sub(r"[\\$\s`]|\*\*", "", text).replace("\N{MINUS SIGN}", "-").replace("·", "*")
+    return (
+        re.sub(r"[\\$\s`]|\*\*", "", text)
+        .replace("\N{MINUS SIGN}", "-")
+        .replace("·", "*")
+        .replace("²", "^2")
+    )
 
 
 def quiet(result: Result) -> bool:
@@ -432,6 +440,186 @@ def draw_answer_elsewhere(sheet: Sheet):
     return check
 
 
+# ----------------------------------- By hand, again, and in parts --------------------------------
+
+
+def draw_owner_sheet(sheet: Sheet) -> dict[str, str]:
+    """Three pieces of work, as somebody once wrote them. The last factor follows a low dot."""
+    return {
+        "set": sheet.write("S = { a, b, c } ,", 380, 40, 60),
+        "graph": sheet.graph(
+            {"1": (430, 220), "2": (650, 250), "3": (420, 480), "4": (620, 500), "5": (790, 490)},
+            [("1", "2"), ("1", "4"), ("2", "3"), ("4", "5")],
+        ),
+        "function": sheet.write("f_n(x) = nx + n + x^2 . n^x .", 330, 620, 60),
+    }
+
+
+def reads_the_dot(text: str) -> bool:
+    """f_2 and f_3 hold the product x^2 · n^x, and not a sum."""
+    compact = re.sub(r"[{}*()]", "", plain(text))
+    return all(
+        any(product in compact for product in (f"x^2{n}^x", f"{n}^xx^2"))
+        and f"+{n}^x+" not in compact
+        for n in (2, 3)
+    )
+
+
+def without_math(markdown: str) -> str:
+    return re.sub(r"\$\$.+?\$\$|\$.+?\$", "", markdown, flags=re.DOTALL)
+
+
+def looks_handwritten(result: Result) -> Checks:
+    texts = [p.markdown for p in result.proposals if isinstance(p, WriteProposal | ReplaceProposal)]
+    lines = [line for text in texts for line in text.splitlines() if not line.startswith("|")]
+    return {
+        "everything is by hand": bool(texts)
+        and all(getattr(p, "style", "handwriting") == "handwriting" for p in result.proposals),
+        "formulas are formulas": not any(re.search(r"[_^²]", without_math(text)) for text in texts),
+        "short lines": all(len(re.sub(r"\\\w+|[{}\\$]", "", line)) <= 60 for line in lines),
+        "no headings, bold text or bullets": not any(
+            re.search(r"^\s*([#>*+-] )|\*\*", line) for line in lines
+        ),
+        "does not deny that it can": not re.search(r"(can.?t|cannot|unable)", result.chat),
+    }
+
+
+def draw_by_hand(sheet: Sheet):
+    draw_owner_sheet(sheet)
+    sheet.scope, sheet.is_complete = "visible", False
+
+    def check(result: Result) -> Checks:
+        return {
+            **looks_handwritten(result),
+            "one piece per result": 3 <= len(result.of(WriteProposal)) <= 4,
+            "all subsets": all(s in plain(result.written) for s in ("{a,b}", "{b,c}", "{a,b,c}")),
+            "reads the dot as a product": reads_the_dot(result.written),
+            "does not mention the rest of the canvas": "Whole" not in result.chat,
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
+def draw_redo(sheet: Sheet):
+    """The first answers were typeset and still wait. The user wanted them by hand."""
+    draw_owner_sheet(sheet)
+    subsets = "- Size 0: $\\emptyset$\n- Size 1: $\\{a\\}, \\{b\\}, \\{c\\}$\n- Size 2: "
+    subsets += "$\\{a,b\\}, \\{a,c\\}, \\{b,c\\}$\n- Size 3: $\\{a,b,c\\}$"
+    values = "| n | $f_n(x)$ | $f_n'(x)$ |\n|---|---|---|\n| 1 | $x^2+x+1$ | $2x+1$ |\n"
+    values += "| 2 | $2x+2+x^2 2^x$ | $2+2x 2^x+x^2 2^x\\ln 2$ |"
+    waiting = [
+        sheet.block(subsets, (900, 40, 1160, 200), pending=True),
+        sheet.block(
+            "- 1: 2, 4\n- 2: 1, 3\n- 3: 2\n- 4: 1, 5\n- 5: 4", (900, 260, 1100, 420), pending=True
+        ),
+        sheet.block(values, (60, 720, 320, 795), pending=True),
+    ]
+
+    def check(result: Result) -> Checks:
+        replaced = [id_ for p in result.of(ReplaceProposal) for id_ in p.region_ids]
+        erased = [id_ for p in result.of(EraseProposal) for id_ in p.region_ids]
+        return {
+            **looks_handwritten(result),
+            "takes back every old result, once": sorted(replaced + erased) == sorted(waiting),
+            "adds no second set": len(result.of(ReplaceProposal)) + len(result.of(WriteProposal))
+            == 3,
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
+def draw_redo_drawing(sheet: Sheet):
+    """The first drawing has an edge too few, and waits next to a result that is fine."""
+    sheet.write("V = { 1, 2, 3 }\nE = { 12, 23, 13 }", 100, 100, 56)
+    drawing = sheet.block("Graph: 1 - 2, 2 - 3", (700, 80, 1000, 380), pending=True)
+    sheet.block("The degrees: 2, 2, 2", (100, 500, 400, 580), pending=True)
+
+    def check(result: Result) -> Checks:
+        graphs = result.of(GraphProposal)
+        erased = [id_ for p in result.of(EraseProposal) for id_ in p.region_ids]
+        return {
+            "takes back the drawing only": erased == [drawing],
+            "draws it again, once": len(graphs) == 1 and len(result.proposals) == 2,
+            "with every edge": bool(graphs) and len(graphs[0].graph.edges) == 3,
+            "by hand": bool(graphs) and graphs[0].style == "handwriting",
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
+def draw_visible_summary(sheet: Sheet):
+    """The user asks for everything, but shows only the last screen."""
+    sheet.scope, sheet.is_complete = "visible", False
+    sheet.write("Spectral theorem", 360, 60, 60)
+    sheet.write("A symmetric : all eigenvalues are real", 110, 220)
+    sheet.write("eigenvectors are orthogonal", 110, 340)
+    sheet.write("A = Q D Q^T", 110, 520)
+
+    def check(result: Result) -> Checks:
+        return {
+            "leaves the canvas alone": not result.proposals,
+            "summarizes what it sees": "symmetric" in result.chat.lower(),
+            "names the switch": "Whole canvas" in result.chat,
+            "is short": len(result.chat) < 700,
+            "does not talk about images": hides_the_images(result),
+        }
+
+    return check
+
+
+def draw_pdf(sheet: Sheet) -> str:
+    sheet.scope, sheet.is_complete = "visible", False
+    printed = [
+        "Problem Sheet 4: Series",
+        "",
+        "Problem 1.  Show that the harmonic series diverges.",
+        "",
+        "Problem 2.  Let a > 1. Find the value of",
+        "        S(a) = 1 + 2/a + 3/a² + 4/a³ + ...",
+        "(a)  Justify that the series converges.  (3 points)",
+        "(b)  Compute S(3).  (2 points)",
+        "",
+        "Hand in by Thursday, 12:15, in mailbox 27.",
+    ]
+    extracted = [
+        line.replace("2/a + 3/a² + 4/a³", "a 2 + a 3 2 + a 4 3") for line in printed if line
+    ]
+    return sheet.pdf_page(printed, extracted, (60, 40, 740, 760))
+
+
+def draw_pdf_question(sheet: Sheet):
+    draw_pdf(sheet)
+
+    def check(result: Result) -> Checks:
+        return {
+            "leaves the canvas alone": not result.proposals,
+            "finds it on the page": "27" in result.chat and "12:15" in result.chat,
+            "is short": len(result.chat) < 300,
+            "does not mention the rest of the PDF": "Whole PDF" not in result.chat,
+        }
+
+    return check
+
+
+def draw_pdf_solution(sheet: Sheet):
+    page = draw_pdf(sheet)
+
+    def check(result: Result) -> Checks:
+        # The series is 1 / (1 - 1/a)^2, so S(3) = 9/4.
+        return {
+            "is right": bool(re.search(r"9/4|frac\{?9\}?\{?4", plain(result.written))),
+            "goes next to the page": anchored(result, page),
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
+BY_HAND = {"answerStyle": "handwriting"}
+
 SCENARIOS = [
     Scenario("subsets", "give me all subsets of S", draw_subsets),
     Scenario("adjacency", "adjacency matrix and adjacency list of this graph", draw_adjacency),
@@ -448,4 +636,26 @@ SCENARIOS = [
     Scenario("summary-canvas", "make a new canvas with a summary of this", draw_summary_canvas),
     Scenario("tidy", "clean this up", draw_messy_notes),
     Scenario("elsewhere", "in which room is my exam?", draw_answer_elsewhere),
+    Scenario(
+        "by-hand",
+        "do adj list, all subsets, and compute f1 to f3 and each first order derivative",
+        draw_by_hand,
+        BY_HAND,
+    ),
+    Scenario(
+        "redo",
+        "no , i want it as drawing, as handwritten, like as if i scribbled it",
+        draw_redo,
+        {
+            "answerStyle": "typed",
+            "history": [
+                {"role": "user", "text": "do adj list, all subsets, and f1 and f2 with derivative"},
+                {"role": "assistant", "text": "I can't produce true handwriting, sorry."},
+            ],
+        },
+    ),
+    Scenario("redo-drawing", "the edge 13 is missing in the drawing", draw_redo_drawing, BY_HAND),
+    Scenario("summary-visible", "summarize everything i wrote", draw_visible_summary, BY_HAND),
+    Scenario("pdf-question", "when and where do i hand this in?", draw_pdf_question, BY_HAND),
+    Scenario("pdf-solve", "solve 2b", draw_pdf_solution, BY_HAND),
 ]

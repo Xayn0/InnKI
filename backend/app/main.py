@@ -9,13 +9,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import SecretStr
 
-from app.agent.protocol import USER_API_KEY_HEADER, USER_PROVIDER_HEADER
+from app.agent.protocol import USER_API_KEY_HEADER, USER_BASE_URL_HEADER, USER_PROVIDER_HEADER
 from app.agent.runner import AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
 from app.api.body_limit import BodyLimitMiddleware
 from app.api.deps import Services
 from app.api.error_handlers import register_error_handlers
-from app.api.routes import agent, credentials, health, models
+from app.api.routes import agent, credentials, health, models, own_models
 from app.api.run_upload import MAX_CONCURRENT_UPLOADS
 from app.core.auth import TokenVerifier
 from app.core.config import Settings
@@ -24,8 +24,8 @@ from app.core.rate_limit import RateLimiter
 from app.credentials.cipher import KeyCipher
 from app.credentials.store import CredentialStore
 from app.credentials.vault import CredentialVault
+from app.llm.accounts import Account
 from app.llm.budget import DailyBudget
-from app.llm.catalog import Account
 from app.llm.gateway import ModelGateway
 from app.sandbox import Sandbox
 
@@ -65,10 +65,11 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             "Content-Type",
             USER_PROVIDER_HEADER,
             USER_API_KEY_HEADER,
+            USER_BASE_URL_HEADER,
         ],
         expose_headers=["Retry-After"],
     )
-    for module in (health, models, agent, credentials):
+    for module in (health, models, own_models, agent, credentials):
         app.include_router(module.router, prefix="/api")
     return app
 
@@ -87,6 +88,7 @@ def build_services(settings: Settings) -> Services:
         user_limiter=RateLimiter(
             burst=settings.user_run_burst, per_hour=settings.user_runs_per_hour
         ),
+        lookup_limiter=RateLimiter(burst=30, per_hour=120),
         supabase_http=supabase_http,
         upload_slots=asyncio.Semaphore(MAX_CONCURRENT_UPLOADS),
         verifier=(

@@ -10,10 +10,10 @@ import {
   FolderPlus,
   Moon,
   PanelLeft,
+  PanelRight,
   PencilLine,
   Search,
   Settings,
-  Sparkles,
   Sun,
   SunMoon,
   TerminalSquare,
@@ -33,6 +33,8 @@ export interface WorkspaceAction {
   label: string;
   icon: LucideIcon;
   shortcut?: string;
+  /** An older shortcut that still works. It is not shown anywhere. */
+  shortcutAlias?: string;
   /** False when the action makes no sense right now, e.g. closing a tab when none is open. */
   isAvailable?: () => boolean;
   run: () => void;
@@ -77,8 +79,9 @@ const ACTIONS = [
   {
     id: 'toggle-assistant',
     label: 'Show or hide assistant',
-    icon: Sparkles,
-    shortcut: 'Mod+J',
+    icon: PanelRight,
+    shortcut: 'Mod+Alt+B',
+    shortcutAlias: 'Mod+J',
     run: () => usePanelStore.getState().togglePanel('assistant'),
   },
   {

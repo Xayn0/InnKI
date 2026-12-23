@@ -29,7 +29,7 @@ test.beforeEach(async ({ page }) => {
 test('handwriting is cleaned up in place with three taps', async ({ page }) => {
   const requests = await stubAgent(page, proposeCleanVersion);
   await page.getByRole('button', { name: 'Show assistant' }).tap();
-  await expect(page.getByText('Whole canvas')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Looks at: Visible area' })).toBeVisible();
   await page.getByRole('button', { name: 'Clean up', exact: true }).tap();
 
   // The assistant steps aside, and the clean version is on screen where the writing was.
@@ -68,7 +68,7 @@ test('the box to ask in stays above the on-screen keyboard', async ({ page }) =>
   await page.setViewportSize({ width: 390, height: 460 });
   await expect(field).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Send' })).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('button', { name: 'Close assistant' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Hide assistant' })).toBeInViewport({ ratio: 1 });
 });
 
 test('a first-time visitor can write right away, next to the example', async ({ page }) => {

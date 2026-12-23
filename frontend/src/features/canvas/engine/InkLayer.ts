@@ -4,12 +4,13 @@
  * Filling strokes is by far the slowest thing the canvas does: a dense page of 1,000 takes about
  * 60 ms on an integrated GPU, while moving existing pixels is nearly free. Therefore:
  *   - panning scrolls the bitmap and paints only the strips that come into view;
- *   - a content change repaints only the area around it, so finishing a stroke stays instant;
+ *   - a new stroke is painted over what is there, so writing on a full page is as fast as on an
+ *     empty one, and any other change repaints only the area around it;
  *   - zooming a dense page stretches the bitmap and repaints it sharply once the zoom rests.
  */
 import { inflateRect, rectsIntersect } from '../model/geometry';
 import type { Rect } from '../model/types';
-import { changedArea, exposedStrips } from './damage';
+import { changedArea, exposedStrips, strokesOnTop } from './damage';
 import { paintMarks, paintSelectionHalo, type MarkItem } from './paintMarks';
 import type { ColorResolver } from './palette';
 import { applyProjection, type Projection } from './projection';
@@ -72,12 +73,21 @@ export class InkLayer {
     if (!painted || isZooming) {
       this.repaint({ x: 0, y: 0, width: this.canvas.width, height: this.canvas.height }, frame);
     } else {
-      const area = contentChanged ? changedArea(painted.items, frame.items) : null;
       const strips = this.scroll(painted.projection, frame.projection);
       for (const strip of strips) this.repaint(strip, frame);
-      if (area) this.repaint(toPixels(area, frame.projection), frame);
+      if (contentChanged) this.showChanges(painted.items, frame, strips.length > 0);
     }
     this.painted = { items: frame.items, projection: frame.projection };
+  }
+
+  private showChanges(before: readonly MarkItem[], frame: InkFrame, hasMoved: boolean): void {
+    const added = hasMoved ? null : strokesOnTop(before, frame.items);
+    if (added) {
+      paintMarks(this.context, frame.projection, added, frame.resolveColor);
+      return;
+    }
+    const area = changedArea(before, frame.items);
+    if (area) this.repaint(toPixels(area, frame.projection), frame);
   }
 
   /** Moves the existing pixels to where the camera now shows them; returns what is missing. */

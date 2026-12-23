@@ -6,8 +6,7 @@ from typing import Protocol
 from pydantic import BaseModel, Field
 
 from app.agent.protocol import PlotProposal, PlotSeries, PlotSpec
-from app.agent.regions import RegionIndex
-from app.agent.tools.base import Tool, ToolInputError, ToolOutcome
+from app.agent.tools.base import Tool, ToolContext, ToolInputError, ToolOutcome
 from app.agent.tools.canvas import Done, PlacedInput, new_proposal_id, proposed
 from app.sandbox import ComputeResult, PlotSeriesData, SandboxError
 
@@ -55,7 +54,7 @@ class Compute(Tool[ComputeInput]):
         self._engine = engine
         self.description = f"Exact math. Only you see the result.\n{engine.COMPUTE_REFERENCE}"
 
-    async def run(self, args: ComputeInput, regions: RegionIndex) -> ToolOutcome:
+    async def run(self, args: ComputeInput, context: ToolContext) -> ToolOutcome:
         result = await self._engine.run_compute(args.expression)
         if not result.ok:
             raise ToolInputError(f"The engine could not evaluate this: {result.error}")
@@ -90,10 +89,10 @@ class PlotFunction(Tool[PlotInput]):
     def __init__(self, engine: MathEngine) -> None:
         self._engine = engine
 
-    async def run(self, args: PlotInput, regions: RegionIndex) -> ToolOutcome:
+    async def run(self, args: PlotInput, context: ToolContext) -> ToolOutcome:
         if args.x_min >= args.x_max:
             raise ToolInputError("`x_min` must be smaller than `x_max`.")
-        anchor = args.resolve(regions)
+        anchor = args.resolve(context.regions)
         try:
             sampled = await self._engine.sample_functions(
                 [function.expression for function in args.functions], args.x_min, args.x_max

@@ -1,14 +1,24 @@
 /**
- * What the assistant knows per document: the thread and the changes waiting for a decision. It is
- * independent of open tabs, so a run continues while the user looks at another document.
+ * What the assistant knows per document: the conversations and the changes waiting for a decision. It
+ * is independent of open tabs, so a run continues while the user looks at another document.
  */
 import { create } from 'zustand';
 import type { StoredChatMessage } from '@/services/persistence/types';
 import type { PendingProposal } from '../proposals/PendingProposal';
-import { mergeThreads, runningAnswer, toStoredThread, type ThreadMessage } from './thread';
+import {
+  FIRST_THREAD_ID,
+  mergeThreads,
+  runningAnswer,
+  toStoredThread,
+  type ThreadMessage,
+} from './thread';
 
 export interface AssistantSession {
+  /** The conversation that is open. It can still be empty. */
+  threadId: string;
   thread: ThreadMessage[];
+  /** The other conversations about the document, by their id. */
+  otherThreads: Readonly<Record<string, ThreadMessage[]>>;
   pending: PendingProposal[];
   /** Text typed into the panel but not sent yet. */
   draft: string;
@@ -18,8 +28,17 @@ interface AssistantState {
   sessions: Record<string, AssistantSession>;
 }
 
+/** Shared, so that a conversation without messages always looks the same to subscribers. */
+export const NO_MESSAGES: ThreadMessage[] = [];
+
 /** Shared by all documents without a session, so that selectors get a stable value. */
-const EMPTY_SESSION: AssistantSession = { thread: [], pending: [], draft: '' };
+const EMPTY_SESSION: AssistantSession = {
+  threadId: FIRST_THREAD_ID,
+  thread: NO_MESSAGES,
+  otherThreads: {},
+  pending: [],
+  draft: '',
+};
 
 export const useAssistantStore = create<AssistantState>()(() => ({ sessions: {} }));
 
@@ -35,6 +54,7 @@ export function useSession<T>(documentId: string, select: (session: AssistantSes
   return useAssistantStore((state) => select(sessionOf(state, documentId)));
 }
 
+/** Whether an answer is being written in the open conversation. */
 export function useIsRunning(documentId: string): boolean {
   return useSession(documentId, ({ thread }) => runningAnswer(thread) !== null);
 }
@@ -59,30 +79,88 @@ export function dropSession(documentId: string): void {
   });
 }
 
+/** Whether an answer is being written in the open conversation. */
 export function isRunning(documentId: string): boolean {
   return runningAnswer(getSession(documentId).thread) !== null;
 }
 
-/* ------------------------- Thread persistence, used by document sessions ----------------------- */
+/* ---------------------------------------- Conversations --------------------------------------- */
 
-/** Loads a document's saved thread into the assistant. */
+/** All conversations about a document, the open one included, by their id. */
+export function allThreads({
+  threadId,
+  thread,
+  otherThreads,
+}: AssistantSession): Record<string, ThreadMessage[]> {
+  return { ...otherThreads, [threadId]: thread };
+}
+
+/** The messages of one conversation, whether it is open or not. */
+export function getMessages(documentId: string, threadId: string): ThreadMessage[] {
+  return allThreads(getSession(documentId))[threadId] ?? NO_MESSAGES;
+}
+
+export function setMessages(documentId: string, threadId: string, thread: ThreadMessage[]): void {
+  const session = getSession(documentId);
+  if (session.threadId === threadId) updateSession(documentId, { thread });
+  else {
+    const otherThreads = { ...session.otherThreads, [threadId]: thread };
+    updateSession(documentId, { otherThreads });
+  }
+}
+
+/* --------------------- Saving conversations, used by document sessions ------------------------ */
+
+/** Loads a document's saved conversations. The latest one is open, unless one already is. */
 export function hydrateThread(documentId: string, messages: StoredChatMessage[]): void {
-  updateSession(documentId, { thread: mergeThreads(getSession(documentId).thread, messages) });
+  const session = getSession(documentId);
+  const threads = allThreads(session);
+  const threadOf = (message: StoredChatMessage) => message.threadId ?? FIRST_THREAD_ID;
+  for (const id of new Set(messages.map(threadOf))) {
+    const saved = messages.filter((message) => threadOf(message) === id);
+    threads[id] = mergeThreads(threads[id] ?? NO_MESSAGES, saved);
+  }
+
+  const latest = messages.reduce<StoredChatMessage | undefined>(
+    (last, message) => (last && last.createdAt > message.createdAt ? last : message),
+    undefined,
+  );
+  const isOneOpen = session.thread.length > 0;
+  const openId = isOneOpen || !latest ? session.threadId : threadOf(latest);
+  const { [openId]: thread = NO_MESSAGES, ...otherThreads } = threads;
+  updateSession(documentId, { threadId: openId, thread, otherThreads });
 }
 
-/** The thread as it should be saved with the document. */
+/** The conversations as they should be saved with the document. */
 export function getThread(documentId: string): StoredChatMessage[] {
-  return toStoredThread(getSession(documentId).thread);
+  return toStoredMessages(getSession(documentId));
 }
 
-/** Notified when the saved form of the thread changes, not for every word of a running answer. */
+function toStoredMessages(session: AssistantSession): StoredChatMessage[] {
+  return Object.entries(allThreads(session)).flatMap(([threadId, thread]) =>
+    toStoredThread(thread).map((message) =>
+      threadId === FIRST_THREAD_ID ? message : { ...message, threadId },
+    ),
+  );
+}
+
+/** Notified when the saved form of a conversation changes, not for every word of a running answer. */
 export function subscribeToThread(
   documentId: string,
   listener: (messages: StoredChatMessage[]) => void,
 ): () => void {
   return useAssistantStore.subscribe((state, previous) => {
-    const { thread } = sessionOf(state, documentId);
-    const isUnchanged = thread === sessionOf(previous, documentId).thread;
-    if (!isUnchanged && !runningAnswer(thread)) listener(toStoredThread(thread));
+    const session = sessionOf(state, documentId);
+    const before = sessionOf(previous, documentId);
+    if (session.thread === before.thread && session.otherThreads === before.otherThreads) return;
+    const threads = allThreads(session);
+    const threadsBefore = allThreads(before);
+    const hasChanged = [...new Set([...Object.keys(threads), ...Object.keys(threadsBefore)])].some(
+      (id) => {
+        const thread = threads[id] ?? NO_MESSAGES;
+        return thread !== (threadsBefore[id] ?? NO_MESSAGES) && !runningAnswer(thread);
+      },
+    );
+    if (hasChanged) listener(toStoredMessages(session));
   });
 }

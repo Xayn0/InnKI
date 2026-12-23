@@ -14,9 +14,10 @@ import { resolveNeighbor } from '../proposals/resolveAnchor';
 import type { CanvasProposal } from '../protocol';
 import { getSession } from '../state/assistantStore';
 import { useSettingsStore } from '../state/settingsStore';
+import type { ProposalEffect } from '../state/thread';
 import { announceChange } from './changePlaced';
 import type { InputWatch } from './InputWatch';
-import { acceptPending, addPending } from './pendingChanges';
+import { acceptPending, addPending, takeBackPending } from './pendingChanges';
 import { showOnCanvas, type PlacedResult } from './showResult';
 
 type CanvasState = Omit<Surroundings, 'pending'>;
@@ -37,15 +38,20 @@ export class ProposalPlacer {
   }
 
   /** Resolves to null when the proposal no longer makes sense, or the run was stopped. */
-  async place(proposal: CanvasProposal, signal: AbortSignal): Promise<PendingProposal | null> {
-    const pending = await materializeProposal(proposal, this.context, this.lookAround);
-    if (!pending || signal.aborted) return null;
-    addPending(this.documentId, pending);
+  async place(proposal: CanvasProposal, signal: AbortSignal): Promise<ProposalEffect | null> {
+    const result = await materializeProposal(proposal, this.context, this.lookAround);
+    if (!result || signal.aborted) return null;
+    const { proposal: pending, takesBack } = result;
+    if (!pending) {
+      takeBackPending(this.documentId, takesBack);
+      return 'canvas';
+    }
+    addPending(this.documentId, pending, takesBack);
     const { autoAccept } = useSettingsStore.getState();
     if (isDocument(pending)) {
       // Not awaited: a slow connection should not hold up the rest of the answer.
       if (autoAccept) void acceptPending(this.documentId, pending.id, { isAutomatic: true });
-      return pending;
+      return 'document';
     }
 
     // Without an open canvas, the change waits there for the user to come back.
@@ -57,7 +63,7 @@ export class ProposalPlacer {
       if (autoAccept && isNewContent(pending)) void acceptPending(this.documentId, pending.id);
     }
     announceChange(this.documentId);
-    return pending;
+    return 'canvas';
   }
 
   /**

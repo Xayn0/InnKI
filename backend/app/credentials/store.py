@@ -18,10 +18,11 @@ class StoredCredential:
     provider: str
     ciphertext: str
     updated_at: str
+    base_url: str | None = None
 
 
 class CredentialStore:
-    COLUMNS = "provider,ciphertext,updated_at"
+    COLUMNS = "provider,ciphertext,base_url,updated_at"
 
     def __init__(self, supabase_url: str, anon_key: str, http: httpx.AsyncClient) -> None:
         self._url = f"{supabase_url}/rest/v1/provider_credentials"
@@ -32,14 +33,14 @@ class CredentialStore:
         return await self._request("GET", user, params={"select": self.COLUMNS})
 
     async def save(
-        self, user: AuthenticatedUser, provider: str, ciphertext: str
+        self, user: AuthenticatedUser, provider: str, ciphertext: str, base_url: str | None
     ) -> StoredCredential:
         rows = await self._request(
             "POST",
             user,
             params={"select": self.COLUMNS, "on_conflict": "owner_id,provider"},
             prefer="resolution=merge-duplicates,return=representation",
-            json={"provider": provider, "ciphertext": ciphertext},
+            json={"provider": provider, "ciphertext": ciphertext, "base_url": base_url},
         )
         return rows[0]
 

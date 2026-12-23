@@ -3,6 +3,8 @@
  * when something changed.
  *
  *   - Saves wait for a short pause in the changes, but not forever if there is none.
+ *   - Even then they wait for a moment in which nobody is writing, because a save of a large document
+ *     would make the pen stutter.
  *   - Two saves never overlap. Changes made during a save are picked up by the next one.
  *   - A failed save is retried with growing delays until it succeeds.
  */
@@ -13,12 +15,15 @@ export interface AutosaveOptions {
   /** How long the changes have to pause before they are saved. */
   pauseMs: number;
   save: () => Promise<void>;
+  /** Whether a save would disturb the user right now. */
+  isBusy?: () => boolean;
   /** Called on every status change; `error` comes with `failed`. */
   onStatusChange: (status: SaveStatus, error?: unknown) => void;
 }
 
 /** Someone who writes without pausing still gets a save this often. */
 const MAX_WAIT_MS = 10_000;
+const BUSY_RETRY_MS = 100;
 const FIRST_RETRY_MS = 3000;
 const MAX_RETRY_MS = 60_000;
 
@@ -111,7 +116,10 @@ export class Autosave {
 
   private schedule(delay: number): void {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.start(), delay);
+    this.timer = setTimeout(() => {
+      if (this.options.isBusy?.()) this.schedule(BUSY_RETRY_MS);
+      else void this.start();
+    }, delay);
   }
 
   private setStatus(status: SaveStatus, error?: unknown): void {

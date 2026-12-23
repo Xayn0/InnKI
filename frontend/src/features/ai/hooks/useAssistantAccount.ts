@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useAuth } from '@/features/auth';
+import { PROVIDER_IDS } from '../lib/providers';
 import type { ProviderId } from '../protocol';
 import { keyLocation, refreshConnections, useConnectionStore } from '../state/connectionStore';
 import { loadModels } from '../state/modelStore';
@@ -18,5 +19,5 @@ export function useLoadAssistantAccount(): void {
 
 export function useConnectedProviders(): ProviderId[] {
   const state = useConnectionStore();
-  return (['openrouter', 'anthropic'] as const).filter((id) => keyLocation(state, id) !== null);
+  return PROVIDER_IDS.filter((id) => keyLocation(state, id) !== null);
 }

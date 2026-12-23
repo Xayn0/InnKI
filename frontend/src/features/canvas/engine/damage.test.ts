@@ -5,7 +5,7 @@ import { rectContainsRect } from '../model/geometry';
 import type { SceneData } from '../model/types';
 import { IDLE } from '../state/viewStore';
 import { sceneOf, strokeInRect } from '../testing/fixtures';
-import { changedArea, exposedStrips } from './damage';
+import { changedArea, exposedStrips, strokesOnTop } from './damage';
 import { buildDisplayList } from './displayList';
 
 const size = { width: 1000, height: 600 };
@@ -67,5 +67,37 @@ describe('changedArea', () => {
       const area = changedArea(all, next);
       expect(area && rectContainsRect(area, b)).toBe(true);
     }
+  });
+});
+
+describe('strokesOnTop', () => {
+  const near = strokeInRect('near', { x: 110, y: 90, width: 40, height: 40 });
+  const ids = (items: ReturnType<typeof strokesOnTop>) => items?.map(({ element }) => element.id);
+
+  it('finds what the user has just written', () => {
+    expect(ids(strokesOnTop(show(sceneOf(a)), show(sceneOf(a, near))))).toEqual(['near']);
+  });
+
+  it('is not enough when something else changed, too', () => {
+    const moved = moveElement(a, { x: 200, y: 0 });
+    expect(strokesOnTop(show(sceneOf(a)), show(sceneOf(a)))).toBeNull();
+    expect(strokesOnTop(show(sceneOf(a)), show(sceneOf(b)))).toBeNull();
+    expect(strokesOnTop(show(sceneOf(a)), show(sceneOf(moved, b)))).toBeNull();
+    expect(strokesOnTop(show(sceneOf(a)), show(sceneOf(a, b), ['b']))).toBeNull();
+  });
+
+  it('does not paint over what belongs above the stroke, such as a ghost', () => {
+    const ghostOf = (element: typeof a) => [
+      { proposalId: 'p', elements: [element], replacesIds: [] },
+    ];
+    const withGhost = (ghost: typeof a, ...ink: Array<typeof a>) =>
+      show(sceneOf(...ink), [], ghostOf(ghost));
+    expect(strokesOnTop(withGhost(a), withGhost(a, near))).toBeNull();
+    expect(ids(strokesOnTop(withGhost(a), withGhost(a, b)))).toEqual(['b']);
+  });
+
+  it('leaves a highlighter to a full repaint, because it goes under the ink', () => {
+    const marker = { ...near, tool: 'highlighter' as const };
+    expect(strokesOnTop(show(sceneOf(a)), show(sceneOf(a, marker)))).toBeNull();
   });
 });

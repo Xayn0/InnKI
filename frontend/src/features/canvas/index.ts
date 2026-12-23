@@ -19,6 +19,7 @@ export { UpdateElementsCommand } from './commands/UpdateElementsCommand';
 export { createSceneStore, type SceneState, type SceneStore } from './state/sceneStore';
 export { CANVAS_SHORTCUTS } from './state/shortcuts';
 export { useToolStore } from './state/toolStore';
+export { isWriting } from './state/writing';
 
 export {
   clusterStrokes,

@@ -97,7 +97,7 @@ so nothing goes live before what it depends on.
 ```sh
 supabase link --project-ref ltivrldmmfhujhuujafb   # once per clone
 supabase db push --remote --dry-run                # lists the migrations that would run
-supabase db push --remote
+supabase db push --remote                          # asks first; --yes for scripts
 ```
 
 Without `--remote`, the CLI works on a local database.
@@ -125,6 +125,13 @@ If it does not, read the logs in the Railway dashboard.
 Railway switches to the new version once its health check passes, so a deployment causes no outage.
 Answers that are being streamed at that moment can be cut off, and the rate limits and the daily
 budget start again from zero.
+
+To check the AI itself, let it work on a few drawn sheets, as a guest and at the cost of a few cents at most:
+
+```sh
+cd backend && python -m scripts.eval_agent --server https://api-production-26fb5788.up.railway.app \
+  --only by-hand,redo
+```
 
 How Railway runs the service is set in the service itself (dashboard: `api` → Settings), not in a file
 of this repository:
@@ -201,7 +208,10 @@ raises the limit for free OpenRouter models from 50 to 1,000 requests a day.
 - **Replace a leaked key:** create a new key, set it on Railway, check that the AI still answers,
   then revoke the old key at the provider.
 
-Users can also connect their own OpenRouter or Anthropic key in the app. They pay for that usage.
+Users can also connect their own account in the app: OpenRouter, Anthropic, OpenAI, Google, Groq, NVIDIA,
+Mistral, DeepSeek, xAI, or any other service with an OpenAI-compatible API. They pay for that usage. The
+addresses are in `backend/app/llm/accounts.py`, and a new service also needs a migration, because the database
+checks the names.
 
 ## 6. Local setup from a fresh clone
 

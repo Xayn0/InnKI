@@ -1,15 +1,17 @@
 /**
- * Captures the whole document for one run, starting with what the user is looking at: the wire
- * format for the server, and the way back from its pixel coordinates and region ids to the canvas.
+ * Captures the document for one run, or the part of it that the user is looking at: the wire format
+ * for the server, and the way back from its pixel coordinates and region ids to the canvas.
  */
-import type { CanvasHandle, CanvasSnapshot, Rect, SceneData } from '@/features/canvas';
-import { extractPdfText } from '@/features/pdf';
+import type { CanvasHandle, CanvasSnapshot, Rect } from '@/features/canvas';
 import { nextTask } from '@/shared/lib/nextTask';
 import { truncate } from '@/shared/lib/truncate';
-import { LIMITS, type CanvasContext, type SnapshotImage } from '../protocol';
+import type { PendingProposal } from '../proposals/PendingProposal';
+import { LIMITS, type AnswerStyle, type CanvasContext, type SnapshotImage } from '../protocol';
 import { findRegions, type CanvasRegion } from './findRegions';
-import { toVisiblePixels, type PixelMapping } from './pixelMapping';
+import { pendingRegions, withPending } from './pendingRegions';
+import { toNearestPixels, toVisiblePixels, type PixelMapping } from './pixelMapping';
 import { IMAGE_SIDE, legibleSide, planImages } from './planImages';
+import { readPdfText } from './readPdfText';
 
 /** A region that the AI was told about. */
 export interface ShownRegion extends CanvasRegion {
@@ -22,6 +24,14 @@ export interface RunContext {
   /** What each image shows, in the order of the request. The first one is what the user sees. */
   images: readonly PixelMapping[];
   regions: ReadonlyMap<string, ShownRegion>;
+  answerStyle: AnswerStyle;
+}
+
+export interface RunSettings {
+  scope: CanvasContext['scope'];
+  answerStyle: AnswerStyle;
+  /** The results that wait for the user's decision. */
+  pending: readonly PendingProposal[];
 }
 
 /**
@@ -33,6 +43,7 @@ const CAPTURE_BUDGET_MS = 4000;
 export async function buildRunContext(
   canvas: CanvasHandle,
   documentTitle: string,
+  { scope: chosenScope, answerStyle, pending }: RunSettings,
   signal?: AbortSignal,
 ): Promise<RunContext> {
   const scene = canvas.getScene();
@@ -41,20 +52,23 @@ export async function buildRunContext(
   // The question should be in the thread before the work on a large document begins.
   await nextTask();
 
+  // Whoever selects something has already said what the question is about.
+  const scope = selection.length > 0 ? 'visible' : chosenScope;
   const maxSide = legibleSide(scene);
-  const found = findRegions(scene, selection, maxSide);
-  const plan = planImages(found, viewport, maxSide);
+  const waiting = pendingRegions(pending, scene);
+  const found = withPending(findRegions(scene, selection, maxSide), waiting);
+  const plan = planImages(found, viewport, maxSide, scope);
   const [snapshots, pdfText] = await Promise.all([
     capture(canvas, plan.images, signal),
-    readPdfText(scene, plan.images[0]),
+    readPdfText(scene, plan.images[0] ?? viewport, scope),
   ]);
 
   const shown = found
     .flatMap((region) => {
-      const image = plan.imageOf.get(region);
-      const mapping = image === undefined ? undefined : snapshots[image];
-      const rect = mapping && toVisiblePixels(mapping, region.bounds);
-      return image !== undefined && rect ? [{ region: { ...region, image }, rect }] : [];
+      const image = plan.imageOf.get(region) ?? 0;
+      const mapping = snapshots[image];
+      const rect = mapping && locate(region, mapping, plan.imageOf.has(region));
+      return rect ? [{ region: { ...region, image }, rect }] : [];
     })
     // Sorting is stable, so selected regions stay first within their image.
     .toSorted((a, b) => a.region.image - b.region.image)
@@ -64,24 +78,38 @@ export async function buildRunContext(
   if (!snapshot) throw new Error('A plan always has a first image.');
   return {
     images: snapshots,
+    answerStyle,
     regions: new Map(shown.map(({ region }) => [region.id, region])),
     canvas: {
       documentTitle: truncate(documentTitle, LIMITS.title) || 'Untitled',
       focus: plan.focus,
+      scope,
       snapshot,
       moreSnapshots,
-      isComplete: plan.isComplete && shown.length === found.length,
-      regions: shown.map(({ region: { id, kind, image, selected, content }, rect }) => ({
-        id,
-        kind,
-        image,
+      isComplete:
+        plan.isComplete && snapshots.length === plan.images.length && shown.length === found.length,
+      regions: shown.map(({ region, rect }) => ({
+        id: region.id,
+        kind: region.kind,
+        image: region.image,
         rect,
-        selected,
-        content,
+        selected: region.selected,
+        pending: region.proposalId === undefined ? undefined : true,
+        content: region.content,
       })),
       pdfText,
     },
   };
+}
+
+/**
+ * Where a region is in its image. A pending result is listed even if no image shows it, with a place
+ * at the edge: the AI must not write a second version just because the first one is off screen.
+ */
+function locate(region: CanvasRegion, mapping: PixelMapping, isShown: boolean) {
+  const visible = isShown ? toVisiblePixels(mapping, region.bounds) : null;
+  if (visible) return visible;
+  return region.proposalId === undefined ? null : toNearestPixels(mapping, region.bounds);
 }
 
 /**
@@ -107,10 +135,4 @@ async function capture(
 function toWireImage(snapshot: CanvasSnapshot): SnapshotImage {
   const { imageBase64, mediaType, widthPx, heightPx } = snapshot;
   return { imageBase64, mediaType, widthPx, heightPx };
-}
-
-async function readPdfText(scene: SceneData, area?: Rect): Promise<string | undefined> {
-  const hasPages = Object.values(scene.elements).some((element) => element.type === 'pdf-page');
-  if (!hasPages || !area) return undefined;
-  return (await extractPdfText(scene, area)) || undefined;
 }

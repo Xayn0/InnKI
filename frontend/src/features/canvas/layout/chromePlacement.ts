@@ -1,6 +1,13 @@
 /** Places small floating controls next to content, in screen pixels and always reachable. */
 import { clamp } from '@/shared/lib/clamp';
-import { intersection, rectArea, rectBottom, rectRight, rectsIntersect } from '../model/geometry';
+import {
+  intersection,
+  rectArea,
+  rectBottom,
+  rectRight,
+  rectsIntersect,
+  rectUnion,
+} from '../model/geometry';
 import type { Point, Rect, Size } from '../model/types';
 
 const MARGIN = 8;
@@ -78,10 +85,13 @@ export function placePreviewActions({
     y: clamp(y, TOP_CHROME, viewport.height - actions.height - MARGIN),
   }));
 
+  // A full page has thousands of obstacles, and hardly any of them is where the buttons could go.
+  const reach = rectUnion(spots.map((spot) => ({ ...spot, ...actions })));
+  const nearby = obstacles.filter((obstacle) => reach && rectsIntersect(obstacle, reach));
   const title = { ...target, height: Math.min(target.height, TITLE_HEIGHT) };
   const costs = spots.map((spot) => {
     const covered = (rect: Rect) => overlapArea({ ...spot, ...actions }, rect);
-    const content = [target, ...obstacles].reduce((sum, rect) => sum + covered(rect), 0);
+    const content = [target, ...nearby].reduce((sum, rect) => sum + covered(rect), 0);
     return content + covered(title) * TITLE_COST;
   });
   // The first one, when several are equally good.

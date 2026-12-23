@@ -14,6 +14,7 @@ import { useConnectedProviders } from '../../hooks/useAssistantAccount';
 import type { ModelInfo } from '../../protocol';
 import { isModelUsable, useModelStore } from '../../state/modelStore';
 import { AUTO_MODEL, useSettingsStore } from '../../state/settingsStore';
+import { modelLabel, ownModelName } from './modelLabel';
 
 const TIER_HINTS: Record<ModelInfo['tier'], string> = {
   fast: 'Quick lookups',
@@ -22,7 +23,7 @@ const TIER_HINTS: Record<ModelInfo['tier'], string> = {
 };
 
 interface ModelPickerProps {
-  /** Shows the user how to connect an AI account. Leave it out where that is on screen already. */
+  /** Shows where to connect AI accounts and use their models. Leave it out where that is on screen. */
   onConnect?: () => void;
 }
 
@@ -32,7 +33,8 @@ export function ModelPicker({ onConnect }: ModelPickerProps) {
   const selected = useSettingsStore((state) => state.model);
   const setModel = useSettingsStore((state) => state.setModel);
   const connected = useConnectedProviders();
-  const label = models.find((model) => model.id === selected)?.label ?? 'Auto';
+  const label = modelLabel(selected, models);
+  const ownModel = ownModelName(selected);
   const lockedIds = models.filter((model) => !isModelUsable(model, connected)).map(({ id }) => id);
 
   const choose = (id: string) => {
@@ -59,6 +61,12 @@ export function ModelPicker({ onConnect }: ModelPickerProps) {
             Auto
             <Hint>The best model available</Hint>
           </DropdownMenuRadioItem>
+          {ownModel && (
+            <DropdownMenuRadioItem value={selected}>
+              <span className="wrap-anywhere">{ownModel}</span>
+              <Hint>From your own account</Hint>
+            </DropdownMenuRadioItem>
+          )}
           {models.map((model) => {
             const isLocked = lockedIds.includes(model.id);
             const isDisabled = isLocked && !onConnect;
@@ -79,10 +87,12 @@ export function ModelPicker({ onConnect }: ModelPickerProps) {
             );
           })}
         </DropdownMenuRadioGroup>
-        {lockedIds.length > 0 && onConnect && (
+        {onConnect && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={onConnect}>Connect your account</DropdownMenuItem>
+            <DropdownMenuItem onSelect={onConnect}>
+              {connected.length > 0 ? 'Use another model' : 'Connect your account'}
+            </DropdownMenuItem>
           </>
         )}
       </DropdownMenuContent>

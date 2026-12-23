@@ -1,24 +1,13 @@
 /** Starts an agent run and yields its events as they arrive. */
-import {
-  USER_API_KEY_HEADER,
-  USER_PROVIDER_HEADER,
-  type AgentEvent,
-  type AgentEventType,
-  type AgentRunRequest,
-  type ProviderId,
-} from '../protocol';
+import type { AgentEvent, AgentEventType, AgentRunRequest } from '../protocol';
+import { keyHeaders, type OwnKey } from './accountApi';
 import { interruptedError } from './AssistantError';
 import { requestApi } from './requestApi';
 import { SseParser } from './SseParser';
 
-/** A key that lives in this tab only and is sent along with each run. */
-export interface OwnKey {
-  provider: ProviderId;
-  apiKey: string;
-}
-
 export interface RunOptions {
   signal: AbortSignal;
+  /** A key that is only in this tab, so the server does not have it. */
   ownKey: OwnKey | null;
 }
 
@@ -46,9 +35,7 @@ export async function* streamAgentRun(
     method: 'POST',
     body: request,
     signal,
-    headers: ownKey
-      ? { [USER_PROVIDER_HEADER]: ownKey.provider, [USER_API_KEY_HEADER]: ownKey.apiKey }
-      : undefined,
+    headers: keyHeaders(ownKey),
   });
   if (!response.body) throw interruptedError();
 

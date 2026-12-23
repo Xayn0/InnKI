@@ -138,7 +138,8 @@ function updateSaveStatus(documentId: string, saveStatus: SaveStatus, error: unk
   }
   setEntry(documentId, { ...entry, saveStatus });
 
-  if (saveStatus === 'unsaved') useLibraryStore.getState().noteEdit(documentId);
+  // Not at the first change: the list of documents would then be rendered while the pen is moving.
+  if (saveStatus === 'saving') useLibraryStore.getState().noteEdit(documentId);
   if (saveStatus === 'failed') reportSaveFailure(entry.session, error);
   if (saveStatus === 'saved') {
     dismissSaveFailure(documentId);

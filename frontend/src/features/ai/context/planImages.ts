@@ -1,6 +1,6 @@
 /**
- * Decides which pictures of a document the AI gets, so that it can read all of it: first what the
- * user looks at, then everything else. Pure.
+ * Decides which pictures of a document the AI gets: first what the user looks at, then, if it is to
+ * read all of it, everything else. Pure.
  *
  * The other pictures follow the content instead of dividing the paper into tiles. Empty paper is
  * left out, and a region is cut in two only when it is larger than a whole picture.
@@ -65,11 +65,15 @@ export function legibleSide(scene: SceneData): number {
   return (IMAGE_SIDE / MIN_LETTER_PX) * letterHeight;
 }
 
-/** `maxSide` is how much paper fits into one picture, see `legibleSide`. */
+/**
+ * `maxSide` is how much paper fits into one picture, see `legibleSide`. With the scope `visible`,
+ * there is only the first one.
+ */
 export function planImages(
   regions: readonly CanvasRegion[],
   viewport: Rect,
   maxSide: number,
+  scope: CanvasContext['scope'],
 ): ImagePlan {
   const main = chooseMainImage(regions, viewport, maxSide);
   const isInMain = ({ bounds }: CanvasRegion) => rectContainsRect(main, bounds);
@@ -78,7 +82,8 @@ export function planImages(
     main,
     maxSide,
   );
-  const others = inReadingOrder(sheets.slice(0, LIMITS.moreSnapshots));
+  const limit = scope === 'document' ? LIMITS.moreSnapshots : 0;
+  const others = inReadingOrder(sheets.slice(0, limit));
 
   const imageOf = new Map<CanvasRegion, number>();
   others.forEach((sheet, index) => {

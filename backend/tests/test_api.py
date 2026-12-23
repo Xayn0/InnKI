@@ -14,6 +14,8 @@ from app.api import run_upload
 from app.core.auth import TokenVerifier
 from app.core.errors import ServiceUnavailable
 from app.core.logging import SafeFormatter
+from app.llm.accounts import AccountKey
+from app.llm.base import LLMError
 from tests.fakes import SNAPSHOT, ScriptedProvider, run_payload, turn
 
 
@@ -294,12 +296,17 @@ async def test_an_upload_that_never_ends_gives_its_slot_back(client, monkeypatch
 
 SECRET = "sk-or-v1-very-secret"
 OWN_KEY_HEADERS = {"X-InnKI-Provider": "openrouter", "X-InnKI-Api-Key": SECRET}
+CUSTOM_HEADERS = {
+    "X-InnKI-Provider": "custom",
+    "X-InnKI-Api-Key": SECRET,
+    "X-InnKI-Base-Url": "https://ai.example/v1",
+}
 
 
 async def test_a_guests_key_is_used_for_the_run(client, gateway):
     await run(client, OWN_KEY_HEADERS, model="claude-haiku-5-5")
 
-    assert gateway.opened == [("claude-haiku-5-5", {"openrouter": SECRET})]
+    assert gateway.opened == [("claude-haiku-5-5", {"openrouter": AccountKey(SECRET)})]
 
 
 @pytest.mark.parametrize(
@@ -307,7 +314,11 @@ async def test_a_guests_key_is_used_for_the_run(client, gateway):
     [
         {"X-InnKI-Provider": "openrouter"},
         {"X-InnKI-Api-Key": SECRET},
-        {"X-InnKI-Provider": "groq", "X-InnKI-Api-Key": SECRET},
+        {"X-InnKI-Provider": "unheard-of", "X-InnKI-Api-Key": SECRET},
+        {"X-InnKI-Provider": "openrouter", "X-InnKI-Api-Key": "two words"},
+        {"X-InnKI-Provider": "custom", "X-InnKI-Api-Key": SECRET},
+        {**CUSTOM_HEADERS, "X-InnKI-Base-Url": "http://ai.example/v1"},
+        {**CUSTOM_HEADERS, "X-InnKI-Base-Url": "https://user:pass@ai.example/v1"},
     ],
 )
 async def test_incomplete_key_headers_are_refused(client, headers):
@@ -326,7 +337,7 @@ async def test_a_stored_key_is_encrypted_and_used_for_the_owners_runs_only(
     assert saved.status_code == 200
     assert SECRET not in saved.text
     assert SECRET not in str(supabase.rows)
-    assert [keys for _, keys in gateway.opened] == [{"openrouter": SECRET}, {}]
+    assert [keys for _, keys in gateway.opened] == [{"openrouter": AccountKey(SECRET)}, {}]
 
 
 async def test_credentials_can_be_listed_replaced_and_deleted(client, supabase):
@@ -335,20 +346,44 @@ async def test_credentials_can_be_listed_replaced_and_deleted(client, supabase):
     for key in ("first-key", "second-key"):
         await client.put(path, json={"apiKey": key}, headers=user)
 
-    listed = await client.get("/api/credentials", headers=user)
-    assert listed.json() == {
-        "credentials": [
-            {
-                "provider": "openrouter",
-                "connected": True,
-                "updatedAt": "2026-12-22T10:00:00+00:00",
-            },
-            {"provider": "anthropic", "connected": False},
-        ]
+    listed = (await client.get("/api/credentials", headers=user)).json()["credentials"]
+    assert listed[0] == {
+        "provider": "openrouter",
+        "connected": True,
+        "updatedAt": "2026-12-22T10:00:00+00:00",
     }
+    assert [entry["connected"] for entry in listed[1:]] == [False] * 9
 
     assert (await client.delete(path, headers=user)).status_code == 204
     assert supabase.rows == {}
+
+
+async def test_the_address_of_a_custom_service_is_stored_with_its_key(client, supabase, gateway):
+    user = signed_in(supabase.token())
+    path = "/api/credentials/custom"
+    body = {"apiKey": SECRET, "baseUrl": " https://ai.example/v1/chat/completions"}
+
+    assert (await client.put(path, json={"apiKey": SECRET}, headers=user)).status_code == 422
+    saved = await client.put(path, json=body, headers=user)
+    await run(client, user, model="own:custom:llama-4")
+
+    assert saved.json()["baseUrl"] == "https://ai.example/v1"
+    key = AccountKey(SECRET, "https://ai.example/v1")
+    assert gateway.opened == [("own:custom:llama-4", {"custom": key})]
+
+
+async def test_a_stored_address_is_checked_again_because_users_can_change_their_rows(
+    client, supabase, gateway
+):
+    user = signed_in(supabase.token())
+    body = {"apiKey": SECRET, "baseUrl": "https://ai.example/v1"}
+    await client.put("/api/credentials/custom", json=body, headers=user)
+    ciphertext, _ = supabase.rows["user-1", "custom"]
+    supabase.rows["user-1", "custom"] = (ciphertext, "http://localhost:8000")
+
+    await run(client, user)
+
+    assert gateway.opened == [("auto", {})]
 
 
 async def test_guests_cannot_store_keys(client):
@@ -363,8 +398,49 @@ async def test_runs_continue_when_stored_keys_cannot_be_read(client, supabase, g
     await run(client, user)  # caches the signing keys
     supabase.is_down = True
 
-    assert (await run(client, user)).status_code == 200
+    response = await run(client, user)
+
+    assert response.status_code == 200
     assert gateway.opened[-1][1] == {}
+    assert "the shared AI of InnKI answers" in response.text, "somebody else pays now"
+
+
+# ------------------------------------------ Own models -------------------------------------------
+
+
+async def test_own_models_are_listed_with_the_key_of_the_caller(client, gateway):
+    response = await client.get("/api/own-models/custom", headers=CUSTOM_HEADERS)
+
+    assert response.json() == {"models": [{"id": "llama-4", "label": "Llama 4"}]}
+    assert gateway.listed == [("custom", AccountKey(SECRET, "https://ai.example/v1"))]
+
+
+async def test_own_models_need_a_connected_account(client):
+    response = await client.get("/api/own-models/openai", headers=OWN_KEY_HEADERS)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["message"] == "OpenAI is not connected."
+
+
+async def test_a_service_that_fails_is_named_and_never_quoted(client, gateway):
+    gateway.list_error = LLMError("bad_key", 401)
+
+    response = await client.get("/api/own-models/openrouter", headers=OWN_KEY_HEADERS)
+
+    assert response.status_code == 502
+    assert response.json()["error"] == {
+        "code": "provider_failed",
+        "message": "OpenRouter did not accept your key. Reconnect it in the settings.",
+    }
+
+
+async def test_nobody_can_use_this_server_to_flood_a_service(client):
+    statuses = [
+        (await client.get("/api/own-models/custom", headers=CUSTOM_HEADERS)).status_code
+        for _ in range(31)
+    ]
+
+    assert statuses == [200] * 30 + [429]
 
 
 # -------------------------------------- Models, errors, CORS --------------------------------------
@@ -407,7 +483,8 @@ async def test_only_the_app_may_call_from_a_browser(client):
         headers = {
             "Origin": origin,
             "Access-Control-Request-Method": "POST",
-            "Access-Control-Request-Headers": "authorization,x-innki-api-key,x-innki-provider",
+            "Access-Control-Request-Headers": "authorization,x-innki-api-key,x-innki-base-url,"
+            "x-innki-provider",
         }
         return client.options("/api/agent/runs", headers=headers)
 

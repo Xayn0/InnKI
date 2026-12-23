@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ModelInfo } from '../../protocol';
+import { ownModelId, type ModelInfo } from '../../protocol';
 import { useConnectionStore } from '../../state/connectionStore';
 import { useModelStore } from '../../state/modelStore';
 import { AUTO_MODEL, useSettingsStore } from '../../state/settingsStore';
@@ -22,7 +22,7 @@ beforeEach(() => useModelStore.setState({ models: [FREE, CLAUDE] }));
 
 afterEach(() => {
   useModelStore.setState({ models: [] });
-  useConnectionStore.setState({ stored: [], tabKey: null });
+  useConnectionStore.setState({ stored: [], tabKeys: {} });
   useSettingsStore.setState({ model: AUTO_MODEL });
 });
 
@@ -51,5 +51,13 @@ describe('ModelPicker', () => {
     expect(screen.queryByText('Connect your account')).not.toBeInTheDocument();
     await userEvent.click(item(/Claude Opus/));
     expect(useSettingsStore.getState().model).toBe('claude-opus');
+  });
+
+  it('shows a model from the user’s own account by its name', async () => {
+    useSettingsStore.setState({ model: ownModelId('openrouter', 'nvidia/nemotron-nano') });
+    render(<ModelPicker onConnect={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Model: nemotron-nano' })).toBeInTheDocument();
+    await openMenu();
+    expect(item(/nemotron-nano/)).toBeChecked();
   });
 });

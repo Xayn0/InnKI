@@ -17,10 +17,11 @@ middle: drafts, attempts, erasing, trying again.
 1. You scribble: `S = {1, 2, 3, 4}`.
 2. You ask, by typing in the AI panel or by lassoing the scribble and tapping ✨:
    *"give me all subsets of S"*.
-3. The AI reads your handwriting, everywhere on the canvas and not only what is on screen. It computes
+3. The AI reads your handwriting: what is on screen, or the whole canvas if you say so. It computes
    the answer (with a real math engine when exact computation matters), and **writes the result on
-   the canvas**, right next to your work. It never covers your work and never lands far away.
-4. The result appears as a **pending change** (violet ghost with ✓ / ✗), like the inline diffs a
+   the canvas** by hand, as you would, or typed if you prefer, right next to your work. It never covers
+   your work and never lands far away.
+4. The result appears as a **pending change** (a dashed ghost with ✓ / ✗), like the inline diffs a
    coding agent proposes. Accept it, reject it, or turn on
    auto-accept for new content.
 5. The chat panel stays quiet. The AI only writes paragraphs in the chat when you ask it a question.
@@ -56,7 +57,9 @@ More examples the AI must handle well:
 - **Pen**: pressure-sensitive, smoothed, low latency (coalesced pointer events).
   Theme-aware colors (black ink turns light on dark paper), 3 sizes.
 - **Highlighter**: translucent, drawn under the ink.
-- **Eraser**: stroke eraser. The pen's side button (while held) and its eraser end switch to it.
+- **Eraser**: stroke eraser. The pen's eraser button (while held) and its eraser end switch to it.
+- **Pen buttons work as in OneNote**: one erases, the other one draws a lasso. The selection can
+  then be dragged with the tip alone.
 - **Ink is never lost**: only the user can remove what they wrote. Interrupted strokes, a resting
   hand must not delete anything.
 - **Lasso**: free-form selection, then move, delete, duplicate, copy, or ✨ Ask AI about the selection.
@@ -67,8 +70,17 @@ More examples the AI must handle well:
   three-finger tap = redo.
 - Paper: blank, dots (default), grid, lines.
 - Paste images (e.g. a screenshot of the problem statement).
+- **Pen test** in the settings: a box to write in that shows whether the pen arrives as a pen, with its
+  pressure and buttons, so that a problem with a tablet driver can be seen at once.
 
-### Workspace (VS Code-style, Notion-calm)
+### Workspace (as calm as Claude Code)
+- **Quiet look**: warm neutrals that lie close together, soft surfaces instead of lines and shadows,
+  one accent color. The AI has no color or badge of its own.
+- **Two side panels** with a matching button in each upper corner: the explorer on the left (Ctrl+B), the
+  assistant on the right (Ctrl+Alt+B). The buttons stay where they are whether a panel is open or not.
+  A dot on the right one says that an answer is on its way or changes are waiting.
+- **Little moves** when a panel opens or closes: it slides over the canvas, what you wrote stays in its
+  place on the screen, and only tabs and toolbar glide along. A PDF page stays in the middle.
 - **Explorer sidebar**: folders, drafts and PDFs. New draft, new folder, upload PDF, rename,
   delete, move to folder. Collapsible; on tablets it becomes a drawer.
 - **Tabs**: every opened document is a tab. Switch without closing anything.
@@ -80,14 +92,18 @@ More examples the AI must handle well:
 - Open a PDF in a tab. Pages render crisply at any zoom.
 - Ink directly on the pages (annotate a problem sheet). The AI sees the pages you are looking at,
   both as an image and as extracted text.
+- Ask about a PDF exactly like about a canvas. The suggestions and the wording are about its pages.
 
 ### AI assistant
-- Right-side panel (a sheet on tablets) with a thread per document, an activity log
-  ("Reading your handwriting…", "Computing 2⁴ subsets…"), and pending-change controls
-  (Accept all / Reject all).
-- **Agent mode** (default): may write on the canvas. **Ask mode**: chat only.
-- **Context chip**: "Whole canvas", or "Selection" when something is lassoed. The AI always knows which
-  part is on screen. Of a document that is too long to show completely, it gets the part around that.
+- Right-side panel (a sheet on tablets) built around **conversations**. It shows the open one as a quiet
+  transcript, with an activity log ("Reading your handwriting…", "Computing 2⁴ subsets…") and
+  pending-change controls (Accept all / Reject all). Its title leads to the earlier conversations about
+  the document, to continue or delete them.
+- **Write** (default): may write on the canvas. **Ask**: chat only.
+- **What the AI looks at**: "Visible area" (default) or "Whole canvas", and always the selection when
+  something is lassoed. Of a document that is too long to show completely, it gets the part around what
+  is on screen.
+- **How results look**: "Handwriting" (default) or "Typed".
 - Quick actions: *Summarize*, *Clean up*, *Compute*, *Check my work*, *Next step*, *Explain*.
 - **New drafts** by the AI appear in the thread as a card to read, with Create and Discard. With
   auto-accept they are created right away, and a notice says where. Cleaning up never happens without

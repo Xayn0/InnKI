@@ -1,10 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RemoveElementsCommand, UpdateElementsCommand } from '@/features/canvas';
+import {
+  AddElementsCommand,
+  RemoveElementsCommand,
+  UpdateElementsCommand,
+} from '@/features/canvas';
 import type { PendingProposal } from '../proposals/PendingProposal';
 import { getSession, useAssistantStore } from '../state/assistantStore';
-import { block, openCanvas, openScene, rect, sceneOf, stroke } from '../testing/fixtures';
+import {
+  block,
+  openCanvas,
+  openScene,
+  rect,
+  sceneOf,
+  stroke,
+  typedResult,
+} from '../testing/fixtures';
 import { setDocumentCreator, type CreateDocument } from './documentCreator';
-import { acceptPending, addPending, rejectPending, toggleOriginal } from './pendingChanges';
+import {
+  acceptPending,
+  addPending,
+  rejectPending,
+  takeBackPending,
+  toggleOriginal,
+} from './pendingChanges';
 
 const DOC = 'doc';
 const LINE = rect(100, 100, 200, 30);
@@ -13,7 +31,7 @@ const initial = sceneOf(stroke('line', LINE), block('b', rect(100, 300, 200, 40)
 const add: PendingProposal = {
   id: 'add',
   kind: 'add',
-  element: block('new', rect(400, 100, 200, 100)),
+  ...typedResult('new', rect(400, 100, 200, 100)),
 };
 const edit: PendingProposal = {
   id: 'edit',
@@ -38,16 +56,18 @@ const mark: PendingProposal = {
   },
   target: [{ id: 'line', x: LINE.x, y: LINE.y }],
 };
+const CLEAN = typedResult('clean', rect(100, 100, 200, 60));
 const replace: PendingProposal = {
   id: 'replace',
   kind: 'replace',
-  element: block('clean', rect(100, 100, 200, 60), 'clean'),
+  ...CLEAN,
   target: [{ id: 'line', x: LINE.x, y: LINE.y }],
   showsOriginal: false,
 };
 const newDocument: PendingProposal = {
   id: 'document',
   kind: 'document',
+  style: 'typed',
   title: 'Summary',
   sections: [{ title: 'Rules', markdown: '$x$' }],
 };
@@ -118,6 +138,44 @@ describe('pending changes', () => {
   });
 });
 
+describe('handwritten results', () => {
+  const parts = [
+    stroke('part-1', rect(400, 100, 20, 30)),
+    stroke('part-2', rect(430, 100, 20, 30)),
+  ];
+  const written: PendingProposal = { id: 'ink', kind: 'add', data: CLEAN.data, elements: parts };
+
+  it('are accepted as plain strokes in one undo step', () => {
+    addPending(DOC, written);
+    expect(ghosts()).toEqual([{ proposalId: 'ink', elements: parts, replacesIds: [] }]);
+    acceptPending(DOC);
+    expect(scene().order).toEqual(['line', 'b', 'part-1', 'part-2']);
+    canvas.store.getState().undo();
+    expect(scene()).toEqual(initial);
+    expect(canvas.store.getState().canUndo).toBe(false);
+  });
+
+  it('do not disturb the canvas again when the user goes on writing', () => {
+    addPending(DOC, written);
+    addPending(DOC, edit);
+    const before = ghosts();
+    const next = stroke('next', rect(600, 600, 20, 30));
+    canvas.store.getState().execute(new AddElementsCommand([next]));
+    expect(ghosts()).toBe(before);
+  });
+});
+
+describe('taking back', () => {
+  it('removes what the AI does differently, and leaves the rest', () => {
+    addPending(DOC, add);
+    addPending(DOC, mark);
+    addPending(DOC, { ...add, id: 'again' }, ['add']);
+    expect(getSession(DOC).pending.map(({ id }) => id)).toEqual(['mark', 'again']);
+    takeBackPending(DOC, ['mark']);
+    expect(ghosts().map(({ proposalId }) => proposalId)).toEqual(['again']);
+  });
+});
+
 describe('replacements', () => {
   const move = (x: number, y: number) =>
     canvas.store
@@ -127,7 +185,7 @@ describe('replacements', () => {
   it('fade the original, and remove it in the same undo step that adds the clean version', () => {
     addPending(DOC, replace);
     expect(ghosts()).toEqual([
-      { proposalId: 'replace', elements: [replace.element], replacesIds: ['line'] },
+      { proposalId: 'replace', elements: CLEAN.elements, replacesIds: ['line'] },
     ]);
     acceptPending(DOC, 'replace');
     expect(scene().order).toEqual(['b', 'clean']);
@@ -190,7 +248,7 @@ describe('new documents', () => {
     expect(scene().order).toContain('new');
     expect(create.mock.calls).toEqual([
       [
-        { title: 'Summary', sections: [{ title: 'Rules', markdown: '$x$' }] },
+        { style: 'typed', title: 'Summary', sections: [{ title: 'Rules', markdown: '$x$' }] },
         { documentId: DOC, isAutomatic: false },
       ],
     ]);

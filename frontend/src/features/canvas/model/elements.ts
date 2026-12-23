@@ -24,8 +24,21 @@ export function moveElement<T extends CanvasElement>(element: T, offset: Point):
   return { ...element, x: element.x + offset.x, y: element.y + offset.y };
 }
 
-/** Independent copies with new ids, shifted by `offset`. */
+/** Independent copies with new ids, shifted by `offset`. What belonged together still does. */
 export function copyElements(elements: readonly CanvasElement[], offset: Point): CanvasElement[] {
   const createdAt = Date.now();
-  return elements.map((element) => ({ ...moveElement(element, offset), id: nanoid(), createdAt }));
+  const groupIds = new Map<string, string>();
+  return elements.map((element) => {
+    const copy = { ...moveElement(element, offset), id: nanoid(), createdAt };
+    const { groupId } = element;
+    if (groupId === undefined) return copy;
+    if (!groupIds.has(groupId)) groupIds.set(groupId, nanoid());
+    return { ...copy, groupId: groupIds.get(groupId) };
+  });
+}
+
+/** An element together with everything that belongs to the same result. */
+export function wholeGroup(scene: SceneData, { id, groupId }: CanvasElement): ElementId[] {
+  if (groupId === undefined) return [id];
+  return scene.order.filter((other) => scene.elements[other]?.groupId === groupId);
 }

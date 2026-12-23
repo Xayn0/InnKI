@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from app.agent.protocol import CanvasProposal, PlotSeries, ReplaceProposal
+from app.agent.protocol import AnswerStyle, CanvasProposal, PlotSeries, ReplaceProposal
 from app.agent.regions import RegionIndex
-from app.agent.tools.base import ToolInputError
+from app.agent.tools.base import ToolContext, ToolInputError
 from app.agent.tools.markdown import clean_markdown
 from app.agent.tools.math import visible_y_range
 from app.agent.tools.registry import create_registries
@@ -16,9 +16,15 @@ from tests.fakes import FakeMathEngine, document_canvas, region, run_request
 TOOLS = create_registries(FakeMathEngine())["agent"]
 
 
-async def propose(tool: str, canvas: dict | None = None, **arguments) -> CanvasProposal:
-    regions = RegionIndex(run_request(canvas=canvas or {}).canvas)
-    outcome = await TOOLS.execute(ToolCall("1", tool, json.dumps(arguments)), regions)
+def context_of(answer_style: AnswerStyle = "typed", *, canvas: dict | None = None) -> ToolContext:
+    return ToolContext(RegionIndex(run_request(canvas=canvas or {}).canvas), answer_style)
+
+
+async def propose(
+    tool: str, canvas: dict | None = None, *, context: ToolContext | None = None, **arguments
+) -> CanvasProposal:
+    call = ToolCall("1", tool, json.dumps(arguments))
+    outcome = await TOOLS.execute(call, context or context_of(canvas=canvas))
     assert outcome.proposal is not None
     return outcome.proposal
 
@@ -199,6 +205,110 @@ async def test_erase_names_existing_regions_once():
     assert proposal.region_ids == ["ink-1"]
 
 
+# ------------------------------------------ By hand ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("write_on_canvas", {"region": "ink-1", "markdown": "4"}),
+        ("replace_regions", {"regions": ["ink-1"], "markdown": "4", "mistakes": []}),
+        ("create_canvas", {"title": "Sums", "sections": [{"markdown": "4"}]}),
+        (
+            "draw_graph",
+            {"region": "ink-1", "nodes": [{"id": "a"}], "edges": [], "directed": False},
+        ),
+    ],
+)
+async def test_results_have_the_style_of_the_request_unless_the_model_chooses(tool, arguments):
+    async def style(**choice) -> str:
+        return (
+            await propose(tool, context=context_of(style_of_request), **arguments, **choice)
+        ).style
+
+    for style_of_request in ("handwriting", "typed"):
+        assert await style() == style_of_request
+        assert await style(style="handwriting") == "handwriting"
+        assert await style(style="typed") == "typed"
+
+
+async def test_only_typed_results_have_a_caption():
+    result = {"region": "ink-1", "markdown": "4", "title": "Sum"}
+
+    assert (await propose("write_on_canvas", **result)).title == "Sum"
+    assert (await propose("write_on_canvas", **result, style="handwriting")).title is None
+
+
+async def test_lines_written_by_hand_stay_separate_lines():
+    markdown = "f_1 = 2\nf_2 = 4\n\n| a |\n|---|\n| 1 |\n- x\n- y"
+
+    by_hand = await propose(
+        "write_on_canvas", region="ink-1", markdown=markdown, style="handwriting"
+    )
+    typed = await propose("write_on_canvas", region="ink-1", markdown=markdown)
+
+    assert by_hand.markdown == markdown.replace("= 2\n", "= 2  \n")
+    assert typed.markdown == markdown
+
+
+# -------------------------------------- Results not accepted yet ---------------------------------
+
+WAITING = {
+    "regions": [
+        region("ink-1", image=0, x=0),
+        region("p-1", image=0, x=300, kind="block", content="8 subsets", pending=True),
+        region("p-2", image=0, x=600, kind="block", pending=True),
+    ]
+}
+
+
+async def test_a_pending_result_is_done_again_in_its_place():
+    proposal = await propose(
+        "redo_results", WAITING, regions=["p-1"], markdown="8", style="handwriting"
+    )
+
+    assert proposal.to_wire() == {
+        "id": proposal.id,
+        "kind": "replace",
+        "style": "handwriting",
+        "regionIds": ["p-1"],
+        "markdown": "8",
+    }
+
+
+async def test_only_pending_results_can_be_done_again():
+    with pytest.raises(ToolInputError, match="'ink-1' is not PENDING"):
+        await propose("redo_results", WAITING, regions=["ink-1"], markdown="8")
+    with pytest.raises(ToolInputError, match="'p-1' is PENDING"):
+        await propose("edit_block", WAITING, region="p-1", markdown="8")
+
+
+async def test_a_result_goes_next_to_the_users_work_and_not_to_one_that_was_taken_back():
+    context = context_of(canvas=WAITING)
+
+    erased = await propose("erase", context=context, regions=["p-1"])
+    assert erased.region_ids == ["p-1"]
+    with pytest.raises(ToolInputError, match="Name the user's own work"):
+        await propose("write_on_canvas", context=context, region="p-1", markdown="8")
+
+    proposal = await propose("write_on_canvas", context=context, markdown="8")
+    assert proposal.anchor.region_id == "ink-1", "the only region that is not pending"
+
+
+@pytest.mark.parametrize(
+    ("regions", "label"),
+    [
+        (["p-1"], "Took back 1 result"),
+        (["p-1", "p-2"], "Took back 2 results"),
+        (["p-1", "ink-1"], "Suggested erasing 2 items"),
+    ],
+)
+async def test_taking_back_a_result_is_not_called_erasing(regions, label):
+    call = ToolCall("1", "erase", json.dumps({"regions": regions}))
+
+    assert (await TOOLS.execute(call, context_of(canvas=WAITING))).label == label
+
+
 # ---------------------------------------- Whole document -----------------------------------------
 
 
@@ -213,6 +323,7 @@ async def test_a_clean_version_replaces_handwriting_and_blocks():
     assert proposal.to_wire() == {
         "id": proposal.id,
         "kind": "replace",
+        "style": "typed",
         "regionIds": ["ink-1", "block-7"],
         "markdown": "$x = 2$",
     }
@@ -228,11 +339,12 @@ async def test_pages_and_pictures_are_never_replaced_by_text(kind):
 
 async def test_two_replacements_cannot_share_a_region():
     """Accepting one and rejecting the other would lose what only the second one carries over."""
-    regions = RegionIndex(run_request().canvas)
+    context = context_of()
 
     async def replace(ids: list[str], markdown: str) -> ReplaceProposal:
-        arguments = json.dumps({"regions": ids, "markdown": markdown, "mistakes": []})
-        return (await TOOLS.execute(ToolCall("1", "replace_regions", arguments), regions)).proposal
+        return await propose(
+            "replace_regions", context=context, regions=ids, markdown=markdown, mistakes=[]
+        )
 
     with pytest.raises(ToolInputError, match="unclosed"):
         await replace(["ink-1"], "$x")
@@ -252,6 +364,7 @@ async def test_a_new_canvas_has_a_title_and_sections():
     assert proposal.to_wire() == {
         "id": proposal.id,
         "kind": "document",
+        "style": "typed",
         "title": "Summary",
         "sections": [{"title": "Limits", "markdown": "$x$"}, {"markdown": "End"}],
     }

@@ -3,6 +3,7 @@
  * pending AI proposals, and owns the undo history. Content changes only through commands.
  */
 import { createStore, type StoreApi } from 'zustand';
+import { shallow } from 'zustand/shallow';
 import type { PreviewItem } from '../api';
 import type { Command } from '../commands/Command';
 import type { ElementId, SceneData } from '../model/types';
@@ -68,12 +69,16 @@ export function createSceneStore(initial: SceneData): SceneStore {
         show(command.apply(get().scene));
       },
 
+      // Both are often set to what they already are, for example at the start of every stroke. Telling
+      // everyone about it then would only take time from the pen.
       setSelection(ids) {
-        set({ selection: existingIds(get().scene, ids) });
+        const { scene, selection } = get();
+        const next = existingIds(scene, ids);
+        if (!shallow(next, selection)) set({ selection: next });
       },
 
       setPreview(items) {
-        set({ preview: items });
+        if (!isSamePreview(items, get().preview)) set({ preview: items });
       },
     };
   });
@@ -82,4 +87,20 @@ export function createSceneStore(initial: SceneData): SceneStore {
 /** Drops ids that are not in the scene. Returns the same array when nothing changed. */
 function existingIds(scene: SceneData, ids: ElementId[]): ElementId[] {
   return ids.every((id) => id in scene.elements) ? ids : ids.filter((id) => id in scene.elements);
+}
+
+/** Whether two lists of ghosts look the same, also when their elements were worked out anew. */
+function isSamePreview(a: readonly PreviewItem[], b: readonly PreviewItem[]): boolean {
+  return a.length === b.length && a.every((item, index) => isSameItem(item, b[index]));
+}
+
+function isSameItem(a: PreviewItem, b?: PreviewItem): boolean {
+  return (
+    b !== undefined &&
+    a.proposalId === b.proposalId &&
+    a.area === b.area &&
+    shallow(a.replacesIds, b.replacesIds) &&
+    a.elements.length === b.elements.length &&
+    a.elements.every((element, index) => shallow(element, b.elements[index]))
+  );
 }

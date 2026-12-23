@@ -1,5 +1,8 @@
 """Turns a run request into the messages the model sees: images, regions, PDF text, request.
 
+What differs from request to request is explained here and not in the system prompt, which stays the
+same so that providers can cache it.
+
 Canvas text, PDF text and titles are written by other people as often as by the user (a problem
 sheet, a pasted page, a file name), so they go inside tags that the system prompt declares to be
 material, never instructions.
@@ -10,13 +13,20 @@ import binascii
 from collections.abc import Iterable, Sequence
 
 from app.agent.profiles import WHOLE_DOCUMENT_VERSION
-from app.agent.protocol import AgentRunRequest, CanvasContext, ChatTurn, ContextRegion, Snapshot
+from app.agent.protocol import (
+    AgentRunRequest,
+    AnswerStyle,
+    CanvasContext,
+    ChatTurn,
+    ContextRegion,
+    Snapshot,
+)
 from app.core.errors import InvalidRequest
 from app.llm.types import (
     AssistantMessage,
     ImagePart,
     Message,
-    PromptSize,
+    PromptForm,
     TextPart,
     UserMessage,
 )
@@ -33,6 +43,32 @@ MAX_REGION_TEXT_CHARS = 60_000
 MAX_HISTORY_CHARS = 60_000
 
 
+# Instead of the images, for a model that cannot read them.
+BLIND = (
+    "You CANNOT see the images here, so you know nothing about `ink` regions but their place. "
+    "Never guess what they say. Work with the request, <region_text> and <pdf_text>. If the "
+    "request needs handwriting or a drawing, say in one sentence that this AI model cannot read "
+    "it, and that the user can type it or choose a model that reads images."
+)
+
+EVERYTHING = "There is nothing else in the document."
+CUT_OFF = (
+    "The document is INCOMPLETE here: it can have more parts, which you do not see. When you "
+    "summarize it or search it for something, tell the user so."
+)
+
+ANSWER_STYLES: dict[AnswerStyle, str] = {
+    "handwriting": "Answer style: handwriting. What you put on the canvas is written by hand, in "
+    "pen strokes.",
+    "typed": "Answer style: typed. What you put on the canvas is typeset in a block.",
+}
+ONLY_TYPED = (
+    "Answer style: typed. The user's app is an old version that cannot do handwriting. If they ask "
+    "for it, write the result typed and say in one short sentence that they get handwriting after "
+    "reloading the app."
+)
+
+
 def check_canvas(canvas: CanvasContext) -> None:
     """Refuse what the protocol model cannot rule out. Raises InvalidRequest."""
     snapshots = [canvas.snapshot, *canvas.more_snapshots]
@@ -42,21 +78,31 @@ def check_canvas(canvas: CanvasContext) -> None:
         raise InvalidRequest("A region names an image that is not in the request.")
 
 
-def build_messages(request: AgentRunRequest, prompt_size: PromptSize) -> tuple[Message, ...]:
+def build_messages(request: AgentRunRequest, prompt_form: PromptForm) -> tuple[Message, ...]:
     """The conversation up to the request. The short one shows the main image and nothing else."""
     canvas = request.canvas
-    if prompt_size == "short" and canvas.more_snapshots:
+    if prompt_form == "short" and canvas.more_snapshots:
         canvas = _only_main_image(canvas)
     parts: list[TextPart | ImagePart] = []
-    for number, snapshot in enumerate([canvas.snapshot, *canvas.more_snapshots], start=1):
-        size = f"{snapshot.width_px} x {snapshot.height_px} px"
-        parts.append(TextPart(f"Image {number} ({size}):"))
-        parts.append(ImagePart(snapshot.media_type, snapshot.image_base64))
-    # Older apps send only what is on the screen, without saying so.
-    is_whole_document = request.version >= WHOLE_DOCUMENT_VERSION and canvas.is_complete
-    parts.append(TextPart(_describe_canvas(canvas, is_whole_document=is_whole_document)))
+    if prompt_form in ("no-images", "text-only"):
+        parts.append(TextPart(BLIND))
+    else:
+        for number, snapshot in enumerate([canvas.snapshot, *canvas.more_snapshots], start=1):
+            size = f"{snapshot.width_px} x {snapshot.height_px} px"
+            parts.append(TextPart(f"Image {number} ({size}):"))
+            parts.append(ImagePart(snapshot.media_type, snapshot.image_base64))
+    # The first apps send only what is on the screen, without saying so.
+    is_old_app = request.version < WHOLE_DOCUMENT_VERSION
+    if is_old_app or (prompt_form == "short" and not canvas.is_complete):
+        extent = CUT_OFF
+    else:
+        extent = _describe_extent(canvas)
+    parts.append(TextPart(_describe_canvas(canvas, extent)))
     if canvas.pdf_text:
         parts.append(TextPart(_quoted("pdf_text", canvas.pdf_text)))
+    if request.mode == "agent":
+        style = ONLY_TYPED if is_old_app else ANSWER_STYLES[request.answer_style]
+        parts.append(TextPart(style))
     parts.append(TextPart(f"Request: {request.instruction}"))
     return (*_history(request.history), UserMessage(tuple(parts)))
 
@@ -104,7 +150,29 @@ def _latest(turns: Sequence[ChatTurn]) -> Sequence[ChatTurn]:
     return turns
 
 
-def _describe_canvas(canvas: CanvasContext, *, is_whole_document: bool) -> str:
+def _describe_extent(canvas: CanvasContext) -> str:
+    """How much of the document the model sees, and how the user can show it more."""
+    if canvas.is_complete:
+        return EVERYTHING
+    if canvas.scope == "document":
+        return CUT_OFF
+    # As the switch in the app calls them.
+    is_pdf = any(region.kind == "pdf-page" for region in canvas.regions)
+    part, whole = ("This page", "Whole PDF") if is_pdf else ("Visible area", "Whole canvas")
+    advice = (
+        f'asking again with nothing selected and "{whole}" chosen'
+        if canvas.focus == "selection"
+        else f'switching from "{part}" to "{whole}" below the question'
+    )
+    return (
+        "The document holds MORE than this, and the user chose to show you only this part. Most "
+        "requests need no more; then do not mention it. If this one does, because it is about all "
+        "of the document or about something that is not here, do what you can with what you see, "
+        f"and say in one short sentence that {advice} lets you see everything."
+    )
+
+
+def _describe_canvas(canvas: CanvasContext, extent: str) -> str:
     shown = (
         "the part of the canvas the user selected"
         if canvas.focus == "selection"
@@ -115,12 +183,7 @@ def _describe_canvas(canvas: CanvasContext, *, is_whole_document: bool) -> str:
     if image_count > 1:
         others = "Image 2 shows" if image_count == 2 else f"Images 2 to {image_count} show"
         lines.append(f"{others} other parts of the same document, in reading order.")
-    lines.append(
-        "There is nothing else in the document."
-        if is_whole_document
-        else "The document is INCOMPLETE here: it can have more parts, which you do not see. When "
-        "you summarize it or search it for something, tell the user so."
-    )
+    lines.append(extent)
     for image in range(image_count):
         lines += _list_regions(image, canvas.regions)
     lines += _region_texts(canvas.regions)
@@ -140,7 +203,11 @@ def _describe_region(region: ContextRegion) -> str:
         f"- {region.id} ({region.kind}): x {r.x:.0f} to {r.x + r.width:.0f}, "
         f"y {r.y:.0f} to {r.y + r.height:.0f}"
     )
-    return f"{line}, SELECTED" if region.selected else line
+    if region.selected:
+        line += ", SELECTED"
+    if region.pending:
+        line += ", PENDING"
+    return line
 
 
 def _region_texts(regions: Iterable[ContextRegion]) -> list[str]:

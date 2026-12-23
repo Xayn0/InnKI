@@ -154,8 +154,8 @@ live in a global `toolStore`.
    `transform` follows the camera, so React re-renders only when content changes, not on every pan frame.
 3. *Ink canvas*: highlighter, ink and AI marks. It is above the HTML, so that ink drawn on a block is
    not hidden behind it.
-4. *Live canvas*: only the stroke being drawn. It must not use the `desynchronized` hint: many Android
-   devices then show the layer as a solid sheet that hides everything below it.
+4. *Live canvas*: only the stroke being drawn. It must not use the `desynchronized` hint: Android phones and
+   Windows laptops have then shown the layer as a solid sheet that hides everything below it.
 5. *SVG overlay*: lasso path and selection box.
 6. *Controls*: toolbar, selection toolbar, text editor, and the ✓/✗ pills of pending proposals. They
    keep their size at every zoom.
@@ -174,9 +174,11 @@ canvas never imports pdf.js.
 **Input** (`engine/input`). A `PointerRouter` classifies every pointer:
 - What the user has written is never thrown away. A stroke that the system interrupts
   (`pointercancel`, common on tablets) is kept as far as it got.
-- `pen`: draws with the active tool. The eraser end and the side button erase, also when the
-  button is pressed in the middle of a stroke. So does the right mouse button, which is how some
-  drivers report the side button.
+- `pen`: draws with the active tool. The eraser end or button erases, also when it is
+  pressed in the middle of a stroke. Browsers do not recognize the eraser button of some pens (XP-Pen);
+  it shows as a contact without any pressure while the pen still hovers, and is taken for an eraser
+  once the pen has shown that it can report pressure. The side button draws a lasso, and so does the right mouse
+  button, which is how some drivers report it. A selection can be dragged with any drawing tool.
 - `touch`: one finger draws if finger drawing is on, and pans if it is off. The first contact of a pen
   switches it off once; the user can turn it back on. Two fingers pan and pinch-zoom, unless the
   first has already started to write: then the second is the resting hand and is ignored. Two- and
@@ -338,8 +340,9 @@ State is split by how it changes and how long it lives (`state/`):
   `index.html`). Safari does not, so there `shared/lib/followVisibleViewport.ts` measures the free part of
   the screen, and the layout uses it through `--visible-top` and `--visible-height`.
 - **The assistant's documents** (`actions/createProposedDraft.ts`) become drafts in the folder of the
-  document the user asked about, one block per section. A draft that the user accepts opens in a tab; one
-  that auto-accept creates is announced in a toast, because the user may be writing.
+  document the user asked about, one section below the other, written by hand or as blocks according to
+  `style` (falling back to a block if handwriting produces no strokes). A draft that the user accepts
+  opens in a tab; one that auto-accept creates is announced in a toast, because the user may be writing.
 
 ### 3.5 Persistence (`services/persistence`)
 
@@ -390,10 +393,12 @@ reloads by itself, because someone may be drawing.
 
 ### 4.1 Request lifecycle
 
-1. The client sends `AgentRunRequest`: protocol version, instruction, mode (`agent` or `ask`), model,
-   recent thread, and `CanvasContext`: the main snapshot (what the user looks at or selected), up to
-   five more with the rest of the document, whether that is all of it, the regions, and optional PDF
-   text. Every region names the image that shows it, and its position is in pixels of that image.
+1. The client sends `AgentRunRequest`: protocol version, instruction, mode (`agent` or `ask`, which the
+   app calls "Write" and "Ask"), model, answer style (by hand or typed), recent thread, and
+   `CanvasContext`: the main snapshot (what the user looks at or selected), the scope, the regions, and
+   optional PDF text. With scope `document`, up to five more snapshots show the rest. Every region names
+   the image that shows it, its position is in pixels of that image, and `pending` marks results the
+   user has not accepted yet.
 2. `POST /api/agent/runs` resolves the caller (Supabase JWT or guest) and applies the rate limit
    before it reads the body. Then it validates the request, picks the provider routes, and streams the
    `AgentRunner` output as SSE.
@@ -404,8 +409,8 @@ reloads by itself, because someone may be drawing.
    - For each tool call, it validates the arguments (Pydantic). Invalid calls get an error result,
      so the model can repair them. Valid calls are executed:
      - Canvas tools (`write_on_canvas`, `draw_graph`, `plot_function`, `annotate`, `edit_block`,
-       `erase`, `replace_regions`, `create_canvas`) emit a `proposal` event and tell the model
-       "proposed, pending user approval".
+       `erase`, `redo_results`, `replace_regions`, `create_canvas`) emit a `proposal` event and tell the
+       model that it was proposed.
      - `compute` runs exact math in the sandbox and returns the result to the model.
      - Each execution emits `activity` events, which become the progress rows in the panel.
    - It stops when the model makes no more tool calls, or marks its proposals as the complete
@@ -427,8 +432,9 @@ reloads by itself, because someone may be drawing.
 | `plot_function` | Sampled plot of expressions in x over a range (sampled by the sandbox) | proposal `plot` |
 | `annotate` | Circle, underline, arrow, highlight, check or cross on a region, with a short note | proposal `annotate` |
 | `edit_block` | Replace the content of an existing block, and its title if a new one is given | proposal `edit` |
-| `erase` | Remove regions (only when asked) | proposal `erase` |
-| `replace_regions` | Put a typeset version in the place of regions, handwriting included. One call per coherent piece | proposal `replace` |
+| `erase` | Remove regions: when asked, or a pending result that is made anew | proposal `erase` |
+| `redo_results` | Put a new version in the place of a pending result | proposal `replace` |
+| `replace_regions` | Put a clean version in the place of what the user wrote. One call per coherent piece | proposal `replace` |
 | `create_canvas` | A new draft with a title and sections, next to the current one | proposal `document` |
 | `compute` | Exact evaluation: SymPy algebra/calculus/matrices, combinatorics, sequences | text result to the model |
 
@@ -437,8 +443,14 @@ A **profile** (`agent/profiles.py`) decides which prompt and tools a model gets:
 | Profile | For | Tools |
 |---|---|---|
 | `agent` | agent mode | all |
-| `agent-basic` | agent mode in apps older than protocol version 2, which do not understand the two newest proposals, and on routes with a short prompt (4.4) | all but `replace_regions` and `create_canvas` |
+| `agent-basic` | agent mode in apps older than protocol version 2, which do not understand the two newest proposals, and on routes with a short prompt (4.4) | all but `redo_results`, `replace_regions` and `create_canvas` |
 | `ask` | ask mode; the answer goes to the chat | `compute` |
+| `chat` | models that cannot use tools (4.4), in both modes | none |
+
+Every tool that writes or draws a graph has a `style`. Without it, the result gets the answer style of the
+request, so the model only decides when the user asks for the other one. By hand, a result has no title, and
+line breaks are kept (`tools/markdown.py`), because Markdown would join the lines. Plots are always drawn
+exactly.
 
 Tidying up must not lose anything the user wrote:
 - `replace_regions` refuses PDF pages and pictures, and a region that another call of the run already
@@ -449,10 +461,18 @@ Tidying up must not lose anything the user wrote:
 
 ### 4.3 Prompts (`agent/prompts.py`)
 
-There is one system prompt per profile. The rules that shape the product:
+There is one system prompt per profile, the same for every request, so that it can be cached. What depends
+on the request (extent, answer style) is said in the user message (`agent/context.py`). The rules that shape the product:
 - "This", "here" and "the screen" are the main image. The others are the rest of the document, used for
   requests about all of it and when the answer is not on the screen.
-- If the document is not shown completely, the model says so instead of guessing.
+- By default the model sees only the visible area. If a request needs more, it does what it can and names
+  the switch that shows it the rest, by the words in the app ("Visible area" and "Whole canvas", or "This
+  page" and "Whole PDF"). Otherwise it does not mention it. A document too long to show completely is
+  declared incomplete.
+- The model can write by hand, and never says that it cannot. By hand it writes what a person would put on
+  paper: short lines, no headings or bullets, a table only when the result is one.
+- "No, as ...", "redo" or "shorter" changes the pending results in their place and never adds a second set.
+- In a PDF, wording and numbers come from the extracted text; formulas, figures and handwriting from the image.
 - The title of a block says what was read, for example "Subsets of S = {1, 2, 3, 4}", so that a
   misreading shows at a glance.
 - Results that cannot be verified at a glance go through `compute`. The model never guesses.
@@ -472,16 +492,26 @@ sends them to a running API as a guest would.
   `llm/types.py`, and adapters translate them (Adapter pattern):
   - `AnthropicProvider`: the official `anthropic` SDK, against the Anthropic API or an
     Anthropic-compatible endpoint.
-  - `OpenAICompatibleProvider`: the `openai` SDK, against any OpenAI-compatible endpoint
-    (OpenRouter, Groq, …).
+  - `OpenAICompatibleProvider`: the `openai` SDK, against any OpenAI-compatible endpoint. A request holds
+    only the fields that every service knows, and an answer that does not follow the protocol is a failed
+    call. Thoughts that a model writes into its answer (`<think>`) are left out.
+- **Services** (`llm/accounts.py`): the accounts users can bring, each with its address. `custom` is any other
+  service, at an address the user names (4.6).
 - **Model catalog** (`llm/catalog.py`): public model ids (e.g. `claude-opus-5-6`) map to an ordered
   list of *routes* (provider + provider-specific model name). `auto` maps to the best available model.
 - **ModelGateway** (`llm/gateway.py`, Factory): builds the routes a caller may use, their own keys
   first, and hands them to a chain. One chain serves one run.
-- **Prompt sizes**: a run has its opening (system prompt, tools, messages) in two sizes, and each route
+- **Own models** (`llm/own_models.py`): `own:<account>:<name>` is a model of the user's account by any name.
+  `GET /api/own-models/{provider}` lists what the account offers. Claude, also at OpenRouter, goes through the
+  Anthropic SDK, and everything else through the OpenAI-compatible one.
+- **Prompt forms**: a run has its opening (system prompt, tools, messages) in several forms, and each route
   says which one it takes. The free Groq account reads at most 7,000 tokens per minute, 2,048 of them
   per image, so it gets the short one: the main image with its regions, the `agent-basic` profile, and
-  the note that the document is incomplete.
+  the note that the document is incomplete. The text of `agent-basic` therefore has to stay below about
+  4,500 tokens with its tools.
+- **Models without vision or tools**: services do not say reliably what a model can do. When one refuses the
+  full request of an own model, the chain asks again without images, then without tools, then without both, and
+  keeps what works for the run. The model is told what it cannot see, and the user what does not work.
 - **Prompt caching** (Claude): one breakpoint after the system prompt and tools, which all runs share,
   and one at the end of the conversation, so later steps read the images from the cache. A breakpoint
   per image would not help: the chat history comes before the images, so the next run differs there.
@@ -497,8 +527,9 @@ sends them to a running API as a guest would.
   routes again after a pause. The route that answers is pinned for the rest of the run, so the chain never
   switches models mid-answer. A pinned route that is busy is waited for and asked again, unless it has
   already written a part of this turn: then the run fails.
-- **User keys**: when the caller has a key (stored encrypted for signed-in users, or sent in
-  headers by guests), routes using that key are tried first. User keys are never logged.
+- **User keys**: when the caller has an Anthropic or OpenRouter key (stored encrypted for signed-in users,
+  or sent in headers by guests), `auto` tries the routes using that key first. If it then continues on the
+  server's keys, the run says so. Own models never do. User keys are never logged.
 - **Credential storage** (`credentials/`): keys are encrypted with Fernet (`CREDENTIALS_ENCRYPTION_KEY`,
   a Railway secret). They are stored in the `provider_credentials` table *through PostgREST using the
   caller's own JWT*, so RLS still applies and the backend needs no Supabase service-role key.
@@ -535,6 +566,12 @@ Python/SymPy subset:
 
 ### 4.6 Security and limits
 
+- **Addresses that users name** (`llm/public_http.py`): "custom" services could be used to make our server
+  call into a private network (SSRF). Only https is allowed. The name is looked up once per connection, every
+  address behind it has to be public, and the connection goes to exactly the address that was checked, so a
+  name that changes its address does not help. TLS verifies the name. Redirects and proxies are not followed,
+  compressed answers are refused, and size and time are limited. Errors never quote an answer, and a private
+  name looks the same as one that does not exist.
 - CORS allows only the app's origins.
 - Rate limiting (token bucket) per user id, or per IP for guests. Limits are configurable. A refused
   request is never parsed.
@@ -561,12 +598,13 @@ backend/
 │  ├─ main.py               create_app(): composition root (settings, services, routers, CORS)
 │  ├─ core/                 config (pydantic-settings), auth (JWKS), rate_limit, errors, logging
 │  ├─ api/                  deps.py (who is calling, shared services), body_limit, run_upload (reads a
-│  │                        run request), error_handlers, routes/: health, models, agent,
+│  │                        run request), error_handlers, routes/: health, models, own_models, agent,
 │  │                        credentials (thin: validate → service)
-│  ├─ agent/                protocol.py (wire contract), runner.py (loop), prompts.py, context.py,
-│  │                        regions.py, failures.py, tools/ (base, registry, canvas, math, markdown)
-│  ├─ llm/                  types, base (protocol), anthropic_provider, openai_provider, catalog,
-│  │                        chain, budget, gateway
+│  ├─ agent/                protocol.py (wire contract), runner.py (loop), profiles.py, prompts.py,
+│  │                        context.py, regions.py, failures.py, tools/ (base, registry, canvas, document,
+│  │                        math, markdown)
+│  ├─ llm/                  types, base (protocol), anthropic_provider, openai_provider, visible_text,
+│  │                        accounts, catalog, own_models, public_http, chain, budget, gateway
 │  ├─ credentials/          cipher (Fernet), store (PostgREST as the calling user), vault (both)
 │  └─ sandbox/              interpreter, functions/ (allowlist), pool and worker (child processes),
 │                           lockdown, limits, sampling (plots), formatting, reference
@@ -592,8 +630,9 @@ documents (id uuid pk, owner_id uuid → auth.users, folder_id uuid → folders 
            content jsonb,            -- DocumentContent: { scene, camera, thread }
            scene_asset_ids jsonb,    -- generated from content: the files used in the scene
            asset_id text, page_count int, created_at, updated_at)
-provider_credentials (owner_id uuid → auth.users, provider text check in ('openrouter','anthropic'),
+provider_credentials (owner_id uuid → auth.users, provider text check in ('openrouter', …, 'custom'),
            ciphertext text,          -- Fernet token; only the backend holds the key
+           base_url text,            -- only for 'custom'; checked again whenever it is used
            updated_at, primary key (owner_id, provider))
 ```
 

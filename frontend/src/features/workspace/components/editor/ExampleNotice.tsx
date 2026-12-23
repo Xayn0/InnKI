@@ -10,7 +10,7 @@ export function ExampleNotice({ session }: { session: DocumentSession }) {
   if (!hasExample) return null;
 
   return (
-    <div className="pointer-events-none absolute inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] flex justify-center">
+    <div className="glide pointer-events-none absolute inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] flex justify-center">
       <div className="pointer-events-auto flex max-w-lg items-center gap-3 rounded-lg bg-surface-raised py-2 pr-2 pl-4 shadow-popover">
         <p className="text-pretty">
           <span className="font-medium">This is an example.</span>{' '}

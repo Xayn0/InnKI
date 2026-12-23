@@ -13,7 +13,7 @@ export function AssistantSettings() {
     <div className="text-sm">
       <SettingsRow
         title="Model"
-        description="Auto uses the best model that is available. Some models need your own AI account, see below."
+        description="Auto uses the best model that is available. With an account of your own, see below, you can use any other."
       >
         <ModelPicker />
       </SettingsRow>

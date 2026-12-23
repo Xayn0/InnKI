@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Copy, Sparkles, Trash2 } from 'lucide-react';
+import { Copy, MessageCircle, Trash2 } from 'lucide-react';
 import { useStore } from 'zustand';
 import { Button, IconButton } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
@@ -19,7 +19,8 @@ export function SelectionToolbar({ onAsk }: SelectionToolbarProps) {
   const { store, view } = useCanvas();
   const ref = useRef<HTMLDivElement>(null);
   const hasSelection = useStore(store, (state) => state.selection.length > 0);
-  const isIdle = useStore(view, (state) => state.interaction.kind === 'idle');
+  // Without a selection it does not care, and so does not render at every stroke of the pen.
+  const isShown = useStore(view, (state) => hasSelection && state.interaction.kind === 'idle');
 
   useFollowView(() => {
     const node = ref.current;
@@ -45,12 +46,12 @@ export function SelectionToolbar({ onAsk }: SelectionToolbarProps) {
       aria-label="Selection"
       className={cn(
         'absolute top-0 left-0 flex w-max items-center gap-0.5 rounded-lg bg-surface-raised p-1 shadow-popover',
-        !(hasSelection && isIdle) && 'invisible',
+        !isShown && 'invisible',
       )}
     >
       {onAsk && (
-        <Button variant="ghost" className="text-ai" onClick={ask}>
-          <Sparkles aria-hidden />
+        <Button variant="ghost" onClick={ask}>
+          <MessageCircle aria-hidden />
           Ask AI
         </Button>
       )}

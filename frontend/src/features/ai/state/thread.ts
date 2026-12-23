@@ -1,5 +1,5 @@
 /**
- * A document's conversation with the assistant, and the pure functions that change it.
+ * A conversation with the assistant about a document, and the pure functions that change it.
  *
  * Only the text of finished exchanges is saved with the document. Activity rows, errors and the
  * like are interesting while a run is fresh and live in memory.
@@ -9,7 +9,6 @@ import type { StoredChatMessage } from '@/services/persistence/types';
 import { assertNever } from '@/shared/lib/assert';
 import { truncate } from '@/shared/lib/truncate';
 import type { Failure } from '../api/AssistantError';
-import { isDocument, type PendingProposal } from '../proposals/PendingProposal';
 import { LIMITS, type AgentEvent, type AgentMode, type ChatTurn, type ModelRef } from '../protocol';
 
 export interface Activity {
@@ -46,6 +45,12 @@ export type AssistantMessage = ({ status: 'running' } | Outcome) & {
 };
 
 export type ThreadMessage = UserMessage | AssistantMessage;
+
+/**
+ * The first conversation about a document. Its messages are saved without an id, as they were when a
+ * document had only one conversation.
+ */
+export const FIRST_THREAD_ID = 'first';
 
 /** The part of the thread that the model gets to see again. */
 const MAX_HISTORY_TURNS = 20;
@@ -113,11 +118,11 @@ export function applyEvent(answer: AssistantMessage, event: AgentEvent): Assista
   }
 }
 
-export function countProposal(
-  answer: AssistantMessage,
-  proposal: PendingProposal,
-): AssistantMessage {
-  return isDocument(proposal)
+/** Where a proposal had an effect: on the canvas, or as a new document. */
+export type ProposalEffect = 'canvas' | 'document';
+
+export function countProposal(answer: AssistantMessage, effect: ProposalEffect): AssistantMessage {
+  return effect === 'document'
     ? { ...answer, documentCount: answer.documentCount + 1 }
     : { ...answer, changeCount: answer.changeCount + 1 };
 }

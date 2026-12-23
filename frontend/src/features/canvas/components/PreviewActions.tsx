@@ -1,5 +1,6 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useStore } from 'zustand';
+import { shallow } from 'zustand/shallow';
 import type { PreviewItem } from '../api';
 import { useCanvas } from '../hooks/canvasContext';
 import { useFollowView } from '../hooks/useFollowView';
@@ -9,10 +10,14 @@ import { visibleWorldRect, worldRectToScreen } from '../model/camera';
 import { occupiedAreas, pickElements, sceneElements } from '../model/elements';
 import { rectsIntersect, rectUnion } from '../model/geometry';
 import type { Rect, SceneData } from '../model/types';
+import type { ViewState } from '../state/viewStore';
 
 interface PreviewActionsProps {
   render: (proposalId: string) => ReactNode;
 }
+
+/** Finding a free spot looks at everything on screen, which waits until the pen rests. */
+const REST_MS = 300;
 
 /**
  * The accept/reject controls of every pending AI proposal, next to its content and at constant size
@@ -22,13 +27,14 @@ export function PreviewActions({ render }: PreviewActionsProps) {
   const { store, view } = useCanvas();
   const preview = useStore(store, (state) => state.preview);
   const listRef = useRef<HTMLDivElement>(null);
+  /** What the controls have been placed for. */
+  const placed = useRef<Partial<Pick<ViewState, 'camera' | 'viewport'> & { preview: unknown }>>({});
+  const restTimer = useRef(0);
 
-  useFollowView(() => {
-    const { camera, viewport, interaction } = view.getState();
-    // Nothing moves while the pen is down, and this would run for each of its movements.
-    if (preview.length === 0 || interaction.kind === 'drawing') return;
-
+  const place = () => {
+    const { camera, viewport } = view.getState();
     const { scene } = store.getState();
+    placed.current = { camera, viewport, preview };
     const visible = visibleWorldRect(camera, viewport);
     const toScreen = (area: Rect) => worldRectToScreen(camera, area);
     const covered = [...sceneElements(scene), ...preview.flatMap((item) => item.elements)]
@@ -57,7 +63,25 @@ export function PreviewActions({ render }: PreviewActionsProps) {
       node.style.transform = `translate(${position.x}px, ${position.y}px)`;
       covered.push({ ...position, ...actions });
     });
+  };
+
+  const placeAtRest = () => {
+    clearTimeout(restTimer.current);
+    restTimer.current = window.setTimeout(() => {
+      if (view.getState().interaction.kind === 'idle') place();
+      else placeAtRest();
+    }, REST_MS);
+  };
+
+  useFollowView(() => {
+    if (preview.length === 0) return;
+    const { camera, viewport } = view.getState();
+    const isWhereItWas = shallow(placed.current, { camera, viewport, preview });
+    // Then only the scene is another one, as after every stroke.
+    if (isWhereItWas) placeAtRest();
+    else place();
   });
+  useEffect(() => () => clearTimeout(restTimer.current), []);
 
   return (
     <div ref={listRef}>

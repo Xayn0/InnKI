@@ -41,6 +41,9 @@ interface ElementBase extends Rect {
   createdAt: number;
   /** Locked elements (e.g. PDF pages) cannot be selected, moved or erased. */
   locked?: boolean;
+  /** Shared by the parts of one result, such as the strokes the AI has written. Tapping one of them
+   *  selects all of them. */
+  groupId?: string;
 }
 
 export type InkTool = 'pen' | 'highlighter';

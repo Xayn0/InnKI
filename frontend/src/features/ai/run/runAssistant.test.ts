@@ -3,6 +3,7 @@ import { rectContainsRect } from '@/features/canvas';
 import { useToastStore } from '@/shared/ui/toastStore';
 import type { AgentEvent, AgentRunRequest } from '../protocol';
 import {
+  getMessages,
   getSession,
   isRunning,
   subscribeToThread,
@@ -10,6 +11,7 @@ import {
 } from '../state/assistantStore';
 import { useSettingsStore } from '../state/settingsStore';
 import type { AssistantMessage } from '../state/thread';
+import { deleteThread } from '../state/threads';
 import { block, openScene, rect, sceneOf, stroke } from '../testing/fixtures';
 import { onChangePlaced } from './changePlaced';
 import { setDocumentCreator, type CreateDocument } from './documentCreator';
@@ -36,6 +38,7 @@ const write = {
   proposal: {
     id: 'p1',
     kind: 'write',
+    style: 'typed',
     markdown: '$x$',
     anchor: { regionId: 'ink-1' },
     placement: 'right',
@@ -136,7 +139,13 @@ describe('runAssistant', () => {
     });
     send({
       type: 'proposal',
-      proposal: { id: 'p3', kind: 'replace', regionIds: ['ink-1'], markdown: 'clean' },
+      proposal: {
+        id: 'p3',
+        kind: 'replace',
+        style: 'typed',
+        regionIds: ['ink-1'],
+        markdown: 'clean',
+      },
     });
     send({ type: 'run.completed' });
     await run;
@@ -165,18 +174,67 @@ describe('runAssistant', () => {
     expect(getSession(DOC).pending).toHaveLength(1);
   });
 
-  it('does not mix up runs when a new conversation starts during one', async () => {
+  it('answers in the conversation that the question was asked in', async () => {
     const first = runAssistant(question);
     await requestArrives();
+    const firstStream = stream;
+    const firstThread = getSession(DOC).threadId;
     startNewThread(DOC);
     const second = runAssistant({ ...question, instruction: 'Something else' });
+    await requestArrives(2);
+    // The new conversation knows nothing about the first one.
+    expect(requests[1]?.history).toEqual([]);
+
+    const encode = (event: AgentEvent) =>
+      new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
+    firstStream.enqueue(encode({ type: 'message.delta', text: 'Eight.' }));
+    firstStream.enqueue(encode({ type: 'run.completed' }));
     await first;
     expect(isRunning(DOC)).toBe(true);
-    await requestArrives(2);
-    send({ type: 'run.completed' });
+    expect(getMessages(DOC, firstThread).at(-1)).toMatchObject({ status: 'done', text: 'Eight.' });
+    expect(useToastStore.getState().toasts[0]?.message).toBe('Answered in another conversation');
+
+    stopAssistant(DOC);
     await second;
     expect(getSession(DOC).thread).toHaveLength(2);
-    expect(lastAnswer().status).toBe('done');
+    expect(lastAnswer().status).toBe('stopped');
+  });
+
+  it('ends the run of a conversation that is deleted', async () => {
+    const run = runAssistant(question);
+    await requestArrives();
+    deleteThread(DOC, getSession(DOC).threadId);
+    await run;
+    expect(getSession(DOC).thread).toEqual([]);
+    expect(isRunning(DOC)).toBe(false);
+  });
+
+  it('tells the AI about its pending results, and lets it replace them', async () => {
+    const first = runAssistant(question);
+    await requestArrives();
+    send(write);
+    send({ type: 'run.completed' });
+    await first;
+
+    const second = runAssistant({ ...question, instruction: 'No, shorter' });
+    await requestArrives(2);
+    const pending = requests[1]?.canvas.regions.find((region) => region.pending);
+    expect(pending).toMatchObject({ kind: 'block', content: '$x$', image: 0 });
+    send({
+      type: 'proposal',
+      proposal: {
+        id: 'p2',
+        kind: 'replace',
+        style: 'typed',
+        regionIds: [pending?.id ?? ''],
+        markdown: '$y$',
+      },
+    });
+    send({ type: 'run.completed' });
+    await second;
+    expect(getSession(DOC).pending).toMatchObject([
+      { id: 'p2', kind: 'add', data: { markdown: '$y$' } },
+    ]);
   });
 
   it('asks again in place of a failed answer', async () => {
@@ -227,7 +285,7 @@ describe('new documents', () => {
   const sections = [{ markdown: 'All subsets' }];
   const propose = {
     type: 'proposal',
-    proposal: { id: 'd1', kind: 'document', title: 'Summary', sections },
+    proposal: { id: 'd1', kind: 'document', style: 'typed', title: 'Summary', sections },
   } satisfies AgentEvent;
   const create = vi.fn<CreateDocument>();
 
@@ -259,7 +317,7 @@ describe('new documents', () => {
     toast?.action?.onClick();
     await vi.waitFor(() => expect(getSession(DOC).pending).toEqual([]));
     expect(create).toHaveBeenCalledWith(
-      { title: 'Summary', sections },
+      { style: 'typed', title: 'Summary', sections },
       { documentId: DOC, isAutomatic: false },
     );
   });
@@ -331,7 +389,7 @@ describe('results outside the view', () => {
     const finish = await finishRun(rect(90, 90, 300, 200));
     await finish(write, { ...write, proposal: { ...write.proposal, id: 'p2' } });
     const [first, second] = getSession(DOC).pending.map((change) =>
-      change.kind === 'add' ? change.element : null,
+      change.kind === 'add' ? change.elements[0] : null,
     );
     const [view, ...more] = canvas.revealed;
     if (!view || !first || !second) throw new Error('Expected two results in one view');

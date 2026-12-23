@@ -17,7 +17,12 @@ let router: PointerRouter;
 const onUndoTap = vi.fn();
 
 beforeEach(() => {
-  useToolStore.setState({ tool: 'pen', fingerDrawing: true, penSeen: false });
+  useToolStore.setState({
+    tool: 'pen',
+    fingerDrawing: true,
+    penSeen: false,
+    penHasPressure: false,
+  });
   onUndoTap.mockClear();
   surface = document.createElement('div');
   // jsdom has no pointer capture.
@@ -128,35 +133,141 @@ describe('finger gestures', () => {
   });
 });
 
-describe('the side button of a pen', () => {
-  function pen(type: string, x: number, buttons: number, time: number) {
-    const init = { pointerType: 'pen', pointerId: 1, clientX: x, clientY: 100, pressure: 0.5 };
+describe('the buttons of a pen', () => {
+  function pen(type: string, [x, y]: [number, number], buttons: number, time: number) {
+    const init = { pointerType: 'pen', pointerId: 1, clientX: x, clientY: y, pressure: 0.5 };
     const event = new PointerEvent(type, { ...init, buttons, bubbles: true, cancelable: true });
     Object.defineProperty(event, 'timeStamp', { value: time });
     surface.dispatchEvent(event);
   }
 
-  it.each([2, 3, 32])('erases when the pen comes down with it (buttons %i)', (buttons) => {
+  /** A line from (10, 100) to (100, 100). */
+  function writeLine() {
     startWriting('pen');
     fire('pointerup', 'pen', 1, 100, 100);
-    pen('pointerdown', 50, buttons, 200);
-    pen('pointermove', 60, buttons, 210);
-    pen('pointerup', 60, 0, 220);
+  }
+
+  function circleTheLine(buttons: number) {
+    pen('pointerdown', [0, 50], buttons, 200);
+    pen('pointermove', [130, 50], buttons, 210);
+    pen('pointermove', [130, 150], buttons, 220);
+    pen('pointermove', [0, 150], buttons, 230);
+  }
+
+  it('erases with the eraser button', () => {
+    writeLine();
+    pen('pointerdown', [50, 100], 32, 200);
+    pen('pointermove', [60, 100], 32, 210);
+    pen('pointerup', [60, 100], 0, 220);
     expect(strokeWidths()).toHaveLength(0);
   });
 
-  it('erases while it is held during a stroke, and writes again afterwards', () => {
-    startWriting('pen');
-    fire('pointerup', 'pen', 1, 100, 100);
-    pen('pointerdown', 300, 1, 200);
-    pen('pointermove', 400, 1, 210);
-    pen('pointermove', 60, 3, 220);
-    pen('pointermove', 50, 3, 230);
-    pen('pointermove', 500, 1, 240);
-    pen('pointermove', 600, 1, 250);
-    pen('pointerup', 600, 0, 260);
+  it('erases while the eraser button is held during a stroke, and writes again afterwards', () => {
+    writeLine();
+    pen('pointerdown', [300, 100], 1, 200);
+    pen('pointermove', [400, 100], 1, 210);
+    pen('pointermove', [60, 100], 32, 220);
+    pen('pointermove', [50, 100], 32, 230);
+    pen('pointermove', [500, 100], 1, 240);
+    pen('pointermove', [600, 100], 1, 250);
+    pen('pointerup', [600, 100], 0, 260);
     // The first line is erased. What was written before and after pressing the button is kept.
     expect(strokeWidths()).toHaveLength(2);
     for (const width of strokeWidths()) expect(width).toBeGreaterThan(98);
+  });
+
+  it.each([2, 3])('selects with the side button (buttons %i)', (buttons) => {
+    writeLine();
+    circleTheLine(buttons);
+    // Letting go of the button before lifting the pen still completes the selection.
+    pen('pointermove', [0, 60], 1, 240);
+    pen('pointerup', [0, 60], 0, 250);
+    expect(store.getState().selection).toHaveLength(1);
+    expect(strokeWidths()).toHaveLength(1);
+    expect(useToolStore.getState().tool).toBe('pen');
+  });
+
+  it('moves the selection with the tip alone, and writes elsewhere', () => {
+    writeLine();
+    circleTheLine(2);
+    pen('pointerup', [0, 150], 0, 240);
+
+    const [id = ''] = store.getState().selection;
+    const before = store.getState().scene.elements[id]?.y ?? 0;
+    pen('pointerdown', [50, 100], 1, 300);
+    pen('pointermove', [50, 300], 1, 310);
+    pen('pointerup', [50, 300], 0, 320);
+    expect(store.getState().scene.elements[id]?.y).toBeCloseTo(before + 200);
+    expect(strokeWidths()).toHaveLength(1);
+
+    startWriting('pen', 1, 400);
+    fire('pointerup', 'pen', 1, 100, 500);
+    expect(strokeWidths()).toHaveLength(2);
+    expect(store.getState().selection).toHaveLength(0);
+  });
+});
+
+/** What an XP-Pen sends while its eraser button is held: a pen tip like any other, without pressure. */
+describe('an eraser button that the browser does not recognize', () => {
+  function tip(type: string, x: number, pressure: number, time: number) {
+    const buttons = type === 'pointerup' ? 0 : 1;
+    const init = { pointerType: 'pen', pointerId: 1, clientX: x, clientY: 100, buttons, pressure };
+    const event = new PointerEvent(type, { ...init, bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'timeStamp', { value: time });
+    surface.dispatchEvent(event);
+  }
+
+  function scribble(from: number, pressures: number[], start: number) {
+    tip('pointerdown', from, pressures[0] ?? 0, start);
+    pressures.forEach((pressure, index) => {
+      tip('pointermove', from + index * 10, pressure, start + 5 + index * 5);
+    });
+    tip('pointerup', from + (pressures.length - 1) * 10, 0, start + 100);
+  }
+
+  const written = [0.13, 0.2, 0.3, 0.32, 0.31];
+
+  it('erases when the tip has no pressure', () => {
+    scribble(10, written, 0);
+    scribble(20, [0, 0, 0], 200);
+    expect(strokeWidths()).toHaveLength(0);
+  });
+
+  it('goes on erasing when the pen is pressed on the tablet after hovering', () => {
+    scribble(10, written, 0);
+    scribble(200, written, 200);
+    // Hovers away from any ink first, then touches and moves over the second line.
+    scribble(130, [0, 0, 0, 0, 0, 0, 0, 0.2, 0.4, 0.4, 0.4, 0.4], 400);
+    expect(strokeWidths()).toHaveLength(1);
+  });
+
+  it('goes on erasing when touching starts a new contact', () => {
+    scribble(10, written, 0);
+    tip('pointerdown', 300, 0, 200);
+    for (let time = 205; time <= 260; time += 5) tip('pointermove', 300, 0, time);
+    tip('pointerup', 300, 0, 262);
+    scribble(20, [0.2, 0.3, 0.4], 270);
+    expect(strokeWidths()).toHaveLength(0);
+    // The next stroke, a normal moment later, writes again.
+    scribble(10, written, 700);
+    expect(strokeWidths()).toHaveLength(1);
+  });
+
+  it('writes, and erases nothing, when pressure follows after a very light start', () => {
+    scribble(10, written, 0);
+    scribble(20, [0, 0.1, 0.2, 0.3], 200);
+    expect(strokeWidths()).toHaveLength(2);
+  });
+
+  it('goes on writing when the pressure drops to nothing within a stroke', () => {
+    scribble(10, written, 0);
+    scribble(20, [0.2, 0.3, 0, 0, 0.2], 200);
+    expect(strokeWidths()).toHaveLength(2);
+  });
+
+  it('writes with a pen that never reports pressure', () => {
+    scribble(10, [0, 0, 0, 0], 0);
+    scribble(20, [0, 0, 0, 0], 200);
+    expect(strokeWidths()).toHaveLength(2);
   });
 });

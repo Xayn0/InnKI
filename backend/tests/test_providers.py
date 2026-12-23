@@ -11,9 +11,9 @@ import pytest
 from app.agent.protocol import ProposalEvent, RunCompleted
 from app.agent.runner import AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
+from app.llm.accounts import Account, AccountKey
 from app.llm.base import LLMError
 from app.llm.budget import DailyBudget
-from app.llm.catalog import Account
 from app.llm.chain import FallbackChain
 from app.llm.gateway import ModelGateway
 from app.llm.types import (
@@ -49,7 +49,7 @@ class Upstream:
         transport = httpx2.MockTransport(self._answer)
         http = anthropic.DefaultAsyncHttpxClient(transport=transport)
         gateway = ModelGateway({}, DailyBudget(0), http)
-        return gateway.open_chain(model_id, {account: "secret-key"}, is_guest=False)
+        return gateway.open_chain(model_id, {account: AccountKey("secret-key")}, is_guest=False)
 
     def body(self, index: int) -> dict:
         return json.loads(self.requests[index].content)
@@ -278,7 +278,7 @@ async def test_fragmented_tool_calls_are_put_back_together():
         )
     )
 
-    events = await collect(upstream.chain("free", "groq"), [QUESTION])
+    events = await collect(upstream.chain("own:groq:qwen", "groq"), [QUESTION])
 
     assert events[:-1] == [
         TurnStarted(),
@@ -309,7 +309,7 @@ async def test_broken_arguments_are_not_replayed_to_the_server():
         choice({}, finish_reason="tool_calls"),
     )
     upstream = Upstream(broken, chat_stream(choice({"content": "Ok"}, "stop")))
-    chain = upstream.chain("free", "groq")
+    chain = upstream.chain("own:groq:qwen", "groq")
     message = (await collect(chain, [QUESTION]))[-1].message
 
     results = ToolResultsMessage((ToolResult("a", "Invalid JSON", is_error=True),))
@@ -384,7 +384,7 @@ async def test_http_errors_keep_only_their_reason(
 async def test_retry_after_is_kept():
     limited = httpx2.Response(429, headers={"retry-after": "7"}, json={"error": {"message": "x"}})
 
-    error = await first_failure(Upstream(limited).chain("free", "groq"))
+    error = await first_failure(Upstream(limited).chain("own:groq:qwen", "groq"))
 
     assert (error.reason, error.retry_after_s) == ("rate_limited", 7.0)
 
@@ -393,7 +393,7 @@ async def test_an_error_inside_a_successful_stream_counts_as_a_failure():
     """OpenRouter answers 200 and then reports the upstream's error as a chunk."""
     stream = chat_stream({"error": {"code": 429, "message": "Provider returned error"}})
 
-    error = await first_failure(Upstream(stream).chain("free", "groq"))
+    error = await first_failure(Upstream(stream).chain("own:groq:qwen", "groq"))
 
     assert error.reason == "rate_limited"
 

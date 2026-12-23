@@ -10,7 +10,7 @@ export type Theme = 'light' | 'dark' | 'system';
 const STORAGE_KEY = 'innki.theme';
 
 /** Colors of the browser's own bars; the same as `--surface` in styles/globals.css. */
-const BROWSER_BAR_COLORS = { light: '#ffffff', dark: '#191919' };
+const BROWSER_BAR_COLORS = { light: '#fcfbf9', dark: '#232220' };
 
 interface ThemeState {
   theme: Theme;

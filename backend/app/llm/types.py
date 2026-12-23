@@ -66,8 +66,9 @@ class ToolSpec:
     input_schema: dict[str, Any]
 
 
-# Free services limit how much they read, so a run has its opening in two sizes.
-PromptSize = Literal["full", "short"]
+# What a model gets to read. Free services limit how much, and some models have no vision, no tools
+# or neither ("text-only").
+PromptForm = Literal["full", "short", "no-images", "no-tools", "text-only"]
 
 
 @dataclass(frozen=True)
@@ -84,11 +85,20 @@ class ModelRequest:
     """One model call. `model`, `max_tokens` and `effort` come from the route that is used."""
 
     model: str
-    max_tokens: int
+    # None leaves it to the service.
+    max_tokens: int | None
     effort: Effort | None
     system: str
     messages: tuple[Message, ...]
     tools: tuple[ToolSpec, ...]
+
+
+@dataclass(frozen=True)
+class ModelName:
+    """A model as its service lists it."""
+
+    id: str
+    label: str
 
 
 # ---------------------------------------- Stream events -----------------------------------------

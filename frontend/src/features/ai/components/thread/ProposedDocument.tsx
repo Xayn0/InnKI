@@ -24,10 +24,10 @@ export function ProposedDocument({ documentId, proposal }: ProposedDocumentProps
   return (
     <article
       aria-label={`New draft: ${title}`}
-      className="overflow-hidden rounded-lg border border-ai-border bg-surface-raised text-sm"
+      className="overflow-hidden rounded-lg border border-border-strong bg-surface-raised text-sm"
     >
-      <header className="flex items-start gap-2 bg-ai-soft px-3 py-2">
-        <FilePlus2 aria-hidden className="mt-0.5 size-4 shrink-0 text-ai" />
+      <header className="flex items-start gap-2 border-b border-border px-3 py-2">
+        <FilePlus2 aria-hidden className="mt-0.5 size-4 shrink-0 text-fg-muted" />
         <h3 className="min-w-0">
           <span className="block text-xs text-fg-muted">New draft</span>
           <span className="block font-medium wrap-anywhere">{title}</span>
@@ -51,7 +51,7 @@ export function ProposedDocument({ documentId, proposal }: ProposedDocumentProps
         >
           Discard
         </Button>
-        <Button size="sm" variant="ai" loading={isCreating} onClick={() => void create()}>
+        <Button size="sm" variant="primary" loading={isCreating} onClick={() => void create()}>
           Create
         </Button>
       </footer>

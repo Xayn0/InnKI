@@ -7,6 +7,7 @@ import { getThread, hydrateThread, subscribeToThread } from '@/features/ai';
 import { loadRichText } from '@/features/blocks';
 import {
   createSceneStore,
+  isWriting,
   readScene,
   type Camera,
   type SceneData,
@@ -76,6 +77,7 @@ export class DocumentSession {
     this.autosave = new Autosave({
       pauseMs: SAVE_PAUSE_MS[mode],
       save: () => this.save(),
+      isBusy: isWriting,
       onStatusChange,
     });
     hydrateThread(documentId, content.thread);

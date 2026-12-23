@@ -48,7 +48,8 @@ npm --prefix frontend run format
   instance needs several seconds to save such a document, so raise this limit only together with the
   size of the instance. The number of documents is not limited.
 - `provider_credentials.ciphertext` is encrypted by the InnKI API. Its owner can read the
-  ciphertext, but only the API holds the key.
+  ciphertext, but only the API holds the key. `base_url` is set for the provider `custom` only. Users
+  can change it here without the API, so the API checks it whenever it connects.
 - Deleting a user deletes their rows but not their files. Delete the `<user id>/` prefix in the
   `assets` bucket as well.
 

@@ -33,6 +33,12 @@ class InvalidRequest(AppError):
     code = "invalid_request"
 
 
+class ProviderFailed(AppError):
+    """The AI service of the user's own account did not do what was asked."""
+
+    code = "provider_failed"
+
+
 class ServiceUnavailable(AppError):
     """Something this server depends on is down or not configured."""
 

@@ -8,7 +8,7 @@ import { LIMITS } from '../protocol';
 export function describeElement(element: CanvasElement): string | undefined {
   switch (element.type) {
     case 'block':
-      return truncate(describeBlock(element.data), LIMITS.regionText);
+      return describeBlock(element.data);
     case 'text':
       return truncate(element.text, LIMITS.regionText);
     case 'annotation':
@@ -22,7 +22,11 @@ export function describeElement(element: CanvasElement): string | undefined {
   }
 }
 
-function describeBlock(data: BlockData): string {
+export function describeBlock(data: BlockData): string {
+  return truncate(sourceOf(data), LIMITS.regionText);
+}
+
+function sourceOf(data: BlockData): string {
   switch (data.kind) {
     case 'markdown':
       return data.markdown;

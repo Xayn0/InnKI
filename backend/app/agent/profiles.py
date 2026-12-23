@@ -2,23 +2,26 @@
 
 "agent-basic" does without the tools that rework a document. Installed apps can be older than the
 server and would not understand those proposals, and some free services do not accept a long prompt.
+"chat" is for models that cannot use tools.
 """
 
 from typing import Literal
 
 from app.agent.protocol import AgentRunRequest
-from app.llm.types import PromptSize
+from app.llm.types import PromptForm
 
-Profile = Literal["ask", "agent", "agent-basic"]
+Profile = Literal["ask", "agent", "agent-basic", "chat"]
 
 # The first protocol version that sends the whole document and understands `replace` and `document`
 # proposals.
 WHOLE_DOCUMENT_VERSION = 2
 
 
-def profile_for(request: AgentRunRequest, prompt_size: PromptSize) -> Profile:
+def profile_for(request: AgentRunRequest, prompt_form: PromptForm) -> Profile:
+    if prompt_form in ("no-tools", "text-only"):
+        return "chat"
     if request.mode == "ask":
         return "ask"
-    if request.version < WHOLE_DOCUMENT_VERSION or prompt_size == "short":
+    if request.version < WHOLE_DOCUMENT_VERSION or prompt_form == "short":
         return "agent-basic"
     return "agent"

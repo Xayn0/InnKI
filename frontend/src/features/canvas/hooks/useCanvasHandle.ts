@@ -28,7 +28,7 @@ export function useCanvasHandle(
       execute: (command) => store.getState().execute(command),
       setPreview: (items) => store.getState().setPreview(items),
       revealRect: (rect) => camera.reveal(rect),
-      renderSnapshot: (region, options) => renderSnapshot(store.getState().scene, region, options),
+      renderSnapshot: (region, options) => renderSnapshot(store.getState(), region, options),
       subscribe: (listener) => {
         const unsubscribeStore = store.subscribe((state, previous) => {
           if (state.scene !== previous.scene || state.selection !== previous.selection) listener();

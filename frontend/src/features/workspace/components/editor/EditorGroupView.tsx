@@ -1,7 +1,12 @@
 /** One editor group: its tab strip with the buttons around it, and the active document below. */
-import { useTabDragStore } from '../../state/tabDragStore';
+import { useRef, type CSSProperties } from 'react';
 import type { EditorGroup, TabRef } from '../../model/editorLayout';
+import { centerShift, roomInGroup } from '../../model/panelRoom';
 import { useEditorStore } from '../../state/editorStore';
+import { useLibraryStore } from '../../state/libraryStore';
+import { useTabDragStore } from '../../state/tabDragStore';
+import { usePanelRoomContext } from '../shell/panelRoomContext';
+import { useSteadyCanvas } from '../shell/useSteadyCanvas';
 import { EditorHeader } from './EditorHeader';
 import { EditorPane } from './EditorPane';
 import { NoOpenDocument } from './NoOpenDocument';
@@ -10,7 +15,7 @@ import { PaneErrorBoundary } from './PaneErrorBoundary';
 interface EditorGroupViewProps {
   group: EditorGroup;
   tabs: TabRef[];
-  /** The outer groups carry the buttons that bring back the side panels. */
+  /** The outer groups lie partly below the side panels. */
   isLeftmost: boolean;
   isRightmost: boolean;
 }
@@ -19,6 +24,21 @@ export function EditorGroupView({ group, tabs, isLeftmost, isRightmost }: Editor
   const focusGroup = useEditorStore((s) => s.focusGroup);
   const focusThisGroup = () => focusGroup(group.id);
   const { activeTab } = group;
+  const isPdf = useLibraryStore(
+    (s) => s.documents.find(({ id }) => id === activeTab)?.kind === 'pdf',
+  );
+
+  const { target, settled } = usePanelRoomContext();
+  const targetRoom = roomInGroup(target, { isLeftmost, isRightmost });
+  const settledRoom = roomInGroup(settled, { isLeftmost, isRightmost });
+  const paneRef = useRef<HTMLDivElement>(null);
+  useSteadyCanvas(paneRef, settledRoom, isPdf);
+  const paneStyle = {
+    marginLeft: settledRoom.left,
+    marginRight: settledRoom.right,
+    '--glide-target': `${centerShift(targetRoom)}px`,
+    '--glide-settled': `${centerShift(settledRoom)}px`,
+  } as CSSProperties;
 
   return (
     <section
@@ -29,16 +49,17 @@ export function EditorGroupView({ group, tabs, isLeftmost, isRightmost }: Editor
     >
       <EditorHeader group={group} tabs={tabs} isLeftmost={isLeftmost} isRightmost={isRightmost} />
       <div
+        ref={paneRef}
         data-editor-group={group.id}
-        // Not on the header: its button for the assistant is about the document used last, which may
-        // be in the other group. Capturing, because the canvas handles pointer events itself.
+        style={paneStyle}
+        // Capturing, because the canvas handles pointer events itself.
         onPointerDownCapture={focusThisGroup}
         onFocusCapture={focusThisGroup}
-        className="relative min-h-0 flex-1 bg-paper"
+        className="relative min-h-0 flex-1 overflow-clip bg-paper"
       >
         {activeTab ? (
           <PaneErrorBoundary key={activeTab}>
-            <EditorPane documentId={activeTab} />
+            <EditorPane documentId={activeTab} isPdf={isPdf} />
           </PaneErrorBoundary>
         ) : (
           <NoOpenDocument />

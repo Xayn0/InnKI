@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import { isCanvasElement } from '@/features/canvas';
+import { rectUnion } from '@/features/canvas/model/geometry';
+import type { BlockData, StrokeElement } from '@/features/canvas/model/types';
+import { writeByHand } from './index';
+
+const STYLE = { color: 'ink.blue', size: 2, letterHeight: 20 };
+
+const markdown = (text: string, title?: string): BlockData => ({
+  kind: 'markdown',
+  markdown: text,
+  title,
+});
+
+async function strokesOf(data: BlockData, maxWidth = 600): Promise<StrokeElement[]> {
+  return (await writeByHand(data, STYLE, maxWidth)).strokes;
+}
+
+/** Lines across the page: underlines, and the rules of tables. */
+function rules(strokes: readonly StrokeElement[]): StrokeElement[] {
+  return strokes.filter(({ width, height }) => width > 60 && height < 8);
+}
+
+const EXAMPLES: Array<[string, BlockData]> = [
+  ['subsets', markdown('- Size 1: $\\{a\\}, \\{b\\}$\n- Size 2: $\\{a, b\\}$', 'Subsets of S')],
+  ['a table', markdown('| n | $f_n(x)$ |\n|---|---|\n| 1 | $x^2 + 1$ |\n| 2 | $\\frac{1}{x}$ |')],
+  ['a matrix', markdown('$$\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}$$')],
+  [
+    'prose',
+    markdown('# Lösung\n\nFür **alle** x: `code`\n\n> quote\n\n1. one\n   - two\n\n---\n\ndone'),
+  ],
+  [
+    'a graph',
+    {
+      kind: 'graph',
+      title: 'G',
+      graph: {
+        directed: true,
+        layout: 'circle',
+        nodes: ['1', '2', '3'].map((id) => ({ id, label: id })),
+        edges: [
+          { from: '1', to: '2', label: 'a' },
+          { from: '2', to: '2' },
+        ],
+      },
+    },
+  ],
+  [
+    'a plot',
+    {
+      kind: 'plot',
+      plot: {
+        xLabel: 'x',
+        xRange: [0, 2],
+        series: ['$x^2$', 'x'].map((label) => ({
+          label,
+          points: [0, 0.5, 1, 1.5, 2].map((x): [number, number] => [x, x * x]),
+        })),
+      },
+    },
+  ],
+];
+
+describe('writeByHand', () => {
+  it.each(EXAMPLES)('turns %s into valid strokes that start at (0, 0)', async (_name, data) => {
+    const { strokes, size } = await writeByHand(data, STYLE, 600);
+    expect(strokes.length).toBeGreaterThan(3);
+    expect(strokes.every(isCanvasElement)).toBe(true);
+    expect(strokes.every(({ color, size: pen }) => color === 'ink.blue' && pen === 2)).toBe(true);
+    const bounds = rectUnion(strokes)!;
+    expect(bounds.x).toBeCloseTo(0);
+    expect(bounds.y).toBeCloseTo(0);
+    expect(bounds.width).toBeCloseTo(size.width);
+    expect(bounds.height).toBeCloseTo(size.height);
+    expect(size.width).toBeLessThan(610);
+  });
+
+  it.each(EXAMPLES)('writes %s the same way every time', async (_name, data) => {
+    const [first, second] = [await strokesOf(data), await strokesOf(structuredClone(data))];
+    expect(second.map(({ x, y, points }) => ({ x, y, points }))).toEqual(
+      first.map(({ x, y, points }) => ({ x, y, points })),
+    );
+  });
+
+  it('wraps lines at the given width', async () => {
+    const text = markdown('one two three four five six seven eight nine ten');
+    const [wide, narrow] = [
+      await writeByHand(text, STYLE, 1000),
+      await writeByHand(text, STYLE, 200),
+    ];
+    expect(narrow.size.width).toBeLessThan(210);
+    expect(narrow.size.height).toBeGreaterThan(2.5 * wide.size.height);
+  });
+
+  it('writes as large as it is told to', async () => {
+    const small = await writeByHand(markdown('H'), STYLE, 600);
+    const large = await writeByHand(markdown('H'), { ...STYLE, letterHeight: 60 }, 600);
+    expect(small.size.height).toBeGreaterThan(17);
+    expect(small.size.height).toBeLessThan(26);
+    expect(large.size.height).toBeGreaterThan(2.5 * small.size.height);
+  });
+
+  it('underlines the title and nothing else', async () => {
+    expect(rules(await strokesOf(markdown('Some text', 'A title')))).toHaveLength(1);
+    expect(rules(await strokesOf(markdown('Some text')))).toHaveLength(0);
+  });
+
+  it('draws tables with few lines: one under the header and one between two columns', async () => {
+    const table = markdown('| aaaa | bbbb |\n|---|---|\n| cc | dd |\n| ee | ff |\n| gg | hh |');
+    const strokes = await strokesOf(table);
+    expect(rules(strokes)).toHaveLength(1);
+    expect(strokes.filter(({ height }) => height > 60)).toHaveLength(1);
+  });
+
+  it('writes nothing for an empty text', async () => {
+    expect(await writeByHand(markdown(''), STYLE, 600)).toEqual({
+      strokes: [],
+      size: { width: 0, height: 0 },
+    });
+  });
+});

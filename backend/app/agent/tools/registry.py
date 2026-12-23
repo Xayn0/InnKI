@@ -5,10 +5,9 @@ from collections.abc import Iterable
 from pydantic import ValidationError
 
 from app.agent.profiles import Profile
-from app.agent.regions import RegionIndex
-from app.agent.tools.base import Tool, ToolInputError, ToolOutcome, input_schema
+from app.agent.tools.base import Tool, ToolContext, ToolInputError, ToolOutcome, input_schema
 from app.agent.tools.canvas import Annotate, DrawGraph, EditBlock, Erase, WriteOnCanvas
-from app.agent.tools.document import CreateCanvas, ReplaceRegions
+from app.agent.tools.document import CreateCanvas, RedoResults, ReplaceRegions
 from app.agent.tools.math import Compute, MathEngine, PlotFunction
 from app.llm.types import ToolCall, ToolSpec
 
@@ -29,7 +28,7 @@ class ToolRegistry:
         tool = self._tools.get(name)
         return tool is not None and tool.uses_math_engine
 
-    async def execute(self, call: ToolCall, regions: RegionIndex) -> ToolOutcome:
+    async def execute(self, call: ToolCall, context: ToolContext) -> ToolOutcome:
         """Run a call as the model wrote it. Raises ToolInputError with a way to fix it."""
         tool = self._tools.get(call.name)
         if tool is None:
@@ -40,7 +39,7 @@ class ToolRegistry:
             args = tool.input_type.model_validate_json(call.arguments_json)
         except ValidationError as error:
             raise ToolInputError(_explain(error)) from error
-        return await tool.run(args, regions)
+        return await tool.run(args, context)
 
 
 def create_registries(engine: MathEngine) -> dict[Profile, ToolRegistry]:
@@ -56,9 +55,10 @@ def create_registries(engine: MathEngine) -> dict[Profile, ToolRegistry]:
         compute,
     ]
     return {
-        "agent": ToolRegistry([*basic, ReplaceRegions(), CreateCanvas()]),
+        "agent": ToolRegistry([*basic, RedoResults(), ReplaceRegions(), CreateCanvas()]),
         "agent-basic": ToolRegistry(basic),
         "ask": ToolRegistry([compute]),
+        "chat": ToolRegistry([]),
     }
 
 

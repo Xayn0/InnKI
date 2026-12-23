@@ -8,7 +8,7 @@ export function AssistantSettingsDialog() {
   const setOpen = useSettingsDialogStore((state) => state.setOpen);
   return (
     <Dialog open={isOpen} onOpenChange={setOpen}>
-      <DialogContent title="Assistant settings">
+      <DialogContent title="AI settings">
         <AssistantSettings />
       </DialogContent>
     </Dialog>

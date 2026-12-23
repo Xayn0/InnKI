@@ -10,12 +10,20 @@ const HEADERS = { 'access-control-allow-origin': '*' };
 export interface RunRequest {
   version: number;
   instruction: string;
+  answerStyle?: 'handwriting' | 'typed';
   canvas: {
     documentTitle: string;
     focus: 'selection' | 'viewport';
+    scope?: 'visible' | 'document';
     moreSnapshots: object[];
     isComplete: boolean;
-    regions: Array<{ id: string; kind: string; image: number; selected: boolean }>;
+    regions: Array<{
+      id: string;
+      kind: string;
+      image: number;
+      selected: boolean;
+      pending?: boolean;
+    }>;
     pdfText?: string;
   };
 }
@@ -62,6 +70,7 @@ export function proposeCleanVersion({ canvas }: RunRequest): RunEvent[] {
   return run('', {
     id: 'clean',
     kind: 'replace',
+    style: 'typed',
     regionIds: canvas.regions.map(({ id }) => id),
     title: 'Clean version',
     markdown: '$x^2 + 1$',
@@ -73,7 +82,22 @@ export function proposeSummary(): RunEvent[] {
   return run('', {
     id: 'summary',
     kind: 'document',
+    style: 'typed',
     title: 'Summary',
+    sections: [
+      { title: 'What it says', markdown: 'Two lines' },
+      { title: 'Formula', markdown: '$$x^2 + 1$$' },
+    ],
+  });
+}
+
+/** Writes a handwritten summary in a new draft. */
+export function proposeHandwrittenSummary(): RunEvent[] {
+  return run('', {
+    id: 'summary-hand',
+    kind: 'document',
+    style: 'handwriting',
+    title: 'Handwritten summary',
     sections: [
       { title: 'What it says', markdown: 'Two lines' },
       { title: 'Formula', markdown: '$$x^2 + 1$$' },

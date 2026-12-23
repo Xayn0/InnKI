@@ -1,26 +1,28 @@
 /**
  * Renders a world region to an image for the AI's vision input.
  *
- * The goal is legibility, not fidelity: always dark ink on plain white, whatever the theme, and
- * no dots or grid that could be mistaken for handwriting. Blocks are drawn as outlines labeled
+ * The goal is legibility, not fidelity: always dark ink on plain white, whatever the theme, thin
+ * lines a little bolder, and no dots or grid that could be mistaken for handwriting. Blocks are drawn as outlines labeled
  * with their element id, because the AI gets their text separately.
  */
 import type { CanvasSnapshot } from '../api';
-import { buildDisplayList, type DisplayItem } from '../engine/displayList';
-import { isMarkItem, paintMarks } from '../engine/paintMarks';
+import type { DisplayItem } from '../engine/displayList';
+import { isMarkItem, paintMarks, type MarkItem } from '../engine/paintMarks';
 import { isRasterItem, paintRasters } from '../engine/paintRasters';
 import { inkOnWhite } from '../engine/palette';
 import { applyProjection, type Projection } from '../engine/projection';
-import { prepareStrokePaths } from '../engine/strokePath';
+import { prepareStrokePaths, strokePath } from '../engine/strokePath';
 import {
   NOTE_FONT_SIZE,
   NOTE_LINE_HEIGHT,
   NOTE_MAX_WIDTH,
   notePosition,
 } from '../model/annotation';
-import type { Point, Rect, SceneData, Size } from '../model/types';
-import { IDLE } from '../state/viewStore';
+import type { Point, Rect, Size } from '../model/types';
+import type { SceneState } from '../state/sceneStore';
 import { TEXT_LINE_HEIGHT } from '../text/textMarkup';
+import { extraInkPx } from './inkWeight';
+import { snapshotItems } from './snapshotItems';
 import { waitForRasters } from './waitForRasters';
 
 /** Small selections are enlarged for the vision model, but not beyond what ink detail supports. */
@@ -40,15 +42,12 @@ export function snapshotSize(region: Rect, maxSidePx: number): Size & { scale: n
 }
 
 export async function renderSnapshot(
-  scene: SceneData,
+  { scene, preview }: Pick<SceneState, 'scene' | 'preview'>,
   region: Rect,
   { maxSidePx }: { maxSidePx: number },
 ): Promise<CanvasSnapshot> {
   const { scale, width, height } = snapshotSize(region, maxSidePx);
-  const items = buildDisplayList(
-    { scene, selection: [], preview: [] },
-    { camera: { x: region.x, y: region.y, zoom: 1 }, viewport: region, interaction: IDLE },
-  );
+  const items = snapshotItems(scene, preview, region);
   const rasters = items.filter(isRasterItem);
   await Promise.all([
     waitForRasters(
@@ -71,7 +70,9 @@ export async function renderSnapshot(
   const projection: Projection = { originX: region.x, originY: region.y, scale };
   paintRasters(context, projection, rasters);
   for (const item of items) paintHtmlContent(context, projection, item);
-  paintMarks(context, projection, items.filter(isMarkItem), inkOnWhite);
+  const marks = items.filter(isMarkItem);
+  paintMarks(context, projection, marks, inkOnWhite);
+  strengthenInk(context, projection, marks);
 
   // PNG keeps line art sharp and small; photos and scans would make it huge.
   const mediaType = rasters.length > 0 ? 'image/jpeg' : 'image/png';
@@ -85,6 +86,26 @@ export async function renderSnapshot(
     widthPx: width,
     heightPx: height,
   };
+}
+
+/** Draws thin lines and dots a little wider, see inkWeight.ts. */
+function strengthenInk(
+  context: CanvasRenderingContext2D,
+  projection: Projection,
+  items: readonly MarkItem[],
+): void {
+  context.lineJoin = 'round';
+  for (const { element, at, opacity } of items) {
+    if (element.type !== 'stroke' || element.tool !== 'pen') continue;
+    const extra = extraInkPx(element, projection.scale);
+    if (extra === 0) continue;
+    applyProjection(context, projection, at);
+    context.globalAlpha = opacity;
+    context.strokeStyle = inkOnWhite(element.color);
+    context.lineWidth = extra / projection.scale;
+    context.stroke(strokePath(element));
+  }
+  context.globalAlpha = 1;
 }
 
 /** Stand-ins for what the HTML layer shows on screen: blocks, typed text and notes. */

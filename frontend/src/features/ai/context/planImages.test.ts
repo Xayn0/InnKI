@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rectArea, rectContainsRect, rectsIntersect, type CanvasElement } from '@/features/canvas';
-import { LIMITS } from '../protocol';
+import { LIMITS, type CanvasContext } from '../protocol';
 import { page, rect, sceneOf, stroke } from '../testing/fixtures';
 import { findRegions } from './findRegions';
 import { IMAGE_SIDE, legibleSide, planImages } from './planImages';
@@ -22,9 +22,16 @@ function writing(...lines: Array<{ x?: number; y: number }>): CanvasElement[] {
 const everyLine = (count: number, distance: number) =>
   Array.from({ length: count }, (_, index) => ({ y: 100 + index * distance }));
 
-function plan(elements: CanvasElement[], { selection = [] as string[], screen = viewport } = {}) {
+function plan(
+  elements: CanvasElement[],
+  {
+    selection = [] as string[],
+    screen = viewport,
+    scope = 'document' as CanvasContext['scope'],
+  } = {},
+) {
   const regions = findRegions(sceneOf(...elements), selection, SIDE);
-  return { regions, ...planImages(regions, screen, SIDE) };
+  return { regions, ...planImages(regions, screen, SIDE, scope) };
 }
 
 /** Regions that no image shows in full. */
@@ -178,5 +185,24 @@ describe('legibleSide', () => {
   it('keeps print readable, which is smaller than handwriting', () => {
     const scene = sceneOf(page('p', rect(0, 0, 800, 1100)), stroke('s', rect(0, 0, 20, 30)));
     expect(legibleSide(scene)).toBeLessThan(IMAGE_SIDE);
+  });
+});
+
+describe('visible scope', () => {
+  it('sends only the main image and marks the plan incomplete when content is off screen', () => {
+    const { regions, images, imageOf, isComplete } = plan(writing({ y: 300 }, { y: 2400 }), {
+      scope: 'visible',
+    });
+    expect(images).toHaveLength(1);
+    expect(isComplete).toBe(false);
+    expect([...imageOf.values()]).toEqual([0]);
+    expect(imageOf.has(regions[0]!)).toBe(true);
+    expect(imageOf.has(regions[1]!)).toBe(false);
+  });
+
+  it('marks the plan complete when all content fits in the main image', () => {
+    const { images, isComplete } = plan(writing({ y: 300 }), { scope: 'visible' });
+    expect(images).toHaveLength(1);
+    expect(isComplete).toBe(true);
   });
 });

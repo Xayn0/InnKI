@@ -1,14 +1,23 @@
 /**
- * One question to the assistant, from the snapshot to the last event. A run belongs to a document,
- * not to a component: it goes on while the panel is closed or another tab is in front.
+ * One question to the assistant, from the snapshot to the last event. A run belongs to a conversation
+ * about a document, not to a component: it goes on while the panel is closed or another tab is in front.
  */
+import { nanoid } from 'nanoid';
 import { getCanvas } from '@/features/canvas';
 import { AssistantError, toFailure } from '../api/AssistantError';
 import { streamAgentRun } from '../api/streamAgentRun';
 import { buildRunContext } from '../context/buildRunContext';
 import { PROTOCOL_VERSION, type AgentMode, type AgentRunRequest } from '../protocol';
-import { dropSession, getSession, isRunning, updateSession } from '../state/assistantStore';
-import { useConnectionStore } from '../state/connectionStore';
+import {
+  allThreads,
+  dropSession,
+  getMessages,
+  getSession,
+  isRunning,
+  setMessages,
+  updateSession,
+} from '../state/assistantStore';
+import { tabKeyFor } from '../state/connectionStore';
 import { useSettingsStore } from '../state/settingsStore';
 import {
   applyEvent,
@@ -19,6 +28,8 @@ import {
   updateAnswer,
   type AssistantMessage,
 } from '../state/thread';
+import { openThread } from '../state/threads';
+import { endRun, startRun, stopRun } from './activeRuns';
 import { InputWatch } from './InputWatch';
 import { rejectPending } from './pendingChanges';
 import { ProposalPlacer } from './ProposalPlacer';
@@ -32,38 +43,38 @@ export interface Question {
   mode?: AgentMode;
 }
 
-const controllers = new Map<string, AbortController>();
-
-/** Asks a question. Outcomes, errors included, end up in the document's thread. */
+/**
+ * Asks a question in the open conversation. Outcomes, errors included, end up there, also when the user
+ * has opened another one in the meantime.
+ */
 export async function runAssistant(question: Question): Promise<void> {
   const { documentId, documentTitle, instruction } = question;
   if (isRunning(documentId)) return;
 
-  const settings = useSettingsStore.getState();
-  const asked = { mode: question.mode ?? settings.mode, model: settings.model };
-  const { thread } = getSession(documentId);
+  const { mode: chosenMode, model, scope, answerStyle } = useSettingsStore.getState();
+  const asked = { mode: question.mode ?? chosenMode, model };
+  const { threadId, thread, pending } = getSession(documentId);
   const [userMessage, answer] = newExchange(instruction, asked);
-  updateSession(documentId, { thread: [...thread, userMessage, answer] });
-  /** The answer as it is now. Null once the user has started over or deleted the document. */
+  setMessages(documentId, threadId, [...thread, userMessage, answer]);
+  /** The answer as it is now. Null once the user has deleted the conversation or the document. */
   const findAnswer = () =>
-    getSession(documentId).thread.find(
+    getMessages(documentId, threadId).find(
       (message): message is AssistantMessage => message.id === answer.id,
     ) ?? null;
   const change = (apply: (current: AssistantMessage) => AssistantMessage) => {
     if (!findAnswer()) return;
-    const current = getSession(documentId).thread;
-    updateSession(documentId, { thread: updateAnswer(current, answer.id, apply) });
+    const current = getMessages(documentId, threadId);
+    setMessages(documentId, threadId, updateAnswer(current, answer.id, apply));
   };
 
-  const controller = new AbortController();
-  const { signal } = controller;
-  controllers.set(documentId, controller);
+  const { signal } = startRun(documentId, threadId);
   const input = new InputWatch();
   let placer: ProposalPlacer | null = null;
   try {
     const canvas = getCanvas(documentId);
     if (!canvas) throw new AssistantError('no_canvas', 'Open the document and ask again.');
-    const context = await buildRunContext(canvas, documentTitle, signal);
+    const settings = { scope, answerStyle, pending };
+    const context = await buildRunContext(canvas, documentTitle, settings, signal);
     signal.throwIfAborted();
 
     placer = new ProposalPlacer(canvas, context, input);
@@ -71,10 +82,11 @@ export async function runAssistant(question: Question): Promise<void> {
       ...asked,
       version: PROTOCOL_VERSION,
       instruction,
+      answerStyle,
       history: toHistory(thread),
       canvas: context.canvas,
     };
-    const ownKey = useConnectionStore.getState().tabKey;
+    const ownKey = tabKeyFor(model);
     for await (const event of streamAgentRun(request, { signal, ownKey })) {
       if (event.type === 'proposal') {
         const placed = await placer.place(event.proposal, signal);
@@ -92,23 +104,25 @@ export async function runAssistant(question: Question): Promise<void> {
     );
   } finally {
     input.stop();
-    // After "New conversation", another run may already have taken over.
-    if (controllers.get(documentId) === controller) controllers.delete(documentId);
+    endRun(documentId, threadId);
   }
 
   const finished = findAnswer();
   if (!finished) return;
   placer?.showResults();
-  announceAnswer(documentId, documentTitle, finished);
+  announceAnswer({ documentId, documentTitle, threadId, answer: finished });
 }
 
+/** Stops the answer that is being written in the open conversation. */
 export function stopAssistant(documentId: string): void {
-  controllers.get(documentId)?.abort();
+  stopRun(documentId, getSession(documentId).threadId);
 }
 
 /** Ends everything about a document that is deleted or belongs to an account the user has left. */
 export function forgetDocument(documentId: string): void {
-  stopAssistant(documentId);
+  for (const threadId of Object.keys(allThreads(getSession(documentId)))) {
+    stopRun(documentId, threadId);
+  }
   rejectPending(documentId);
   dropSession(documentId);
 }
@@ -123,8 +137,7 @@ export function retryAssistant(documentId: string, documentTitle: string): void 
   void runAssistant({ documentId, documentTitle, instruction: question.text, mode });
 }
 
-/** Forgets the conversation, so that the next question starts fresh. The canvas stays as it is. */
+/** Starts fresh. Earlier conversations are kept, also one with an answer that is being written. */
 export function startNewThread(documentId: string): void {
-  stopAssistant(documentId);
-  updateSession(documentId, { thread: [] });
+  if (getSession(documentId).thread.length > 0) openThread(documentId, nanoid());
 }

@@ -49,6 +49,23 @@ describe('Autosave', () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 
+  it('waits for the pen to rest, also when a save is overdue', () => {
+    let isBusy = true;
+    const save = vi.fn(async () => {});
+    const autosave = new Autosave({
+      pauseMs: 400,
+      save,
+      isBusy: () => isBusy,
+      onStatusChange: () => {},
+    });
+    autosave.contentChanged();
+    vi.advanceTimersByTime(12_000);
+    expect(save).not.toHaveBeenCalled();
+    isBusy = false;
+    vi.advanceTimersByTime(100);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it('never overlaps saves and picks up changes made during one', async () => {
     const { autosave, save, statuses, settle } = setup();
     autosave.contentChanged();

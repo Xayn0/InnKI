@@ -23,7 +23,10 @@ export const PANEL_LIMITS: Record<PanelName, { min: number; max: number; initial
   assistant: { min: 300, max: 560, initial: 352 },
 };
 
-/** Share of the width the left editor group gets in a split. */
+/** Of a panel that is shown as a drawer. */
+export const DRAWER_WIDTH = 352;
+
+/** Where the divider between two editor groups is, as a share of the window's width. */
 export const SPLIT_LIMITS = { min: 0.25, max: 0.75, initial: 0.5 };
 
 interface PanelState {
@@ -115,4 +118,8 @@ function isPhoneScreen(): boolean {
 
 export function useIsCompactScreen(): boolean {
   return useMediaQuery(COMPACT_QUERY);
+}
+
+export function useIsPhoneScreen(): boolean {
+  return useMediaQuery(PHONE_QUERY);
 }

@@ -1,5 +1,12 @@
 /** The settings, one section at a time. Changes apply immediately, so there is nothing to save. */
-import { CircleUser, Keyboard, PenTool, Sparkles, SunMoon, type LucideIcon } from 'lucide-react';
+import {
+  CircleUser,
+  Keyboard,
+  MessageSquare,
+  PenTool,
+  SunMoon,
+  type LucideIcon,
+} from 'lucide-react';
 import { useEffect, useRef, type ComponentType, type KeyboardEvent } from 'react';
 import { AssistantSettings } from '@/features/ai';
 import { cn } from '@/shared/lib/cn';
@@ -20,7 +27,7 @@ interface Section {
 const SECTIONS: readonly Section[] = [
   { id: 'appearance', label: 'Appearance', icon: SunMoon, Content: AppearanceSettings },
   { id: 'pen', label: 'Pen and touch', icon: PenTool, Content: PenSettings },
-  { id: 'assistant', label: 'Assistant', icon: Sparkles, Content: AssistantSettings },
+  { id: 'assistant', label: 'Assistant', icon: MessageSquare, Content: AssistantSettings },
   { id: 'account', label: 'Account', icon: CircleUser, Content: AccountSettings },
   { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard, Content: ShortcutSettings },
 ];

@@ -2,9 +2,11 @@
  * Creates the documents that the assistant proposes. Documents belong to the workspace, so it
  * supplies the function that does it (dependency inversion), once when the app starts.
  */
-import type { DocumentSection } from '../protocol';
+import type { AnswerStyle, DocumentSection } from '../protocol';
 
 export interface NewDocument {
+  /** How the user wants its sections: by hand, or typeset. */
+  style: AnswerStyle;
   title: string;
   sections: readonly DocumentSection[];
 }

@@ -2,7 +2,8 @@
  * Converts between the snapshot's pixels, the only coordinates the server knows, and world
  * coordinates. The world rect stays in the browser.
  */
-import { intersection, type Rect } from '@/features/canvas';
+import { intersection, rectBottom, rectRight, type Rect } from '@/features/canvas';
+import { clamp } from '@/shared/lib/clamp';
 import type { PixelRect } from '../protocol';
 
 export interface PixelMapping {
@@ -43,6 +44,16 @@ export function toVisiblePixels(mapping: PixelMapping, rect: Rect): PixelRect | 
     width: Math.round(visible.width),
     height: Math.round(visible.height),
   };
+}
+
+/** The part of the image, possibly only a point at its edge, that is nearest to a world rect. */
+export function toNearestPixels(mapping: PixelMapping, rect: Rect): PixelRect {
+  const pixels = toPixelRect(mapping, rect);
+  const x = Math.round(clamp(pixels.x, 0, mapping.widthPx));
+  const y = Math.round(clamp(pixels.y, 0, mapping.heightPx));
+  const right = Math.round(clamp(rectRight(pixels), 0, mapping.widthPx));
+  const bottom = Math.round(clamp(rectBottom(pixels), 0, mapping.heightPx));
+  return { x, y, width: right - x, height: bottom - y };
 }
 
 function scales({ worldRect, widthPx, heightPx }: PixelMapping) {

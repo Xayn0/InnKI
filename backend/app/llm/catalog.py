@@ -9,21 +9,12 @@ https://platform.claude.com/docs/en/about-claude/pricing, https://openrouter.ai/
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from app.llm.types import Effort, PromptSize
-
-# Who gets billed. A user can bring their own key for the first two.
-Account = Literal["anthropic", "openrouter", "groq"]
+from app.llm.accounts import Account
+from app.llm.types import Effort, PromptForm
 
 # Where a request goes. OpenRouter has two endpoints: Claude uses the Anthropic-compatible one,
 # because only that one carries thinking blocks through a tool loop unchanged.
-Endpoint = Literal["anthropic", "openrouter-claude", "openrouter", "groq"]
-
-ACCOUNT_FOR_ENDPOINT: dict[Endpoint, Account] = {
-    "anthropic": "anthropic",
-    "openrouter-claude": "openrouter",
-    "openrouter": "openrouter",
-    "groq": "groq",
-}
+Endpoint = Account | Literal["openrouter-claude"]
 
 Tier = Literal["fast", "balanced", "deep"]
 
@@ -35,9 +26,17 @@ class RouteSpec:
     endpoint: Endpoint
     model: str
     effort: Effort | None = None
-    # Includes thinking. Generous, because running out means the answer is lost.
-    max_tokens: int = 16_000
-    prompt_size: PromptSize = "full"
+    # Includes thinking. Generous, because running out means the answer is lost. None leaves it to
+    # the service.
+    max_tokens: int | None = 16_000
+    prompt_form: PromptForm = "full"
+    # What to try, in this order, when the service refuses `prompt_form`.
+    simpler_forms: tuple[PromptForm, ...] = ()
+
+    @property
+    def account(self) -> Account:
+        """Who gets billed."""
+        return "openrouter" if self.endpoint == "openrouter-claude" else self.endpoint
 
 
 # Some models cost more per token once the prompt is longer than this.
@@ -135,7 +134,7 @@ FREE = CatalogModel(
         # Usually up, but the free tier allows about one model call per minute for this whole
         # server: 7000 input tokens, 2048 of them for each image, and 1000 output tokens. A request
         # for more is refused outright.
-        RouteSpec("groq", "qwen/qwen3.8-27b", effort="low", max_tokens=1_000, prompt_size="short"),
+        RouteSpec("groq", "qwen/qwen3.8-27b", effort="low", max_tokens=1_000, prompt_form="short"),
     ),
 )
 

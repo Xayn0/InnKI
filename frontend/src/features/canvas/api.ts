@@ -58,8 +58,8 @@ export interface CanvasHandle {
   revealRect(rect: Rect): void;
 
   /**
-   * Render a world region (paper, ink, PDF pages, images; blocks as labeled boxes) to an image
-   * whose longest side is at most `maxSidePx`.
+   * Render a world region (ink, PDF pages, images; blocks as labeled boxes) to an image whose
+   * longest side is at most `maxSidePx`. Pending proposals are shown like the rest.
    */
   renderSnapshot(region: Rect, options: { maxSidePx: number }): Promise<CanvasSnapshot>;
 

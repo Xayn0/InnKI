@@ -4,8 +4,8 @@
  * Components never use raw colors: they use the semantic Tailwind classes generated
  * from the @theme block below (bg-surface, text-fg-muted, border-border, bg-ai-soft, ...).
  * Light/dark values live in :root and .dark so a theme switch is a single class toggle
- * on <html>. The look is deliberately quiet (Notion/Linear-like): neutral warm grays,
- * hairline borders, one blue accent for UI, and a violet reserved for everything the AI does.
+ * on <html>. The look is deliberately quiet: warm neutrals that lie close together, soft surfaces
+ * instead of lines and shadows, and one blue accent for what is chosen or waits for a decision.
  *
  * Contrast: fg and fg-muted pass 4.5:1 on every surface. fg-subtle passes 3:1 only, so use it for
  * icons and hints that repeat information, never for text people must read. Pair each solid color
@@ -20,38 +20,45 @@
 :root {
   color-scheme: light;
 
-  --surface: #ffffff;
-  --surface-sidebar: #f8f8f7;
+  --surface: #fcfbf9;
+  --surface-sidebar: #f6f5f1;
   --surface-raised: #ffffff;
-  --surface-hover: rgb(55 53 47 / 0.06);
-  --surface-active: rgb(55 53 47 / 0.1);
-  --border: rgb(55 53 47 / 0.09);
-  --border-strong: rgb(55 53 47 / 0.16);
-  --fg: #37352f;
-  --fg-muted: #6b6a66;
-  --fg-subtle: #8c8982;
-  --accent: #1d70c6;
-  --accent-hover: #185fa9;
+  --surface-hover: rgb(62 57 46 / 0.05);
+  --surface-active: rgb(62 57 46 / 0.09);
+  --border: rgb(62 57 46 / 0.08);
+  --border-strong: rgb(62 57 46 / 0.15);
+  --fg: #35332e;
+  --fg-muted: #65625a;
+  --fg-subtle: #8b877e;
+  --accent: #2a6cb5;
+  --accent-hover: #225b9b;
   --accent-fg: #ffffff;
-  --accent-soft: rgb(29 112 198 / 0.1);
-  --ai: #6e56cf;
-  --ai-fg: #ffffff;
-  --ai-soft: rgb(110 86 207 / 0.08);
-  --ai-border: rgb(110 86 207 / 0.35);
-  --danger: #cf3434;
-  --danger-hover: #b52a2a;
+  --accent-soft: rgb(42 108 181 / 0.09);
+  /* What the assistant proposes and the user has not accepted yet looks like any other choice that
+     is open: in the accent. The assistant has no color of its own. */
+  --ai: var(--accent);
+  --ai-fg: var(--accent-fg);
+  --ai-soft: rgb(42 108 181 / 0.06);
+  --ai-border: rgb(42 108 181 / 0.35);
+  --danger: #c4392f;
+  --danger-hover: #a92f26;
   --danger-fg: #ffffff;
-  --danger-soft: rgb(207 52 52 / 0.08);
-  --success: #0f7b6c;
-  --warning: #b05a05;
-  --paper: #ffffff;
-  --paper-pattern: #dcdbd7;
-  --scrim: rgb(15 15 15 / 0.4);
+  --danger-soft: rgb(196 57 47 / 0.08);
+  --success: #2f7a5f;
+  --warning: #a85a0c;
+  --paper: #fdfcfb;
+  --paper-pattern: #dddad3;
+  --scrim: rgb(32 30 25 / 0.35);
   /* The part of the screen above the on-screen keyboard, see shared/lib/followVisibleViewport.ts. */
   --visible-top: 0px;
   --visible-height: 100dvh;
+  /* What the header keeps free for the buttons of the side panels, see PanelToggle. */
+  --panel-toggle-left: calc(2.75rem + env(safe-area-inset-left));
+  --panel-toggle-right: calc(2.75rem + env(safe-area-inset-right));
+  /* How long the side panels slide; the same as PANEL_SLIDE_MS in usePanelRooms.ts. */
+  --panel-slide: 220ms;
   --shadow-popover:
-    0 0 0 1px rgb(15 15 15 / 0.05), 0 3px 6px rgb(15 15 15 / 0.1), 0 9px 24px rgb(15 15 15 / 0.2);
+    0 0 0 1px rgb(62 57 46 / 0.08), 0 2px 4px rgb(62 57 46 / 0.04), 0 6px 20px rgb(62 57 46 / 0.1);
 
   /* Theme-aware ink palette. Strokes store a palette key (e.g. "ink.default"),
      so black ink stays readable when the paper turns dark. */
@@ -60,51 +67,69 @@
   --ink-red: #d1352b;
   --ink-green: #1b8a4b;
   --ink-orange: #e07b12;
-  --ink-ai: #6e56cf;
+  /* Marks by the assistant: unlike any color of the user's pen, so that both can be told apart. */
+  --ink-ai: #0e7c86;
   --ink-highlight-yellow: rgb(255 214 10 / 0.38);
   --ink-highlight-green: rgb(52 199 89 / 0.3);
   --ink-highlight-pink: rgb(255 45 146 / 0.25);
+
+  @media (pointer: coarse) {
+    --panel-toggle-left: calc(3.25rem + env(safe-area-inset-left));
+    --panel-toggle-right: calc(3.25rem + env(safe-area-inset-right));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    --panel-slide: 0ms;
+  }
+  /* While the user drags the edge of a panel, everything follows the pointer directly. */
+  &:has([role='separator']:active) {
+    --panel-slide: 0ms;
+  }
 }
 
 .dark {
   color-scheme: dark;
 
-  --surface: #191919;
-  --surface-sidebar: #202020;
-  --surface-raised: #252525;
-  --surface-hover: rgb(255 255 255 / 0.055);
-  --surface-active: rgb(255 255 255 / 0.09);
-  --border: rgb(255 255 255 / 0.094);
-  --border-strong: rgb(255 255 255 / 0.16);
-  --fg: rgb(255 255 255 / 0.87);
-  --fg-muted: rgb(255 255 255 / 0.6);
-  --fg-subtle: rgb(255 255 255 / 0.4);
-  --accent: #5ba3e0;
-  --accent-hover: #74b3e8;
-  --accent-fg: #101418;
-  --accent-soft: rgb(91 163 224 / 0.16);
-  --ai: #9a87f5;
-  --ai-fg: #101418;
-  --ai-soft: rgb(154 135 245 / 0.12);
-  --ai-border: rgb(154 135 245 / 0.4);
-  --danger: #ff7369;
-  --danger-hover: #ff8a82;
-  --danger-fg: #101418;
-  --danger-soft: rgb(255 115 105 / 0.12);
-  --success: #4dab9a;
-  --warning: #ffa344;
-  --paper: #1c1c1c;
-  --paper-pattern: #343434;
-  --scrim: rgb(0 0 0 / 0.6);
+  --surface: #232220;
+  --surface-sidebar: #1e1d1b;
+  --surface-raised: #2d2c29;
+  --surface-hover: rgb(250 245 232 / 0.05);
+  --surface-active: rgb(250 245 232 / 0.09);
+  --border: rgb(250 245 232 / 0.07);
+  --border-strong: rgb(250 245 232 / 0.14);
+  --fg: #e6e3dc;
+  --fg-muted: #afaba2;
+  --fg-subtle: #7b786f;
+  --accent: #7bb0e2;
+  --accent-hover: #93bfe8;
+  --accent-fg: #14181c;
+  --accent-soft: rgb(123 176 226 / 0.14);
+  --ai-soft: rgb(123 176 226 / 0.08);
+  --ai-border: rgb(123 176 226 / 0.35);
+  --danger: #f2796d;
+  --danger-hover: #f58f85;
+  --danger-fg: #1c1413;
+  --danger-soft: rgb(242 121 109 / 0.12);
+  --success: #6fb498;
+  --warning: #e5a356;
+  --paper: #232220;
+  --paper-pattern: #3b3935;
+  --scrim: rgb(10 9 8 / 0.55);
   --shadow-popover:
-    0 0 0 1px rgb(255 255 255 / 0.06), 0 3px 6px rgb(0 0 0 / 0.3), 0 9px 24px rgb(0 0 0 / 0.45);
+    0 0 0 1px rgb(250 245 232 / 0.08), 0 2px 4px rgb(0 0 0 / 0.12), 0 6px 20px rgb(0 0 0 / 0.28);
 
   --ink-default: #ececec;
   --ink-blue: #6aa8ff;
   --ink-red: #ff6b5f;
   --ink-green: #4cd08a;
   --ink-orange: #ffa84a;
-  --ink-ai: #9a87f5;
+  --ink-ai: #4fc0ca;
+}
+
+/* See the utility `glide`. */
+@property --glide {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
 }
 
 @theme inline {
@@ -140,13 +165,15 @@
   --color-paper: var(--paper);
   --color-scrim: var(--scrim);
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
   --shadow-popover: var(--shadow-popover);
 
   /* Tailwind's default ease-out is too gentle to feel immediate at 100-200 ms. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* For the side panels: starts at once and settles gently, like a drawer on iOS. */
+  --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
 
   --animate-pop-in: pop-in 140ms var(--ease-out);
   --animate-fade-in: fade-in 160ms var(--ease-out);
@@ -169,6 +196,17 @@
       opacity: 0;
     }
   }
+}
+
+/*
+ * For what is centered in an editor whose room a side panel takes. The editor changes its size at once
+ * (`--glide-settled`), but its middle should move along with the panel (`--glide-target`). So the
+ * element is shifted by the difference, at every moment of the slide and also when it turns around.
+ */
+@utility glide {
+  --glide: var(--glide-target, 0px);
+  transform: translateX(calc(var(--glide) - var(--glide-settled, 0px)));
+  transition: --glide var(--panel-slide) var(--ease-panel);
 }
 
 /* Press feedback and touch behavior shared by every button-like control. */

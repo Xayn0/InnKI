@@ -4,12 +4,12 @@ import asyncio
 import ipaddress
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, get_args
+from typing import Annotated
 
 import httpx
 from fastapi import Depends, Request
 
-from app.agent.protocol import USER_API_KEY_HEADER, USER_PROVIDER_HEADER, ProviderId
+from app.agent.protocol import USER_API_KEY_HEADER, USER_BASE_URL_HEADER, USER_PROVIDER_HEADER
 from app.agent.runner import AgentRunner
 from app.core.auth import AuthenticatedUser, TokenVerifier
 from app.core.config import Settings
@@ -21,10 +21,9 @@ from app.core.errors import (
 )
 from app.core.rate_limit import RateLimiter
 from app.credentials.vault import CredentialVault
+from app.llm.accounts import SERVICES, OwnKeys, account_key
 from app.llm.gateway import ModelGateway
 from app.sandbox import Sandbox
-
-MAX_API_KEY_LENGTH = 512
 
 
 @dataclass(frozen=True)
@@ -38,6 +37,8 @@ class Services:
     sandbox: Sandbox
     guest_limiter: RateLimiter
     user_limiter: RateLimiter
+    # For requests to the services of users that are not runs.
+    lookup_limiter: RateLimiter
     supabase_http: httpx.AsyncClient
     # One per run request whose body is being read.
     upload_slots: asyncio.Semaphore
@@ -108,31 +109,32 @@ def limit_runs(caller: CallerDep, services: ServicesDep) -> None:
             services.guest_limiter.check(address)
 
 
-async def get_user_keys(
-    request: Request, caller: CallerDep, services: ServicesDep
-) -> dict[ProviderId, str]:
+def limit_lookups(caller: CallerDep, services: ServicesDep) -> None:
+    services.lookup_limiter.check(caller.address if isinstance(caller, Guest) else caller.id)
+
+
+async def get_own_keys(request: Request, caller: CallerDep, services: ServicesDep) -> OwnKeys:
     """The caller's own AI keys for this run: sent along with it, or else the stored ones."""
-    sent = _key_from_headers(request.headers)
-    if sent:
+    if sent := _key_from_headers(request.headers):
         return sent
     if isinstance(caller, AuthenticatedUser) and services.vault:
         return await services.vault.keys_for_run(caller)
-    return {}
+    return OwnKeys()
 
 
-UserKeysDep = Annotated[dict[ProviderId, str], Depends(get_user_keys)]
+OwnKeysDep = Annotated[OwnKeys, Depends(get_own_keys)]
 
 
-def _key_from_headers(headers: Mapping[str, str]) -> dict[ProviderId, str]:
+def _key_from_headers(headers: Mapping[str, str]) -> OwnKeys | None:
     provider = headers.get(USER_PROVIDER_HEADER)
     api_key = headers.get(USER_API_KEY_HEADER)
     if provider is None and api_key is None:
-        return {}
-    if provider not in get_args(ProviderId):
-        raise InvalidRequest(f"{USER_PROVIDER_HEADER} must be one of {get_args(ProviderId)}.")
-    if not api_key or len(api_key) > MAX_API_KEY_LENGTH:
-        raise InvalidRequest(f"{USER_API_KEY_HEADER} is missing or too long.")
-    return {provider: api_key}
+        return None
+    account = next((account for account in SERVICES if account == provider), None)
+    if account is None:
+        raise InvalidRequest(f"{USER_PROVIDER_HEADER} must be one of: {', '.join(SERVICES)}.")
+    key = account_key(account, api_key or "", headers.get(USER_BASE_URL_HEADER))
+    return OwnKeys({account: key})
 
 
 def _client_address(request: Request, trusted_header: str | None) -> str:

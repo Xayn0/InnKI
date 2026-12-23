@@ -15,7 +15,7 @@ from app.llm.types import (
     Message,
     ModelRequest,
     Prompt,
-    PromptSize,
+    PromptForm,
     StopReason,
     StreamEvent,
     TextDelta,
@@ -74,19 +74,19 @@ class ScriptedProvider:
             raise
 
 
-def prompts(*messages: Message, tools: Sequence[ToolSpec] = ()) -> dict[PromptSize, Prompt]:
+def prompts(*messages: Message, tools: Sequence[ToolSpec] = ()) -> dict[PromptForm, Prompt]:
     """The same prompt for every route."""
     prompt = Prompt("Be exact.", tuple(tools), messages)
     return {"full": prompt, "short": prompt}
 
 
 def chain_of(
-    *providers: ScriptedProvider, own_key: bool = False, prompt_size: PromptSize = "full"
+    *providers: ScriptedProvider, own_key: bool = False, prompt_form: PromptForm = "full"
 ) -> FallbackChain:
     """A chain with one route per provider, on models named model-0, model-1, ..."""
     routes = []
     for i, provider in enumerate(providers):
-        spec = replace(FREE.routes[0], prompt_size=prompt_size)
+        spec = replace(FREE.routes[0], prompt_form=prompt_form)
         model = CatalogModel(f"model-{i}", f"Model {i}", "fast", (spec,))
         routes.append(Route(model, spec, provider, uses_own_key=own_key and i == 0))
     return FallbackChain(routes)

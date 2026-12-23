@@ -7,7 +7,7 @@ from fastapi import APIRouter
 from sse_starlette import EventSourceResponse, ServerSentEvent
 
 from app.agent.runner import AgentEvents
-from app.api.deps import CallerDep, Guest, ServicesDep, UserKeysDep
+from app.api.deps import CallerDep, Guest, OwnKeysDep, ServicesDep
 from app.api.run_upload import RunRequestDep
 
 router = APIRouter()
@@ -15,10 +15,12 @@ router = APIRouter()
 
 @router.post("/agent/runs", response_class=EventSourceResponse)
 async def create_run(
-    run: RunRequestDep, caller: CallerDep, services: ServicesDep, user_keys: UserKeysDep
+    run: RunRequestDep, caller: CallerDep, services: ServicesDep, own_keys: OwnKeysDep
 ) -> EventSourceResponse:
-    chain = services.gateway.open_chain(run.model, user_keys, is_guest=isinstance(caller, Guest))
-    return EventSourceResponse(_frames(services.runner.start(run, chain)))
+    is_guest = isinstance(caller, Guest)
+    chain = services.gateway.open_chain(run.model, own_keys.by_account, is_guest=is_guest)
+    events = services.runner.start(run, chain, misses_own_keys=own_keys.is_incomplete)
+    return EventSourceResponse(_frames(events))
 
 
 async def _frames(events: AgentEvents) -> AsyncGenerator[ServerSentEvent, None]:

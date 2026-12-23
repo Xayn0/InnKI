@@ -10,12 +10,21 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel, Field
 
-from app.agent.protocol import Anchor, CanvasProposal, ContextRegion, PixelRect
+from app.agent.protocol import Anchor, AnswerStyle, CanvasProposal, ContextRegion, PixelRect
 from app.agent.regions import RegionIndex
 
 
 class ToolInputError(Exception):
     """The model called a tool wrongly. The message goes back to it, so it says how to fix it."""
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    """What tools know about the request."""
+
+    regions: RegionIndex
+    # How results look unless the model chooses the other style.
+    answer_style: AnswerStyle
 
 
 @dataclass(frozen=True)
@@ -42,7 +51,7 @@ class Tool[InputT: BaseModel](ABC):
     uses_math_engine: ClassVar[bool] = False
 
     @abstractmethod
-    async def run(self, args: InputT, regions: RegionIndex) -> ToolOutcome:
+    async def run(self, args: InputT, context: ToolContext) -> ToolOutcome:
         """Raise ToolInputError when the arguments make no sense on this canvas."""
 
 
@@ -55,8 +64,8 @@ class RegionTarget(BaseModel):
     )
     box: PixelRect | None = Field(
         default=None,
-        description="Only the part of the region that is meant, in pixels of the image it is "
-        "listed under: one line of several, one exercise on a PDF page. Omit for the whole region.",
+        description="The part of it that is meant, such as one line or one exercise, in pixels of "
+        "its image. Omit for the whole region.",
     )
 
     def resolve(self, regions: RegionIndex) -> Anchor:
@@ -69,6 +78,10 @@ class RegionTarget(BaseModel):
             if len(candidates) > 1:
                 raise ToolInputError(f"`region` is missing. {regions.describe_ids()}")
             [region] = candidates
+        if regions.is_gone(region):
+            raise ToolInputError(
+                f"You erased or replaced '{region.id}'. Name the user's own work instead."
+            )
         if self.box and not regions.is_inside(self.box, region):
             r = region.rect
             raise ToolInputError(

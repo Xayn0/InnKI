@@ -19,8 +19,11 @@ from app.core.config import Settings
 from app.credentials.cipher import KeyCipher
 from app.credentials.store import CredentialStore
 from app.credentials.vault import CredentialVault
+from app.llm.accounts import Account, AccountKey
+from app.llm.base import LLMError
 from app.llm.catalog import CatalogModel
 from app.llm.chain import FallbackChain
+from app.llm.types import ModelName
 from app.main import build_services, create_app
 from tests.fakes import FakeMathEngine, ScriptedProvider, chain_of, turn
 
@@ -34,7 +37,8 @@ class FakeSupabase:
     signing_key: ec.EllipticCurvePrivateKey = field(
         default_factory=lambda: ec.generate_private_key(ec.SECP256R1())
     )
-    rows: dict[tuple[str, str], str] = field(default_factory=dict)
+    # Ciphertext and base URL by user and provider.
+    rows: dict[tuple[str, str], tuple[str, str | None]] = field(default_factory=dict)
     is_down: bool = False
     requests: list[httpx.Request] = field(default_factory=list)
 
@@ -63,7 +67,7 @@ class FakeSupabase:
         owner = jwt.decode(token, options={"verify_signature": False})["sub"]
         if request.method == "POST":
             body = json.loads(request.content)
-            self.rows[owner, body["provider"]] = body["ciphertext"]
+            self.rows[owner, body["provider"]] = (body["ciphertext"], body["base_url"])
             return httpx.Response(201, json=[self._row(owner, body["provider"])])
         if request.method == "DELETE":
             provider = request.url.params["provider"].removeprefix("eq.")
@@ -72,11 +76,12 @@ class FakeSupabase:
         own = [self._row(owner, provider) for user, provider in self.rows if user == owner]
         return httpx.Response(200, json=own)
 
-    def _row(self, owner: str, provider: str) -> dict[str, str]:
-        ciphertext = self.rows[owner, provider]
+    def _row(self, owner: str, provider: str) -> dict[str, str | None]:
+        ciphertext, base_url = self.rows[owner, provider]
         return {
             "provider": provider,
             "ciphertext": ciphertext,
+            "base_url": base_url,
             "updated_at": "2026-12-22T10:00:00+00:00",
         }
 
@@ -86,18 +91,26 @@ class FakeGateway:
 
     def __init__(self) -> None:
         self.provider = ScriptedProvider(*[turn("Hello") for _ in range(50)])
-        self.opened: list[tuple[str, dict[str, str]]] = []
+        self.opened: list[tuple[str, dict[Account, AccountKey]]] = []
+        self.listed: list[tuple[Account, AccountKey]] = []
+        self.list_error: LLMError | None = None
 
     def is_available(
-        self, model: CatalogModel, user_keys: dict[str, str], *, is_guest: bool
+        self, model: CatalogModel, user_keys: dict[Account, AccountKey], *, is_guest: bool
     ) -> bool:
         return model.id == "free" or bool(user_keys)
 
     def open_chain(
-        self, model_id: str, user_keys: dict[str, str], *, is_guest: bool
+        self, model_id: str, user_keys: dict[Account, AccountKey], *, is_guest: bool
     ) -> FallbackChain:
         self.opened.append((model_id, dict(user_keys)))
         return chain_of(self.provider)
+
+    async def list_models(self, account: Account, key: AccountKey) -> list[ModelName]:
+        self.listed.append((account, key))
+        if self.list_error:
+            raise self.list_error
+        return [ModelName("llama-4", "Llama 4")]
 
     async def aclose(self) -> None:
         pass

@@ -1,4 +1,5 @@
 /** The whole app window: sidebar, editors and assistant, side by side. */
+import { PanelLeft, PanelRight } from 'lucide-react';
 import { useEffect } from 'react';
 import { useAuth } from '@/features/auth';
 import { cn } from '@/shared/lib/cn';
@@ -9,7 +10,11 @@ import { useIsCompactScreen, usePanelStore } from '../state/panelStore';
 import { AssistantDock } from './AssistantDock';
 import { WorkspaceDialogs } from './dialogs/WorkspaceDialogs';
 import { EditorArea } from './editor/EditorArea';
+import { AssistantDot } from './shell/AssistantDot';
+import { PanelRoomContext } from './shell/panelRoomContext';
+import { PanelToggle } from './shell/PanelToggle';
 import { SidePanel } from './shell/SidePanel';
+import { usePanelRooms } from './shell/usePanelRooms';
 import { Sidebar } from './sidebar/Sidebar';
 import { WorkspaceFailure } from './WorkspaceFailure';
 
@@ -22,27 +27,28 @@ export function Workspace() {
 
   const status = useLibraryStore((s) => s.status);
   const isCompact = useIsCompactScreen();
-  const drawer = usePanelStore((s) => (isCompact ? s.drawer : null));
-  const isCovered = drawer === 'sidebar';
+  const isCovered = usePanelStore((s) => isCompact && s.drawer === 'sidebar');
+  const panelRooms = usePanelRooms();
   const setPanelOpen = usePanelStore((s) => s.setPanelOpen);
 
   if (status === 'failed') return <WorkspaceFailure />;
   return (
-    <div className="fixed inset-x-0 top-(--visible-top) flex h-(--visible-height) overflow-hidden bg-surface">
+    <div className="fixed inset-x-0 top-(--visible-top) h-(--visible-height) overflow-hidden bg-surface">
+      <PanelToggle panel="sidebar" side="left">
+        <PanelLeft />
+      </PanelToggle>
       <SidePanel panel="sidebar" side="left" label="Sidebar">
         <Sidebar />
       </SidePanel>
-      <main
-        inert={isCovered}
-        className={cn(
-          'min-w-0 flex-1',
-          // People keep writing while the assistant is open, and it places its answers in the visible
-          // part of the canvas. So the canvas makes room for that drawer, except on phones.
-          drawer === 'assistant' && 'sm:mr-88',
-        )}
-      >
-        {status === 'ready' && <EditorArea />}
-      </main>
+      <PanelRoomContext value={panelRooms}>
+        <main inert={isCovered} className="h-full">
+          {status === 'ready' && <EditorArea />}
+        </main>
+      </PanelRoomContext>
+      <PanelToggle panel="assistant" side="right">
+        <PanelRight />
+        <AssistantDot />
+      </PanelToggle>
       <SidePanel panel="assistant" side="right" label="Assistant">
         <AssistantDock />
       </SidePanel>
@@ -52,7 +58,7 @@ export function Workspace() {
           onClick={() => setPanelOpen('sidebar', false)}
           className={cn(
             // Lighter than the scrim of a dialog, which can open on top of it.
-            'fixed inset-0 z-30 bg-scrim/50 transition-opacity duration-300',
+            'fixed inset-0 z-30 bg-scrim/50 transition-opacity duration-(--panel-slide)',
             !isCovered && 'pointer-events-none opacity-0',
           )}
         />

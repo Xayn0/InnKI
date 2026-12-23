@@ -343,7 +343,10 @@ async def test_the_user_is_told_when_their_own_key_did_not_work():
 
     assert events[0].model.id == "model-1"
     assert events[1].status == "error"
-    assert events[1].label == "Your OpenRouter account has no credit for Model 0."
+    assert events[1].label == (
+        "Your OpenRouter account has no credit for Model 0. "
+        "The shared AI of InnKI answered instead."
+    )
 
 
 async def test_a_model_the_server_does_not_pay_for_asks_for_an_own_account():
@@ -365,14 +368,14 @@ REWORK_TOOLS = {"replace_regions", "create_canvas"}
 
 
 @pytest.mark.parametrize(
-    ("version", "prompt_size", "can_rework"),
+    ("version", "prompt_form", "can_rework"),
     [(1, "full", False), (2, "full", True), (2, "short", False), (3, "full", True)],
 )
 async def test_only_new_apps_and_long_prompts_get_the_tools_that_rework_a_document(
-    version, prompt_size, can_rework
+    version, prompt_form, can_rework
 ):
     provider = ScriptedProvider(turn("Hello"))
-    chain = chain_of(provider, prompt_size=prompt_size)
+    chain = chain_of(provider, prompt_form=prompt_form)
 
     await collect(chain, run_request(version=version))
 
@@ -411,7 +414,7 @@ async def test_a_short_prompt_stays_short_in_every_step():
     provider = ScriptedProvider(turn(calls=[COMPUTE]), turn("4"))
     request = run_request(version=2, canvas=document_canvas())
 
-    await collect(chain_of(provider, prompt_size="short"), request)
+    await collect(chain_of(provider, prompt_form="short"), request)
 
     for request in provider.requests:
         images = [part for part in request.messages[0].parts if isinstance(part, ImagePart)]

@@ -12,9 +12,11 @@ import { ThreadIntro } from './ThreadIntro';
 interface ThreadProps {
   documentId: string;
   documentTitle: string;
+  isPdf: boolean;
 }
 
-export function Thread({ documentId, documentTitle }: ThreadProps) {
+/** The open conversation, as a transcript: questions stand out softly, answers are plain text. */
+export function Thread({ documentId, documentTitle, isPdf }: ThreadProps) {
   const thread = useSession(documentId, (session) => session.thread);
   const proposedDocuments = useSession(documentId, ({ pending }) => pending).filter(isDocument);
   const ref = useRef<HTMLDivElement>(null);
@@ -30,18 +32,18 @@ export function Thread({ documentId, documentTitle }: ThreadProps) {
       onScroll={handleScroll}
       className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain p-3"
     >
-      {thread.length === 0 && <ThreadIntro documentId={documentId} />}
+      {thread.length === 0 && <ThreadIntro documentId={documentId} isPdf={isPdf} />}
       <ol ref={listRef} className="flex flex-col gap-3">
         {thread.map((message, index) =>
           message.role === 'user' ? (
             <li
               key={message.id}
-              className="mt-4 max-w-[88%] self-end rounded-lg bg-surface-active px-3 py-1.5 text-sm wrap-anywhere whitespace-pre-wrap first:mt-0"
+              className="mt-4 rounded-lg bg-surface-hover px-2.5 py-1.5 text-sm wrap-anywhere whitespace-pre-wrap first:mt-0"
             >
               {message.text}
             </li>
           ) : (
-            <li key={message.id}>
+            <li key={message.id} className="px-2.5">
               <AssistantAnswer
                 answer={message}
                 explainsSubstitute={message.id === substituteId}

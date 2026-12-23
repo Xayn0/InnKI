@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEvent, AgentRunRequest } from '../protocol';
-import { streamAgentRun, type OwnKey } from './streamAgentRun';
+import type { OwnKey } from './accountApi';
+import { streamAgentRun } from './streamAgentRun';
 
 vi.mock('@/features/auth', () => ({ getAccessToken: async () => null }));
 

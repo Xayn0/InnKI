@@ -1,17 +1,22 @@
-"""Decides which routes a caller may use and builds their providers (Factory)."""
+"""Decides which routes a caller may use and builds their providers (Factory).
 
+The server's keys pay for models of the catalog only. A model of the user's own account
+(own_models.py) runs on their key or not at all.
+"""
+
+import asyncio
 from collections.abc import Mapping
 
 import anthropic
+import httpx2
 import openai
 
 from app.core.errors import InvalidRequest
+from app.llm.accounts import SERVICES, Account, AccountKey
 from app.llm.anthropic_provider import AnthropicProvider
-from app.llm.base import LLMProvider
+from app.llm.base import LLMError, LLMProvider
 from app.llm.budget import DailyBudget, MeteredProvider
 from app.llm.catalog import (
-    ACCOUNT_FOR_ENDPOINT,
-    Account,
     CatalogModel,
     Endpoint,
     RouteSpec,
@@ -20,16 +25,21 @@ from app.llm.catalog import (
 )
 from app.llm.chain import FallbackChain, Route
 from app.llm.openai_provider import OpenAICompatibleProvider
+from app.llm.own_models import chat_models, own_model
+from app.llm.public_http import create_public_client
+from app.llm.types import ModelName
 
 # `read` is the longest silence allowed inside a stream, not the length of the whole answer.
 TIMEOUT = anthropic.Timeout(connect=5.0, read=90.0, write=60.0, pool=5.0)
+LIST_TIMEOUT_S = 15.0
 
-BASE_URLS: dict[Endpoint, str] = {
-    "anthropic": "https://api.anthropic.com",
-    "openrouter-claude": "https://openrouter.ai/api",
-    "openrouter": "https://openrouter.ai/api/v1",
-    "groq": "https://api.groq.com/openai/v1",
-}
+OPENROUTER_CLAUDE_URL = "https://openrouter.ai/api"
+
+# The accounts whose keys serve the catalog. A user's Groq key does not: they would get the short
+# prompt of the free model there, before better ones.
+CATALOG_ACCOUNTS: frozenset[Account] = frozenset({"anthropic", "openrouter"})
+
+UserKeys = Mapping[Account, AccountKey]
 
 
 class ModelGateway:
@@ -38,32 +48,43 @@ class ModelGateway:
         server_keys: Mapping[Account, str],
         budget: DailyBudget,
         http_client: anthropic.DefaultAsyncHttpxClient | None = None,
+        public_http_client: httpx2.AsyncClient | None = None,
     ) -> None:
-        self._server_keys = dict(server_keys)
+        self._server_keys = {account: AccountKey(key) for account, key in server_keys.items()}
         self._budget = budget
         # Shared by every client below, so runs reuse connections whichever key they use.
         self._http = http_client or anthropic.DefaultAsyncHttpxClient(timeout=TIMEOUT)
+        # For the addresses that users name.
+        self._public_http = public_http_client or create_public_client(TIMEOUT)
 
     async def aclose(self) -> None:
         await self._http.aclose()
+        await self._public_http.aclose()
 
-    def is_available(
-        self, model: CatalogModel, user_keys: Mapping[Account, str], *, is_guest: bool
-    ) -> bool:
+    async def list_models(self, account: Account, key: AccountKey) -> list[ModelName]:
+        """The models of a user's own account. Raises LLMError when it cannot be asked."""
+        try:
+            async with asyncio.timeout(LIST_TIMEOUT_S):
+                return chat_models(await self._adapter(account, key).list_models())
+        except TimeoutError as error:
+            raise LLMError("timed_out") from error
+
+    def is_available(self, model: CatalogModel, user_keys: UserKeys, *, is_guest: bool) -> bool:
         """Whether this caller can choose the model."""
         return bool(self.open_chain(model.id, user_keys, is_guest=is_guest).routes)
 
-    def open_chain(
-        self, model_id: str, user_keys: Mapping[Account, str], *, is_guest: bool
-    ) -> FallbackChain:
+    def open_chain(self, model_id: str, user_keys: UserKeys, *, is_guest: bool) -> FallbackChain:
         """Routes on the user's own keys come first, then the server's. Both keep catalog order.
 
         The chain is empty when the model needs a key of the user's own and there is none.
         """
+        if own := own_model(model_id):
+            return FallbackChain(self._routes((own,), user_keys, uses_own_key=True))
         models = models_for(model_id)
         if not models:
             raise InvalidRequest(f"There is no model called '{model_id}'.")
         paid_by_server = models_paid_by_server(model_id, is_guest=is_guest)
+        user_keys = {a: key for a, key in user_keys.items() if a in CATALOG_ACCOUNTS}
         return FallbackChain(
             [
                 *self._routes(models, user_keys, uses_own_key=True),
@@ -74,7 +95,7 @@ class ModelGateway:
     def _routes(
         self,
         models: tuple[CatalogModel, ...],
-        keys: Mapping[Account, str],
+        keys: UserKeys,
         *,
         uses_own_key: bool,
     ) -> list[Route]:
@@ -82,35 +103,44 @@ class ModelGateway:
             Route(model, spec, self._provider(model, spec, key, uses_own_key), uses_own_key)
             for model in models
             for spec in model.routes
-            if (key := keys.get(ACCOUNT_FOR_ENDPOINT[spec.endpoint]))
+            if (key := keys.get(spec.account))
         ]
 
     def _provider(
-        self, model: CatalogModel, spec: RouteSpec, key: str, uses_own_key: bool
+        self, model: CatalogModel, spec: RouteSpec, key: AccountKey, uses_own_key: bool
     ) -> LLMProvider:
         provider = self._adapter(spec.endpoint, key)
         if uses_own_key or model.price is None:
             return provider
         return MeteredProvider(provider, model.price, self._budget)
 
-    def _adapter(self, endpoint: Endpoint, key: str) -> LLMProvider:
+    def _adapter(
+        self, endpoint: Endpoint, key: AccountKey
+    ) -> AnthropicProvider | OpenAICompatibleProvider:
         # No SDK retries: the chain decides whether to retry or move on. Credentials and URLs are
         # always explicit, because the SDKs otherwise fall back to environment variables.
-        base_url = BASE_URLS[endpoint]
-        match endpoint:
-            case "anthropic":
-                claude = anthropic.AsyncAnthropic(
-                    api_key=key, base_url=base_url, http_client=self._http, max_retries=0
+        if endpoint == "openrouter-claude":
+            return AnthropicProvider(
+                anthropic.AsyncAnthropic(
+                    auth_token=key.api_key,
+                    base_url=OPENROUTER_CLAUDE_URL,
+                    http_client=self._http,
+                    max_retries=0,
                 )
-                return AnthropicProvider(claude)
-            case "openrouter-claude":
-                claude = anthropic.AsyncAnthropic(
-                    auth_token=key, base_url=base_url, http_client=self._http, max_retries=0
+            )
+        base_url = SERVICES[endpoint].base_url
+        if endpoint == "anthropic":
+            return AnthropicProvider(
+                anthropic.AsyncAnthropic(
+                    api_key=key.api_key, base_url=base_url, http_client=self._http, max_retries=0
                 )
-                return AnthropicProvider(claude)
-            case "openrouter" | "groq":
-                return OpenAICompatibleProvider(
-                    openai.AsyncOpenAI(
-                        api_key=key, base_url=base_url, http_client=self._http, max_retries=0
-                    )
-                )
+            )
+        return OpenAICompatibleProvider(
+            openai.AsyncOpenAI(
+                api_key=key.api_key,
+                base_url=base_url or key.base_url,
+                http_client=self._http if base_url else self._public_http,
+                max_retries=0,
+            ),
+            asks_for_usage=endpoint in ("openrouter", "groq"),
+        )

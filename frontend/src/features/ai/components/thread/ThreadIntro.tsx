@@ -1,17 +1,24 @@
 import { EXAMPLES } from '../../lib/quickActions';
 import { updateSession } from '../../state/assistantStore';
+import { PDF_EXAMPLES } from '../composer/pdfSuggestions';
+
+interface ThreadIntroProps {
+  documentId: string;
+  isPdf: boolean;
+}
 
 /** The empty thread. A tap on an example puts it into the text field, ready to adapt. */
-export function ThreadIntro({ documentId }: { documentId: string }) {
+export function ThreadIntro({ documentId, isPdf }: ThreadIntroProps) {
   return (
     <div className="pt-1 text-sm">
       <p className="px-2 text-pretty text-fg-muted">
-        I can read your handwriting, everywhere on this canvas. Ask me about it, or tell me what to
-        add. You decide what stays.
+        {isPdf
+          ? 'Ask about the page you are reading, and what you wrote on it. Results can go right beside it.'
+          : 'Ask about what you wrote, or say what to add. Results appear next to your work, and you decide what stays.'}
       </p>
       <h3 className="mt-5 mb-1 px-2 font-medium">Things to ask</h3>
       <ul>
-        {EXAMPLES.map(({ ask, subject }) => (
+        {(isPdf ? PDF_EXAMPLES : EXAMPLES).map(({ ask, subject }) => (
           <li key={ask}>
             <button
               type="button"

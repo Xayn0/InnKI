@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from app.agent.protocol import (
     AnnotateProposal,
     AnnotationStyle,
+    AnswerStyle,
     CanvasProposal,
     EditProposal,
     EraseProposal,
@@ -19,8 +20,14 @@ from app.agent.protocol import (
     WidthHint,
     WriteProposal,
 )
-from app.agent.regions import RegionIndex
-from app.agent.tools.base import RegionTarget, Tool, ToolInputError, ToolOutcome, require_region
+from app.agent.tools.base import (
+    RegionTarget,
+    Tool,
+    ToolContext,
+    ToolInputError,
+    ToolOutcome,
+    require_region,
+)
 from app.agent.tools.markdown import clean_markdown
 
 
@@ -53,6 +60,22 @@ def proposed(
     )
 
 
+class StyledInput(BaseModel):
+    """Mixin for tools whose result can be written by hand."""
+
+    style: AnswerStyle | None = Field(
+        default=None, description="Only to differ from the answer style of the request."
+    )
+
+    def style_in(self, context: ToolContext) -> AnswerStyle:
+        return self.style or context.answer_style
+
+
+def shown_title(title: str | None, style: AnswerStyle) -> str | None:
+    """On paper, nobody writes a caption over every result. Its first line says what it is."""
+    return title if style == "typed" else None
+
+
 class PlacedInput(RegionTarget):
     """Input shared by every tool that adds a new block."""
 
@@ -63,7 +86,7 @@ class PlacedInput(RegionTarget):
 # ------------------------------------------- Write -----------------------------------------------
 
 
-class WriteInput(PlacedInput):
+class WriteInput(StyledInput, PlacedInput):
     markdown: str = Field(
         max_length=20_000,
         description="The result only. Markdown with tables and $...$ or $$...$$ LaTeX.",
@@ -81,12 +104,14 @@ class WriteOnCanvas(Tool[WriteInput]):
     input_type = WriteInput
     running_label = "Writing on the canvas"
 
-    async def run(self, args: WriteInput, regions: RegionIndex) -> ToolOutcome:
+    async def run(self, args: WriteInput, context: ToolContext) -> ToolOutcome:
+        style = args.style_in(context)
         proposal = WriteProposal(
             id=new_proposal_id(),
-            markdown=clean_markdown(args.markdown),
-            title=args.title,
-            anchor=args.resolve(regions),
+            style=style,
+            markdown=clean_markdown(args.markdown, style),
+            title=shown_title(args.title, style),
+            anchor=args.resolve(context.regions),
             placement=args.side,
             width=args.width,
         )
@@ -107,7 +132,7 @@ class EdgeInput(BaseModel):
     label: str | None = Field(default=None, description="E.g. a weight.")
 
 
-class GraphInput(PlacedInput):
+class GraphInput(StyledInput, PlacedInput):
     nodes: list[NodeInput] = Field(min_length=1, max_length=200)
     edges: list[EdgeInput] = Field(max_length=2_000)
     directed: bool
@@ -127,7 +152,7 @@ class DrawGraph(Tool[GraphInput]):
     input_type = GraphInput
     running_label = "Drawing a graph"
 
-    async def run(self, args: GraphInput, regions: RegionIndex) -> ToolOutcome:
+    async def run(self, args: GraphInput, context: ToolContext) -> ToolOutcome:
         ids = [node.id for node in args.nodes]
         if len(set(ids)) < len(ids):
             raise ToolInputError("Node ids must be unique. Use `label` for repeated names.")
@@ -141,11 +166,13 @@ class DrawGraph(Tool[GraphInput]):
             edges=[GraphEdge(from_=e.from_, to=e.to, label=e.label) for e in args.edges],
             layout=args.layout,
         )
+        style = args.style_in(context)
         proposal = GraphProposal(
             id=new_proposal_id(),
+            style=style,
             graph=graph,
-            title=args.title,
-            anchor=args.resolve(regions),
+            title=shown_title(args.title, style),
+            anchor=args.resolve(context.regions),
             placement=args.side,
         )
         return proposed(proposal, done=args.done, label="Drew a graph", detail=args.title)
@@ -185,10 +212,10 @@ class Annotate(Tool[AnnotateInput]):
     input_type = AnnotateInput
     running_label = "Marking up your work"
 
-    async def run(self, args: AnnotateInput, regions: RegionIndex) -> ToolOutcome:
+    async def run(self, args: AnnotateInput, context: ToolContext) -> ToolOutcome:
         proposal = AnnotateProposal(
             id=new_proposal_id(),
-            target=args.resolve(regions),
+            target=args.resolve(context.regions),
             style=args.style,
             note=args.note,
         )
@@ -219,8 +246,12 @@ class EditBlock(Tool[EditInput]):
     input_type = EditInput
     running_label = "Updating a block"
 
-    async def run(self, args: EditInput, regions: RegionIndex) -> ToolOutcome:
-        region = require_region(regions, args.region)
+    async def run(self, args: EditInput, context: ToolContext) -> ToolOutcome:
+        region = require_region(context.regions, args.region)
+        if region.pending:
+            raise ToolInputError(
+                f"'{region.id}' is PENDING. Take it back and put the new version in its place."
+            )
         if region.kind != "block":
             raise ToolInputError(
                 f"'{region.id}' is {region.kind}, not a block. Use write_on_canvas to add text."
@@ -241,12 +272,18 @@ class EraseInput(BaseModel):
 
 class Erase(Tool[EraseInput]):
     name = "erase"
-    description = "Remove regions. Only when the user asked for something to be removed."
+    description = (
+        "Remove regions: what the user wants gone, and PENDING results of yours that you make anew."
+    )
     input_type = EraseInput
     running_label = "Choosing what to erase"
 
-    async def run(self, args: EraseInput, regions: RegionIndex) -> ToolOutcome:
-        ids = list(dict.fromkeys(require_region(regions, id_).id for id_ in args.regions))
-        proposal = EraseProposal(id=new_proposal_id(), region_ids=ids)
-        count = "1 item" if len(ids) == 1 else f"{len(ids)} items"
-        return proposed(proposal, done=args.done, label=f"Suggested erasing {count}")
+    async def run(self, args: EraseInput, context: ToolContext) -> ToolOutcome:
+        found = {id_: require_region(context.regions, id_) for id_ in args.regions}
+        context.regions.mark_gone(found.values())
+        proposal = EraseProposal(id=new_proposal_id(), region_ids=list(found))
+        if all(region.pending for region in found.values()):
+            label = "Took back 1 result" if len(found) == 1 else f"Took back {len(found)} results"
+        else:
+            label = f"Suggested erasing {'1 item' if len(found) == 1 else f'{len(found)} items'}"
+        return proposed(proposal, done=args.done, label=label)

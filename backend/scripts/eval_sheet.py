@@ -15,7 +15,9 @@ FONT_CANDIDATES = (
     "/System/Library/Fonts/Noteworthy.ttc",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 )
+PRINT_FONTS = ("C:/Windows/Fonts/times.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf")
 INK = (25, 25, 35)
+OUTLINE = (120, 110, 190)
 
 Box = tuple[int, int, int, int]  # left, top, right, bottom
 
@@ -31,11 +33,15 @@ class Sheet:
         self._random = random.Random(seed)
         self._font_path = next(path for path in FONT_CANDIDATES if Path(path).exists())
         self.boxes: dict[str, Box] = {}
+        # What a region is besides ink: its kind, its text, whether it is pending.
+        self._details: dict[str, dict] = {}
         self._selected: set[str] = set()
         self._region_numbers = itertools.count(1)
         self._other_parts: list[Sheet] = []
-        # Set to False for a document that is too large to show all of it.
+        self.scope = "document"
+        # Set to False for a document that holds more than is shown.
         self.is_complete = True
+        self._pdf_text: list[str] = []
         for x in range(0, width, 32):
             for y in range(0, height, 32):
                 self._draw.point((x, y), fill=(200, 200, 205))
@@ -94,6 +100,30 @@ class Sheet:
         ys = [y for _, y in vertices.values()]
         box = (min(xs) - radius, min(ys) - radius, max(xs) + radius, max(ys) + radius)
         return self.region([box], selected=selected)
+
+    def block(self, content: str, box: Box, *, pending: bool = False) -> str:
+        """A typeset result. Like in the app, the image only shows where it is."""
+        region_id = f"block-{len(self._details) + 1}"
+        self.boxes[region_id] = box
+        self._details[region_id] = {"kind": "block", "content": content, "pending": pending}
+        self._draw.rectangle(box, outline=OUTLINE, width=2)
+        label = ImageFont.truetype(self._font_path, 18)
+        self._draw.text((box[0] + 6, box[1] + 4), region_id, font=label, fill=OUTLINE)
+        return region_id
+
+    def pdf_page(self, printed: list[str], extracted: list[str], box: Box) -> str:
+        """A printed page. `extracted` is its text as it comes out of the PDF, formulas mangled."""
+        number = len(self._pdf_text) + 1
+        region_id = f"page-{number}"
+        self.boxes[region_id] = box
+        self._details[region_id] = {"kind": "pdf-page"}
+        self._draw.rectangle(box, fill="white", outline=(170, 170, 170), width=2)
+        path = next(path for path in PRINT_FONTS if Path(path).exists())
+        for i, line in enumerate(printed):
+            position = (box[0] + 40, box[1] + 40 + i * 38)
+            self._draw.text(position, line, font=ImageFont.truetype(path, 24), fill="black")
+        self._pdf_text.append("\n".join([f"[Page {number}]", *extracted]))
+        return region_id
 
     def region(self, boxes: list[Box], *, selected: bool = False) -> str:
         """Group what was drawn in these boxes into one ink region."""
@@ -155,7 +185,9 @@ class Sheet:
             "focus": "selection" if self._selected else "viewport",
             "snapshot": snapshot,
             "moreSnapshots": more_snapshots,
+            "scope": self.scope,
             "isComplete": self.is_complete,
+            "pdfText": "\n\n".join(self._pdf_text) or None,
             "regions": [
                 region for image, sheet in enumerate(sheets) for region in sheet._regions(image)
             ],
@@ -183,6 +215,7 @@ class Sheet:
                 "image": image,
                 "rect": {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1},
                 "selected": region_id in self._selected,
+                **self._details.get(region_id, {}),
             }
             for region_id, (x1, y1, x2, y2) in self.boxes.items()
         ]

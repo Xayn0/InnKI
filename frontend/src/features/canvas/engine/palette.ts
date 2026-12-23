@@ -19,7 +19,7 @@ const INK_ON_WHITE: Record<string, string> = {
   '--ink-red': '#d1352b',
   '--ink-green': '#1b8a4b',
   '--ink-orange': '#c2640a',
-  '--ink-ai': '#6e56cf',
+  '--ink-ai': '#0e7c86',
   '--ink-highlight-yellow': 'rgb(255 214 10 / 0.38)',
   '--ink-highlight-green': 'rgb(52 199 89 / 0.3)',
   '--ink-highlight-pink': 'rgb(255 45 146 / 0.25)',

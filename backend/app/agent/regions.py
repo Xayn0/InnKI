@@ -4,7 +4,7 @@ A region's rectangle is in pixels of the image that shows it, so naming the regi
 which image a box belongs to.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from app.agent.protocol import CanvasContext, ContextRegion, PixelRect
 
@@ -15,14 +15,14 @@ class RegionIndex:
 
     def __init__(self, canvas: CanvasContext) -> None:
         self._regions = {region.id: region for region in canvas.regions}
-        self._replaced: set[str] = set()
+        self._gone: set[str] = set()
 
     def find(self, region_id: str) -> ContextRegion | None:
         return self._regions.get(region_id.strip())
 
     def candidates(self) -> Sequence[ContextRegion]:
         """What can be meant when no region is named: the selected ones, or else all in view."""
-        regions = self._regions.values()
+        regions = [region for region in self._regions.values() if not region.pending]
         selected = [region for region in regions if region.selected]
         return selected or [region for region in regions if region.image == 0]
 
@@ -41,12 +41,9 @@ class RegionIndex:
             and outer.y - slack <= center_y <= outer.y + outer.height + slack
         )
 
-    def claim_for_replacement(self, region_ids: Sequence[str]) -> list[str]:
-        """Reserve regions for one replacement. Returns those that another one already has.
+    def is_gone(self, region: ContextRegion) -> bool:
+        """Whether this run already erased or replaced it."""
+        return region.id in self._gone
 
-        If two replacements shared a region, accepting one and rejecting the other would lose work.
-        """
-        taken = [region_id for region_id in region_ids if region_id in self._replaced]
-        if not taken:
-            self._replaced.update(region_ids)
-        return taken
+    def mark_gone(self, regions: Iterable[ContextRegion]) -> None:
+        self._gone.update(region.id for region in regions)

@@ -81,8 +81,16 @@ function paintedBounds(element: CanvasElement): Rect {
   }
 }
 
+const pagesByScene = new WeakMap<SceneData, CanvasElement[]>();
+
+/** Asked for on every frame of a stroke, so the answer is kept for as long as the scene is. */
 export function pdfPages(scene: SceneData): CanvasElement[] {
-  return sceneElements(scene).filter((element) => element.type === 'pdf-page');
+  let pages = pagesByScene.get(scene);
+  if (!pages) {
+    pages = sceneElements(scene).filter((element) => element.type === 'pdf-page');
+    pagesByScene.set(scene, pages);
+  }
+  return pages;
 }
 
 export function isOnPage(pages: readonly Rect[], point: Point): boolean {

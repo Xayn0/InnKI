@@ -5,24 +5,27 @@ import { runAssistant, stopAssistant } from '../../run/runAssistant';
 import { updateSession, useIsRunning, useSession } from '../../state/assistantStore';
 import { openAssistantSettings } from '../../state/settingsDialogStore';
 import { useSettingsStore } from '../../state/settingsStore';
+import { AnswerStyleMenu } from './AnswerStyleMenu';
 import { AskField } from './AskField';
-import { ContextChip } from './ContextChip';
 import { ModelPicker } from './ModelPicker';
 import { ModeSwitch } from './ModeSwitch';
 import { QuickActions } from './QuickActions';
+import { ScopeMenu } from './ScopeMenu';
 
 interface ComposerProps {
   documentId: string;
   documentTitle: string;
+  isPdf: boolean;
 }
 
 /** The box to ask in, with what the question is about and how it will be answered. */
-export function Composer({ documentId, documentTitle }: ComposerProps) {
+export function Composer({ documentId, documentTitle, isPdf }: ComposerProps) {
   const draft = useSession(documentId, (session) => session.draft);
   const hasPendingBar = useSession(documentId, ({ pending }) => !pending.every(isDocument));
   const isRunning = useIsRunning(documentId);
   const mode = useSettingsStore((state) => state.mode);
   const canvas = useCanvasStatus(documentId);
+  const hasSelection = canvas === 'selection';
 
   const setDraft = (text: string) => updateSession(documentId, { draft: text });
   const send = () => {
@@ -38,8 +41,9 @@ export function Composer({ documentId, documentTitle }: ComposerProps) {
       {!hasPendingBar && (
         <QuickActions
           onRun={runAction}
-          hasSelection={canvas === 'selection'}
-          disabled={isRunning || !hasContent(canvas)}
+          isPdf={isPdf}
+          hasSelection={hasSelection}
+          disabled={isRunning || !(hasSelection || canvas === 'content')}
         />
       )}
       <AskField
@@ -48,8 +52,13 @@ export function Composer({ documentId, documentTitle }: ComposerProps) {
         onSend={send}
         onStop={() => stopAssistant(documentId)}
         isRunning={isRunning}
-        placeholder={mode === 'agent' ? 'Ask, or say what to write' : 'Ask about your notes'}
-        header={<ContextChip status={canvas} />}
+        placeholder={placeholderFor({ hasSelection, isPdf, mode })}
+        header={
+          <>
+            <ScopeMenu hasSelection={hasSelection} isPdf={isPdf} />
+            {mode === 'agent' && <AnswerStyleMenu />}
+          </>
+        }
         footer={
           <>
             <ModeSwitch />
@@ -61,6 +70,14 @@ export function Composer({ documentId, documentTitle }: ComposerProps) {
   );
 }
 
-function hasContent(status: ReturnType<typeof useCanvasStatus>): boolean {
-  return status === 'content' || status === 'selection';
+interface Subject {
+  hasSelection: boolean;
+  isPdf: boolean;
+  mode: AgentMode;
+}
+
+function placeholderFor({ hasSelection, isPdf, mode }: Subject): string {
+  if (hasSelection) return 'Ask about the selection';
+  if (isPdf) return 'Ask about this page';
+  return mode === 'agent' ? 'Ask, or say what to write' : 'Ask about your notes';
 }

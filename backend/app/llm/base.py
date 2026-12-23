@@ -52,7 +52,8 @@ def _reason_for(status: int) -> FailureReason:
         return "bad_key"
     if status == 429:
         return "rate_limited"
-    if 400 <= status < 500 and status != 408:
+    # Redirects of a user's own service are not followed.
+    if 300 <= status < 500 and status != 408:
         return "rejected"
     return "unavailable"
 

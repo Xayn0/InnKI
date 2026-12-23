@@ -47,8 +47,8 @@ export class Renderer {
   constructor(layers: CanvasLayers, store: SceneStore, view: ViewStore) {
     this.layers = layers;
     this.backdrop = context2d(layers.backdrop, { alpha: false });
-    // Never `desynchronized`: many Android phones and tablets then show this layer as a solid sheet,
-    // which hides everything below it. Desktop browsers, and so our tests, do not reproduce that.
+    // Never `desynchronized`: phones and Windows laptops have shown this layer as a solid sheet then,
+    // which hides everything below it. Automated browsers, and so our tests, do not reproduce that.
     this.live = context2d(layers.live);
     this.ink = new InkLayer(layers.ink, context2d(layers.ink), () => this.invalidate('inkContent'));
     this.store = store;

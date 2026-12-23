@@ -67,6 +67,7 @@ export function isCanvasElement(value: unknown): value is CanvasElement {
     isAuthor(value.author) &&
     isNumber(value.createdAt) &&
     isOptional(value.locked, isFlag) &&
+    isOptional(value.groupId, isText) &&
     isCoordinate(value.x) &&
     isCoordinate(value.y) &&
     isLength(value.width) &&

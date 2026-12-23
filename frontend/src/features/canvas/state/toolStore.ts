@@ -55,6 +55,8 @@ export interface ToolState {
   fingerDrawing: boolean;
   /** Whether this device has ever used a pen here. */
   penSeen: boolean;
+  /** Whether a pen here has reported real pressure, which not every pen can. */
+  penHasPressure: boolean;
   setTool(tool: ToolName): void;
   setStyle(tool: StyledTool, patch: Partial<ToolStyle>): void;
   setFingerDrawing(enabled: boolean): void;
@@ -62,7 +64,7 @@ export interface ToolState {
    * Palm rejection: the first pen contact turns finger drawing off, so a resting hand never
    * leaves marks. The user can still turn it back on explicitly afterwards.
    */
-  notePen(): void;
+  notePen(pressure: number): void;
 }
 
 export const useToolStore = create<ToolState>()(
@@ -76,19 +78,28 @@ export const useToolStore = create<ToolState>()(
       },
       fingerDrawing: true,
       penSeen: false,
+      penHasPressure: false,
 
       setTool: (tool) => set({ tool }),
       setStyle: (tool, patch) =>
         set(({ styles }) => ({ styles: { ...styles, [tool]: { ...styles[tool], ...patch } } })),
       setFingerDrawing: (fingerDrawing) => set({ fingerDrawing }),
-      notePen: () => {
-        if (!get().penSeen) set({ penSeen: true, fingerDrawing: false });
+      notePen: (pressure) => {
+        const { penSeen, penHasPressure } = get();
+        if (!penSeen) set({ penSeen: true, fingerDrawing: false });
+        // Exactly one half stands for "unknown" on devices without a pressure sensor.
+        if (!penHasPressure && pressure > 0 && pressure !== 0.5) set({ penHasPressure: true });
       },
     }),
     {
       name: 'innki.canvas-tools',
       version: 1,
-      partialize: ({ styles, fingerDrawing, penSeen }) => ({ styles, fingerDrawing, penSeen }),
+      partialize: ({ styles, fingerDrawing, penSeen, penHasPressure }) => ({
+        styles,
+        fingerDrawing,
+        penSeen,
+        penHasPressure,
+      }),
     },
   ),
 );

@@ -1,12 +1,14 @@
 /**
- * One of the two panels beside the editor. Wide screens dock it, with a divider to resize it.
- * Narrow ones show it as a drawer that slides over the canvas and can be swiped away.
+ * One of the two panels beside the editors. On wide screens it is docked, with a divider to resize it.
+ * Narrow ones show it as a drawer that can be swiped away. Either way it slides in over the editors,
+ * which keep clear of it by themselves (see usePanelRooms).
  *
  * Both forms are the same element, so rotating a tablet keeps the panel's content as it is.
  */
 import { useCallback, useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { cn } from '@/shared/lib/cn';
 import {
+  DRAWER_WIDTH,
   PANEL_LIMITS,
   selectIsPanelOpen,
   useIsCompactScreen,
@@ -42,28 +44,30 @@ export function SidePanel({ panel, side, label, children }: SidePanelProps) {
       aria-label={label}
       tabIndex={-1}
       inert={!isOpen}
-      style={isDrawer ? undefined : { width }}
+      style={{ width: isDrawer ? DRAWER_WIDTH : width }}
       className={cn(
-        'shrink-0 outline-none',
-        side === 'left' ? 'pl-[env(safe-area-inset-left)]' : 'pr-[env(safe-area-inset-right)]',
+        'absolute inset-y-0 z-40 border-border duration-(--panel-slide) ease-panel outline-none',
+        side === 'left'
+          ? 'left-0 pl-[env(safe-area-inset-left)]'
+          : 'right-0 pr-[env(safe-area-inset-right)]',
+        // Hidden only after it slid out, but visible at once when it opens, to take the focus.
+        isOpen
+          ? 'transition-[translate]'
+          : [
+              'invisible transition-[translate,visibility]',
+              side === 'left' ? '-translate-x-full' : 'translate-x-full',
+            ],
         isDrawer
           ? [
-              'fixed top-(--visible-top) z-40 h-(--visible-height) w-88 max-w-[calc(100vw-3rem)]',
+              'max-w-[calc(100vw-3rem)]',
+              isOpen && 'shadow-popover',
               // Vertical swipes scroll; horizontal ones reach useSwipeToClose. Scroll areas do not
               // inherit the setting.
               'touch-pan-y [&_.overflow-y-auto]:touch-pan-y',
-              'duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:duration-0',
-              side === 'left' ? 'left-0' : 'right-0',
-              // Hidden only after it slid out, but visible at once when it opens, to take the focus.
-              isOpen
-                ? 'shadow-popover transition-[translate]'
-                : [
-                    'invisible transition-[translate,visibility]',
-                    side === 'left' ? '-translate-x-full' : 'translate-x-full',
-                  ],
             ]
-          : ['relative', side === 'left' ? 'border-r' : 'border-l', 'border-border'],
-        !isDrawer && !isOpen && 'hidden',
+          : side === 'left'
+            ? 'border-r'
+            : 'border-l',
       )}
     >
       {children}

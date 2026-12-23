@@ -5,6 +5,7 @@
 import {
   AddElementsCommand,
   BatchCommand,
+  rectUnion,
   RemoveElementsCommand,
   UpdateElementsCommand,
   type AnnotationElement,
@@ -13,15 +14,18 @@ import {
   type ElementId,
   type PreviewItem,
   type SceneData,
+  type StrokeElement,
 } from '@/features/canvas';
 import { assertNever } from '@/shared/lib/assert';
 import type { PendingProposal, TargetElement } from './PendingProposal';
 
+type NewElement = BlockElement | StrokeElement | AnnotationElement;
+
 /** What a proposal does to a particular scene. */
 type Resolution =
-  | { kind: 'add'; element: BlockElement | AnnotationElement }
+  | { kind: 'add'; elements: NewElement[] }
   | { kind: 'update'; element: BlockElement }
-  | { kind: 'replace'; element: BlockElement; elementIds: ElementId[] }
+  | { kind: 'replace'; elements: NewElement[]; elementIds: ElementId[] }
   | { kind: 'remove'; elementIds: ElementId[] }
   /** It creates something in another place, so this scene stays as it is. */
   | { kind: 'elsewhere' }
@@ -39,14 +43,15 @@ export function toPreviewItem(proposal: PendingProposal, scene: SceneData): Prev
   const resolution = resolve(proposal, scene);
   switch (resolution.kind) {
     case 'add':
-      return { proposalId, elements: [resolution.element], replacesIds: [] };
+      return { proposalId, elements: resolution.elements, replacesIds: [] };
     case 'update':
       return { proposalId, elements: [resolution.element], replacesIds: [resolution.element.id] };
     case 'replace': {
-      const { element, elementIds } = resolution;
+      const { elements, elementIds } = resolution;
       const showsOriginal = proposal.kind === 'replace' && proposal.showsOriginal;
-      if (showsOriginal) return { proposalId, elements: [], replacesIds: [], area: element };
-      return { proposalId, elements: [element], replacesIds: elementIds };
+      if (!showsOriginal) return { proposalId, elements, replacesIds: elementIds };
+      const area = rectUnion(elements) ?? undefined;
+      return { proposalId, elements: [], replacesIds: [], area };
     }
     case 'remove':
       return { proposalId, elements: [], replacesIds: resolution.elementIds };
@@ -81,14 +86,14 @@ export function toAcceptCommand(
 function toCommand(resolution: Resolution, scene: SceneData): Command | null {
   switch (resolution.kind) {
     case 'add':
-      return new AddElementsCommand([resolution.element], 'Accept AI result');
+      return new AddElementsCommand(resolution.elements, 'Accept AI result');
     case 'update':
       return UpdateElementsCommand.fromScene(scene, [resolution.element], 'Accept AI edit');
     case 'replace': {
-      const { element, elementIds } = resolution;
+      const { elements, elementIds } = resolution;
       const commands = [
         RemoveElementsCommand.fromScene(scene, elementIds),
-        new AddElementsCommand([element]),
+        new AddElementsCommand(elements),
       ];
       return new BatchCommand(commands, 'Accept AI replacement');
     }
@@ -105,15 +110,15 @@ function toCommand(resolution: Resolution, scene: SceneData): Command | null {
 function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
   switch (proposal.kind) {
     case 'add':
-      return { kind: 'add', element: proposal.element };
+      return { kind: 'add', elements: proposal.elements };
     case 'mark': {
-      const element = followTarget(proposal.element, proposal.target, scene);
-      return element ? { kind: 'add', element } : { kind: 'obsolete' };
+      const elements = followTarget([proposal.element], proposal.target, scene);
+      return elements ? { kind: 'add', elements } : { kind: 'obsolete' };
     }
     case 'edit': {
       const block = scene.elements[proposal.blockId];
       // The user still sees the new version as a ghost, so accepting it must bring it back.
-      if (block?.type !== 'block') return { kind: 'add', element: proposal.replacement };
+      if (block?.type !== 'block') return { kind: 'add', elements: [proposal.replacement] };
       const { data, size, offset } = proposal;
       const position = { x: block.x + offset.x, y: block.y + offset.y };
       return { kind: 'update', element: { ...block, ...position, ...size, data } };
@@ -122,9 +127,9 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
       const { target } = proposal;
       const elementIds = target.map(({ id }) => id).filter((id) => id in scene.elements);
       // As with an edit, the clean version stays an answer when the original is gone.
-      if (elementIds.length === 0) return { kind: 'add', element: proposal.element };
-      const element = followTarget(proposal.element, target, scene) ?? proposal.element;
-      return { kind: 'replace', element, elementIds };
+      if (elementIds.length === 0) return { kind: 'add', elements: proposal.elements };
+      const elements = followTarget(proposal.elements, target, scene) ?? proposal.elements;
+      return { kind: 'replace', elements, elementIds };
     }
     case 'erase': {
       const elementIds = proposal.elementIds.filter((id) => id in scene.elements);
@@ -137,17 +142,17 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
   }
 }
 
-/** Moves a proposed element along with the writing it is about. Null when all of that is gone. */
-function followTarget<T extends AnnotationElement | BlockElement>(
-  proposed: T,
+/** Moves proposed elements along with the writing they are about. Null when all of that is gone. */
+function followTarget<T extends NewElement>(
+  proposed: T[],
   target: readonly TargetElement[],
   scene: SceneData,
-): T | null {
+): T[] | null {
   if (target.length === 0) return proposed;
-  for (const { id, x, y } of target) {
-    const element = scene.elements[id];
-    if (!element) continue;
-    return { ...proposed, x: proposed.x + element.x - x, y: proposed.y + element.y - y };
-  }
-  return null;
+  const original = target.find(({ id }) => id in scene.elements);
+  const element = original && scene.elements[original.id];
+  if (!element) return null;
+  const offset = { x: element.x - original.x, y: element.y - original.y };
+  if (offset.x === 0 && offset.y === 0) return proposed;
+  return proposed.map((part) => ({ ...part, x: part.x + offset.x, y: part.y + offset.y }));
 }

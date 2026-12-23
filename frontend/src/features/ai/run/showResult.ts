@@ -9,7 +9,9 @@ import {
 } from '@/features/canvas';
 import { truncate } from '@/shared/lib/truncate';
 import { toast } from '@/shared/ui';
+import { getSession } from '../state/assistantStore';
 import type { AssistantMessage } from '../state/thread';
+import { openThread } from '../state/threads';
 import { isAnswerVisible } from './answerViews';
 import { acceptPending, undecidedDocument } from './pendingChanges';
 
@@ -74,16 +76,26 @@ function isOnScreen(canvas: CanvasHandle, area: Rect): boolean {
   return visible !== null && rectArea(visible) >= MIN_VISIBLE * rectArea(area);
 }
 
+interface FinishedAnswer {
+  documentId: string;
+  documentTitle: string;
+  /** The conversation that the answer belongs to. */
+  threadId: string;
+  answer: AssistantMessage;
+}
+
 /**
  * Announces a finished answer that would otherwise go unnoticed, because the panel is closed or
- * the user has moved on to another document.
+ * the user has moved on to another document or conversation.
  */
-export function announceAnswer(
-  documentId: string,
-  documentTitle: string,
-  answer: AssistantMessage,
-): void {
-  if (isAnswerVisible(documentId)) return;
+export function announceAnswer({
+  documentId,
+  documentTitle,
+  threadId,
+  answer,
+}: FinishedAnswer): void {
+  const isOpen = getSession(documentId).threadId === threadId;
+  if (isOpen && isAnswerVisible(documentId)) return;
   const { text, changeCount, documentCount } = answer;
   const id = `assistant-answer-${documentId}`;
   // Next to a result, the model only says what the user has to know, such as a mistake that it left
@@ -93,17 +105,23 @@ export function announceAnswer(
   const document = undecidedDocument(documentId);
   if (answer.status === 'failed') {
     const { message } = answer.failure;
-    toast.error('The assistant could not finish', { id, description: message });
+    toast.error('The question could not be answered', { id, description: message });
   } else if (documentCount > 0 && document) {
     toast.info(`New draft: “${document.title}”`, {
       id,
-      description: text ? shorten(text) : 'Open the assistant to read it first.',
+      description: text ? shorten(text) : 'Open the chat to read it first.',
       action: { label: 'Create', onClick: () => void acceptPending(documentId, document.id) },
       duration: LONG_TOAST_MS,
     });
   } else if (text && !isRemark) {
     const description = shorten(text);
-    toast.info('The assistant answered in the chat', { id, description, duration: LONG_TOAST_MS });
+    const open = { label: 'Open', onClick: () => openThread(documentId, threadId) };
+    toast.info(isOpen ? 'The answer is in the chat' : 'Answered in another conversation', {
+      id,
+      description,
+      duration: LONG_TOAST_MS,
+      action: isOpen ? undefined : open,
+    });
   } else if (changeCount > 0 && !getCanvas(documentId)) {
     toast.info(`The result is ready in “${documentTitle}”`, { id, description: text });
   } else if (isRemark) {

@@ -2,171 +2,219 @@
  * Turns a proposal from the server into something the canvas can show. The AI decides what to
  * write and which side it would like; the position is worked out here, so that a result lands next
  * to the work it belongs to and never on top of anything.
+ *
+ * What the AI proposes about its own pending results replaces them or takes them back at once: they
+ * are not the user's yet, and the canvas should never show two versions of the same answer.
  */
-import { nanoid } from 'nanoid';
-import { BLOCK_WIDTHS, sizeBlock } from '@/features/blocks';
-import {
-  findPlacement,
-  markBounds,
-  noteSize,
-  pickElements,
-  rectUnion,
-  type AnnotationElement,
-  type BlockData,
-  type BlockElement,
-  type CanvasElement,
-  type ElementId,
-  type Point,
-  type Rect,
-  type SceneData,
-  type Size,
-} from '@/features/canvas';
+import { BLOCK_WIDTHS } from '@/features/blocks';
+import type { BlockData } from '@/features/canvas';
 import { assertNever } from '@/shared/lib/assert';
 import type { RunContext } from '../context/buildRunContext';
-import type { CanvasProposal, WidthHint } from '../protocol';
-import { findPosition, findRoomInPlaceOf, type Surroundings } from './blockPlacement';
-import { occupiedAreas } from './footprint';
-import type { PendingProposal, TargetElement } from './PendingProposal';
-import { resolveAnchor } from './resolveAnchor';
+import type { Anchor, AnswerStyle, CanvasProposal, Placement, WidthHint } from '../protocol';
+import { findPosition, findRoomInPlaceOf, startOfPaper, type Surroundings } from './blockPlacement';
+import { composeResult, newBlock, WRITERS, type Writers } from './composeResult';
+import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
+import type { PendingProposal } from './PendingProposal';
+import { placeMark } from './placeMark';
+import { resolveNeighbor } from './resolveAnchor';
 
 /** The user keeps writing during a run, so this is read right before something is placed. */
 type LookAround = () => Surroundings;
 
-type SizeBlock = (data: BlockData, hint?: WidthHint) => Promise<Size>;
-
 type ProposalOf<Kind extends CanvasProposal['kind']> = Extract<CanvasProposal, { kind: Kind }>;
 
-const NOTE_GAP = 12;
-/** An arrow needs some distance between the note and its target to be visible. */
-const ARROW_GAP = 40;
-const AI_INK = 'ink.ai';
+export interface Materialized {
+  /** Null when the AI only takes something back. */
+  proposal: PendingProposal | null;
+  /** The pending proposals that go away. */
+  takesBack: string[];
+}
+
+/** What a step of this module works with. */
+interface Workplace {
+  context: RunContext;
+  lookAround: LookAround;
+  writers: Writers;
+}
 
 /** Resolves to null when there is nothing to propose, e.g. everything to erase is gone. */
 export async function materializeProposal(
   proposal: CanvasProposal,
   context: RunContext,
   lookAround: LookAround,
-  /** Measures rendered content. Replaced in tests, where nothing is rendered. */
-  measure: SizeBlock = sizeBlock,
-): Promise<PendingProposal | null> {
+  writers: Writers = WRITERS,
+): Promise<Materialized | null> {
+  const workplace: Workplace = { context, lookAround, writers };
   const { id } = proposal;
   switch (proposal.kind) {
     case 'write': {
-      const { markdown, title, width, anchor, placement } = proposal;
-      const data: BlockData = { kind: 'markdown', markdown, title };
-      const size = await measure(data, width);
-      const position = findPosition(size, anchor, placement, context, lookAround());
-      return { id, kind: 'add', element: newBlock(data, size, position) };
+      const { markdown, title } = proposal;
+      return addNew(proposal, { kind: 'markdown', markdown, title }, workplace);
     }
-    case 'graph':
+    case 'graph': {
+      const { graph, title } = proposal;
+      return addNew(proposal, { kind: 'graph', graph, title }, workplace);
+    }
     case 'plot': {
-      const { title, anchor, placement } = proposal;
-      const data: BlockData =
-        proposal.kind === 'graph'
-          ? { kind: 'graph', graph: proposal.graph, title }
-          : { kind: 'plot', plot: proposal.plot, title };
-      const size = await measure(data);
-      const position = findPosition(size, anchor, placement, context, lookAround());
-      return { id, kind: 'add', element: newBlock(data, size, position) };
+      const { plot, title } = proposal;
+      // How accurate a plot has to be is up to the user, so there is no choice for the model.
+      const style = context.answerStyle;
+      return addNew({ ...proposal, style }, { kind: 'plot', plot, title }, workplace);
     }
     case 'annotate':
-      return mark(proposal, context, lookAround());
+      return only(placeMark(proposal, context, lookAround()));
     case 'edit':
-      return edit(proposal, context, lookAround, measure);
-    case 'replace':
-      return replace(proposal, context, lookAround, measure);
-    case 'erase': {
-      const elements = removableElements(proposal.regionIds, context, lookAround().scene);
-      const elementIds = elements.map((element) => element.id);
-      return elementIds.length > 0 ? { id, kind: 'erase', elementIds } : null;
+      return edit(proposal, workplace);
+    case 'replace': {
+      const { regionIds, style, markdown, title } = proposal;
+      return replace(id, regionIds, style, { kind: 'markdown', markdown, title }, workplace);
     }
+    case 'erase':
+      return erase(proposal, context, lookAround());
     case 'document': {
-      const { title, sections } = proposal;
-      return { id, kind: 'document', title, sections };
+      const { style, title, sections } = proposal;
+      return only({ id, kind: 'document', style, title, sections });
     }
     default:
       return assertNever(proposal);
   }
 }
 
-function newBlock(data: BlockData, size: Size, { x, y }: Point): BlockElement {
-  return {
-    id: nanoid(),
-    type: 'block',
-    author: 'ai',
-    createdAt: Date.now(),
-    data,
-    x,
-    y,
-    ...size,
-  };
+function only(proposal: PendingProposal | null): Materialized | null {
+  return proposal && { proposal, takesBack: [] };
 }
 
-function targetOf(elements: readonly CanvasElement[]): TargetElement[] {
-  return elements.map(({ id, x, y }) => ({ id, x, y }));
+/* ----------------------------------------- New content ---------------------------------------- */
+
+interface NewContent {
+  id: string;
+  style: AnswerStyle;
+  anchor: Anchor;
+  placement: Placement;
+  width?: WidthHint;
+}
+
+async function addNew(
+  { id, style, anchor, placement, width }: NewContent,
+  data: BlockData,
+  { context, lookAround, writers }: Workplace,
+): Promise<Materialized> {
+  const before = lookAround();
+  const near =
+    resolveNeighbor(anchor, context, before.scene)?.rect ?? startOfPaper(before.viewport);
+  const result = await composeResult(data, { style, width, near, surroundings: before }, writers);
+
+  const surroundings = lookAround();
+  const takesBack = earlierVersions(data.title, context, surroundings.pending);
+  const position = findPosition(
+    result.size,
+    anchor,
+    placement,
+    context,
+    without(surroundings, takesBack),
+  );
+  return { proposal: { id, kind: 'add', ...result.placeAt(position) }, takesBack };
+}
+
+/**
+ * Pending results of earlier answers under the same title. A small model that is asked to do it
+ * differently often forgets to take the first version back.
+ */
+function earlierVersions(
+  title: string | undefined,
+  context: RunContext,
+  pending: readonly PendingProposal[],
+): string[] {
+  if (!title) return [];
+  const earlier = new Set([...context.regions.values()].map(({ proposalId }) => proposalId));
+  return pending
+    .filter((other) => other.kind === 'add' && other.data.title === title && earlier.has(other.id))
+    .map((other) => other.id);
+}
+
+function without(surroundings: Surroundings, proposalIds: readonly string[]): Surroundings {
+  const pending = surroundings.pending.filter(({ id }) => !proposalIds.includes(id));
+  return { ...surroundings, pending };
 }
 
 /* ---------------------------------------- New versions ---------------------------------------- */
 
 async function edit(
   { id, blockId, markdown, title }: ProposalOf<'edit'>,
-  context: RunContext,
-  lookAround: LookAround,
-  measure: SizeBlock,
-): Promise<PendingProposal> {
-  const block = lookAround().scene.elements[blockId];
+  workplace: Workplace,
+): Promise<Materialized> {
+  const { context, lookAround, writers } = workplace;
+  const { scene, pending } = lookAround();
+  const [earlier] = pendingAmong([blockId], context, pending);
+  if (earlier && 'data' in earlier && earlier.kind !== 'edit') {
+    const data: BlockData = { kind: 'markdown', markdown, title: title ?? earlier.data.title };
+    return replace(id, [blockId], 'typed', data, workplace);
+  }
+  const block = scene.elements[blockId];
   if (block?.type !== 'block') {
     // The block was deleted during the run. The new version is still an answer to the user.
-    const data: BlockData = { kind: 'markdown', markdown, title };
-    const size = await measure(data);
-    const position = findPosition(size, { regionId: blockId }, 'auto', context, lookAround());
-    return { id, kind: 'add', element: newBlock(data, size, position) };
+    const anchor = { regionId: blockId };
+    const content: NewContent = { id, style: 'typed', anchor, placement: 'auto' };
+    return addNew(content, { kind: 'markdown', markdown, title }, workplace);
   }
 
   const data: BlockData = { kind: 'markdown', markdown, title: title ?? block.data.title };
-  const size = await measure(data, block.width > BLOCK_WIDTHS.medium ? 'wide' : 'medium');
+  const hint = block.width > BLOCK_WIDTHS.medium ? 'wide' : 'medium';
+  const size = await writers.size(data, hint);
   // The user may have moved or deleted the block while its new version was measured.
   const surroundings = lookAround();
   const current = surroundings.scene.elements[blockId];
-  const position = current ? findRoomInPlaceOf([blockId], size, surroundings) : block;
+  const position = current ? findRoomInPlaceOf(current, [blockId], size, surroundings) : block;
   const { x, y } = current ?? block;
   return {
-    id,
-    kind: 'edit',
-    blockId,
-    data,
-    size,
-    offset: { x: position.x - x, y: position.y - y },
-    replacement: newBlock(data, size, position),
+    proposal: {
+      id,
+      kind: 'edit',
+      blockId,
+      data,
+      size,
+      offset: { x: position.x - x, y: position.y - y },
+      replacement: newBlock(data, size, position),
+    },
+    takesBack: [],
   };
 }
 
 async function replace(
-  { id, regionIds, markdown, title }: ProposalOf<'replace'>,
-  context: RunContext,
-  lookAround: LookAround,
-  measure: SizeBlock,
-): Promise<PendingProposal> {
-  const data: BlockData = { kind: 'markdown', markdown, title };
-  const area = rectUnion(removableElements(regionIds, context, lookAround().scene));
-  const size = await measure(data, widthWithin(area?.width ?? 0));
-
-  const surroundings = lookAround();
-  const originals = removableElements(regionIds, context, surroundings.scene);
-  if (originals.length === 0) {
+  id: string,
+  regionIds: readonly string[],
+  style: AnswerStyle,
+  data: BlockData,
+  workplace: Workplace,
+): Promise<Materialized> {
+  const { context, lookAround, writers } = workplace;
+  const before = lookAround();
+  const area = findOriginal(regionIds, context, before).area;
+  if (!area) {
     // The user erased the original during the run. The clean version is still what they asked for.
     const anchor = { regionId: regionIds[0] };
-    const position = findPosition(size, anchor, 'auto', context, surroundings);
-    return { id, kind: 'add', element: newBlock(data, size, position) };
+    return addNew({ id, style, anchor, placement: 'auto' }, data, workplace);
   }
-  const originalIds = originals.map((element) => element.id);
-  const position = findRoomInPlaceOf(originalIds, size, surroundings);
+  const options = { style, width: widthWithin(area.width), near: area, originalWidth: area.width };
+  const result = await composeResult(data, { ...options, surroundings: before }, writers);
+
+  const surroundings = lookAround();
+  const { elements, pending, area: currentArea } = findOriginal(regionIds, context, surroundings);
+  const takesBack = pending.map((earlier) => earlier.id);
+  const position = findRoomInPlaceOf(
+    currentArea ?? area,
+    elements.map((element) => element.id),
+    result.size,
+    without(surroundings, takesBack),
+  );
+  const content = result.placeAt(position);
+  const target = targetOf(elements);
   return {
-    id,
-    kind: 'replace',
-    element: newBlock(data, size, position),
-    target: targetOf(originals),
-    showsOriginal: false,
+    proposal:
+      target.length > 0
+        ? { id, kind: 'replace', ...content, target, showsOriginal: false }
+        : { id, kind: 'add', ...content },
+    takesBack,
   };
 }
 
@@ -176,59 +224,20 @@ function widthWithin(available: number): WidthHint {
   return available >= BLOCK_WIDTHS.medium ? 'medium' : 'narrow';
 }
 
-/** What is still there of some regions, without the pages of a PDF, which are not the AI's to remove. */
-function removableElements(
-  regionIds: readonly string[],
-  context: RunContext,
-  scene: SceneData,
-): CanvasElement[] {
-  const elementIds = new Set<ElementId>(
-    regionIds.flatMap((regionId) => context.regions.get(regionId)?.elementIds ?? []),
-  );
-  return pickElements(scene, [...elementIds]).filter((element) => !element.locked);
-}
+/* ------------------------------------------- Removing ----------------------------------------- */
 
-/* -------------------------------------------- Marks ------------------------------------------- */
-
-function mark(
-  { id, target, style, note }: ProposalOf<'annotate'>,
+function erase(
+  { id, regionIds }: ProposalOf<'erase'>,
   context: RunContext,
   { scene, pending }: Surroundings,
-): PendingProposal | null {
-  const place = resolveAnchor(target, context, scene);
-  // A mark in the wrong place is worse than none.
-  if (!place) return null;
-
-  const bare: AnnotationElement = {
-    id: nanoid(),
-    type: 'annotation',
-    author: 'ai',
-    createdAt: Date.now(),
-    ...place.rect,
-    style,
-    color: AI_INK,
-  };
+): Materialized | null {
+  const earlier = pendingAmong(regionIds, context, pending);
+  const elementIds = removableElements(regionIds, context, scene, earlier).map(
+    (element) => element.id,
+  );
+  if (earlier.length === 0 && elementIds.length === 0) return null;
   return {
-    id,
-    kind: 'mark',
-    element: note ? withNote(bare, note, occupiedAreas(scene, pending)) : bare,
-    target: targetOf(pickElements(scene, place.elementIds)),
+    proposal: elementIds.length > 0 ? { id, kind: 'erase', elementIds } : null,
+    takesBack: earlier.map((proposal) => proposal.id),
   };
-}
-
-/**
- * The note goes right next to its mark, even if that is outside the visible area: farther away, it
- * would seem to be about other work. The view is moved to it afterwards.
- */
-function withNote(mark: AnnotationElement, note: string, obstacles: Rect[]): AnnotationElement {
-  const isArrow = mark.style === 'arrow';
-  const position = findPlacement({
-    // An arrow starts at the note, so until then there is only its target to stay clear of.
-    anchor: isArrow ? mark : markBounds(mark),
-    size: noteSize(note),
-    obstacles,
-    preferred: 'right',
-    gap: isArrow ? ARROW_GAP : NOTE_GAP,
-  });
-  return { ...mark, note, noteOffset: { x: position.x - mark.x, y: position.y - mark.y } };
 }

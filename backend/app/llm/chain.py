@@ -10,7 +10,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.llm.base import LLMError, LLMProvider
 from app.llm.catalog import CatalogModel, RouteSpec
@@ -18,7 +18,7 @@ from app.llm.types import (
     Message,
     ModelRequest,
     Prompt,
-    PromptSize,
+    PromptForm,
     StreamEvent,
     TurnStarted,
     Waiting,
@@ -57,6 +57,8 @@ class NoRouteAvailable(Exception):
 class FallbackChain:
     # How long a provider may take to accept a request before the next one is tried.
     START_TIMEOUT_S = 25.0
+    # And when there is no next one, as for a model of the user's own account.
+    ONLY_ROUTE_TIMEOUT_S = 75.0
     # When every candidate failed, the ones that were merely busy are tried again after these
     # pauses, or later if they all ask for more time. Free models are busy often, and waiting
     # beats asking the user to press the button again.
@@ -73,7 +75,7 @@ class FallbackChain:
         return [FailedRoute(route, error) for route, error in self._errors.items()]
 
     async def stream(
-        self, prompts: Mapping[PromptSize, Prompt], steps: Sequence[Message] = ()
+        self, prompts: Mapping[PromptForm, Prompt], steps: Sequence[Message] = ()
     ) -> ChainEvents:
         """Stream one model turn. `pinned` is set by the time TurnStarted is yielded.
 
@@ -90,21 +92,20 @@ class FallbackChain:
                 yield Waiting(pause)
                 await asyncio.sleep(pause)
             for route in candidates:
-                request = _request(route.spec, prompts[route.spec.prompt_size], steps)
                 try:
-                    async with aclosing(self._attempt(route, request)) as events:
+                    async with aclosing(self._attempt(route, prompts, steps)) as events:
                         async for event in events:
                             has_output |= not isinstance(event, TurnStarted)
                             yield event
                     return
                 except LLMError as error:
                     logger.warning("%s failed: %s", route.spec.model, error)
-                    self._errors[route] = error
+                    self._errors[self.pinned or route] = error
                     if has_output:
                         raise
                 if self.pinned:
                     # It accepted the request and then failed, before writing anything.
-                    candidates = (route,)
+                    candidates = (self.pinned,)
                     break
             candidates = tuple(route for route in candidates if self._errors[route].is_transient)
             if not candidates:
@@ -113,12 +114,39 @@ class FallbackChain:
             raise self._errors[self.pinned]
         raise NoRouteAvailable(self.failures)
 
-    async def _attempt(self, route: Route, request: ModelRequest) -> StreamEvents:
-        """One try on one route, which is pinned as soon as it accepts the request."""
+    async def _attempt(
+        self, route: Route, prompts: Mapping[PromptForm, Prompt], steps: Sequence[Message]
+    ) -> StreamEvents:
+        """One try on one route, which is pinned as soon as it accepts the request.
+
+        Services refuse a request with images or tools for a model that has no use for them, each
+        in its own words. So the simpler forms of the request are tried one by one.
+        """
+        forms = (route.spec.prompt_form, *route.spec.simpler_forms)
+        for form in forms:
+            try:
+                async with aclosing(self._ask(route, form, prompts, steps)) as events:
+                    async for event in events:
+                        yield event
+                return
+            except LLMError as error:
+                if self.pinned or error.reason != "rejected" or form == forms[-1]:
+                    raise
+
+    async def _ask(
+        self,
+        route: Route,
+        form: PromptForm,
+        prompts: Mapping[PromptForm, Prompt],
+        steps: Sequence[Message],
+    ) -> StreamEvents:
+        request = _request(route.spec, prompts[form], steps)
         async with aclosing(route.provider.stream(request)) as events:
             first_event = await self._first_event(events)
             self._errors.pop(route, None)
-            self.pinned = route
+            self.pinned = replace(
+                route, spec=replace(route.spec, prompt_form=form, simpler_forms=())
+            )
             yield first_event
             async for event in events:
                 yield event
@@ -128,8 +156,11 @@ class FallbackChain:
         return (error and error.retry_after_s) or 0.0
 
     async def _first_event(self, events: StreamEvents) -> StreamEvent:
+        has_alternative = len(self.routes) > 1
         try:
-            async with asyncio.timeout(self.START_TIMEOUT_S):
+            async with asyncio.timeout(
+                self.START_TIMEOUT_S if has_alternative else self.ONLY_ROUTE_TIMEOUT_S
+            ):
                 return await anext(events)
         except TimeoutError as error:
             raise LLMError("timed_out") from error

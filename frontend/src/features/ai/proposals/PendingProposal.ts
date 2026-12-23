@@ -11,17 +11,24 @@ import type {
   ElementId,
   Point,
   Size,
+  StrokeElement,
 } from '@/features/canvas/model/types';
-import type { DocumentSection } from '../protocol';
+import type { AnswerStyle, DocumentSection } from '../protocol';
 
 /** An element that a proposal is about, and where it was when the proposal was made. */
 export interface TargetElement extends Point {
   id: ElementId;
 }
 
+/** What the AI has written or drawn, and how it looks: one block, or many strokes of the pen. */
+export interface Result {
+  data: BlockData;
+  elements: Array<BlockElement | StrokeElement>;
+}
+
 /** A change of the canvas that the user asked about. */
 export type PendingChange =
-  | { id: string; kind: 'add'; element: BlockElement }
+  | (Result & { id: string; kind: 'add' })
   | {
       id: string;
       kind: 'mark';
@@ -40,21 +47,21 @@ export type PendingChange =
       /** Takes the block's place if the user deletes it before accepting. */
       replacement: BlockElement;
     }
-  | {
+  | (Result & {
       id: string;
       kind: 'replace';
-      element: BlockElement;
-      /** What the element replaces, handwriting included. */
+      /** What the result replaces, handwriting included. */
       target: TargetElement[];
       /** The user compares: only the original is visible for now. */
       showsOriginal: boolean;
-    }
+    })
   | { id: string; kind: 'erase'; elementIds: ElementId[] };
 
 /** A new draft next to the current one. It has no place on this canvas. */
 export interface PendingDocument {
   id: string;
   kind: 'document';
+  style: AnswerStyle;
   title: string;
   sections: DocumentSection[];
 }

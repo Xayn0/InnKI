@@ -5,14 +5,15 @@ import pytest
 from app.agent import context
 from app.agent.context import build_messages, check_canvas
 from app.core.errors import InvalidRequest
-from app.llm.types import AssistantMessage, ImagePart, PromptSize, TextPart, UserMessage
+from app.llm.types import AssistantMessage, ImagePart, PromptForm, TextPart, UserMessage
 from tests.fakes import PNG_BASE64, document_canvas, run_request
 
 
-def texts(prompt_size: PromptSize = "full", **request) -> list[str]:
-    """What the model reads after the main image."""
-    message = build_messages(run_request(**request), prompt_size)[-1]
-    return [part.text for part in message.parts[1:] if isinstance(part, TextPart)]
+def texts(prompt_form: PromptForm = "full", **request) -> list[str]:
+    """What the model reads after the main image, except for the answer style."""
+    message = build_messages(run_request(**request), prompt_form)[-1]
+    parts = [part.text for part in message.parts[1:] if isinstance(part, TextPart)]
+    return [part for part in parts if not part.startswith("Answer style:")]
 
 
 def region(id_: str, *, selected: bool = False, content: str | None = None) -> dict:
@@ -35,6 +36,43 @@ def test_regions_are_listed_with_position_selection_and_text():
 
     assert "- b1 (block): x 0 to 10, y 0 to 10, SELECTED" in canvas
     assert '<region_text id="b1">\n$x=2$\n</region_text>' in canvas
+
+
+def test_results_that_wait_for_the_user_are_marked():
+    [canvas, _] = texts(version=2, canvas={"regions": [{**region("b1"), "pending": True}]})
+
+    assert "- b1 (block): x 0 to 10, y 0 to 10, PENDING" in canvas
+
+
+@pytest.mark.parametrize(
+    ("request_fields", "told"),
+    [
+        ({"version": 2, "answerStyle": "handwriting"}, "written by hand"),
+        ({"version": 2, "answerStyle": "typed"}, "typeset"),
+        # An installed app that is older shows everything typeset, whatever it is sent.
+        ({"answerStyle": "handwriting"}, "old version"),
+    ],
+)
+def test_the_model_knows_how_its_results_will_look(request_fields, told):
+    style = build_messages(run_request(**request_fields), "full")[-1].parts[-2].text
+
+    assert style.startswith("Answer style:")
+    assert told in style
+
+
+def test_the_answer_style_does_not_matter_in_the_chat():
+    parts = build_messages(run_request(version=2, mode="ask"), "full")[-1].parts
+
+    assert not any("Answer style" in part.text for part in parts if isinstance(part, TextPart))
+
+
+def test_a_model_that_cannot_see_is_told_so_instead_of_getting_images():
+    request = run_request(version=2, canvas=document_canvas())
+
+    for form in ("no-images", "text-only"):
+        [message] = build_messages(request, form)
+        assert not any(isinstance(part, ImagePart) for part in message.parts)
+        assert "CANNOT see" in message.parts[0].text
 
 
 def test_material_cannot_close_its_own_tag_and_pose_as_the_request():
@@ -129,13 +167,29 @@ $y = 1$
 
 
 @pytest.mark.parametrize(
-    ("version", "is_complete", "is_told"), [(2, True, False), (2, False, True), (1, True, True)]
+    ("version", "canvas", "told"),
+    [
+        (2, {"isComplete": True}, "There is nothing else"),
+        (2, {"isComplete": False}, 'switching from "Visible area" to "Whole canvas"'),
+        (2, {"isComplete": False, "focus": "selection"}, 'nothing selected and "Whole canvas"'),
+        (2, {"isComplete": False, "scope": "document"}, "INCOMPLETE"),
+        # The first apps send only the screen, so there can always be more, and have no switch.
+        (1, {"isComplete": True}, "INCOMPLETE"),
+    ],
 )
-def test_the_model_is_told_when_it_does_not_see_everything(version, is_complete, is_told):
-    """The first apps send only the screen, so there can always be more."""
-    [canvas, _] = texts(version=version, canvas={"isComplete": is_complete})
+def test_the_model_knows_how_much_it_sees_and_how_the_user_can_show_it_more(version, canvas, told):
+    [described, _] = texts(version=version, canvas=canvas)
 
-    assert ("INCOMPLETE" in canvas) is is_told
+    assert told in described
+    assert ("Whole canvas" in described) is ("Whole canvas" in told)
+
+
+def test_the_switch_has_other_names_on_a_pdf():
+    page = {**region("p1"), "kind": "pdf-page"}
+
+    [described, _] = texts(version=2, canvas={"isComplete": False, "regions": [page]})
+
+    assert 'from "This page" to "Whole PDF"' in described
 
 
 def test_the_short_prompt_shows_the_main_image_and_admits_it():

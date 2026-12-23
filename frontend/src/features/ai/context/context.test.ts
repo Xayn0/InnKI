@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getCanvas, type CanvasHandle, type SceneData } from '@/features/canvas';
-import { block, openScene, rect, sceneOf, stroke } from '../testing/fixtures';
-import { buildRunContext } from './buildRunContext';
+import type { PendingProposal } from '../proposals/PendingProposal';
+import { block, openScene, rect, sceneOf, stroke, typedResult } from '../testing/fixtures';
+import { buildRunContext, type RunSettings } from './buildRunContext';
 import { findRegions } from './findRegions';
+import { pendingRegions, withPending } from './pendingRegions';
 import { toPixelRect, toVisiblePixels, toWorldRect } from './pixelMapping';
 
 describe('pixel mapping', () => {
@@ -52,12 +54,17 @@ describe('buildRunContext', () => {
   const scene = sceneOf(stroke('near', NEAR), stroke('far', FAR));
 
   /** Builds the context of a document whose top is on screen. */
-  async function build(content: SceneData, patch: Partial<CanvasHandle> = {}) {
+  async function build(
+    content: SceneData,
+    settings: Partial<RunSettings> = {},
+    patch: Partial<CanvasHandle> = {},
+  ) {
     const { close } = openScene('doc', content);
     const canvas = getCanvas('doc');
     if (!canvas) throw new Error('The canvas is not open.');
     close();
-    return buildRunContext({ ...canvas, ...patch }, 'Notes');
+    const all: RunSettings = { scope: 'document', answerStyle: 'typed', pending: [], ...settings };
+    return buildRunContext({ ...canvas, ...patch }, 'Notes', all);
   }
 
   it('sends the whole document, and each region in the pixels of its own image', async () => {
@@ -75,16 +82,91 @@ describe('buildRunContext', () => {
 
   it('admits that parts are missing when capturing them takes too long', async () => {
     const now = vi.spyOn(performance, 'now').mockReturnValue(0);
-    const { canvas } = await build(scene, {
-      renderSnapshot: async (worldRect) => {
-        now.mockReturnValue(60_000);
-        const { width: widthPx, height: heightPx } = worldRect;
-        return { imageBase64: 'aQ==', mediaType: 'image/png', worldRect, widthPx, heightPx };
+    const { canvas } = await build(
+      scene,
+      {},
+      {
+        renderSnapshot: async (worldRect) => {
+          now.mockReturnValue(60_000);
+          const { width: widthPx, height: heightPx } = worldRect;
+          return { imageBase64: 'aQ==', mediaType: 'image/png', worldRect, widthPx, heightPx };
+        },
       },
-    });
+    );
     now.mockRestore();
     expect(canvas.moreSnapshots).toEqual([]);
     expect(canvas.isComplete).toBe(false);
     expect(canvas.regions.map(({ id }) => id)).toEqual(['ink-1']);
+  });
+
+  it('sends only what is on screen, and says that there is more', async () => {
+    const { canvas } = await build(scene, { scope: 'visible' });
+    expect(canvas).toMatchObject({ scope: 'visible', isComplete: false, moreSnapshots: [] });
+    expect(canvas.regions.map(({ id }) => id)).toEqual(['ink-1']);
+    const { canvas: small } = await build(sceneOf(stroke('near', NEAR)), { scope: 'visible' });
+    expect(small.isComplete).toBe(true);
+  });
+
+  it('is only about the selection when there is one', async () => {
+    const { canvas } = await build(scene, {}, { getSelection: () => ['near'] });
+    expect(canvas).toMatchObject({ focus: 'selection', scope: 'visible', moreSnapshots: [] });
+  });
+
+  it('lists pending results, also when they are off screen', async () => {
+    const near = typedResult('near-result', rect(400, 100, 200, 100), '$1$');
+    const far = typedResult('far-result', rect(400, 9000, 200, 100), '$2$');
+    const { canvas, regions } = await build(sceneOf(stroke('near', NEAR)), {
+      scope: 'visible',
+      pending: [
+        { id: 'p1', kind: 'add', ...near },
+        { id: 'p2', kind: 'add', ...far },
+      ],
+    });
+    const pending = canvas.regions.filter((region) => region.pending);
+    expect(pending.map(({ id, content }) => [id, content])).toEqual([
+      ['near-result', '$1$'],
+      ['far-result', '$2$'],
+    ]);
+    expect(pending[1]?.rect.height).toBe(0);
+    expect(regions.get('far-result')?.proposalId).toBe('p2');
+  });
+});
+
+describe('pendingRegions', () => {
+  const old = block('b', rect(100, 300, 200, 40), 'old');
+
+  it('describe handwriting as one region with its source', () => {
+    const parts = [0, 1].map((index) => ({
+      ...stroke(`part-${index}`, rect(400 + index * 30, 100, 20, 30)),
+      groupId: 'group',
+    }));
+    const data = { kind: 'markdown', markdown: '$x$' } as const;
+    expect(pendingRegions([{ id: 'p', kind: 'add', data, elements: parts }], sceneOf())).toEqual([
+      {
+        id: 'group',
+        kind: 'ink',
+        elementIds: ['part-0', 'part-1'],
+        bounds: rect(400, 100, 50, 30),
+        selected: false,
+        content: '$x$',
+        proposalId: 'p',
+      },
+    ]);
+  });
+
+  it('take the place of the block that is edited', () => {
+    const data = { kind: 'markdown', markdown: 'new' } as const;
+    const edit: PendingProposal = {
+      id: 'p',
+      kind: 'edit',
+      blockId: 'b',
+      data,
+      size: { width: 200, height: 60 },
+      offset: { x: 0, y: 0 },
+      replacement: block('other', rect(100, 300, 200, 60), 'new'),
+    };
+    const scene = sceneOf(old);
+    const all = withPending(findRegions(scene, [], 1000), pendingRegions([edit], scene));
+    expect(all).toMatchObject([{ id: 'b', content: 'new', proposalId: 'p' }]);
   });
 });

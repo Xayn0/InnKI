@@ -1,11 +1,9 @@
 /** Finds the place for a new block, and for the new version of something that is already there. */
 import {
   findPlacement,
-  pickElements,
   rectBottom,
   rectContainsRect,
   rectsIntersect,
-  rectUnion,
   type CanvasElement,
   type ElementId,
   type PlacementRequest,
@@ -69,7 +67,7 @@ export function findPosition(
 }
 
 /** On an empty canvas, results start near the top left of the screen, as on a blank sheet. */
-function startOfPaper(viewport: Rect): Rect {
+export function startOfPaper(viewport: Rect): Rect {
   return {
     x: viewport.x + viewport.width * 0.1,
     y: viewport.y + viewport.height * 0.15,
@@ -80,16 +78,14 @@ function startOfPaper(viewport: Rect): Rect {
 
 /**
  * Where the original is, unless the new version is so large that it would cover something else
- * there. Then as close to it as possible.
+ * there. Then as close to it as possible. `originalIds` are the elements that make room.
  */
 export function findRoomInPlaceOf(
+  original: Rect,
   originalIds: readonly ElementId[],
   size: Size,
   { scene, pending, viewport }: Surroundings,
 ): Point {
-  const original = rectUnion(pickElements(scene, originalIds));
-  if (!original) throw new Error('There is no original to take the place of.');
-
   // An earlier proposal for the same work is about to be replaced by this one.
   const otherPending = pending.filter((proposal) => !changesAnyOf(proposal, originalIds));
   const paper = Object.values(scene.elements).filter(isPaper);

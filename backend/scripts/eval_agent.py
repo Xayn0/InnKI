@@ -131,6 +131,7 @@ async def _evaluate(
             "instruction": scenario.instruction,
             "model": options.model,
             "canvas": sheet.canvas(),
+            **scenario.settings,
         }
     )
     started_at = time.monotonic()

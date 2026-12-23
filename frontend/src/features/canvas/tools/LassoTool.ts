@@ -1,6 +1,6 @@
 import { UpdateElementsCommand } from '../commands/UpdateElementsCommand';
 import { distance, rectContainsPoint } from '../model/geometry';
-import { moveElement, pickElements } from '../model/elements';
+import { moveElement, pickElements, wholeGroup } from '../model/elements';
 import { elementAtPoint, elementsInLasso } from '../model/hitTest';
 import type { Point } from '../model/types';
 import { selectionScreenRect } from '../state/selectionBounds';
@@ -19,8 +19,8 @@ const TAP_TOLERANCE_PX = 10;
 const DOUBLE_TAP_MS = 350;
 
 /**
- * Selects by drawing a loop around things or by tapping one of them. Dragging the selection
- * moves it as one undo step; double-tapping a text edits it.
+ * Selects by drawing a loop around things or by tapping one of them, which selects a result of the
+ * AI as a whole. Dragging the selection moves it as one undo step; double-tapping a text edits it.
  */
 export class LassoTool implements Tool {
   readonly cursor = 'crosshair';
@@ -93,7 +93,7 @@ export class LassoTool implements Tool {
       setSelection([]);
       editText(this.context.view, element);
     } else {
-      setSelection(element ? [element.id] : []);
+      setSelection(element ? wholeGroup(scene, element) : []);
     }
   }
 

@@ -4,9 +4,10 @@ from collections.abc import Sequence
 
 from app.agent.protocol import ErrorInfo
 from app.core.durations import describe_seconds
-from app.llm.base import LLMError
+from app.llm.accounts import SERVICES, Account
+from app.llm.base import FailureReason, LLMError
 from app.llm.catalog import FREE
-from app.llm.chain import FailedRoute, NoRouteAvailable
+from app.llm.chain import FailedRoute, NoRouteAvailable, Route
 from app.llm.types import StopReason
 
 A_FEW_MINUTES_S = 300.0
@@ -48,6 +49,8 @@ def explain_no_route(error: NoRouteAvailable) -> ErrorInfo:
     for failure in failures:
         if failure.route.uses_own_key and failure.error.reason in ("no_credit", "bad_key"):
             return ErrorInfo(code=failure.error.reason, message=_own_key_problem(failure))
+    if all(failure.route.uses_own_key for failure in failures):
+        return _explain_own_failure(failures[-1])
 
     busy = [failure for failure in failures if failure.error.reason == "rate_limited"]
     if busy:
@@ -88,23 +91,72 @@ def _when_to_retry(errors: Sequence[LLMError]) -> str:
     return f"Try again in about {describe_seconds(min(waits))}"
 
 
+OWN_KEYS_UNREADABLE = (
+    "Your saved AI keys could not all be read, so the shared AI of InnKI answers. If this happens "
+    "again, connect your account anew in the settings."
+)
+
+
 def own_key_notice(failures: Sequence[FailedRoute]) -> str | None:
     """Why the user's own key was not used, when a run continued without it."""
     for failure in failures:
         if failure.route.uses_own_key:
-            return _own_key_problem(failure)
+            return f"{_own_key_problem(failure)} The shared AI of InnKI answered instead."
     return None
 
 
-def _own_key_problem(failure: FailedRoute) -> str:
-    # Users connect "openrouter" or "anthropic"; both names double as endpoint prefixes.
-    account = "Anthropic" if failure.route.spec.endpoint == "anthropic" else "OpenRouter"
-    match failure.error.reason:
+def missing_abilities_notice(route: Route) -> str | None:
+    """What the user has to know about the answer of a model that cannot do everything."""
+    model = route.model.label
+    no_images = f"{model} cannot read images, so it does not see handwriting and drawings"
+    no_tools = "cannot use tools, so it answers here and writes nothing on the canvas"
+    match route.spec.prompt_form:
+        case "no-images":
+            return f"{no_images}, only typed text."
+        case "no-tools":
+            return f"{model} {no_tools}."
+        case "text-only":
+            return f"{no_images}. It also {no_tools}."
+        case "full" | "short":
+            return None
+
+
+def describe_own_account(
+    account: Account, reason: FailureReason, model_label: str | None = None
+) -> str:
+    """What went wrong with the user's own account, when it was asked to run a model or to list
+    them all (no `model_label`).
+    """
+    service = SERVICES[account].label
+    owner = service if account == "custom" else f"Your {service} account"
+    match reason:
         case "no_credit":
-            return f"Your {account} account has no credit for {failure.route.model.label}."
+            return f"{owner} has no credit" + (f" for {model_label}." if model_label else ".")
         case "bad_key":
-            return f"{account} did not accept your key. Reconnect it in the settings."
+            return f"{service} did not accept your key. Reconnect it in the settings."
         case "rate_limited":
-            return f"Your {account} account has reached its rate limit."
-        case "unavailable" | "timed_out" | "rejected":
-            return f"{account} could not run {failure.route.model.label}."
+            return f"{service} is busy, or your account has reached its limit."
+        case "rejected":
+            return (
+                f"{service} does not run {model_label} for you. Check its name and your key."
+                if model_label
+                else f"{service} sent no list of models. Check your key, or type a name yourself."
+            )
+        case "unavailable" | "timed_out":
+            hint = " Check its address, which has to be public." if account == "custom" else ""
+            problem = (
+                f"cannot run {model_label} right now" if model_label else "could not be reached"
+            )
+            return f"{service} {problem}.{hint}"
+
+
+def _own_key_problem(failure: FailedRoute) -> str:
+    route = failure.route
+    return describe_own_account(route.spec.account, failure.error.reason, route.model.label)
+
+
+def _explain_own_failure(failure: FailedRoute) -> ErrorInfo:
+    message = _own_key_problem(failure)
+    if failure.error.reason != "rate_limited":
+        return ErrorInfo(code="model_unavailable", message=message)
+    return ErrorInfo(code="rate_limited", message=f"{message} {_when_to_retry([failure.error])}.")

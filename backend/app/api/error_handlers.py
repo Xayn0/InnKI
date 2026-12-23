@@ -14,6 +14,7 @@ from app.core.errors import (
     AppError,
     AuthenticationError,
     InvalidRequest,
+    ProviderFailed,
     RateLimited,
     ServiceUnavailable,
     SignInRequired,
@@ -24,6 +25,7 @@ STATUS_CODES: dict[type[AppError], int] = {
     AuthenticationError: 401,
     SignInRequired: 401,
     RateLimited: 429,
+    ProviderFailed: 502,
     ServiceUnavailable: 503,
 }
 

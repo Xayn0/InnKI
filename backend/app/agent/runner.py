@@ -12,7 +12,7 @@ import uuid
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, get_args
 
 from app.agent import failures
 from app.agent.context import build_messages, check_canvas
@@ -32,7 +32,7 @@ from app.agent.protocol import (
     Usage,
 )
 from app.agent.regions import RegionIndex
-from app.agent.tools.base import ToolInputError
+from app.agent.tools.base import ToolContext, ToolInputError
 from app.agent.tools.registry import ToolRegistry
 from app.core.durations import describe_seconds
 from app.llm.base import LLMError
@@ -40,7 +40,7 @@ from app.llm.chain import FallbackChain, NoRouteAvailable
 from app.llm.types import (
     Message,
     Prompt,
-    PromptSize,
+    PromptForm,
     TextDelta,
     TokenUsage,
     ToolCall,
@@ -55,6 +55,10 @@ from app.llm.types import (
 logger = logging.getLogger(__name__)
 
 AgentEvents = AsyncGenerator[AgentEvent, None]
+
+# The app keeps this row in view when it folds the others: something about the user's own key or
+# model that they have to know.
+OWN_KEY_ACTIVITY = "own-key"
 
 
 @dataclass(frozen=True)
@@ -73,28 +77,28 @@ class AgentRunner:
         self._registries = registries
         self._limits = limits
 
-    def start(self, request: AgentRunRequest, chain: FallbackChain) -> AgentEvents:
+    def start(
+        self, request: AgentRunRequest, chain: FallbackChain, *, misses_own_keys: bool = False
+    ) -> AgentEvents:
         """Check the request now (raises InvalidRequest) and return the run's event stream.
 
         The stream starts with `run.started` and ends with `run.completed` or `run.failed`. While
         no model has started yet, the only events are waiting notices and a final `run.failed`.
-        Closing it stops all work.
+        Closing it stops all work. `misses_own_keys`: the user has saved keys that `chain` may lack.
         """
         check_canvas(request.canvas)
         run = _Run(
             tools=self._registries[profile_for(request, "full")],
             chain=chain,
-            prompts={
-                "full": self._prompt(request, "full"),
-                "short": self._prompt(request, "short"),
-            },
-            regions=RegionIndex(request.canvas),
+            misses_own_keys=misses_own_keys,
+            prompts={form: self._prompt(request, form) for form in get_args(PromptForm)},
+            context=ToolContext(RegionIndex(request.canvas), request.answer_style),
             reading_label=_reading_label(request),
             limits=self._limits,
         )
         return run.events()
 
-    def _prompt(self, request: AgentRunRequest, size: PromptSize) -> Prompt:
+    def _prompt(self, request: AgentRunRequest, size: PromptForm) -> Prompt:
         profile = profile_for(request, size)
         return Prompt(
             system=SYSTEM_PROMPTS[profile],
@@ -111,18 +115,20 @@ class _Run:
         *,
         tools: ToolRegistry,
         chain: FallbackChain,
-        prompts: Mapping[PromptSize, Prompt],
-        regions: RegionIndex,
+        misses_own_keys: bool,
+        prompts: Mapping[PromptForm, Prompt],
+        context: ToolContext,
         reading_label: str,
         limits: RunLimits,
     ) -> None:
         self._id = f"run-{uuid.uuid4().hex[:12]}"
         self._tools = tools
         self._chain = chain
+        self._misses_own_keys = misses_own_keys
         self._prompts = prompts
         # What the model did so far, and the results it got.
         self._steps: list[Message] = []
-        self._regions = regions
+        self._context = context
         self._reading_label = reading_label
         self._limits = limits
         self._compute_seconds = 0.0
@@ -251,9 +257,17 @@ class _Run:
         assert route is not None, "the chain pins a route before its first event"
         model = ModelRef(id=route.model.id, label=route.model.label)
         events: list[AgentEvent] = [RunStarted(run_id=self._id, model=model)]
-        notice = None if route.uses_own_key else failures.own_key_notice(self._chain.failures)
+        if route.uses_own_key:
+            notice = failures.missing_abilities_notice(route)
+        else:
+            # Nobody should think that they pay for a run themselves when they do not.
+            notice = failures.own_key_notice(self._chain.failures)
+            if not notice and self._misses_own_keys:
+                notice = failures.OWN_KEYS_UNREADABLE
         if notice:
-            events.append(Activity(id="own-key", status="error", label=notice))
+            events.append(Activity(id=OWN_KEY_ACTIVITY, status="error", label=notice))
+        if route.spec.prompt_form in ("no-images", "text-only"):
+            self._reading_label = "Reading the typed text"
         return [*events, self._reading("running")]
 
     def _reading(self, status: Literal["running", "done"]) -> Activity:
@@ -280,7 +294,7 @@ class _Run:
         activity_id = _activity_id(step, call.id)
         started_at = time.monotonic()
         try:
-            outcome = await self._tools.execute(call, self._regions)
+            outcome = await self._tools.execute(call, self._context)
         except ToolInputError as error:
             return self._failed(step, call, str(error), detail="Trying again")
         finally:

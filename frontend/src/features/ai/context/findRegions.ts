@@ -23,6 +23,8 @@ export interface CanvasRegion {
   selected: boolean;
   /** Source text. Absent for handwriting and images, which the AI reads from the picture. */
   content?: string;
+  /** The proposal that it belongs to, when the user has not decided about it yet. */
+  proposalId?: string;
 }
 
 /**

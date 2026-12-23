@@ -25,7 +25,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.clear();
   window.history.replaceState(null, '', '/');
-  useConnectionStore.setState({ stored: [], tabKey: null });
+  useConnectionStore.setState({ stored: [], tabKeys: {} });
 });
 
 describe('PKCE', () => {
@@ -50,7 +50,9 @@ describe('completeOpenRouterConnection', () => {
       code_verifier: 'the-verifier',
       code_challenge_method: 'S256',
     });
-    expect(useConnectionStore.getState().tabKey).toEqual({ provider: 'openrouter', apiKey: KEY });
+    expect(useConnectionStore.getState().tabKeys).toEqual({
+      openrouter: { provider: 'openrouter', apiKey: KEY },
+    });
     expect(window.location.search).toBe('?other=1');
     expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain(KEY);
   });
@@ -78,6 +80,6 @@ describe('completeOpenRouterConnection', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     returnFromOpenRouter('?code=abc&state=the-state');
     await completeOpenRouterConnection();
-    expect(useConnectionStore.getState().tabKey).toBeNull();
+    expect(useConnectionStore.getState().tabKeys).toEqual({});
   });
 });

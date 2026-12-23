@@ -1,13 +1,15 @@
 import { useToolStore } from '@/features/canvas';
 import { SettingsRow, Switch } from '@/shared/ui';
 import { DefinitionTable } from './DefinitionTable';
+import { PenTest } from './PenTest';
 
 const GESTURES = [
   { label: 'Move around', value: 'Drag with two fingers' },
   { label: 'Zoom', value: 'Pinch' },
   { label: 'Undo', value: 'Tap with two fingers' },
   { label: 'Redo', value: 'Tap with three fingers' },
-  { label: 'Erase', value: 'Hold the pen’s side button, or use its eraser end' },
+  { label: 'Erase', value: 'Hold the pen’s eraser button, or use its eraser end' },
+  { label: 'Select', value: 'Hold the pen’s other button and circle things' },
 ];
 
 export function PenSettings() {
@@ -25,6 +27,7 @@ export function PenSettings() {
           onCheckedChange={setFingerDrawing}
         />
       </SettingsRow>
+      <PenTest />
       <DefinitionTable title="Gestures" rows={GESTURES} />
     </>
   );

@@ -28,6 +28,7 @@ from app.llm.types import (
     AssistantMessage,
     ImagePart,
     Message,
+    ModelName,
     ModelRequest,
     StopReason,
     StreamEvent,
@@ -44,6 +45,8 @@ from app.llm.types import (
 )
 
 CACHE_BREAKPOINT: Any = {"type": "ephemeral"}
+# This API has no default of its own.
+DEFAULT_MAX_TOKENS = 16_000
 
 STOP_REASONS: dict[str | None, StopReason] = {
     "end_turn": "end",
@@ -80,7 +83,7 @@ class AnthropicProvider:
         try:
             async with self._client.messages.stream(
                 model=request.model,
-                max_tokens=request.max_tokens,
+                max_tokens=request.max_tokens or DEFAULT_MAX_TOKENS,
                 system=[system],
                 messages=_to_messages(request.messages),
                 tools=[_to_tool(tool) for tool in request.tools],
@@ -101,14 +104,25 @@ class AnthropicProvider:
                 if not is_complete:
                     raise LLMError("unavailable")
                 yield _finish(await stream.get_final_message())
-        except anthropic.EnforcedSpendLimitReachedError as error:
-            # Also a 429, but it lasts until the account's next billing period.
-            raise LLMError("no_credit", error.status_code) from error
-        except anthropic.APIStatusError as error:
-            status = STATUS_FOR_ERROR_TYPE.get(error.type, error.status_code)
-            raise LLMError.from_response(status, error.response.headers) from error
         except anthropic.APIError as error:
-            raise LLMError("unavailable") from error
+            raise _to_llm_error(error) from error
+
+    async def list_models(self) -> list[ModelName]:
+        try:
+            page = await self._client.models.list(limit=1000)
+        except anthropic.APIError as error:
+            raise _to_llm_error(error) from error
+        return [ModelName(model.id, model.display_name) for model in page.data]
+
+
+def _to_llm_error(error: anthropic.APIError) -> LLMError:
+    if isinstance(error, anthropic.EnforcedSpendLimitReachedError):
+        # Also a 429, but it lasts until the account's next billing period.
+        return LLMError("no_credit", error.status_code)
+    if isinstance(error, anthropic.APIStatusError):
+        status = STATUS_FOR_ERROR_TYPE.get(error.type, error.status_code)
+        return LLMError.from_response(status, error.response.headers)
+    return LLMError("unavailable")
 
 
 def _finish(message: ClaudeMessage) -> TurnFinished:

@@ -1,5 +1,5 @@
 /** Works out which parts of the ink canvas need repainting. Pure; InkLayer.ts does the painting. */
-import { rectUnion } from '../model/geometry';
+import { rectsIntersect, rectUnion } from '../model/geometry';
 import type { Point, Rect, Size } from '../model/types';
 import type { DisplayItem } from './displayList';
 
@@ -37,6 +37,38 @@ export function changedArea(
   // Whatever is left over is no longer shown.
   for (const old of before.values()) changed.push(old.bounds);
   return rectUnion(changed);
+}
+
+/**
+ * What was added, when that is all that happened and it can be painted over what is already there:
+ * pen strokes, with nothing that belongs above them. This is so after every stroke the user writes.
+ * Otherwise null.
+ */
+export function strokesOnTop<T extends DisplayItem>(
+  previous: readonly T[],
+  next: readonly T[],
+): T[] | null {
+  const added = new Set<T>();
+  let matched = 0;
+  for (const item of next) {
+    const old = previous[matched];
+    if (old && looksTheSame(old, item)) matched += 1;
+    else added.add(item);
+  }
+  const [first] = added;
+  if (!first || matched < previous.length) return null;
+
+  const above = next
+    .slice(next.indexOf(first))
+    .concat(next.filter(({ element }) => element.type === 'annotation'))
+    .filter((item) => !added.has(item));
+  const isFree = ({ element, opacity, selected, bounds }: DisplayItem) =>
+    element.type === 'stroke' &&
+    element.tool === 'pen' &&
+    opacity === 1 &&
+    !selected &&
+    !above.some((item) => rectsIntersect(item.bounds, bounds));
+  return [...added].every(isFree) ? [...added] : null;
 }
 
 function looksTheSame(a: DisplayItem, b: DisplayItem): boolean {

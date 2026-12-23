@@ -1,12 +1,12 @@
-import { Columns2, PanelLeft, Plus } from 'lucide-react';
-import { cn } from '@/shared/lib/cn';
+import { Columns2, Plus } from 'lucide-react';
 import { IconButton } from '@/shared/ui';
 import { getWorkspaceAction } from '../../actions/workspaceActions';
 import type { EditorGroup, TabRef } from '../../model/editorLayout';
+import { roomInGroup } from '../../model/panelRoom';
 import { useEditorStore } from '../../state/editorStore';
-import { selectIsPanelOpen, useIsCompactScreen, usePanelStore } from '../../state/panelStore';
+import { useIsCompactScreen } from '../../state/panelStore';
+import { usePanelRoomContext } from '../shell/panelRoomContext';
 import { TabStrip } from '../tabs/TabStrip';
-import { ShowAssistantButton } from './ShowAssistantButton';
 
 interface EditorHeaderProps {
   group: EditorGroup;
@@ -17,9 +17,7 @@ interface EditorHeaderProps {
 
 export function EditorHeader({ group, tabs, isLeftmost, isRightmost }: EditorHeaderProps) {
   const isCompact = useIsCompactScreen();
-  // A drawer slides over this header, so only a docked sidebar makes the button redundant.
-  const isSidebarDocked = usePanelStore((s) => s.docked.sidebar) && !isCompact;
-  const isAssistantOpen = usePanelStore(selectIsPanelOpen('assistant', isCompact));
+  const room = roomInGroup(usePanelRoomContext().target, { isLeftmost, isRightmost });
   const newDraft = getWorkspaceAction('new-draft');
 
   const createHere = () => {
@@ -29,13 +27,13 @@ export function EditorHeader({ group, tabs, isLeftmost, isRightmost }: EditorHea
 
   return (
     <header
-      className={cn(
-        'box-content flex h-10 shrink-0 items-stretch border-b border-border bg-surface-sidebar pt-[env(safe-area-inset-top)] pointer-coarse:h-12',
-        isLeftmost && !isSidebarDocked && 'pl-[env(safe-area-inset-left)]',
-        isRightmost && !isAssistantOpen && 'pr-[env(safe-area-inset-right)]',
-      )}
+      // Keeps clear of the panels, or of the buttons that open them.
+      style={{
+        paddingLeft: isLeftmost ? `max(${room.left}px, var(--panel-toggle-left))` : 0,
+        paddingRight: isRightmost ? `max(${room.right}px, var(--panel-toggle-right))` : 0,
+      }}
+      className="flex h-[calc(2.5rem+env(safe-area-inset-top))] shrink-0 items-stretch border-b border-border bg-surface-sidebar pt-[env(safe-area-inset-top)] transition-[padding] duration-(--panel-slide) ease-panel pointer-coarse:h-[calc(3rem+env(safe-area-inset-top))]"
     >
-      {isLeftmost && !isSidebarDocked && <ShowSidebarButton />}
       <TabStrip group={group} tabs={tabs} />
       <div className="flex shrink-0 items-center px-1">
         <IconButton label={newDraft.label} shortcut={newDraft.shortcut} onClick={createHere}>
@@ -44,20 +42,8 @@ export function EditorHeader({ group, tabs, isLeftmost, isRightmost }: EditorHea
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1 pr-1.5">
         {isLeftmost && isRightmost && !isCompact && group.activeTab && <SplitButton />}
-        {isRightmost && !isAssistantOpen && <ShowAssistantButton />}
       </div>
     </header>
-  );
-}
-
-function ShowSidebarButton() {
-  const toggle = getWorkspaceAction('toggle-sidebar');
-  return (
-    <div className="flex shrink-0 items-center border-r border-border px-1.5">
-      <IconButton label="Show sidebar" shortcut={toggle.shortcut} onClick={toggle.run}>
-        <PanelLeft />
-      </IconButton>
-    </div>
   );
 }
 

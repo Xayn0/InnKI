@@ -1,4 +1,8 @@
-"""Any OpenAI-compatible Chat Completions endpoint (Adapter). Used for the free vision models."""
+"""Any OpenAI-compatible Chat Completions endpoint (Adapter).
+
+"Compatible" means something else to every service, and users can connect any of them. So a request
+holds only what all of them know, and an answer may have an unexpected form.
+"""
 
 import json
 import uuid
@@ -16,6 +20,7 @@ from app.llm.types import (
     AssistantMessage,
     ImagePart,
     Message,
+    ModelName,
     ModelRequest,
     StopReason,
     StreamEvent,
@@ -30,11 +35,15 @@ from app.llm.types import (
     TurnStarted,
     UserMessage,
 )
+from app.llm.visible_text import VisibleText
 
 STOP_REASONS: dict[str | None, StopReason] = {
     "length": "max_tokens",
     "content_filter": "refusal",
 }
+
+# The SDK does not check what it receives, so an answer of another form ends in one of these.
+UNEXPECTED_ANSWER = (ValueError, TypeError, AttributeError, LookupError, RecursionError)
 
 
 @dataclass
@@ -47,11 +56,14 @@ class _PartialCall:
 
 
 class OpenAICompatibleProvider:
-    def __init__(self, client: openai.AsyncOpenAI) -> None:
+    def __init__(self, client: openai.AsyncOpenAI, *, asks_for_usage: bool = False) -> None:
+        """Some services refuse a request that asks for the number of tokens used."""
         self._client = client
+        self._asks_for_usage = asks_for_usage
 
     async def stream(self, request: ModelRequest) -> AsyncGenerator[StreamEvent, None]:
         text: list[str] = []
+        visible = VisibleText()
         calls: dict[int, _PartialCall] = {}
         finish_reason: str | None = None
         usage: CompletionUsage | None = None
@@ -59,12 +71,12 @@ class OpenAICompatibleProvider:
         try:
             async with await self._client.chat.completions.create(
                 model=request.model,
-                max_tokens=request.max_tokens,
+                max_tokens=request.max_tokens or openai.omit,
                 messages=_to_messages(request.system, request.messages),
                 tools=[_to_tool(tool) for tool in request.tools] or openai.omit,
                 reasoning_effort=request.effort or openai.omit,
                 stream=True,
-                stream_options={"include_usage": True},
+                stream_options={"include_usage": True} if self._asks_for_usage else openai.omit,
             ) as chunks:
                 async for chunk in chunks:
                     if not started:
@@ -75,22 +87,22 @@ class OpenAICompatibleProvider:
                         continue
                     choice = chunk.choices[0]
                     finish_reason = choice.finish_reason or finish_reason
-                    if choice.delta.content:
-                        text.append(choice.delta.content)
-                        yield TextDelta(choice.delta.content)
+                    if answer := visible.add(choice.delta.content or ""):
+                        text.append(answer)
+                        yield TextDelta(answer)
                     for fragment in choice.delta.tool_calls or []:
                         call = _collect(calls, fragment)
                         if call is not None:
                             yield ToolCallStarted(call.id, call.name)
-        except openai.APIStatusError as error:
-            raise LLMError.from_response(error.status_code, error.response.headers) from error
-        except openai.APIConnectionError as error:
-            raise LLMError("unavailable") from error
         except openai.APIError as error:
-            # An error sent inside a 200 stream. OpenRouter puts the upstream status in `code`.
-            raise _from_stream_error(error) from error
+            raise _to_llm_error(error) from error
+        except UNEXPECTED_ANSWER as error:
+            raise LLMError("unavailable") from error
         if finish_reason is None:
             raise LLMError("unavailable")
+        if rest := visible.finish():
+            text.append(rest)
+            yield TextDelta(rest)
 
         tool_calls = tuple(ToolCall(c.id, c.name, c.arguments or "{}") for c in calls.values())
         yield TurnFinished(
@@ -102,6 +114,23 @@ class OpenAICompatibleProvider:
                 output_tokens=usage.completion_tokens if usage else 0,
             ),
         )
+
+    async def list_models(self) -> list[ModelName]:
+        try:
+            return _read_model_list(await self._client.get("/models", cast_to=object))
+        except openai.APIError as error:
+            raise _to_llm_error(error) from error
+        except UNEXPECTED_ANSWER as error:
+            raise LLMError("unavailable") from error
+
+
+def _read_model_list(answer: Any) -> list[ModelName]:
+    names = []
+    for model in answer["data"]:
+        # Google puts "models/" in front, and accepts the name without it.
+        model_id = str(model["id"]).removeprefix("models/")
+        names.append(ModelName(model_id, str(model.get("name") or model_id)))
+    return names
 
 
 def _collect(calls: dict[int, _PartialCall], fragment: ChoiceDeltaToolCall) -> _PartialCall | None:
@@ -119,7 +148,10 @@ def _collect(calls: dict[int, _PartialCall], fragment: ChoiceDeltaToolCall) -> _
     return call if is_new else None
 
 
-def _from_stream_error(error: openai.APIError) -> LLMError:
+def _to_llm_error(error: openai.APIError) -> LLMError:
+    if isinstance(error, openai.APIStatusError):
+        return LLMError.from_response(error.status_code, error.response.headers)
+    # An error sent inside a 200 stream. OpenRouter puts the upstream status in `code`.
     status = error.body.get("code") if isinstance(error.body, dict) else None
     return LLMError.from_response(status) if isinstance(status, int) else LLMError("unavailable")
 
@@ -140,7 +172,7 @@ def _to_messages(system: str, messages: Iterable[Message]) -> list[ChatCompletio
     for message in messages:
         match message:
             case UserMessage(parts):
-                params.append({"role": "user", "content": [_to_part(part) for part in parts]})
+                params.append({"role": "user", "content": _to_content(parts)})
             case AssistantMessage(text=text, tool_calls=calls):
                 params.append(_to_assistant(text, calls))
             case ToolResultsMessage(results):
@@ -175,6 +207,13 @@ def _valid_json(arguments: str) -> str:
     except ValueError:
         return "{}"
     return arguments
+
+
+def _to_content(parts: tuple[TextPart | ImagePart, ...]) -> Any:
+    """Plain text where it will do: services for text models may accept nothing else."""
+    if any(isinstance(part, ImagePart) for part in parts):
+        return [_to_part(part) for part in parts]
+    return "\n\n".join(part.text for part in parts if isinstance(part, TextPart))
 
 
 def _to_part(part: TextPart | ImagePart) -> Any:

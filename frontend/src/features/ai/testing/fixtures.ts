@@ -11,11 +11,18 @@ import {
   type StrokeElement,
 } from '@/features/canvas';
 import type { RunContext, ShownRegion } from '../context/buildRunContext';
+import type { Result } from '../proposals/PendingProposal';
 
 const BASE = { author: 'user', createdAt: 0 } as const;
 
 export function rect(x: number, y: number, width: number, height: number): Rect {
   return { x, y, width, height };
+}
+
+/** A result as one block, for a proposal that waits for a decision. */
+export function typedResult(id: string, bounds: Rect, markdown = id): Result {
+  const element: BlockElement = { ...block(id, bounds, markdown), author: 'ai' };
+  return { data: element.data, elements: [element] };
 }
 
 /** A pen stroke that fills `bounds` diagonally. */
@@ -62,9 +69,11 @@ export function contextWith(regions: Array<Partial<ShownRegion> & { id: string; 
   const context: RunContext = {
     images: [{ worldRect: rect(0, 0, 1000, 1000), widthPx: 1000, heightPx: 1000 }],
     regions: new Map(full.map((region) => [region.id, region])),
+    answerStyle: 'typed',
     canvas: {
       documentTitle: 'Test',
       focus: 'viewport',
+      scope: 'visible',
       snapshot: { imageBase64: '', mediaType: 'image/png', widthPx: 1000, heightPx: 1000 },
       moreSnapshots: [],
       isComplete: true,

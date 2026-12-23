@@ -2,6 +2,7 @@
 import { useCallback, useState } from 'react';
 import { InlineAskPopover, ProposalActions } from '@/features/ai';
 import { CanvasView, type Camera } from '@/features/canvas';
+import { cn } from '@/shared/lib/cn';
 import { Button, EmptyState, Spinner } from '@/shared/ui';
 import { errorMessage } from '../../lib/errorMessage';
 import type { DocumentSession } from '../../sessions/DocumentSession';
@@ -10,7 +11,12 @@ import { useDocumentSession } from '../../sessions/useDocumentSession';
 import { useLibraryStore } from '../../state/libraryStore';
 import { ExampleNotice } from './ExampleNotice';
 
-export function EditorPane({ documentId }: { documentId: string }) {
+interface EditorPaneProps {
+  documentId: string;
+  isPdf: boolean;
+}
+
+export function EditorPane({ documentId, isPdf }: EditorPaneProps) {
   const entry = useDocumentSession(documentId);
 
   switch (entry.status) {
@@ -27,11 +33,17 @@ export function EditorPane({ documentId }: { documentId: string }) {
         </EmptyState>
       );
     case 'ready':
-      return <DocumentCanvas session={entry.session} />;
+      return <DocumentCanvas session={entry.session} isPdf={isPdf} />;
   }
 }
 
-function DocumentCanvas({ session }: { session: DocumentSession }) {
+/** While a side panel slides, what is in the middle of the pane glides along with its middle. */
+const GLIDES = {
+  draft: "[&_[aria-label='Drawing_tools']]:glide",
+  pdf: 'glide',
+};
+
+function DocumentCanvas({ session, isPdf }: { session: DocumentSession; isPdf: boolean }) {
   const { documentId, scene } = session;
   const title = useLibraryStore((s) => s.documents.find(({ id }) => id === documentId)?.title);
   const [askAnchor, setAskAnchor] = useState<DOMRect | null>(null);
@@ -44,14 +56,16 @@ function DocumentCanvas({ session }: { session: DocumentSession }) {
 
   return (
     <>
-      <CanvasView
-        documentId={documentId}
-        store={scene}
-        initialCamera={session.getCamera()}
-        onCameraChange={saveCamera}
-        renderPreviewActions={renderPreviewActions}
-        onAskAboutSelection={setAskAnchor}
-      />
+      <div className={cn('size-full', isPdf ? GLIDES.pdf : GLIDES.draft)}>
+        <CanvasView
+          documentId={documentId}
+          store={scene}
+          initialCamera={session.getCamera()}
+          onCameraChange={saveCamera}
+          renderPreviewActions={renderPreviewActions}
+          onAskAboutSelection={setAskAnchor}
+        />
+      </div>
       {askAnchor && (
         <InlineAskPopover
           documentId={documentId}
