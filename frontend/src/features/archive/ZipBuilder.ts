@@ -22,17 +22,22 @@ export class ZipBuilder {
     entry.push(strToU8(text), true);
   }
 
-  /** For files that are compressed already, such as PDFs and pictures. */
-  async addFile(path: string, file: Blob): Promise<void> {
-    const bytes = new Uint8Array(await file.arrayBuffer());
+  /** For bytes that are already compressed, such as PNG pictures. */
+  addBytes(path: string, bytes: Uint8Array): void {
     const entry = new ZipPassThrough(path);
     this.zip.add(entry);
     entry.push(bytes, true);
   }
 
-  finish(): Blob {
+  /** For files that are compressed already, such as PDFs and pictures. */
+  async addFile(path: string, file: Blob): Promise<void> {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    this.addBytes(path, bytes);
+  }
+
+  finish(mimeType = 'application/zip'): Blob {
     this.zip.end();
     if (this.failure) throw this.failure;
-    return new Blob(this.parts, { type: 'application/zip' });
+    return new Blob(this.parts, { type: mimeType });
   }
 }

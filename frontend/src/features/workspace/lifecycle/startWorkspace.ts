@@ -18,6 +18,7 @@ import {
 import { selectFocusedDocumentId, useEditorStore } from '../state/editorStore';
 import { uncoverCanvas } from '../state/panelStore';
 import { connectWorkspace, refreshLibrary, saveOpenTabs } from './connectWorkspace';
+import { watchLaunchedFiles } from './watchLaunchedFiles';
 
 let started = false;
 
@@ -30,6 +31,7 @@ export function startWorkspace(): void {
   started = true;
 
   void connectWorkspace();
+  watchLaunchedFiles();
   subscribeToRepositories(() => void connectWorkspace());
   useEditorStore.subscribe(() => {
     saveOpenTabs();

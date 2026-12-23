@@ -2,15 +2,18 @@
 import {
   CircleCheck,
   Columns2,
+  FileInput,
   FilePlus2,
   FileUp,
   FolderInput,
   FolderPlus,
   PencilLine,
+  Share,
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
 import { createDraft, createFolder, uploadPdfs } from '../../actions/libraryActions';
+import { openFiles, pickArchiveFiles, shareItems } from '../../actions/shareActions';
 import { pickPdfFiles } from '../../lib/pickPdfFiles';
 import type { LibraryItem } from '../../model/library';
 import { useEditorStore } from '../../state/editorStore';
@@ -36,6 +39,11 @@ export function itemActions(items: LibraryItem[]): ItemAction[] {
   const isSingle = items.length === 1;
   return [
     ...(isSingle ? singleItemActions(item) : []),
+    {
+      label: 'Share as file',
+      icon: Share,
+      run: () => void shareItems(items),
+    },
     {
       label: isSingle ? 'Move to…' : `Move ${items.length} items to…`,
       icon: FolderInput,
@@ -86,6 +94,11 @@ function folderActions(folderId: string): ItemAction[] {
       label: 'Upload PDF here',
       icon: FileUp,
       run: () => pickPdfFiles((files) => void uploadPdfs(files, folderId)),
+    },
+    {
+      label: 'Open file here',
+      icon: FileInput,
+      run: () => pickArchiveFiles((files) => void openFiles(files, folderId)),
     },
   ];
 }

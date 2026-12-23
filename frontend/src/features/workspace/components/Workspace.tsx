@@ -11,6 +11,7 @@ import { useIsCompactScreen, usePanelStore } from '../state/panelStore';
 import { AssistantDock } from './AssistantDock';
 import { WorkspaceDialogs } from './dialogs/WorkspaceDialogs';
 import { EditorArea } from './editor/EditorArea';
+import { useWindowFileDrop } from './explorer/useFileDrop';
 import { AssistantDot } from './shell/AssistantDot';
 import { PanelRoomContext } from './shell/panelRoomContext';
 import { PanelToggle } from './shell/PanelToggle';
@@ -28,6 +29,7 @@ export function Workspace() {
 
   const status = useLibraryStore((s) => s.status);
   useReturnToSettings(status === 'ready');
+  const isFileDropOver = useWindowFileDrop(status === 'ready');
   const isCompact = useIsCompactScreen();
   const isCovered = usePanelStore((s) => isCompact && s.drawer === 'sidebar');
   const panelRooms = usePanelRooms();
@@ -64,6 +66,17 @@ export function Workspace() {
             !isCovered && 'pointer-events-none opacity-0',
           )}
         />
+      )}
+      {isFileDropOver && (
+        <div
+          aria-hidden
+          data-window-drop-zone
+          className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-accent bg-surface/85 backdrop-blur-[2px]"
+        >
+          <p className="rounded-lg bg-surface-raised px-4 py-2 text-sm font-medium text-fg shadow-popover">
+            Drop to open in InnKI
+          </p>
+        </div>
       )}
       <WorkspaceDialogs />
     </div>

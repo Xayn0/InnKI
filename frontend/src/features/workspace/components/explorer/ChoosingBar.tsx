@@ -1,5 +1,6 @@
-import { FolderInput, Trash2, X } from 'lucide-react';
+import { FolderInput, Share, Trash2, X } from 'lucide-react';
 import { IconButton } from '@/shared/ui';
+import { shareItems } from '../../actions/shareActions';
 import { selectedItems, useExplorerStore } from '../../state/explorerStore';
 import { useUiStore } from '../../state/uiStore';
 import { useExplorerRows } from './useExplorerRows';
@@ -17,6 +18,14 @@ export function ChoosingBar() {
       <p aria-live="polite" className="flex-1 text-xs font-medium text-fg">
         {count} selected
       </p>
+      <IconButton
+        label="Share as file"
+        size="sm"
+        disabled={count === 0}
+        onClick={() => void shareItems(selectedItems())}
+      >
+        <Share />
+      </IconButton>
       <IconButton
         label="Move to…"
         size="sm"

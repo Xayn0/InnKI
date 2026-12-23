@@ -5,6 +5,7 @@
 import {
   ArrowLeftRight,
   Columns2,
+  FileInput,
   FilePlus2,
   FileUp,
   FolderPlus,
@@ -14,6 +15,7 @@ import {
   PencilLine,
   Search,
   Settings,
+  Share,
   Sun,
   SunMoon,
   TerminalSquare,
@@ -27,6 +29,7 @@ import { isCompactScreen, usePanelStore } from '../state/panelStore';
 import { useThemeStore } from '../state/themeStore';
 import { useUiStore } from '../state/uiStore';
 import { createDraft, createFolder, uploadPdfs } from './libraryActions';
+import { openFiles, pickArchiveFiles, shareDocument } from './shareActions';
 
 export interface WorkspaceAction {
   id: string;
@@ -68,6 +71,19 @@ const ACTIONS = [
     label: 'Upload PDF',
     icon: FileUp,
     run: () => pickPdfFiles((files) => void uploadPdfs(files)),
+  },
+  {
+    id: 'open-file',
+    label: 'Open file',
+    icon: FileInput,
+    run: () => pickArchiveFiles((files) => void openFiles(files)),
+  },
+  {
+    id: 'share-file',
+    label: 'Share as file',
+    icon: Share,
+    isAvailable: hasOpenDocument,
+    run: () => withFocusedTab(({ documentId }) => void shareDocument(documentId)),
   },
   {
     id: 'toggle-sidebar',
