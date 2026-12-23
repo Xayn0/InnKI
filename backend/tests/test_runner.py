@@ -320,8 +320,8 @@ async def test_a_run_without_any_working_model_only_reports_the_failure():
     assert [type(event) for event in events] == [RunFailed]
     assert events[0].error.code == "rate_limited"
     assert events[0].error.message == (
-        "Model 0 is busy right now. Try again in about 10 minutes, or connect your own key in "
-        "the settings."
+        "Model 0 is busy right now. Try again in about 10 minutes, or connect your own AI "
+        "account in the settings."
     )
 
 
@@ -331,7 +331,7 @@ async def test_when_every_model_is_out_of_credit_the_advice_is_an_own_key():
     [failed] = await collect(chain_of(*broke))
 
     assert failed.error.code == "no_credit"
-    assert "Connect your own key" in failed.error.message
+    assert "Connect your own AI account" in failed.error.message
     assert "Auto" not in failed.error.message, "it may be what the user chose"
 
 

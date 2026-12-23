@@ -18,7 +18,7 @@ async def create_run(
     run: RunRequestDep, caller: CallerDep, services: ServicesDep, own_keys: OwnKeysDep
 ) -> EventSourceResponse:
     user_id = None if isinstance(caller, Guest) else caller.id
-    chain = services.gateway.open_chain(run.model, own_keys.by_account, is_guest=user_id is None)
+    chain = services.gateway.open_chain(run.model, own_keys.by_account)
     record = services.run_ledger.open(chain, user_id)
     # Checks the request, so an invalid one does not use up the allowance. The work begins when the
     # events are read.

@@ -3,18 +3,20 @@
 Pure data: change models here and nowhere else. Names and prices were checked on 2026-12-23 against
 https://platform.claude.com/docs/en/models/overview,
 https://platform.claude.com/docs/en/about-claude/pricing, https://openrouter.ai/api/v1/models
-(which charges the same) and Groq's /models.
+(which charges the same) and Groq's /models; Cloudflare's and Z.ai's on 2026-12-24 against
+https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/ and
+https://docs.z.ai/guides/vlm/glm-4.6v.
 """
 
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from app.llm.accounts import Account
+from app.llm.accounts import Account, ServerService
 from app.llm.types import Effort, PromptForm
 
 # Where a request goes. OpenRouter has two endpoints: Claude uses the Anthropic-compatible one,
 # because only that one carries thinking blocks through a tool loop unchanged.
-Endpoint = Account | Literal["openrouter-claude"]
+Endpoint = Account | ServerService | Literal["openrouter-claude"]
 
 Tier = Literal["fast", "balanced", "deep"]
 
@@ -34,7 +36,7 @@ class RouteSpec:
     simpler_forms: tuple[PromptForm, ...] = ()
 
     @property
-    def account(self) -> Account:
+    def account(self) -> Account | ServerService:
         """Who gets billed."""
         return "openrouter" if self.endpoint == "openrouter-claude" else self.endpoint
 
@@ -125,15 +127,27 @@ FREE = CatalogModel(
     id="free",
     label="Free model",
     tier="fast",
+    # In the order they are asked. The notes are measurements of 2026-12-24, each request with two
+    # pictures and a tool. Not used: openrouter/free, which picks a model at random, and
+    # nvidia/nemotron-3-nano-omni, which sent nothing in 60 seconds.
     routes=(
-        # Free pools are shared by everyone and often full, so several are worth trying. Left out:
-        # particle-ai/particle-1:free, which answers images with random tokens.
+        # First, because its allowance belongs to this server alone (10,000 neurons a day, about 75
+        # questions), and nothing sent there is trained on. Not measured: there was no key yet.
+        RouteSpec("cloudflare", "@cf/google/gemma-4-26b-a4b-it", max_tokens=8_000),
+        # Answered half of the samples over half an hour, all pictures read right in 5 to 8
+        # seconds, while gemma and nemotron were full or down every time. A day earlier it answered
+        # pictures with random tokens.
+        RouteSpec("openrouter", "particle-ai/particle-1:free", max_tokens=8_000),
+        # Full (429) or down (503) at every try. Refusing takes under a second, so they stay for
+        # the hours when they have room.
         RouteSpec("openrouter", "google/gemma-4-31b-it:free", max_tokens=8_000),
-        RouteSpec("openrouter", "nvidia/nemotron-3.5-super-vl:free", max_tokens=8_000),
         RouteSpec("openrouter", "google/gemma-4-26b-a4b-it:free", max_tokens=8_000),
-        # Usually up, but the free tier allows about one model call per minute for this whole
-        # server: 7000 input tokens, 2048 of them for each image, and 1000 output tokens. A request
-        # for more is refused outright.
+        RouteSpec("openrouter", "nvidia/nemotron-3.5-super-vl:free", max_tokens=8_000),
+        # Not measured: there was no key yet. Takes about one request at a time.
+        RouteSpec("zai", "glm-4.6v-flash", max_tokens=8_000),
+        # Right in 2 seconds, but last: the free tier allows about one model call per minute for
+        # this whole server, 7000 input tokens with 2048 for each image, and 1000 output tokens. A
+        # request for more is refused outright.
         RouteSpec("groq", "qwen/qwen3.8-27b", effort="low", max_tokens=1_000, prompt_form="short"),
     ),
 )
@@ -145,10 +159,11 @@ def _at_low_effort(model: CatalogModel) -> CatalogModel:
     return replace(model, routes=tuple(replace(route, effort="low") for route in model.routes))
 
 
-# What `auto` tries, in order. Opus runs at low effort: on a scratchpad, waiting is the bigger cost.
+# What `auto` tries, in order, on the caller's own keys. Opus runs at low effort: on a scratchpad,
+# waiting is the bigger cost.
 AUTO = (_at_low_effort(OPUS), HAIKU, FREE)
-# Opus costs about 40 times as much as Haiku, so this server pays for it only for signed-in users.
-AUTO_FOR_GUESTS = (HAIKU, FREE)
+# Opus costs about 40 times as much as Haiku, so this server does not pay for it.
+AUTO_ON_SERVER_KEYS = (HAIKU, FREE)
 
 
 def models_for(model_id: str) -> tuple[CatalogModel, ...]:
@@ -161,8 +176,8 @@ def models_for(model_id: str) -> tuple[CatalogModel, ...]:
     return tuple(model for model in MODELS if model.id == model_id)
 
 
-def models_paid_by_server(model_id: str, *, is_guest: bool) -> tuple[CatalogModel, ...]:
+def models_paid_by_server(model_id: str) -> tuple[CatalogModel, ...]:
     """The models this server's own keys may serve for `model_id`. Empty: the caller has to pay."""
     if model_id == AUTO_MODEL_ID:
-        return AUTO_FOR_GUESTS if is_guest else AUTO
+        return AUTO_ON_SERVER_KEYS
     return (FREE,) if model_id == FREE.id else ()

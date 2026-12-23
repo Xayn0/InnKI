@@ -19,7 +19,7 @@ from app.llm.types import ModelName
 from app.llm.visible_text import VisibleText
 from tests.fakes import FakeMathEngine, run_request
 
-SERVER_KEYS = {"openrouter": "server", "groq": "server", "anthropic": "server"}
+SERVER_KEYS = {a: AccountKey("server") for a in ("openrouter", "groq", "anthropic")}
 KEYS = {account: AccountKey("mine") for account in SERVICES} | {
     "custom": AccountKey("mine", "https://ai.example/v1")
 }
@@ -40,7 +40,7 @@ class Service:
 
     async def run(self, model: str, **request) -> list:
         runner = AgentRunner(create_registries(FakeMathEngine()), RunLimits())
-        chain = self.gateway.open_chain(model, KEYS, is_guest=False)
+        chain = self.gateway.open_chain(model, KEYS)
         return [event async for event in runner.start(run_request(version=2, **request), chain)]
 
     def _answer(self, request: httpx2.Request) -> httpx2.Response:
@@ -125,7 +125,7 @@ def test_claude_is_reached_through_its_own_api(model, endpoint, effort):
 )
 def test_an_id_that_names_no_model_is_refused(model_id):
     with pytest.raises(InvalidRequest):
-        Service().gateway.open_chain(model_id, KEYS, is_guest=False)
+        Service().gateway.open_chain(model_id, KEYS)
 
 
 # ---------------------------------------- Who pays for it ----------------------------------------
@@ -140,11 +140,11 @@ async def test_an_own_model_never_runs_on_the_servers_money():
     assert failed.error.code == "no_credit"
     assert failed.error.message == "Your Groq account has no credit for llama."
     assert {request.headers["Authorization"] for request in service.requests} == {"Bearer mine"}
-    assert Service().gateway.open_chain("own:groq:llama", {}, is_guest=False).routes == ()
+    assert Service().gateway.open_chain("own:groq:llama", {}).routes == ()
 
 
 def test_an_own_groq_key_does_not_put_the_free_model_before_better_ones():
-    chain = Service().gateway.open_chain("auto", {"groq": AccountKey("mine")}, is_guest=False)
+    chain = Service().gateway.open_chain("auto", {"groq": AccountKey("mine")})
 
     assert not any(route.uses_own_key for route in chain.routes)
 

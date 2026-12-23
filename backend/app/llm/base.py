@@ -15,10 +15,6 @@ FailureReason = Literal[
 ]
 
 
-# Nobody waits longer than this for a busy provider.
-MAX_RETRY_AFTER_S = 60.0
-
-
 class LLMError(Exception):
     """A model call failed. `reason` drives fallback and the message shown to the user."""
 
@@ -36,9 +32,8 @@ class LLMError(Exception):
 
     @property
     def is_transient(self) -> bool:
-        """Whether the same request may well succeed a few seconds later."""
-        is_busy = self.reason in ("rate_limited", "unavailable")
-        return is_busy and (self.retry_after_s or 0) <= MAX_RETRY_AFTER_S
+        """Whether the same request may well succeed a little later."""
+        return self.reason in ("rate_limited", "unavailable")
 
     @classmethod
     def from_response(cls, status: int, headers: Mapping[str, str] | None = None) -> "LLMError":
@@ -67,9 +62,9 @@ def _retry_after(headers: Mapping[str, str]) -> float | None:
 
 class LLMProvider(Protocol):
     def stream(self, request: ModelRequest) -> AsyncGenerator[StreamEvent, None]:
-        """Yield TurnStarted, then deltas, then TurnFinished. Raise LLMError on failure.
+        """Yield TurnStarted, then deltas and signs of progress, then TurnFinished.
 
-        A stream that ends without saying why counts as a failure: its answer may be cut off.
-        Closing the iterator early must abort the upstream request.
+        Raise LLMError on failure. A stream that ends without saying why counts as a failure: its
+        answer may be cut off. Closing the iterator early must abort the upstream request.
         """
         ...

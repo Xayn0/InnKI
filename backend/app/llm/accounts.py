@@ -1,7 +1,8 @@
 """The AI services a user can bring an account of, and the key to such an account.
 
 All but one are reached through the OpenAI-compatible API that they offer themselves. Claude goes
-through Anthropic's own API, at Anthropic as well as at OpenRouter.
+through Anthropic's own API, at Anthropic as well as at OpenRouter. Cloudflare and Z.ai are free
+services that only this server has accounts at, so users cannot connect them.
 """
 
 import re
@@ -24,6 +25,11 @@ Account = Literal[
     "xai",
     "custom",
 ]
+
+ServerService = Literal["cloudflare", "zai"]
+# Cloudflare's address names the account.
+CLOUDFLARE_URL = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
+ZAI_URL = "https://api.z.ai/api/paas/v4"
 
 
 @dataclass(frozen=True)
@@ -56,7 +62,7 @@ _VALID_KEY = re.compile(r"[\x21-\x7e]{1,512}")
 @dataclass(frozen=True)
 class AccountKey:
     api_key: str = field(repr=False)
-    # Only for `custom`.
+    # Only where SERVICES has no address: `custom` and the server's own services.
     base_url: str | None = None
 
 
