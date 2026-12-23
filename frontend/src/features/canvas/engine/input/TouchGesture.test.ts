@@ -18,6 +18,14 @@ describe('TouchGesture taps', () => {
     expect(gesture.up(3, 1100)).toMatchObject({ kind: 'tap', fingers: 3 });
   });
 
+  it('does not mistake a hand that settles on the screen for a tap', () => {
+    const gesture = new TouchGesture();
+    gesture.down(1, at(100, 100), 0);
+    gesture.down(2, at(140, 130), 130);
+    gesture.up(1, 200);
+    expect(gesture.up(2, 220)).toBeNull();
+  });
+
   it('does not mistake a rest or a pinch for a tap', () => {
     const gesture = new TouchGesture();
     gesture.down(1, at(100, 100), 0);

@@ -4,8 +4,10 @@
  *
  * Rules worth knowing:
  *   - A pen always wins. While one is near, touches are palms and are ignored.
- *   - A second finger turns a finger stroke into a pinch; the stroke is discarded.
- *   - Tapping with two fingers undoes, with three redoes.
+ *   - What the user has written is never thrown away. A finger that has started to write keeps
+ *     writing, whatever else touches the screen, and a stroke the system interrupts is kept.
+ *   - Two fingers that land before either has drawn anything pinch.
+ *   - Tapping with two fingers undoes, with three redoes, unless a hand may just be resting.
  */
 import type { Point } from '../../model/types';
 import type { SceneStore } from '../../state/sceneStore';
@@ -28,10 +30,14 @@ export interface PointerRouterOptions {
   tools: Record<ToolName, Tool>;
   /** The user touched this canvas (used to take keyboard focus). */
   onPress: () => void;
+  /** A tap undid something. It is easily done by accident, so the user should be told. */
+  onUndoTap: () => void;
 }
 
 /** How long after its last sign of life a pen still counts as near. */
 const PEN_NEARBY_MS = 300;
+/** So soon after writing, several contacts are the writing hand and not a tap to undo. */
+const RESTING_HAND_MS = 1000;
 /** Tools that a finger can use by tapping, even while fingers otherwise only pan. */
 const FINGER_TAP_TOOLS: readonly ToolName[] = ['lasso', 'text'];
 
@@ -51,6 +57,7 @@ export class PointerRouter {
   private active: { pointerId: number; pointerType: string; tool: Tool } | null = null;
   private panKeyHeld = false;
   private lastPenAt = -Infinity;
+  private lastToolAt = -Infinity;
   /** Where the surface is on the page, refreshed at the start of each gesture. */
   private bounds: DOMRect;
 
@@ -63,7 +70,8 @@ export class PointerRouter {
   }
 
   dispose(): void {
-    this.cancel();
+    this.gesture.cancel();
+    this.interruptTool();
     this.listeners.abort();
     this.unsubscribe();
   }
@@ -75,7 +83,7 @@ export class PointerRouter {
     this.updateCursor();
   }
 
-  /** Drops the gesture in progress without changing the scene. */
+  /** Drops the gesture in progress because the user asked for it (Escape). */
   cancel(): void {
     this.gesture.cancel();
     this.cancelTool();
@@ -120,15 +128,14 @@ export class PointerRouter {
     event.preventDefault();
     this.notePen(event);
     const intent = classifyPointer(event, this.inputMode(event));
-    if (intent.kind === 'ignore') return;
+    if (intent.kind === 'ignore' || this.isRestingHand(event)) return;
 
     const { surface, camera, tools, onPress } = this.options;
     this.bounds = surface.getBoundingClientRect();
     camera.stop();
     surface.setPointerCapture(event.pointerId);
 
-    // The palm often lands before the pen does; whatever it started is not meant.
-    if (event.pointerType === 'pen') this.cancel();
+    if (event.pointerType === 'pen') this.makeWayForPen();
     if (event.pointerType === 'touch') {
       this.gesture.down(event.pointerId, this.toScreen(event), event.timeStamp);
       if (this.gesture.fingers > 1) this.cancelTool();
@@ -161,6 +168,7 @@ export class PointerRouter {
     if (this.active?.pointerId === event.pointerId) {
       const { tool } = this.active;
       this.active = null;
+      this.lastToolAt = event.timeStamp;
       tool.onPointerUp(this.toToolEvent(event));
     } else if (gestureEnd) {
       this.finishGesture(gestureEnd, event);
@@ -168,9 +176,12 @@ export class PointerRouter {
     this.updateCursor();
   };
 
-  /** The browser took the pointer away (system gesture, dialog, ...): undo what it started. */
+  /** The browser took the pointer away (system gesture, dialog, ...). */
   private readonly onPointerLost = (event: PointerEvent): void => {
-    if (this.active?.pointerId === event.pointerId) this.cancelTool();
+    if (this.active?.pointerId === event.pointerId) {
+      this.lastToolAt = event.timeStamp;
+      this.interruptTool();
+    }
     if (this.gesture.has(event.pointerId)) this.gesture.cancel();
   };
 
@@ -183,11 +194,17 @@ export class PointerRouter {
   };
 
   private finishGesture(end: GestureEnd, event: PointerEvent): void {
-    const { camera, store, settings, tools } = this.options;
+    const { camera, store, settings, tools, onUndoTap } = this.options;
+    const lastWrittenAt = Math.max(this.lastPenAt, this.lastToolAt);
+    const mayBeHand = event.timeStamp - lastWrittenAt < RESTING_HAND_MS;
     if (end.kind === 'release') {
       camera.glide(end.velocity);
+    } else if (end.fingers > 1 && mayBeHand) {
+      return;
     } else if (end.fingers === 2) {
+      if (!store.getState().canUndo) return;
       store.getState().undo();
+      onUndoTap();
     } else if (end.fingers === 3) {
       store.getState().redo();
     } else if (end.fingers === 1 && FINGER_TAP_TOOLS.includes(settings.getState().tool)) {
@@ -196,6 +213,29 @@ export class PointerRouter {
       tool.onPointerDown(tap);
       tool.onPointerUp(tap);
     }
+  }
+
+  /** A finger that is writing goes on; another contact is then the hand that holds it. */
+  private isRestingHand(event: PointerEvent): boolean {
+    const isFingerWriting = this.active?.pointerType === 'touch' && this.gesture.isMoving;
+    return event.pointerType === 'touch' && isFingerWriting;
+  }
+
+  /** The palm often lands before the pen does; whatever it started is not meant. */
+  private makeWayForPen(): void {
+    this.gesture.cancel();
+    // A pen still writing here means that its release got lost, so that stroke is complete.
+    if (this.active?.pointerType === 'pen') this.interruptTool();
+    else this.cancelTool();
+  }
+
+  /** Ends the tool's gesture and keeps what it has made so far. */
+  private interruptTool(): void {
+    const tool = this.active?.tool;
+    if (!tool?.onPointerInterrupted) return this.cancelTool();
+    this.active = null;
+    tool.onPointerInterrupted();
+    this.updateCursor();
   }
 
   private cancelTool(): void {

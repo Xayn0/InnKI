@@ -154,7 +154,8 @@ live in a global `toolStore`.
    `transform` follows the camera, so React re-renders only when content changes, not on every pan frame.
 3. *Ink canvas*: highlighter, ink and AI marks. It is above the HTML, so that ink drawn on a block is
    not hidden behind it.
-4. *Live canvas*: only the stroke being drawn, on a `desynchronized` low-latency context.
+4. *Live canvas*: only the stroke being drawn. It must not use the `desynchronized` hint: many Android
+   devices then show the layer as a solid sheet that hides everything below it.
 5. *SVG overlay*: lasso path and selection box.
 6. *Controls*: toolbar, selection toolbar, text editor, and the ✓/✗ pills of pending proposals. They
    keep their size at every zoom.
@@ -171,11 +172,15 @@ of the whole page would be too large, the provider adds sharper details of the v
 canvas never imports pdf.js.
 
 **Input** (`engine/input`). A `PointerRouter` classifies every pointer:
-- `pen`: draws with the active tool. The eraser end or the barrel button switches to the eraser.
+- What the user has written is never thrown away. A stroke that the system interrupts
+  (`pointercancel`, common on tablets) is kept as far as it got.
+- `pen`: draws with the active tool. The eraser end switches to the eraser. The button on the side
+  does nothing, because it is easily pressed by accident.
 - `touch`: one finger draws if finger drawing is on, and pans if it is off. The first contact of a pen
-  switches it off once; the user can turn it back on. Two fingers always pan and pinch-zoom, and two-
-  and three-finger taps mean undo and redo. While a pen is near, every touch is ignored as a resting
-  hand (palm rejection).
+  switches it off once; the user can turn it back on. Two fingers pan and pinch-zoom, unless the
+  first has already started to write: then the second is the resting hand and is ignored. Two- and
+  three-finger taps mean undo and redo, but not within a second of writing. While a pen is near,
+  every touch is ignored as a resting hand (palm rejection).
 - `mouse`: left button uses the active tool, middle button or space+drag pans, the wheel pans,
   and ctrl/⌘ + wheel or a trackpad pinch zooms.
 - Coalesced events (`getCoalescedEvents`) give full-resolution ink; predicted events reduce latency.

@@ -47,8 +47,9 @@ export class Renderer {
   constructor(layers: CanvasLayers, store: SceneStore, view: ViewStore) {
     this.layers = layers;
     this.backdrop = context2d(layers.backdrop, { alpha: false });
-    // Lets the browser show new ink without waiting for the rest of the page.
-    this.live = context2d(layers.live, { desynchronized: true });
+    // Never `desynchronized`: many Android phones and tablets then show this layer as a solid sheet,
+    // which hides everything below it. Desktop browsers, and so our tests, do not reproduce that.
+    this.live = context2d(layers.live);
     this.ink = new InkLayer(layers.ink, context2d(layers.ink), () => this.invalidate('inkContent'));
     this.store = store;
     this.view = view;
@@ -134,14 +135,8 @@ export class Renderer {
       this.ink.paint(frame, contentChanged);
     }
 
-    const isIdle = this.view.getState().interaction.kind === 'idle';
-    if (contentChanged && isIdle && this.dirty.has('live')) {
-      // The low-latency live layer can reach the screen before the others. Keeping a finished
-      // stroke on it for one more frame avoids a flicker while it moves to the ink layer.
-      this.invalidate('live');
-    } else if (this.dirty.delete('live')) {
-      this.paintLive();
-    }
+    // In the same frame as the ink layer, so a finished stroke moves from one to the other unseen.
+    if (this.dirty.delete('live')) this.paintLive();
   }
 
   /** Repaints right away: resizing clears the bitmaps, and waiting for a frame would flash. */

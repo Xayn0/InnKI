@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { toast } from '@/shared/ui';
 import { PointerRouter } from '../engine/input/PointerRouter';
 import { Renderer } from '../engine/Renderer';
 import { claimKeyboard, releaseKeyboard } from '../state/keyboardFocus';
@@ -44,6 +45,10 @@ export function useCanvasEngine(
       onPress: () => {
         claimKeyboard(rootNode);
         surfaceNode.focus({ preventScroll: true });
+      },
+      onUndoTap: () => {
+        const redo = () => store.getState().redo();
+        toast.info('Undone', { id: 'undo-tap', action: { label: 'Redo', onClick: redo } });
       },
     });
     routerRef.current = router;

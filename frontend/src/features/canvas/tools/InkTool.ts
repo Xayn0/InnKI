@@ -43,6 +43,11 @@ export class InkTool implements Tool {
     this.onPointerCancel();
   }
 
+  /** What has been written stays, however the stroke ended. */
+  onPointerInterrupted(): void {
+    this.onPointerUp();
+  }
+
   onPointerCancel(): void {
     this.points = [];
     this.style = null;

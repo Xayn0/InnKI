@@ -1,0 +1,129 @@
+/** Checks on real DOM events that writing survives whatever tablets and hands do to it. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyScene } from '../../model/types';
+import { createSceneStore, type SceneStore } from '../../state/sceneStore';
+import { useToolStore } from '../../state/toolStore';
+import { createViewStore, type ViewStore } from '../../state/viewStore';
+import { createTools } from '../../tools/createTools';
+import { CameraController } from '../CameraController';
+import { PointerRouter } from './PointerRouter';
+
+type PointerType = 'pen' | 'touch' | 'mouse';
+
+let surface: HTMLElement;
+let store: SceneStore;
+let view: ViewStore;
+let router: PointerRouter;
+const onUndoTap = vi.fn();
+
+beforeEach(() => {
+  useToolStore.setState({ tool: 'pen', fingerDrawing: true, penSeen: false });
+  onUndoTap.mockClear();
+  surface = document.createElement('div');
+  // jsdom has no pointer capture.
+  surface.setPointerCapture = () => {};
+  store = createSceneStore(createEmptyScene());
+  view = createViewStore({ x: 0, y: 0, zoom: 1 });
+  const camera = new CameraController(view);
+  const settings = useToolStore;
+  const tools = createTools({ store, view, camera, settings });
+  const onPress = () => {};
+  router = new PointerRouter({ surface, store, view, camera, settings, tools, onPress, onUndoTap });
+});
+
+afterEach(() => router.dispose());
+
+function fire(type: string, pointerType: PointerType, pointerId: number, x: number, time: number) {
+  const buttons = type === 'pointerup' ? 0 : 1;
+  const init = { pointerType, pointerId, clientX: x, clientY: 100, buttons, pressure: 0.5 };
+  const event = new PointerEvent(type, { ...init, bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'timeStamp', { value: time });
+  surface.dispatchEvent(event);
+}
+
+/** Presses and moves 90 px to the right, without lifting. */
+function startWriting(pointerType: PointerType, pointerId = 1, time = 0) {
+  fire('pointerdown', pointerType, pointerId, 10, time);
+  for (let step = 1; step <= 9; step++) {
+    fire('pointermove', pointerType, pointerId, 10 + step * 10, time + step * 10);
+  }
+}
+
+function tapWithTwoFingers(time: number) {
+  fire('pointerdown', 'touch', 11, 300, time);
+  fire('pointerdown', 'touch', 12, 380, time + 10);
+  fire('pointerup', 'touch', 11, 300, time + 80);
+  fire('pointerup', 'touch', 12, 380, time + 90);
+}
+
+const strokeWidths = () =>
+  store.getState().scene.order.map((id) => store.getState().scene.elements[id]?.width ?? 0);
+
+describe('writing is never lost', () => {
+  it.each(['pointercancel', 'lostpointercapture'])('keeps a pen stroke after %s', (type) => {
+    startWriting('pen');
+    fire(type, 'pen', 1, 0, 100);
+    expect(strokeWidths()).toHaveLength(1);
+    expect(strokeWidths()[0]).toBeGreaterThan(85);
+  });
+
+  it('keeps a finger stroke going when the hand touches the screen', () => {
+    startWriting('touch');
+    fire('pointerdown', 'touch', 2, 300, 100);
+    fire('pointermove', 'touch', 2, 330, 110);
+    fire('pointermove', 'touch', 1, 150, 120);
+    fire('pointerup', 'touch', 2, 330, 130);
+    fire('pointerup', 'touch', 1, 150, 140);
+    expect(strokeWidths()).toHaveLength(1);
+    expect(strokeWidths()[0]).toBeGreaterThan(135);
+    expect(view.getState().camera).toEqual({ x: 0, y: 0, zoom: 1 });
+  });
+
+  it('keeps a stroke whose release got lost when the pen comes down again', () => {
+    startWriting('pen');
+    startWriting('pen', 2, 200);
+    fire('pointerup', 'pen', 2, 100, 300);
+    expect(strokeWidths()).toHaveLength(2);
+  });
+
+  it('keeps the stroke when the canvas closes', () => {
+    startWriting('pen');
+    router.dispose();
+    expect(strokeWidths()).toHaveLength(1);
+  });
+
+  it('does not take the writing hand for a tap to undo', () => {
+    startWriting('pen');
+    fire('pointerup', 'pen', 1, 100, 100);
+    tapWithTwoFingers(600);
+    expect(strokeWidths()).toHaveLength(1);
+    expect(onUndoTap).not.toHaveBeenCalled();
+  });
+});
+
+describe('finger gestures', () => {
+  it('undoes with a two-finger tap and says so', () => {
+    startWriting('pen');
+    fire('pointerup', 'pen', 1, 100, 100);
+    tapWithTwoFingers(2000);
+    expect(strokeWidths()).toHaveLength(0);
+    expect(onUndoTap).toHaveBeenCalledOnce();
+  });
+
+  it('does nothing when there is nothing to undo', () => {
+    tapWithTwoFingers(2000);
+    expect(onUndoTap).not.toHaveBeenCalled();
+  });
+
+  it('pinches without leaving a mark when both fingers land before drawing', () => {
+    fire('pointerdown', 'touch', 1, 200, 0);
+    fire('pointerdown', 'touch', 2, 300, 40);
+    for (let step = 1; step <= 6; step++) {
+      fire('pointermove', 'touch', 2, 300 + step * 20, 40 + step * 10);
+    }
+    fire('pointerup', 'touch', 1, 200, 120);
+    fire('pointerup', 'touch', 2, 420, 120);
+    expect(strokeWidths()).toHaveLength(0);
+    expect(view.getState().camera.zoom).toBeGreaterThan(1.3);
+  });
+});

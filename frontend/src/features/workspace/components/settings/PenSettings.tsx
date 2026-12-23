@@ -7,7 +7,7 @@ const GESTURES = [
   { label: 'Zoom', value: 'Pinch' },
   { label: 'Undo', value: 'Tap with two fingers' },
   { label: 'Redo', value: 'Tap with three fingers' },
-  { label: 'Erase', value: 'Pen’s eraser end or side button' },
+  { label: 'Erase', value: 'Eraser end of the pen' },
 ];
 
 export function PenSettings() {

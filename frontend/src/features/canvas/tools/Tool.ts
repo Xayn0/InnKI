@@ -2,8 +2,8 @@
  * Strategy pattern: a tool turns pointer input into what is shown right now (the view's
  * `interaction`) and, when the gesture ends, into a command on the scene.
  *
- * The PointerRouter guarantees the order: one down, any number of moves, then either up or
- * cancel. A cancelled gesture must leave the scene untouched.
+ * The PointerRouter guarantees the order: one down, any number of moves, then one of up,
+ * interrupted or cancel. A cancelled gesture must leave the scene untouched.
  */
 import type { CameraController } from '../engine/CameraController';
 import type { Point } from '../model/types';
@@ -37,6 +37,12 @@ export interface Tool {
   onPointerDown(event: ToolPointerEvent): void;
   onPointerMove(event: ToolPointerEvent): void;
   onPointerUp(event: ToolPointerEvent): void;
+  /**
+   * The system took the pointer away in the middle of the gesture, which the user did not ask
+   * for. Tools that have made something by then keep it; for all others this is a cancel.
+   */
+  onPointerInterrupted?(): void;
+  /** The gesture turned out to mean something else, for example a pinch. */
   onPointerCancel(): void;
 }
 

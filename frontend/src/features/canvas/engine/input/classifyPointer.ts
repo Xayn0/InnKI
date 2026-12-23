@@ -25,8 +25,10 @@ export interface InputMode {
 }
 
 const MIDDLE_BUTTON = 1;
-/** Bits of `buttons`: the barrel button and the eraser end of a pen. */
-const BARREL_BIT = 2;
+/**
+ * The bit of `buttons` for the eraser end of a pen. The button on its side does not erase: it sits
+ * under the fingers, and pressing it by accident while writing must not delete anything.
+ */
 const ERASER_BIT = 32;
 /** A contact this large is a palm or forearm, not a fingertip. */
 const PALM_CONTACT_PX = 70;
@@ -34,7 +36,7 @@ const PALM_CONTACT_PX = 70;
 export function classifyPointer(pointer: PointerDescription, mode: InputMode): PointerIntent {
   switch (pointer.pointerType) {
     case 'pen':
-      if (pointer.buttons & (ERASER_BIT | BARREL_BIT)) return { kind: 'tool', tool: 'eraser' };
+      if (pointer.buttons & ERASER_BIT) return { kind: 'tool', tool: 'eraser' };
       return { kind: 'tool', tool: mode.panKeyHeld ? 'hand' : mode.tool };
 
     case 'touch':

@@ -49,7 +49,9 @@ More examples the AI must handle well:
 - **Pen**: pressure-sensitive, smoothed, low latency (coalesced + predicted pointer events).
   Theme-aware colors (black ink turns light on dark paper), 3 sizes.
 - **Highlighter**: translucent, drawn under the ink.
-- **Eraser**: stroke eraser. The hardware eraser end or button switches to it automatically.
+- **Eraser**: stroke eraser. The hardware eraser end switches to it automatically.
+- **Ink is never lost**: only the user can remove what they wrote. Interrupted strokes, a resting
+  hand or a pressed side button must not delete anything.
 - **Lasso**: free-form selection, then move, delete, duplicate, copy, or ✨ Ask AI about the selection.
 - **Text**: tap to type (keyboard users).
 - **Palm rejection**: once a pen is detected, touch pans and zooms instead of drawing. A
