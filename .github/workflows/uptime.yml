@@ -1,0 +1,65 @@
+# Notices when InnKI is down and tells the owner with a GitHub issue: one per outage, closed when it is
+# over. An outage does not make this workflow fail. If it fails, the alarm itself is broken.
+name: Uptime
+
+on:
+  schedule:
+    # Not on the hour, when GitHub is busy and starts scheduled workflows late.
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+  # A change to the alarm tries it out.
+  push:
+    paths:
+      - ".github/workflows/uptime.yml"
+      - ".github/scripts/check-uptime.sh"
+
+permissions:
+  contents: read
+  issues: write
+
+# Two runs at once could both open an issue.
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check every part
+        run: bash .github/scripts/check-uptime.sh > "$RUNNER_TEMP/down.md"
+        env:
+          SITE_URL: https://xayn0.github.io/InnKI/
+          API_URL: ${{ vars.VITE_API_BASE_URL }}
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+
+      - name: Open or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          down="$RUNNER_TEMP/down.md"
+          # Only people with write access can set labels, so nobody else can silence the alarm.
+          issue=$(gh issue list --label outage --state open --json number --jq '.[0].number // empty')
+
+          if [[ -s "$down" ]]; then
+            printf '\n[Last check](%s). What to do: docs/DEPLOYMENT.md, section 7.\n' "$RUN_URL" >> "$down"
+            if [[ -n "$issue" ]]; then
+              # An edit keeps the list up to date and notifies nobody.
+              gh issue edit "$issue" --body-file "$down"
+            else
+              gh label create outage --color B60205 --description "InnKI is down" --force
+              gh issue create --title "InnKI is down" --label outage --assignee "$OWNER" --body-file "$down"
+            fi
+          elif [[ -n "$issue" ]]; then
+            gh issue close "$issue" --comment "Everything works again ([check]($RUN_URL))."
+          fi
