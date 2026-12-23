@@ -31,6 +31,14 @@ describe('matchShortcut', () => {
     }
   });
 
+  it('moves with the arrow keys, farther with Shift', () => {
+    const left = { kind: 'move', direction: { x: -1, y: 0 } };
+    expect(press('ArrowLeft')).toEqual({ ...left, far: false });
+    expect(press('Shift ArrowLeft')).toEqual({ ...left, far: true });
+    expect(press('Ctrl ArrowLeft')).toBeNull();
+    expect(press('Alt ArrowLeft')).toBeNull();
+  });
+
   it('knows the zoom and selection keys', () => {
     expect(press('Ctrl +')?.kind).toBe('zoomIn');
     expect(press('-')?.kind).toBe('zoomOut');
@@ -41,8 +49,10 @@ describe('matchShortcut', () => {
 });
 
 describe('CANVAS_SHORTCUTS', () => {
-  // Space is held rather than pressed, see useCanvasKeyboard.
-  const pressed = CANVAS_SHORTCUTS.filter(({ shortcut }) => shortcut !== 'Space');
+  // Space is held rather than pressed, see useCanvasKeyboard. The arrows are tested above.
+  const pressed = CANVAS_SHORTCUTS.filter(
+    ({ shortcut }) => shortcut !== 'Space' && shortcut !== 'Arrow keys',
+  );
 
   it.each(pressed)('lists $shortcut for "$label", and the canvas reacts to it', ({ shortcut }) => {
     const combo = shortcut.split(/\+(?!$)/).join(' ');

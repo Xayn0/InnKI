@@ -6,6 +6,7 @@
  * changes or follow it through a ref (see hooks/useFollowView.ts).
  */
 import { createStore, type StoreApi } from 'zustand';
+import type { Command } from '../commands/Command';
 import type { StrokeStyle } from '../model/stroke';
 import type { Camera, ElementId, Point, Size, TextElement } from '../model/types';
 
@@ -21,10 +22,12 @@ export type Interaction =
 
 export const IDLE: Interaction = { kind: 'idle' };
 
-/** The text element being typed. New elements are not part of the scene yet. */
+/** The text element being typed. It is in the scene for as long as it is not empty. */
 export interface TextEdit {
+  /** As it was when the editor opened. */
   element: TextElement;
-  isNew: boolean;
+  /** The one undo step that holds everything typed so far. Null before the first change. */
+  step: Command | null;
 }
 
 export interface ViewState {

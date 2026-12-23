@@ -1,5 +1,5 @@
-import { FRAME_INSETS, fitRect } from './camera';
-import { rectUnion } from './geometry';
+import { FRAME_INSETS, fitRect, visibleWorldRect } from './camera';
+import { rectCenter, rectDistance, rectUnion } from './geometry';
 import { sceneElements } from './elements';
 import type { Camera, PdfPageElement, Rect, SceneData, Size } from './types';
 
@@ -16,7 +16,7 @@ const MIN_READABLE_ZOOM = 0.8;
  * summary, starts at its top like a page.
  */
 export function homeCamera(scene: SceneData, viewport: Size): Camera {
-  const firstPage = findFirstPage(scene);
+  const [firstPage] = findPages(scene);
   if (firstPage) {
     return columnCamera(firstPage, viewport, firstPage.y, pageZoom(firstPage, viewport));
   }
@@ -30,12 +30,24 @@ export function homeCamera(scene: SceneData, viewport: Size): Camera {
 }
 
 /**
+ * The way back for someone who sees nothing but empty paper. In a PDF, it is the page close to where
+ * they are, because the first one may be far away from what they were reading.
+ */
+export function returnCamera(camera: Camera, scene: SceneData, viewport: Size): Camera {
+  const { x, y } = rectCenter(visibleWorldRect(camera, viewport));
+  const distanceTo = (page: PdfPageElement) => rectDistance(page, { x, y, width: 0, height: 0 });
+  const [nearestPage] = findPages(scene).toSorted((a, b) => distanceTo(a) - distanceTo(b));
+  if (!nearestPage) return homeCamera(scene, viewport);
+  return columnCamera(nearestPage, viewport, nearestPage.y, pageZoom(nearestPage, viewport));
+}
+
+/**
  * Where to look after the canvas changed its size. A PDF that fills the width keeps filling it, so
  * that opening the assistant or a second editor does not cut off its pages. The line at the top
  * stays where it is. Everything else stays at the zoom the user chose.
  */
 export function resizeCamera(camera: Camera, scene: SceneData, before: Size, after: Size): Camera {
-  const page = findFirstPage(scene);
+  const [page] = findPages(scene);
   if (!page || before.width === after.width) return camera;
   if (Math.abs(camera.zoom / pageZoom(page, before) - 1) > 0.01) return camera;
 
@@ -63,6 +75,6 @@ function widthZoom({ width }: Size, viewport: Size): number {
   return Math.max(1, viewport.width - left - right) / Math.max(1, width);
 }
 
-function findFirstPage(scene: SceneData): PdfPageElement | undefined {
-  return sceneElements(scene).find((element) => element.type === 'pdf-page');
+function findPages(scene: SceneData): PdfPageElement[] {
+  return sceneElements(scene).filter((element) => element.type === 'pdf-page');
 }

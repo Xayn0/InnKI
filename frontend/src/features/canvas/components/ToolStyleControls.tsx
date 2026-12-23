@@ -1,30 +1,25 @@
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui';
 import { inkCssColor } from '../engine/palette';
-import { isStyledTool, useToolStore } from '../state/toolStore';
+import { useStyleChoice } from '../hooks/useStyleChoice';
+import { useToolStore } from '../state/toolStore';
 import { ToolStylePicker } from './ToolStylePicker';
 
 /**
- * Color and size of the active tool: directly in the toolbar when the pane is wide enough,
- * behind a button showing the current color otherwise.
+ * Color and size of the selection or the active tool: directly in the toolbar when the pane is wide
+ * enough, behind a button showing the current color otherwise.
  *
  * With a tool that has no style (eraser, lasso, hand) it shows the pen's. The toolbar then keeps
  * its width, and picking a color is a shortcut back to the pen.
  */
 export function ToolStyleControls() {
-  const activeTool = useToolStore((state) => state.tool);
-  const tool = isStyledTool(activeTool) ? activeTool : 'pen';
-  const isActive = activeTool === tool;
-  const color = useToolStore((state) => state.styles[tool].color);
+  const { tool, color } = useStyleChoice();
+  const toolColor = useToolStore((state) => state.styles[tool].color);
 
   return (
     <>
       <div className="hidden @4xl:flex">
-        <ToolStylePicker
-          tool={tool}
-          isActive={isActive}
-          // As wide as five colors, so switching tools does not move the toolbar's buttons.
-          colorsClassName="w-40 pointer-coarse:w-50"
-        />
+        {/* As wide as five colors, so switching tools does not move the toolbar's buttons. */}
+        <ToolStylePicker colorsClassName="w-40 pointer-coarse:w-50" />
       </div>
       <Popover>
         <PopoverTrigger
@@ -33,7 +28,8 @@ export function ToolStyleControls() {
         >
           <span
             className="size-4.5 rounded-full ring-1 ring-border-strong"
-            style={{ backgroundColor: inkCssColor(color) }}
+            // Several colors are selected: a button can show only one, so it is the one of the tool.
+            style={{ backgroundColor: inkCssColor(color ?? toolColor) }}
           />
         </PopoverTrigger>
         <PopoverContent
@@ -41,7 +37,7 @@ export function ToolStyleControls() {
           className="p-1.5"
           onOpenAutoFocus={(event) => event.preventDefault()}
         >
-          <ToolStylePicker tool={tool} isActive={isActive} />
+          <ToolStylePicker />
         </PopoverContent>
       </Popover>
     </>

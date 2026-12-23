@@ -56,14 +56,10 @@ export const ContentItem = memo(function ContentItem({
         width: element.width,
         height: element.height,
       }}
-      className={cn(
-        'absolute',
-        !ghost && (isReplaced || isErased) && 'opacity-25',
-        isEditing && 'invisible',
-      )}
+      className={cn('absolute', !ghost && (isReplaced || isErased) && 'opacity-25')}
     >
       {element.type === 'block' && <BlockView element={element} ghost={ghost} />}
-      {element.type === 'text' && <TextView element={element} onPage={onPage} />}
+      {element.type === 'text' && !isEditing && <TextView element={element} onPage={onPage} />}
       {element.type === 'annotation' && <AnnotationNote annotation={element} onPage={onPage} />}
     </div>
   );

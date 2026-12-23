@@ -1,7 +1,10 @@
 /** What the user can do with the selection, shared by the keyboard and the toolbars. */
 import { AddElementsCommand } from '../commands/AddElementsCommand';
+import type { Command } from '../commands/Command';
 import { RemoveElementsCommand } from '../commands/RemoveElementsCommand';
-import { copyElements, pickElements, sceneElements } from '../model/elements';
+import { UpdateElementsCommand } from '../commands/UpdateElementsCommand';
+import { copyElements, moveElement, pickElements, sceneElements } from '../model/elements';
+import type { ElementId, Point } from '../model/types';
 import type { SceneStore } from './sceneStore';
 import { useToolStore } from './toolStore';
 
@@ -19,6 +22,22 @@ export function duplicateSelection(store: SceneStore): void {
   const copies = copyElements(pickElements(scene, selection), DUPLICATE_OFFSET);
   execute(new AddElementsCommand(copies, 'Duplicate'));
   setSelection(copies.map((copy) => copy.id));
+}
+
+/** A move with the arrow keys that the next key press may continue. */
+export interface Nudge {
+  step: Command | null;
+  selection: ElementId[];
+}
+
+/** Moves the selection a little. With the previous result as `last`, it is all one undo step. */
+export function nudgeSelection(store: SceneStore, offset: Point, last: Nudge | null): Nudge {
+  const { scene, selection, revise } = store.getState();
+  const moved = pickElements(scene, selection).map((element) => moveElement(element, offset));
+  const step = revise(last?.selection === selection ? last.step : null, (before) =>
+    UpdateElementsCommand.fromScene(before, moved, 'Move'),
+  );
+  return { step, selection };
 }
 
 /** Selects everything that is not locked and switches to the lasso, which can move it. */

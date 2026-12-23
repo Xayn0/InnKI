@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { expectInk, openEmptyDraft, tool } from './support/app.ts';
+import { expectInk, expectSavedElements, openEmptyDraft, tool } from './support/app.ts';
 import { circle, drawWithPen, line, tapWithFingers } from './support/input.ts';
 import { test } from './support/test.ts';
 
@@ -48,4 +48,33 @@ test('the lasso selects ink, moves it and deletes it', async ({ page }) => {
   await expect(selection).toBeHidden();
   await expectInk(page, { x: 450, y: 330 }, false);
   await expectInk(page, ON_LOWER);
+});
+
+test('a color picked for selected ink changes it and keeps it selected', async ({ page }) => {
+  await page.keyboard.press('Control+a');
+  await tool(page, 'Blue').click();
+  // The buttons show what the selection looks like.
+  await expect(tool(page, 'Blue')).toHaveAttribute('aria-pressed', 'true');
+  await expect(tool(page, 'Lasso')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
+
+  await page.keyboard.press('Control+z');
+  await expect(tool(page, 'Black')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('there is a way back from empty paper to the notes', async ({ page }) => {
+  const back = page.getByRole('button', { name: 'Back to your notes' });
+  await page.mouse.move(500, 500);
+  await page.mouse.wheel(0, 3000);
+  await expect(back).toBeVisible();
+  await expectSavedElements(page, 2);
+  await page.reload();
+  await back.click();
+  await expect(back).toBeHidden();
+
+  // Both lines are where they were relative to each other, in the middle of the canvas.
+  const canvas = await page.getByRole('application', { name: 'Canvas' }).boundingBox();
+  if (!canvas) throw new Error('The canvas is not on the page.');
+  const center = canvas.x + canvas.width / 2;
+  await expectInk(page, { x: center, y: canvas.y + (76 + canvas.height - 32) / 2 - 100 });
 });

@@ -8,6 +8,7 @@ import type {
   Rect,
   SceneData,
   StrokeElement,
+  TextElement,
 } from '../model/types';
 
 const PEN: StrokeStyle = { tool: 'pen', color: 'ink.default', size: 2, simulatePressure: false };
@@ -46,6 +47,21 @@ export function blockOf(id: string, rect: Rect): BlockElement {
     createdAt: 0,
     data: { kind: 'markdown', markdown: id },
     ...rect,
+  };
+}
+
+export function textOf(id: string, text: string, position: Point = { x: 0, y: 0 }): TextElement {
+  return {
+    id,
+    type: 'text',
+    author: 'user',
+    createdAt: 0,
+    text,
+    fontSize: 20,
+    color: 'ink.default',
+    width: 10 * text.length,
+    height: 28,
+    ...position,
   };
 }
 

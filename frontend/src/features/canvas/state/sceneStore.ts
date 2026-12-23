@@ -16,6 +16,13 @@ export interface SceneState {
   canUndo: boolean;
   canRedo: boolean;
   execute(command: Command): void;
+  /**
+   * For a step that grows while the user is at it, such as typing. The new version is built from the
+   * scene before `last` and takes its place. If `last` is not the latest step any more, because
+   * something else changed or it was undone, the new version is a step of its own. Building null
+   * means that nothing is left of the step. Returns what to pass as `last` the next time.
+   */
+  revise(last: Command | null, build: (before: SceneData) => Command | null): Command | null;
   undo(): void;
   redo(): void;
   setSelection(ids: ElementId[]): void;
@@ -51,6 +58,21 @@ export function createSceneStore(initial: SceneData): SceneStore {
         undoStack = [...undoStack, command].slice(-MAX_UNDO_STEPS);
         redoStack = [];
         show(command.apply(get().scene));
+      },
+
+      revise(last, build) {
+        const { scene } = get();
+        const isLatest = last !== null && undoStack.at(-1) === last;
+        const before = isLatest ? last.revert(scene) : scene;
+        const command = build(before);
+        if (!isLatest && !command) return null;
+        if (isLatest) undoStack = undoStack.slice(0, -1);
+        if (command) {
+          undoStack = [...undoStack, command].slice(-MAX_UNDO_STEPS);
+          redoStack = [];
+        }
+        show(command ? command.apply(before) : before);
+        return command;
       },
 
       undo() {

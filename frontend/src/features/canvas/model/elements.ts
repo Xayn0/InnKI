@@ -1,6 +1,7 @@
 /** Small pure helpers for reading elements from a scene and for moving or copying them. */
 import { nanoid } from 'nanoid';
 import { markBounds, noteBounds } from './annotation';
+import { rectsIntersect } from './geometry';
 import type { CanvasElement, ElementId, Point, Rect, SceneData } from './types';
 
 /** All elements in paint order, back to front. */
@@ -18,6 +19,16 @@ export function occupiedAreas(element: CanvasElement): Rect[] {
   if (element.type !== 'annotation') return [element];
   const note = noteBounds(element);
   return note ? [markBounds(element), note] : [markBounds(element)];
+}
+
+/** Whether any part of the content is in the area. */
+export function hasContentIn(scene: SceneData, area: Rect): boolean {
+  // From the back, because the latest element is the most likely to be on screen.
+  const found = scene.order.findLast((id) => {
+    const element = scene.elements[id];
+    return element && occupiedAreas(element).some((rect) => rectsIntersect(rect, area));
+  });
+  return found !== undefined;
 }
 
 export function moveElement<T extends CanvasElement>(element: T, offset: Point): T {
