@@ -91,3 +91,31 @@ async function followWithFinger(page: Page, path: Point[], hand?: Point): Promis
   await send('touchEnd', []);
   await session.detach();
 }
+
+interface Finger {
+  /** Slides there in small steps. */
+  moveTo(point: Point): Promise<void>;
+  lift(): Promise<void>;
+}
+
+/** Puts a finger down that stays there, for gestures that a test looks at halfway through. */
+export async function putFingerDown(page: Page, at: Point): Promise<Finger> {
+  const session = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove', { x, y }: Point) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: [{ x, y, id: 0, radiusX: 8, radiusY: 8 }],
+    });
+  let current = at;
+  await send('touchStart', at);
+  return {
+    async moveTo(point) {
+      for (const step of line(current, point).slice(1)) await send('touchMove', step);
+      current = point;
+    },
+    async lift() {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await session.detach();
+    },
+  };
+}

@@ -22,6 +22,8 @@ interface ExplorerState {
   /** While true, a tap chooses an item instead of opening it. For touch, which has no Ctrl key. */
   isChoosing: boolean;
   openMenu: { itemId: string; kind: 'context' | 'more' } | null;
+  /** Puts back what was moved last, for Ctrl+Z. */
+  undoMove: (() => void) | null;
   select(selection: Selection): void;
   startChoosing(): void;
   /** Ends choosing with nothing selected. */
@@ -32,6 +34,7 @@ export const useExplorerStore = create<ExplorerState>()((set) => ({
   selection: NO_SELECTION,
   isChoosing: false,
   openMenu: null,
+  undoMove: null,
   select: (selection) => set({ selection }),
   startChoosing: () => set({ isChoosing: true }),
   clear: () => set({ selection: NO_SELECTION, isChoosing: false }),

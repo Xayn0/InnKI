@@ -1,26 +1,19 @@
 /** The scrollable list of folders, drafts and PDFs, which also takes PDFs from the desktop. */
-import { useMemo, useRef } from 'react';
+import { useRef } from 'react';
 import { Button, EmptyState } from '@/shared/ui';
 import { createDraft, uploadPdfs } from '../../actions/libraryActions';
 import { pickPdfFiles } from '../../lib/pickPdfFiles';
-import { explorerRows } from '../../model/library';
 import { useLibraryStore } from '../../state/libraryStore';
-import { usePanelStore } from '../../state/panelStore';
 import { DropZone } from './DropZone';
 import { rowAt } from './explorerSurface';
 import { ExplorerTree } from './ExplorerTree';
 import { ItemDragPreview } from './ItemDragPreview';
+import { useExplorerRows } from './useExplorerRows';
 import { useFileDrop } from './useFileDrop';
 
 export function Explorer() {
   const isLoaded = useLibraryStore((s) => s.status === 'ready');
-  const folders = useLibraryStore((s) => s.folders);
-  const documents = useLibraryStore((s) => s.documents);
-  const expandedFolders = usePanelStore((s) => s.expandedFolders);
-  const rows = useMemo(
-    () => explorerRows(folders, documents, new Set(expandedFolders)),
-    [folders, documents, expandedFolders],
-  );
+  const rows = useExplorerRows();
 
   const scrollerRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);

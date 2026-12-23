@@ -6,7 +6,6 @@ import type { LibraryItem } from '../model/library';
 import { checkMove, describeItems, listNames } from '../model/moving';
 import { useExplorerStore } from '../state/explorerStore';
 import { useLibraryStore } from '../state/libraryStore';
-import { usePanelStore } from '../state/panelStore';
 
 interface Move {
   /** As it was before the move, so `parentId` says where it came from. */
@@ -24,20 +23,26 @@ interface Outcome {
 /** Only the latest move can be undone, so its message takes the place of the one before. */
 const TOAST_ID = 'move-items';
 
-/** Moves the items into a folder, or to the top level if it is null. */
+/** Takes the message about the latest move off the screen, where it covers folders and questions. */
+export function dismissMoveMessage(): void {
+  toast.dismiss(TOAST_ID);
+}
+
+/**
+ * Moves the items into a folder, or to the top level if it is null. A closed folder stays closed, so
+ * that the list does not jump while the user puts away one thing after the other.
+ */
 export async function moveItems(items: LibraryItem[], folderId: string | null): Promise<void> {
   const { folders } = useLibraryStore.getState();
   const check = checkMove(items, folderId, folders);
   if (check.type === 'blocked') return;
 
-  if (folderId !== null) usePanelStore.getState().setFolderExpanded(folderId, true);
   if (useExplorerStore.getState().isChoosing) useExplorerStore.getState().clear();
   const outcome = await save(check.items.map((item) => ({ item, folderId })));
 
-  const undo =
-    outcome.moved.length > 0
-      ? { label: 'Undo', onClick: () => void undoMoves(outcome.moved) }
-      : undefined;
+  const undoMove = outcome.moved.length > 0 ? () => void undoMoves(outcome.moved) : null;
+  useExplorerStore.setState({ undoMove });
+  const undo = undoMove ? { label: 'Undo', onClick: undoMove } : undefined;
   if (outcome.failed.length > 0) return reportFailure('move', outcome, undo);
   const folder = folders.find(({ id }) => id === folderId);
   const place = folder ? `“${folder.name}”` : 'the top level';
@@ -45,6 +50,7 @@ export async function moveItems(items: LibraryItem[], folderId: string | null): 
 }
 
 async function undoMoves(moves: Move[]): Promise<void> {
+  useExplorerStore.setState({ undoMove: null });
   const back = moves.map(({ item, folderId }) => ({
     item: { ...item, parentId: folderId },
     folderId: item.parentId,
@@ -84,5 +90,5 @@ function reportFailure(
     },
   );
   // Something may have been deleted elsewhere, or have been saved before the connection broke.
-  void refreshLibrary();
+  void refreshLibrary(0);
 }

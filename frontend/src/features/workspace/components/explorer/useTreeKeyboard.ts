@@ -1,6 +1,7 @@
 /**
  * Keyboard navigation of the explorer, following the ARIA tree pattern with multiple selection: plain
  * arrow keys only move the focus, Shift extends the selection, and Ctrl+Space adds or removes a row.
+ * Ctrl+Z takes back the latest move, since the canvas does not get the keys that are pressed here.
  */
 import type { KeyboardEvent } from 'react';
 import { selectAll, selectRange, toggleSelected } from '../../model/explorerSelection';
@@ -29,7 +30,7 @@ export function useTreeKeyboard({ rows, onActivate, onExpand }: TreeKeyboardOpti
     const row = rows[index];
     if (!row && target !== tree) return;
 
-    const { selection, isChoosing, select, clear } = useExplorerStore.getState();
+    const { selection, isChoosing, undoMove, select, clear } = useExplorerStore.getState();
     const focusRow = (next: ExplorerRow | undefined) => {
       if (next) focusItem(tree, next.item.id);
     };
@@ -45,6 +46,8 @@ export function useTreeKeyboard({ rows, onActivate, onExpand }: TreeKeyboardOpti
     }
     if ((event.ctrlKey || event.metaKey) && !event.altKey) {
       if (event.key.toLowerCase() === 'a') handle(() => select(selectAll(rows)));
+      const isUndo = event.key.toLowerCase() === 'z' && !event.shiftKey;
+      if (isUndo && undoMove) handle(undoMove);
       if (event.key === ' ' && row) handle(() => select(toggleSelected(selection, row.item.id)));
       return;
     }

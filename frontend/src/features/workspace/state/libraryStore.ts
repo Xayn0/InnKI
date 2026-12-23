@@ -94,11 +94,12 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
 
     async reload() {
       const before = get();
+      const savingIds = new Set(saves.keys());
       await whenDone(
         ({ workspace }) => Promise.all([workspace.listFolders(), workspace.listDocuments()]),
         ([folders, documents]) => ({
-          folders: mergeFetched(before.folders, get().folders, folders),
-          documents: mergeFetched(before.documents, get().documents, documents),
+          folders: mergeFetched(before.folders, get().folders, folders, savingIds),
+          documents: mergeFetched(before.documents, get().documents, documents, savingIds),
         }),
       );
     },

@@ -58,9 +58,16 @@ function parentsById(folders: FolderRecord[]): Map<string, string | null> {
   return new Map(folders.map(({ id, parentId }) => [id, parentId]));
 }
 
-/** The ids from a folder up to the top level, including its own. */
+/**
+ * The ids from a folder up to the top level, including its own. It also ends where folders lie in a
+ * circle, which can happen for a moment until a move that conflicts with another device is refused.
+ */
 function pathUp(parents: Map<string, string | null>, folderId: string | null): string[] {
   const path: string[] = [];
-  for (let id = folderId; id !== null; id = parents.get(id) ?? null) path.push(id);
+  let id = folderId;
+  while (id !== null && !path.includes(id)) {
+    path.push(id);
+    id = parents.get(id) ?? null;
+  }
   return path;
 }

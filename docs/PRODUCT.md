@@ -83,6 +83,13 @@ More examples the AI must handle well:
   place on the screen, and only tabs and toolbar glide along. A PDF page stays in the middle.
 - **Explorer sidebar**: folders, drafts and PDFs. New draft, new folder, upload PDF, rename,
   delete, move to folder. Collapsible; on tablets it becomes a drawer.
+- **Several items at once**, as in any file manager: Ctrl or Shift and a click, Ctrl+A, Shift and the arrow
+  keys, or a rectangle drawn from an empty place. Drag them into a folder, or use the menu to move or
+  delete them together. Several selected rows can be grabbed anywhere, a single one by its icon or name.
+  A closed folder stays closed when something is dropped on it. A moved selection can be put back with
+  Undo or Ctrl+Z. With a finger, hold an item and move
+  on to drag it, or choose "Select" in its menu and tap the others. PDFs from the desktop can be dropped
+  on a folder.
 - **Tabs**: every opened document is a tab. Switch without closing anything.
 - **Split view**: open two documents side by side, e.g. a PDF on the left and a draft on the right.
 - **Quick open** (Ctrl+P) and a command palette (Ctrl+K).

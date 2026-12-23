@@ -332,6 +332,7 @@ State is split by how it changes and how long it lives (`state/`):
 | `panelStore` | which side panels are open, their widths, expanded folders | in the browser |
 | `themeStore` | light, dark or system | in the browser |
 | `uiStore`, `tabDragStore` | the open dialog, renaming, a tab being dragged | not at all |
+| `explorerStore`, `explorerDragStore` | what is selected in the explorer, and what the pointer is doing there | not at all |
 | `sessionStore` (`sessions/`) | the open document sessions and their save status | not at all |
 
 - **Document sessions**: opening a document loads its content through the repository and creates a
@@ -345,6 +346,18 @@ State is split by how it changes and how long it lives (`state/`):
   new draft. The content of an open document is not refreshed.
 - **Switching between guest and account** (`lifecycle/`): the open documents are saved to where they came
   from, then everything is loaded from the new repositories.
+- **Explorer** (`components/explorer/`): `useExplorerPointer` decides what a press becomes. On an icon or
+  name, or anywhere on several selected rows, it drags (`startItemDrag`). Elsewhere it draws a selection
+  rectangle (`startRectangleSelection`). A finger scrolls, and drags only after resting on an item. Both
+  gestures use `shared/lib/trackDrag.ts` and `autoScroll.ts`, which build on pointer events because HTML
+  drag and drop does not work with touch; only files from the desktop arrive through HTML drag and drop.
+  What a selection contains and where items can go are pure rules (`model/explorerSelection.ts`,
+  `moving.ts`, `rowGeometry.ts`). Rows inside a closed folder do not count as selected. `useRowFocus`
+  keeps the keyboard in the list when the row with the focus goes away.
+- **Moving** (`actions/moveItems.ts`): all moves show at once, and each is saved on its own. Those that
+  fail are taken back and named in a message. Undo remembers the folder each item came from. Saves of the
+  same item run in order, so an undo cannot be overtaken by the move. When the lists are refreshed
+  meanwhile, what the user just moved or renamed wins over the older answer (`mergeFetched`).
 - **Actions** (`actions/workspaceActions.ts`): one registry of commands feeds the keyboard shortcuts, the
   command palette and the list of shortcuts in the settings.
 - **Focused group**: in a split, the assistant works on the document that was used last, which a line on

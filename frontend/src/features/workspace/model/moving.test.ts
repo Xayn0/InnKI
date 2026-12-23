@@ -50,6 +50,11 @@ describe('checkMove', () => {
     expect(check(['sums', 'loose'], 'math')).toEqual(allowed('loose'));
   });
 
+  it('ends even where folders lie in a circle', () => {
+    const circle = [folder('a', 'b'), folder('b', 'a')];
+    expect(checkMove(items('loose'), 'a', circle)).toEqual(allowed('loose'));
+  });
+
   it('does not take a document out of the folder that moves with it', () => {
     expect(check(['sets', 'subsets'], 'code')).toEqual(allowed('sets'));
   });

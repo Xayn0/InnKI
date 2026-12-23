@@ -40,6 +40,25 @@ export function addToSelection(base: Selection, { ids, anchorId }: Selection): S
   return { ids: new Set([...base.ids, ...ids]), anchorId };
 }
 
+/** Whether the row is highlighted together with others, as one block. */
+export function isOneOfSeveral(rows: ExplorerRow[], { ids }: Selection, id: string): boolean {
+  return ids.has(id) && rows.some(({ item }) => item.id !== id && ids.has(item.id));
+}
+
+/** The row to go on with when one goes away: the next one that is still there, or the one above. */
+export function closestRemainingId(
+  previousRows: ExplorerRow[],
+  rows: ExplorerRow[],
+  id: string,
+): string | null {
+  const remaining = idsOf(rows);
+  const previousIds = previousRows.map(({ item }) => item.id);
+  const index = previousIds.indexOf(id);
+  if (index === -1) return null;
+  const inOrder = [...previousIds.slice(index), ...previousIds.slice(0, index).reverse()];
+  return inOrder.find((candidate) => remaining.has(candidate)) ?? null;
+}
+
 /**
  * Someone who switches to another tab expects the explorer to follow. That is only the case while
  * nothing but the open document is selected: what was chosen on purpose stays.

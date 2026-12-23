@@ -54,13 +54,26 @@ describe('uniqueName', () => {
 
 describe('mergeFetched', () => {
   const [a, b, c] = [draft('a'), draft('b'), draft('c')];
+  const none = new Set<string>();
 
   it('takes over what was created and deleted elsewhere', () => {
-    expect(mergeFetched([a, b], [a, b], [b, c])).toEqual([b, c]);
+    expect(mergeFetched([a, b], [a, b], [b, c], none)).toEqual([b, c]);
   });
 
   it('keeps what the user created or deleted while the request was running', () => {
-    expect(mergeFetched([a], [a, b], [a])).toEqual([a, b]);
-    expect(mergeFetched([a, b], [a], [a, b])).toEqual([a]);
+    expect(mergeFetched([a], [a, b], [a], none)).toEqual([a, b]);
+    expect(mergeFetched([a, b], [a], [a, b], none)).toEqual([a]);
+  });
+
+  it('keeps what the user moved while the request was running or just before', () => {
+    const moved = draft('a', 'math');
+    expect(mergeFetched([a, b], [moved, b], [a, b], none)).toEqual([moved, b]);
+    expect(mergeFetched([moved, b], [moved, b], [a, b], new Set(['a']))).toEqual([moved, b]);
+    expect(mergeFetched([moved, b], [moved, b], [b], new Set(['a']))).toEqual([b]);
+  });
+
+  it('takes over what was moved elsewhere', () => {
+    const moved = draft('a', 'math');
+    expect(mergeFetched([a, b], [a, b], [moved, b], none)).toEqual([moved, b]);
   });
 });

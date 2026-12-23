@@ -70,10 +70,12 @@ export function trackDrag(press: PointerEvent, options: DragOptions): void {
     if (event.pointerId === pointerId && phase !== 'taking-over') stop('cancelled');
   });
   listen('keydown', (event) => {
-    if (event.key !== 'Escape' || phase !== 'dragging') return;
-    // Escape means this drag, not the selection or the drawer around it.
-    event.preventDefault();
+    if (phase !== 'dragging') return;
+    // Escape means this drag, not the selection or the drawer around it. Other keys, such as Delete,
+    // would change what is being dragged.
     event.stopPropagation();
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
     window.addEventListener('pointerup', ignoreNextClick, { capture: true, once: true });
     stop('cancelled');
   });
@@ -82,6 +84,9 @@ export function trackDrag(press: PointerEvent, options: DragOptions): void {
     event.preventDefault();
     event.stopPropagation();
   });
+
+  // Safari selects the text that the pointer passes, even from where nothing can be selected.
+  listen('selectstart', (event) => event.preventDefault());
 
   // Once the finger has rested, the list must not scroll away under it.
   target?.addEventListener(

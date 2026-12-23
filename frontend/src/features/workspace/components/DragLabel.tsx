@@ -17,10 +17,12 @@ export function DragLabel({ store, children }: DragLabelProps) {
   useLayoutEffect(() => {
     const follow = () => {
       const pointer = store.getState().drag?.pointer;
-      if (!pointer || !ref.current) return;
+      const label = ref.current;
+      if (!pointer || !label) return;
+      const x = Math.min(pointer.x + 12, window.innerWidth - label.offsetWidth - 8);
       // Above the pointer, where a finger does not cover it, or below it at the top of the screen.
       const y = pointer.y > 56 ? pointer.y - 44 : pointer.y + 24;
-      ref.current.style.translate = `${pointer.x + 12}px ${y}px`;
+      label.style.translate = `${x}px ${y}px`;
     };
     follow();
     return store.subscribe(follow);

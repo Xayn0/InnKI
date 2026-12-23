@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { draft, folder } from '../testing/fixtures';
 import {
   addToSelection,
+  closestRemainingId,
   followOpenDocument,
+  isOneOfSeveral,
   NO_SELECTION,
   selectAll,
   selectOnly,
@@ -52,6 +54,30 @@ describe('selectAll and addToSelection', () => {
 
   it('keeps what was selected before', () => {
     expect(ids(addToSelection(selectOnly('one'), selectOnly('two')))).toEqual(['one', 'two']);
+  });
+});
+
+describe('isOneOfSeveral', () => {
+  it('counts visible rows only', () => {
+    const both = toggleSelected(selectOnly('one'), 'two');
+    expect(isOneOfSeveral(rows, both, 'one')).toBe(true);
+    expect(isOneOfSeveral(rows, both, 'matrices')).toBe(false);
+    expect(isOneOfSeveral(rows, selectOnly('one'), 'one')).toBe(false);
+    expect(isOneOfSeveral(rows, toggleSelected(selectOnly('one'), 'hidden'), 'one')).toBe(false);
+  });
+});
+
+describe('closestRemainingId', () => {
+  const without = (...gone: string[]) => rows.filter(({ item }) => !gone.includes(item.id));
+
+  it('is the next row, or the one above at the end', () => {
+    expect(closestRemainingId(rows, without('matrices', 'one'), 'matrices')).toBe('two');
+    expect(closestRemainingId(rows, without('two', 'one'), 'two')).toBe('matrices');
+  });
+
+  it('is the row itself while it is there, and nothing in an empty list', () => {
+    expect(closestRemainingId(rows, rows, 'one')).toBe('one');
+    expect(closestRemainingId(rows, [], 'one')).toBeNull();
   });
 });
 

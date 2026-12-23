@@ -12,7 +12,7 @@ export function Sidebar() {
   const isChoosing = useExplorerStore((s) => s.isChoosing);
 
   return (
-    <div className="flex h-full flex-col bg-surface-sidebar pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+    <div className="flex h-full flex-col bg-surface-sidebar select-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       {/* The button that hides the sidebar lies in the corner, see PanelToggle. */}
       <div className="flex h-10 shrink-0 items-center gap-2 pr-1.5 pl-12 pointer-coarse:h-12 pointer-coarse:pl-14">
         <img

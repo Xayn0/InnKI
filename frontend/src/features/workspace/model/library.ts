@@ -80,20 +80,27 @@ function sortByName(items: LibraryItem[]): LibraryItem[] {
 }
 
 /**
- * The up-to-date list after a request for it. The user may have created or deleted something while
- * the request was running, which `fetched` does not know about yet.
+ * The up-to-date list after a request for it. The user may have created, deleted, renamed or moved
+ * something while the request was running, which `fetched` does not know about yet. `savingIds` are
+ * the records whose changes were still on their way when the request started.
  */
 export function mergeFetched<T extends { id: string }>(
   before: readonly T[],
   current: readonly T[],
   fetched: readonly T[],
+  savingIds: ReadonlySet<string>,
 ): T[] {
-  const idsOf = (records: readonly T[]) => new Set(records.map(({ id }) => id));
-  const known = idsOf(before);
-  const kept = idsOf(current);
-  const found = idsOf(fetched);
+  const byId = (records: readonly T[]) => new Map(records.map((record) => [record.id, record]));
+  const known = byId(before);
+  const kept = byId(current);
+  const found = byId(fetched);
+  const latest = (record: T): T => {
+    const own = kept.get(record.id);
+    const isNewer = own && (own !== known.get(record.id) || savingIds.has(record.id));
+    return isNewer ? own : record;
+  };
   return [
-    ...fetched.filter(({ id }) => kept.has(id) || !known.has(id)),
+    ...fetched.filter(({ id }) => kept.has(id) || !known.has(id)).map(latest),
     ...current.filter(({ id }) => !known.has(id) && !found.has(id)),
   ];
 }

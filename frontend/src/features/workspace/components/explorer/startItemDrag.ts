@@ -6,7 +6,7 @@
 import type { Point } from '@/features/canvas/model/types';
 import { startAutoScroll } from '@/shared/lib/autoScroll';
 import { trackDrag } from '@/shared/lib/trackDrag';
-import { moveItems } from '../../actions/moveItems';
+import { dismissMoveMessage, moveItems } from '../../actions/moveItems';
 import type { ExplorerRow, LibraryItem } from '../../model/library';
 import { checkMove, dropFolderId } from '../../model/moving';
 import { useExplorerDragStore, type ItemDropTarget } from '../../state/explorerDragStore';
@@ -50,6 +50,7 @@ export function startItemDrag(
     surface: tree,
     onStart: () => {
       useExplorerStore.setState({ openMenu: null });
+      dismissMoveMessage();
       items = selectForAction(item);
       const getPointerY = () => (isBeside(scroller, pointer) ? null : pointer.y);
       stopScrolling = startAutoScroll(scroller, getPointerY, update);

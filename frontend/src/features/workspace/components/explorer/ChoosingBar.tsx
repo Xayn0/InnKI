@@ -2,10 +2,13 @@ import { FolderInput, Trash2, X } from 'lucide-react';
 import { IconButton } from '@/shared/ui';
 import { selectedItems, useExplorerStore } from '../../state/explorerStore';
 import { useUiStore } from '../../state/uiStore';
+import { useExplorerRows } from './useExplorerRows';
 
 /** Takes the place of the explorer's heading while the user chooses items by tapping them. */
 export function ChoosingBar() {
-  const count = useExplorerStore((s) => s.selection.ids.size);
+  const { ids } = useExplorerStore((s) => s.selection);
+  // What a closed folder hides is left out, as in `selectedItems`.
+  const count = useExplorerRows().filter(({ item }) => ids.has(item.id)).length;
   const clear = useExplorerStore((s) => s.clear);
   const openDialog = useUiStore((s) => s.openDialog);
 

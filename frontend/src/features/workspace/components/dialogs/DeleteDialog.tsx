@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { subtreeIds } from '@/services/persistence';
 import { ConfirmDialog } from '@/shared/ui';
 import { deleteItems } from '../../actions/libraryActions';
+import { dismissMoveMessage } from '../../actions/moveItems';
 import type { LibraryItem } from '../../model/library';
 import { describeItems } from '../../model/moving';
 import { useLibraryStore } from '../../state/libraryStore';
@@ -13,6 +15,7 @@ interface DeleteDialogProps {
 
 export function DeleteDialog({ items, onClose }: DeleteDialogProps) {
   const contentCount = useContentCount(items);
+  useEffect(dismissMoveMessage, []);
 
   return (
     <ConfirmDialog

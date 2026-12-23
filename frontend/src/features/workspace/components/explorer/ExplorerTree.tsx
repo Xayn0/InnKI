@@ -1,5 +1,5 @@
 /** The rows of the explorer, with the mouse, touch and keyboard input that selects and moves them. */
-import { useMemo, useState, type FocusEvent, type Ref, type RefObject } from 'react';
+import { useMemo, type RefObject } from 'react';
 import { cn } from '@/shared/lib/cn';
 import type { ExplorerRow } from '../../model/library';
 import { subtreeSpan } from '../../model/rowGeometry';
@@ -12,10 +12,11 @@ import { ExplorerItem } from './ExplorerItem';
 import { SelectionRectangle } from './SelectionRectangle';
 import { useExplorerPointer } from './useExplorerPointer';
 import { useRowActions } from './useRowActions';
+import { useRowFocus } from './useRowFocus';
 import { useTreeKeyboard } from './useTreeKeyboard';
 
 interface ExplorerTreeProps {
-  ref: Ref<HTMLDivElement>;
+  ref: RefObject<HTMLDivElement | null>;
   scrollerRef: RefObject<HTMLElement | null>;
   rows: ExplorerRow[];
 }
@@ -27,7 +28,7 @@ export function ExplorerTree({ ref, scrollerRef, rows }: ExplorerTreeProps) {
   const setFolderExpanded = usePanelStore((s) => s.setFolderExpanded);
   const draggedIds = useDraggedIds(rows);
   const cannotDrop = useExplorerDragStore((s) => s.drag && selectDropFolderId(s) === undefined);
-  const [lastFocusedId, setLastFocusedId] = useState<string | null>(null);
+  const { lastFocusedId, focusHandlers } = useRowFocus(ref, rows);
 
   const { activate, click } = useRowActions(rows);
   const handleKeyDown = useTreeKeyboard({
@@ -52,16 +53,13 @@ export function ExplorerTree({ ref, scrollerRef, rows }: ExplorerTreeProps) {
       // Takes the focus after a click on the empty space, so that the keyboard keeps working.
       tabIndex={-1}
       onKeyDown={handleKeyDown}
-      onFocus={(event: FocusEvent<HTMLElement>) =>
-        setLastFocusedId(
-          event.target.closest<HTMLElement>('[data-item-id]')?.dataset.itemId ?? null,
-        )
-      }
       onClick={(event) => {
-        // While choosing by touch, a tap that misses must not lose everything.
+        // While choosing by touch or with a key held, a click that misses must not lose everything.
+        const isAdding = isChoosing || event.ctrlKey || event.metaKey || event.shiftKey;
         const isEmptySpace = event.target === event.currentTarget;
-        if (isEmptySpace && !isChoosing) useExplorerStore.getState().clear();
+        if (isEmptySpace && !isAdding) useExplorerStore.getState().clear();
       }}
+      {...focusHandlers}
       {...pointerHandlers}
       className={cn(
         'relative min-h-full px-2 pb-10 outline-none select-none',

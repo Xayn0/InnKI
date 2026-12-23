@@ -1,5 +1,7 @@
 import { useEffect, useRef, type PointerEvent, type RefObject } from 'react';
+import { isOneOfSeveral } from '../../model/explorerSelection';
 import type { ExplorerRow } from '../../model/library';
+import { useExplorerStore } from '../../state/explorerStore';
 import type { ExplorerSurface } from './explorerSurface';
 import { startItemDrag } from './startItemDrag';
 import { startRectangleSelection } from './startRectangleSelection';
@@ -7,7 +9,8 @@ import { startRectangleSelection } from './startRectangleSelection';
 /**
  * Decides what a press in the explorer can become: dragging what is under the pointer, or drawing a
  * selection rectangle. A pen is as precise as a mouse and does the same. A finger scrolls, as on the
- * canvas, so it only drags after resting on an item. Spread the result on the tree.
+ * canvas, so it only drags after resting on an item. Several selected rows look like one block, so they
+ * can be grabbed anywhere. Spread the result on the tree.
  */
 export function useExplorerPointer(
   scrollerRef: RefObject<HTMLElement | null>,
@@ -39,7 +42,10 @@ export function useExplorerPointer(
       const isTouch = press.pointerType === 'touch';
       const itemId = target.closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
       const item = rows.find((row) => row.item.id === itemId)?.item;
-      if (item && (isTouch || target.closest('[data-item-grip]'))) {
+      const isAdding = press.ctrlKey || press.metaKey || press.shiftKey;
+      const { selection } = useExplorerStore.getState();
+      const isGrabbed = item && !isAdding && isOneOfSeveral(rows, selection, item.id);
+      if (item && (isTouch || isGrabbed || target.closest('[data-item-grip]'))) {
         startItemDrag(press, item, surface);
       } else if (!isTouch) {
         startRectangleSelection(press, surface);
