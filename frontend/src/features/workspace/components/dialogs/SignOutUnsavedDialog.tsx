@@ -19,7 +19,7 @@ export function SignOutUnsavedDialog({ place, onClose }: SignOutUnsavedDialogPro
       open
       onOpenChange={onClose}
       title="Sign out with unsaved changes?"
-      description="Your latest changes could not be saved to your account. If you sign out now, they are kept as separate drafts in this browser."
+      description="Your latest changes could not be saved to your account. After you sign out, you can keep them as separate drafts in this browser."
       confirmLabel="Sign out anyway"
       onConfirm={leave}
     />

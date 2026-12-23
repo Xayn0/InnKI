@@ -173,6 +173,14 @@ export function toHistory(thread: readonly ThreadMessage[]): ChatTurn[] {
     .map(({ role, text }) => ({ role, text: truncate(text, LIMITS.turnText) }));
 }
 
+/** The last question while it has no answer that is worth keeping, or null. */
+export function unansweredQuestion(thread: readonly ThreadMessage[]): string | null {
+  const question = thread.at(-2);
+  const answer = thread.at(-1);
+  if (question?.role !== 'user' || answer?.role !== 'assistant') return null;
+  return isWorthKeeping(answer) ? null : question.text;
+}
+
 function isWorthKeeping(answer: AssistantMessage): boolean {
   const { status, text, changeCount, documentCount } = answer;
   const hasSubstance = text !== '' || changeCount > 0 || documentCount > 0;

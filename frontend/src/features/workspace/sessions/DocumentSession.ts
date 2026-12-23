@@ -13,13 +13,27 @@ import {
   type SceneData,
   type SceneStore,
 } from '@/features/canvas';
-import type { DocumentContent, Repositories, WorkspaceRepository } from '@/services/persistence';
+import {
+  canBelongTo,
+  forgetNote,
+  listNotes,
+  nextSaveMark,
+  unfinishedWork,
+  writeNote,
+  type DeviceNote,
+  type DocumentContent,
+  type Repositories,
+} from '@/services/persistence';
 import { Autosave, type AutosaveOptions } from './Autosave';
 import {
-  applyUnsavedChanges,
-  forgetUnsavedChanges,
-  noteUnsavedChanges,
-  readUnsavedChanges,
+  applyChanges,
+  describeChanges,
+  isSameState,
+  readChanges,
+  type AppliedChanges,
+  type DocumentState,
+  type SentState,
+  type UnsavedChanges,
 } from './unsavedChanges';
 
 /**
@@ -30,16 +44,21 @@ const SAVE_PAUSE_MS: Record<Repositories['mode'], number> = { local: 400, cloud:
 
 export class DocumentSession {
   readonly documentId: string;
+  readonly repositories: Repositories;
   readonly scene: SceneStore;
   /** Elements of the stored document that are damaged and therefore not shown. */
   readonly damagedCount: number;
+  /** Elements that are there twice, because they were edited here and elsewhere. */
+  readonly conflictCount: number;
   private camera: Camera | null;
   /** The scene as it was loaded, before and after leaving out what is damaged. */
   private readonly loaded: { stored: SceneData; shown: SceneData };
-  private savedScene: SceneData;
-  /** Whether localStorage may hold a note of changes that are not saved yet. */
-  private hasNote: boolean;
-  private readonly workspace: WorkspaceRepository;
+  /** What the repository has, as far as this session was told. */
+  private saved: DocumentState;
+  /** What it was sent since then. Any of it can have arrived, although no answer came back. */
+  private sent: SentState[] = [];
+  /** Notes in this browser about changes that this session is going to save. */
+  private notes: DeviceNote[];
   private readonly autosave: Autosave;
   private readonly unsubscribe: Array<() => void>;
 
@@ -58,29 +77,37 @@ export class DocumentSession {
   private constructor(
     documentId: string,
     content: DocumentContent,
-    { workspace, mode }: Repositories,
+    repositories: Repositories,
     onStatusChange: AutosaveOptions['onStatusChange'],
   ) {
     this.documentId = documentId;
-    this.workspace = workspace;
+    this.repositories = repositories;
 
     const shown = readScene(content.scene);
     this.loaded = { stored: content.scene, shown };
     this.damagedCount = countElements(content.scene) - countElements(shown);
-    this.savedScene = shown;
 
-    const unsaved = readUnsavedChanges(documentId);
-    this.hasNote = unsaved !== null;
-    this.camera = unsaved?.camera ?? content.camera;
-    this.scene = createSceneStore(unsaved ? applyUnsavedChanges(shown, unsaved) : shown);
+    this.notes = notesAbout(documentId, repositories);
+    const changes = this.notes.flatMap(({ value }) => readChanges(value) ?? []);
+    const current = changes.reduce<AppliedChanges>(
+      (state, change) => {
+        const applied = applyChanges({ ...content, ...state }, change);
+        return { ...applied, conflicts: state.conflicts + applied.conflicts };
+      },
+      { scene: shown, thread: content.thread, conflicts: 0 },
+    );
+    this.conflictCount = current.conflicts;
+    this.camera = changes.findLast(({ camera }) => camera !== null)?.camera ?? content.camera;
+    this.scene = createSceneStore(current.scene);
 
+    hydrateThread(documentId, current.thread);
+    this.saved = { scene: shown, thread: this.readableThread(content, current) };
     this.autosave = new Autosave({
-      pauseMs: SAVE_PAUSE_MS[mode],
+      pauseMs: SAVE_PAUSE_MS[repositories.mode],
       save: () => this.save(),
       isBusy: isWriting,
       onStatusChange,
     });
-    hydrateThread(documentId, content.thread);
     this.unsubscribe = [
       // Selection and previews live in the same store but are not saved.
       this.scene.subscribe((state, previous) => {
@@ -88,7 +115,9 @@ export class DocumentSession {
       }),
       subscribeToThread(documentId, () => this.autosave.contentChanged()),
     ];
-    if (this.hasNote) this.autosave.contentChanged();
+    // From a note, or an answer that arrived while the document was closed.
+    if (this.hasUnsavedWork()) this.autosave.contentChanged();
+    else this.updateNotes();
   }
 
   getContent(): DocumentContent {
@@ -111,17 +140,38 @@ export class DocumentSession {
     this.autosave.viewChanged();
   }
 
-  /** Saves now. Resolves to false if that failed. */
-  flush(): Promise<boolean> {
+  /** Whether anything of the user's is only here. Where they were looking does not count. */
+  hasUnsavedWork(): boolean {
+    return this.sent.length > 0 || !isSameState(this.saved, this.currentState());
+  }
+
+  describeUnsaved(): UnsavedChanges {
+    return describeChanges(this.saved, this.sent, this.currentState(), this.camera);
+  }
+
+  /** Whether a picture is on its way into the document. */
+  isReceiving(): boolean {
+    return unfinishedWork(this.scene) !== null;
+  }
+
+  /** Saves now, and then once more what is still on its way. Resolves to false if that failed. */
+  async flush(): Promise<boolean> {
+    const isSaved = await this.autosave.flush();
+    const arrival = unfinishedWork(this.scene);
+    if (!arrival) return isSaved;
+    await arrival;
     return this.autosave.flush();
   }
 
   /** Notes down in an instant what a save may no longer manage. Call it when the page may close. */
   noteUnsaved(): void {
-    const { scene } = this.scene.getState();
-    if (scene === this.savedScene) return;
-    noteUnsavedChanges(this.documentId, this.savedScene, scene, this.camera);
-    this.hasNote = true;
+    if (!this.hasUnsavedWork()) return;
+    const owner = this.repositories.accountId ?? null;
+    const note = writeNote('unsaved', this.documentId, owner, this.describeUnsaved());
+    // Without room for the new note, the ones that it replaces are better than nothing.
+    if (!note) return;
+    this.notes.filter(({ key }) => key !== note.key).forEach(forgetNote);
+    this.notes = [note];
   }
 
   /** Ends the session. Anything not saved yet is lost, so flush first. */
@@ -131,14 +181,42 @@ export class DocumentSession {
   }
 
   private async save(): Promise<void> {
-    const { scene } = this.scene.getState();
-    await this.workspace.saveContent(this.documentId, this.getContent());
-    this.savedScene = scene;
-    if (this.hasNote && this.scene.getState().scene === scene) {
-      forgetUnsavedChanges(this.documentId);
-      this.hasNote = false;
-    }
+    const content = this.getContent();
+    const mark = nextSaveMark();
+    const state = { ...this.currentState(), mark };
+    // Trying again with the same content makes no difference to what can have arrived.
+    if (!isSameState(this.sent.at(-1) ?? this.saved, state)) this.sent.push(state);
+    await this.repositories.workspace.saveContent(this.documentId, { ...content, saves: [mark] });
+    this.saved = state;
+    this.sent = [];
+    this.updateNotes();
   }
+
+  /** What was noted is saved now, except for what has changed since the save began. */
+  private updateNotes(): void {
+    if (this.notes.length === 0) return;
+    if (this.hasUnsavedWork()) return this.noteUnsaved();
+    this.notes.forEach(forgetNote);
+    this.notes = [];
+  }
+
+  private currentState(): DocumentState {
+    return { scene: this.scene.getState().scene, thread: getThread(this.documentId) };
+  }
+
+  /** The stored messages, without those that cannot be shown and would look like deleted ones. */
+  private readableThread(stored: DocumentContent, noted: DocumentState): DocumentState['thread'] {
+    const shown = new Set(getThread(this.documentId).map(({ id }) => id));
+    const kept = new Set(noted.thread.map(({ id }) => id));
+    return stored.thread.filter(({ id }) => shown.has(id) || !kept.has(id));
+  }
+}
+
+/** What closed pages have left for this document. */
+function notesAbout(documentId: string, { accountId }: Repositories): DeviceNote[] {
+  return listNotes('unsaved').filter(
+    (note) => note.documentId === documentId && canBelongTo(note, accountId ?? null),
+  );
 }
 
 /** Also counts the elements of a damaged scene, whose shape is not certain. */

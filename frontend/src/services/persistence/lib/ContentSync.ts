@@ -7,9 +7,12 @@
  *   - Saves that pile up behind a running one collapse into the latest.
  *   - Writes are conditional on the stored version. If another tab or device saved in between,
  *     both sets of changes are merged instead of one replacing the other.
+ *   - A save whose answer got lost may have arrived. Its mark tells (see saveMarks.ts), so that it is
+ *     not taken for the change of somebody else.
  */
 import type { DocumentContent } from '../types';
 import { mergeContent } from './mergeContent';
+import { includesSave, keepSaveMarks } from './saveMarks';
 
 /** Changes with every write of a document. Only ever compared for equality. */
 export type ContentVersion = string | number;
@@ -35,6 +38,8 @@ interface KnownContent extends VersionedContent {
   /** What the caller holds: the content it last loaded or saved. Differs from `content` only
    *  after a merge, because the caller does not learn about the merged-in changes. */
   seen: DocumentContent;
+  /** Saves that were sent since `seen` and not confirmed. */
+  unconfirmed: DocumentContent[];
 }
 
 interface WaitingSave {
@@ -55,7 +60,7 @@ export class ContentSync {
 
   /** Registers a document this client just created, so its first save needs no extra read. */
   created(id: string, { content, version }: VersionedContent): void {
-    this.known.set(id, { content, version, seen: content });
+    this.known.set(id, { content, version, seen: content, unconfirmed: [] });
   }
 
   load(id: string): Promise<DocumentContent> {
@@ -90,21 +95,28 @@ export class ContentSync {
 
   private async fetch(id: string): Promise<KnownContent> {
     const stored = await this.backend.read(id);
-    const known = { ...stored, seen: stored.content };
+    const known = { ...stored, seen: stored.content, unconfirmed: [] };
     this.known.set(id, known);
     return known;
   }
 
   private async write(id: string, mine: DocumentContent): Promise<void> {
-    let known = this.known.get(id) ?? (await this.fetch(id));
+    const { unconfirmed, ...last } = this.known.get(id) ?? (await this.fetch(id));
+    let known: KnownContent = { ...last, unconfirmed: [...unconfirmed, mine] };
     for (;;) {
-      const content = mergeContent(known.seen, mine, known.content);
+      this.known.set(id, known);
+      const isAlone = known.seen === known.content;
+      const content = keepSaveMarks(mergeContent(known.seen, mine, known.content), known.content);
       const version = await this.backend.write(id, content, known.version);
       if (version !== null) {
-        this.known.set(id, { content, version, seen: mine });
+        this.known.set(id, { content, version, seen: isAlone ? content : mine, unconfirmed: [] });
         return;
       }
-      known = { ...(await this.backend.read(id)), seen: known.seen };
+      const stored = await this.backend.read(id);
+      const arrived = known.unconfirmed.findLast(({ saves }) =>
+        saves?.every((mark) => includesSave(stored.content, mark)),
+      );
+      known = { ...known, ...stored, seen: arrived ?? known.seen };
     }
   }
 

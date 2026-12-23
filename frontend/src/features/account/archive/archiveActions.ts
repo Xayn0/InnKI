@@ -25,7 +25,7 @@ export async function openArchive(file: File): Promise<void> {
   progress(`Opening “${file.name}”…`);
   try {
     const folderName = `Download opened on ${today()}`;
-    const { opened, failed } = await readArchive(
+    const { opened, failed, incomplete } = await readArchive(
       file,
       getRepositories(),
       folderName,
@@ -34,6 +34,7 @@ export async function openArchive(file: File): Promise<void> {
     announceNewDocuments();
     const count = opened === 1 ? '1 document is' : `${opened} documents are`;
     if (failed.length > 0) reportIncomplete('Some documents could not be opened', failed);
+    else if (incomplete.length > 0) reportMissingFiles(folderName, incomplete);
     else toast.success(`${count} in “${folderName}”`, { id: TOAST_ID });
   } catch (error) {
     reportFailure(`“${file.name}” could not be opened`, error);
@@ -45,13 +46,26 @@ function progress(message: string): void {
 }
 
 function reportIncomplete(message: string, titles: string[]): void {
-  const shown = titles.slice(0, 3).map((title) => `“${title}”`);
-  const more = titles.length > shown.length ? ` and ${titles.length - shown.length} more` : '';
   toast.error(message, {
     id: TOAST_ID,
-    description: `${shown.join(', ')}${more}. Check your connection and try again.`,
+    description: `${listTitles(titles)}. Check your connection and try again.`,
     duration: Infinity,
   });
+}
+
+/** Trying again would not help: the download itself lacks the files. */
+function reportMissingFiles(folderName: string, titles: string[]): void {
+  toast.info(`Your documents are in “${folderName}”`, {
+    id: TOAST_ID,
+    description: `A PDF or picture was missing in the file: ${listTitles(titles)}. Everything else is there.`,
+    duration: Infinity,
+  });
+}
+
+function listTitles(titles: string[]): string {
+  const shown = titles.slice(0, 3).map((title) => `“${title}”`);
+  const more = titles.length > shown.length ? ` and ${titles.length - shown.length} more` : '';
+  return `${shown.join(', ')}${more}`;
 }
 
 function reportFailure(message: string, error: unknown): void {

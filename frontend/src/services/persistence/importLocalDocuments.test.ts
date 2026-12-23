@@ -136,6 +136,27 @@ describe('importLocalDocuments', () => {
     expect((await local.workspace.loadContent(id)).scene.order).toEqual(['late edit']);
   });
 
+  it('moves a document without a file that is gone, instead of holding up the rest', async () => {
+    const image = await storeFile('image');
+    const content = contentWith([
+      textElement('written'),
+      imageElement('gone', 'gone'),
+      imageElement('there', image),
+    ]);
+    await local.workspace.createDocument({
+      kind: 'draft',
+      title: 'Notes',
+      folderId: null,
+      content,
+    });
+
+    expect(await importAll()).toEqual({ imported: 1, failed: [] });
+
+    const [document] = await cloud.workspace.listDocuments();
+    expect(await cloud.workspace.loadContent(document?.id ?? '')).toEqual(content);
+    expect(await (await cloud.assets.get(image)).text()).toBe('image');
+  });
+
   it('reports progress', async () => {
     await createDraft('One');
     await createDraft('Two');

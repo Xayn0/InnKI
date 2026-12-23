@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { contentWith, textElement } from '../testFixtures';
 import type { DocumentContent } from '../types';
+import { nextSaveMark } from './saveMarks';
 import {
   ContentSync,
   type ContentBackend,
@@ -15,6 +16,8 @@ class SlowBackend implements ContentBackend {
   stored: VersionedContent = { content: contentWith([]), version: 1 };
   written: string[][] = [];
   failNextWrite = false;
+  /** The next write is stored, but the connection drops before the answer. */
+  loseNextAnswer = false;
   private blockedWrites: Array<() => void> = [];
 
   async read(): Promise<VersionedContent> {
@@ -30,6 +33,10 @@ class SlowBackend implements ContentBackend {
     if (this.stored.version !== expected) return null;
     this.stored = { content, version: Number(expected) + 1 };
     this.written.push(content.scene.order);
+    if (this.loseNextAnswer) {
+      this.loseNextAnswer = false;
+      throw new Error('offline');
+    }
     return this.stored.version;
   }
 
@@ -50,6 +57,11 @@ function nextTask(): Promise<void> {
 
 function draft(...ids: string[]): DocumentContent {
   return contentWith(ids.map((id) => textElement(id)));
+}
+
+/** As an open document saves it. */
+function marked(...ids: string[]): DocumentContent {
+  return { ...draft(...ids), saves: [nextSaveMark()] };
 }
 
 let backend: SlowBackend;
@@ -99,4 +111,45 @@ describe('ContentSync', () => {
     await backend.settle(sync.save(ID, draft('a', 'b')));
     expect(backend.stored.content.scene.order).toEqual(['a', 'b']);
   });
+});
+
+describe('a save whose answer is lost', () => {
+  beforeEach(async () => {
+    await backend.settle(sync.save(ID, marked('first')));
+    backend.loseNextAnswer = true;
+    const lost = sync.save(ID, marked('first', 'second'));
+    await backend.settle(lost);
+    await expect(lost).rejects.toThrow('offline');
+    expect(backend.stored.content.scene.order).toEqual(['first', 'second']);
+  });
+
+  it('does not bring back what was undone after it', async () => {
+    await backend.settle(sync.save(ID, marked('first')));
+    expect(backend.stored.content.scene.order).toEqual(['first']);
+  });
+
+  it('does not bring back what was erased elsewhere after it', async () => {
+    const { content, version } = backend.stored;
+    const elsewhere = { ...draft('first', 'theirs'), saves: content.saves };
+    backend.stored = { content: elsewhere, version: Number(version) + 1 };
+    await backend.settle(sync.save(ID, marked('first', 'second', 'third')));
+    expect(backend.stored.content.scene.order).toEqual(['first', 'third', 'theirs']);
+  });
+
+  it('still counts as unsaved when it never arrived', async () => {
+    backend.failNextWrite = true;
+    const failing = sync.save(ID, marked('first', 'second', 'third'));
+    await backend.settle(failing);
+    await expect(failing).rejects.toThrow('offline');
+    await backend.settle(sync.save(ID, marked('first', 'second', 'third')));
+    expect(backend.stored.content.scene.order).toEqual(['first', 'second', 'third']);
+  });
+});
+
+it('remembers which pages have saved a document, also when an old version saves without a mark', async () => {
+  await backend.settle(sync.save(ID, marked('a')));
+  const { saves } = backend.stored.content;
+  expect(saves).toHaveLength(1);
+  await backend.settle(sync.save(ID, draft('a', 'b')));
+  expect(backend.stored.content.saves).toEqual(saves);
 });

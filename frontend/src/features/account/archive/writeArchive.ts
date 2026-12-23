@@ -59,6 +59,11 @@ export async function writeArchive(
   const files = new Map<string, ArchivedFile>();
   const incomplete: string[] = [];
 
+  const reportIncomplete = ({ title }: DocumentMeta, error: unknown) => {
+    console.error('A document is not complete in the download', error);
+    if (!incomplete.includes(title)) incomplete.push(title);
+  };
+
   /** A file that several documents show is stored once. */
   const addFile = async (id: string, name: string) => {
     if (files.has(id)) return;
@@ -76,14 +81,15 @@ export async function writeArchive(
 
     const sceneAssetIds = collectSceneAssetIds(content.scene);
     for (const fileId of referencedAssetIds({ assetId, sceneAssetIds })) {
-      await addFile(fileId, title);
+      // Without one of its files, the rest of the document is still worth having.
+      await addFile(fileId, title).catch((error: unknown) => reportIncomplete(document, error));
     }
     const directory = directories.get(folderId) ?? directories.get(null) ?? '';
     const depth = directory.split('/').length - 1;
     const scene = readScene(content.scene);
     const page = documentPage(document, content, scene, {
       fileAddress: (fileId) => relativeAddress(depth, files.get(fileId)),
-      pageImages: await renderAnnotatedPages(scene),
+      pageImages: await renderAnnotatedPages(scene, (fileId) => files.has(fileId)),
     });
     zip.addText(names.reserve(directory, title, '.html'), page);
   };
@@ -93,8 +99,7 @@ export async function writeArchive(
     try {
       await addDocument(document);
     } catch (error) {
-      console.error('A document is not complete in the download', error);
-      incomplete.push(document.title);
+      reportIncomplete(document, error);
     }
   }
 

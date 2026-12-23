@@ -6,7 +6,7 @@ import { toast } from '@/shared/ui';
 import { errorMessage } from '../lib/errorMessage';
 import { uniqueName, type LibraryItem } from '../model/library';
 import { listNames } from '../model/moving';
-import { discardSession } from '../sessions/sessionStore';
+import { discardSession, saveOpenSessions } from '../sessions/sessionStore';
 import { useEditorStore } from '../state/editorStore';
 import { useExplorerStore } from '../state/explorerStore';
 import { useLibraryStore } from '../state/libraryStore';
@@ -100,6 +100,8 @@ export async function renameItem(item: LibraryItem, input: string): Promise<void
 
 /** Deletes the items one after the other. A folder takes its content with it. */
 export async function deleteItems(items: LibraryItem[]): Promise<void> {
+  // A picture that was just copied to another document must not be deleted along with this one.
+  await saveOpenSessions();
   const failed: LibraryItem[] = [];
   let firstError: unknown;
   for (const item of items) {

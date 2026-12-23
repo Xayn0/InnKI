@@ -6,13 +6,21 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { readScene, type Camera } from '@/features/canvas';
 import {
+  collectSceneAssetIds,
   parentsFirst,
+  referencedAssetIds,
   type DocumentContent,
   type DocumentMeta,
   type Repositories,
   type StoredChatMessage,
 } from '@/services/persistence';
-import { contentPath, FORMAT_VERSION, LIBRARY_PATH, type ArchivedLibrary } from './format';
+import {
+  contentPath,
+  FORMAT_VERSION,
+  LIBRARY_PATH,
+  type ArchivedFile,
+  type ArchivedLibrary,
+} from './format';
 
 /** `message` is written for users and can be shown as is. */
 export class ArchiveError extends Error {
@@ -26,6 +34,8 @@ export interface OpenedArchive {
   opened: number;
   /** Titles of documents that could not be opened. */
   failed: string[];
+  /** Titles of opened documents that lack a PDF or a picture. Everything else in them is there. */
+  incomplete: string[];
 }
 
 /** Rejects when nothing could be opened, and leaves nothing behind then. */
@@ -40,6 +50,7 @@ export async function readArchive(
   const files = new Map(library.files.map((entry) => [entry.id, entry]));
   const newFileIds = new Map<string, string>();
   const failed: string[] = [];
+  const incomplete: string[] = [];
 
   const top = await workspace.createFolder({ name: folderName, parentId: null });
   try {
@@ -49,27 +60,34 @@ export async function readArchive(
       folderIds.set(id, (await workspace.createFolder({ name, parentId: parent })).id);
     }
 
-    /** Stores a file at its first use, and returns its new id. */
-    const addFile = async (id: string): Promise<string> => {
+    /** Stores a file at its first use, and returns its new id. Null when the archive lacks it. */
+    const addFile = async (id: string): Promise<string | null> => {
       const known = newFileIds.get(id);
       if (known) return known;
-      const entry = files.get(id);
-      if (!entry) throw new Error('A file is missing in the archive.');
-      const content = new Blob([readEntry(archive, entry.path)]);
-      const newId = await assets.put(content, { contentType: entry.contentType });
+      const file = findFile(archive, files.get(id));
+      if (!file) return null;
+      const newId = await assets.put(file, { contentType: file.type });
       newFileIds.set(id, newId);
       return newId;
     };
 
     const addDocument = async ({ id, folderId, assetId, ...document }: DocumentMeta) => {
       const content = readContent(JSON.parse(strFromU8(readEntry(archive, contentPath(id)))));
+      const sceneAssetIds = collectSceneAssetIds(content.scene);
+      const newIds = new Map<string, string>();
+      for (const fileId of referencedAssetIds({ assetId, sceneAssetIds })) {
+        const newId = await addFile(fileId);
+        // Its old id stays, which still finds the file if this is where the download is from.
+        newIds.set(fileId, newId ?? fileId);
+        if (!newId && !incomplete.includes(document.title)) incomplete.push(document.title);
+      }
       await workspace.createDocument({
         kind: document.kind === 'pdf' ? 'pdf' : 'draft',
         title: document.title,
         pageCount: document.pageCount,
         folderId: folderIds.get(folderId) ?? top.id,
-        assetId: assetId === undefined ? undefined : await addFile(assetId),
-        content: await withNewFiles(content, addFile),
+        assetId: assetId && newIds.get(assetId),
+        content: withNewFiles(content, newIds),
       });
     };
 
@@ -84,7 +102,7 @@ export async function readArchive(
     }
     const opened = library.documents.length - failed.length;
     if (opened === 0) throw new ArchiveError('None of the documents in this file could be opened.');
-    return { opened, failed };
+    return { opened, failed, incomplete };
   } catch (error) {
     await workspace.deleteFolder(top.id).catch(() => {});
     throw error;
@@ -108,6 +126,17 @@ function readLibrary(archive: Uint8Array): ArchivedLibrary {
     documents: listOf(library.documents, 'title'),
     files: listOf(library.files, 'path'),
   };
+}
+
+/** A missing file is no reason to give up the writing around it. */
+function findFile(archive: Uint8Array, entry: ArchivedFile | undefined): Blob | null {
+  if (!entry) return null;
+  try {
+    return new Blob([readEntry(archive, entry.path)], { type: entry.contentType });
+  } catch (error) {
+    console.error('A file is missing in the archive', error);
+    return null;
+  }
 }
 
 /** Unpacks one file. All of them at once would need twice the memory. */
@@ -151,14 +180,12 @@ function isMessage(value: unknown): value is StoredChatMessage {
 }
 
 /** The same content with its pictures and PDF pages pointing to the files as they are stored now. */
-async function withNewFiles(
-  content: DocumentContent,
-  addFile: (id: string) => Promise<string>,
-): Promise<DocumentContent> {
+function withNewFiles(content: DocumentContent, newIds: Map<string, string>): DocumentContent {
   const elements = { ...content.scene.elements };
   for (const element of Object.values(elements)) {
     if (!('assetId' in element)) continue;
-    elements[element.id] = { ...element, assetId: await addFile(element.assetId) };
+    const assetId = newIds.get(element.assetId) ?? element.assetId;
+    elements[element.id] = { ...element, assetId };
   }
   return { ...content, scene: { ...content.scene, elements } };
 }

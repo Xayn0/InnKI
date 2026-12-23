@@ -1,6 +1,13 @@
 /** What is stored when a document is damaged, and when the page closes before a save is done. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AddElementsCommand, RemoveElementsCommand, type SceneData } from '@/features/canvas';
+import {
+  AddElementsCommand,
+  RemoveElementsCommand,
+  UpdateElementsCommand,
+  type SceneData,
+} from '@/features/canvas';
+import { trackWork, type DocumentContent, type StoredChatMessage } from '@/services/persistence';
+import { forgetDocument, hydrateThread } from '@/features/ai';
 import { stroke } from '../testing/fixtures';
 import { createMemoryRepositories, type MemoryRepositories } from '../testing/memoryRepositories';
 import { DocumentSession } from './DocumentSession';
@@ -35,7 +42,11 @@ beforeEach(() => {
   sessions = [];
 });
 
-afterEach(() => sessions.forEach((session) => session.dispose()));
+afterEach(() => {
+  sessions.forEach((session) => session.dispose());
+  // An assistant that is still running would keep its answers for the next test.
+  forgetDocument(DOC);
+});
 
 describe('a document with a damaged element', () => {
   let damaged: SceneData;
@@ -131,4 +142,130 @@ describe('closing the page before a save is done', () => {
     localStorage.setItem(`innki.unsaved.${DOC}`, '{"changed":[{"id":"x"}],"removed":[]}');
     expect(shown(await load())).toEqual(['old']);
   });
+});
+
+describe('a page that closes while a save is on its way', () => {
+  /** What the server has received. The page never hears of it. */
+  let arrived: DocumentContent | null;
+
+  /** Sends the last stroke and closes the page before the answer. */
+  async function closeDuringSave(session: DocumentSession): Promise<void> {
+    vi.spyOn(repositories.workspace, 'saveContent').mockImplementationOnce((_, content) => {
+      arrived = content;
+      return new Promise(() => {});
+    });
+    void session.flush();
+    session.noteUnsaved();
+    session.dispose();
+    forgetDocument(DOC);
+  }
+
+  const storeElsewhere = (change: (content: DocumentContent) => DocumentContent) => {
+    if (!arrived) throw new Error('Nothing was sent.');
+    repositories.contents.set(DOC, change(structuredClone(arrived)));
+  };
+
+  beforeEach(() => {
+    arrived = null;
+  });
+
+  it('does not bring back what was erased on another device', async () => {
+    seed('old');
+    const session = await load();
+    draw(session, 'last');
+    await closeDuringSave(session);
+    const scene: SceneData = { version: 1, paper: 'dots', elements: {}, order: [] };
+    storeElsewhere((content) => ({ ...content, scene }));
+
+    const reopened = await load();
+    await reopened.flush();
+    expect(shown(reopened)).toEqual([]);
+    expect(stored()?.order).toEqual([]);
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('does not take back what was written on another device', async () => {
+    seed('old');
+    const session = await load();
+    session.scene
+      .getState()
+      .execute(
+        UpdateElementsCommand.fromScene(session.scene.getState().scene, [
+          { ...stroke('old'), color: 'ink.blue' },
+        ]),
+      );
+    await closeDuringSave(session);
+    storeElsewhere((content) => ({
+      ...content,
+      scene: { ...content.scene, elements: { old: { ...stroke('old'), color: 'ink.red' } } },
+    }));
+
+    const reopened = await load();
+    await reopened.flush();
+    expect(stored()?.elements['old']).toMatchObject({ color: 'ink.red' });
+    expect(reopened.conflictCount).toBe(0);
+  });
+
+  it('saves again what did not arrive', async () => {
+    seed('old');
+    const session = await load();
+    draw(session, 'last');
+    await closeDuringSave(session);
+
+    const reopened = await load();
+    await reopened.flush();
+    expect(stored()?.order).toEqual(['old', 'last']);
+  });
+});
+
+describe('the conversation of a document', () => {
+  const answer: StoredChatMessage[] = [
+    { id: 'q', role: 'user', text: 'Why?', createdAt: '2026-01-01T10:00:00Z' },
+    { id: 'a', role: 'assistant', text: 'Because.', createdAt: '2026-01-01T10:00:00Z' },
+  ];
+
+  it('is saved if an answer arrived while the document was closed', async () => {
+    seed('old');
+    hydrateThread(DOC, answer);
+    const session = await load();
+    expect(session.hasUnsavedWork()).toBe(true);
+    await session.flush();
+    expect(repositories.contents.get(DOC)?.thread).toEqual(answer);
+  });
+
+  it('is noted when the page closes before it is saved', async () => {
+    seed('old');
+    hydrateThread(DOC, answer);
+    const session = await load();
+    session.noteUnsaved();
+    session.dispose();
+    forgetDocument(DOC);
+
+    await (await load()).flush();
+    expect(repositories.contents.get(DOC)?.thread).toEqual(answer);
+  });
+});
+
+it('counts looking around as saved, also when it could not be stored', async () => {
+  seed('old');
+  const session = await load();
+  session.setCamera({ x: 5, y: 5, zoom: 2 });
+  repositories.isOffline = true;
+  expect(await session.flush()).toBe(false);
+  expect(session.hasUnsavedWork()).toBe(false);
+  draw(session, 'new');
+  expect(session.hasUnsavedWork()).toBe(true);
+});
+
+it('waits for a picture that is still being stored before everything counts as saved', async () => {
+  seed('old');
+  const session = await load();
+  const upload = new Promise<void>((resolve) => setTimeout(resolve, 20)).then(() =>
+    draw(session, 'picture'),
+  );
+  void trackWork(session.scene, upload);
+  expect(session.isReceiving()).toBe(true);
+  await session.flush();
+  expect(stored()?.order).toEqual(['old', 'picture']);
+  expect(session.isReceiving()).toBe(false);
 });

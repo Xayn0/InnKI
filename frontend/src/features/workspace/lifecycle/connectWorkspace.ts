@@ -1,14 +1,14 @@
 /**
  * Loads the workspace from the active repositories, at startup and whenever the user signs in or
  * out: first the old documents are saved to where they came from, then everything is reloaded.
+ *
+ * After a sign-out, nothing of the account stays on the device. What could not be saved any more is
+ * only copied if the user wants that, and nobody but that account is ever offered the copy.
  */
-import {
-  getRepositories,
-  type Repositories,
-  type WorkspaceRepository,
-} from '@/services/persistence';
+import { getRepositories, type Repositories } from '@/services/persistence';
 import { readStorage, writeStorage } from '@/shared/lib/storage';
 import { toast } from '@/shared/ui';
+import { useToastStore } from '@/shared/ui/toastStore';
 import {
   createEditorLayout,
   openDocument,
@@ -16,11 +16,18 @@ import {
   parseEditorLayout,
   retainDocuments,
 } from '../model/editorLayout';
-import type { DocumentSession } from '../sessions/DocumentSession';
-import { closeDeletedDocument, discardAllSessions, flushSessions } from '../sessions/sessionStore';
+import { forgetNotesOfOthers, saveLeftNotes, takeNotesOfAccount } from '../sessions/leftNotes';
+import {
+  handBackUnsavedWork,
+  holdUnsavedWork,
+  offerUnsavedWork,
+  withdrawOffers,
+  type Leftover,
+} from '../sessions/leftovers';
+import { closeDeletedDocument, leaveSessions } from '../sessions/sessionStore';
 import { useEditorStore } from '../state/editorStore';
 import { useExplorerStore } from '../state/explorerStore';
-import { documentTitle, useLibraryStore } from '../state/libraryStore';
+import { useLibraryStore } from '../state/libraryStore';
 import { useUiStore } from '../state/uiStore';
 import { createExampleDraft } from '../example/exampleDraft';
 
@@ -28,8 +35,9 @@ const WELCOMED_KEY = 'innki.welcomed';
 /** Returning to the app fires several events at once, and quick switching should cost nothing. */
 const MIN_REFRESH_INTERVAL_MS = 5000;
 
-/** Where the loaded documents came from, or null before the first load. */
-let connected: WorkspaceRepository | null = null;
+/** What the workspace shows, or tried to: loading it can fail. Null before the first attempt. */
+let connected: Repositories | null = null;
+let isLoaded = false;
 
 /** Changes run one after the other, so signing in and out quickly cannot mix two workspaces. */
 let queue: Promise<void> = Promise.resolve();
@@ -63,27 +71,42 @@ export function saveOpenTabs(): void {
 
 async function connect(repositories: Repositories): Promise<void> {
   // After an import the account stays the same and only has more documents.
-  if (repositories.workspace === connected) return refresh();
+  if (isLoaded && repositories.workspace === connected?.workspace) return refresh();
 
   // Hides the editors, so that nothing can be written while the documents are exchanged.
   useLibraryStore.setState({ status: 'loading' });
   useUiStore.setState({ dialog: null, renaming: null });
   useExplorerStore.getState().clear();
   useExplorerStore.setState({ undoMove: null });
-  await leaveDocuments(repositories.workspace);
-  connected = null;
+  const owner = repositories.accountId ?? null;
+  // Messages can name documents of the account, or show an answer about them.
+  if (connected?.accountId) useToastStore.getState().toasts.forEach(({ id }) => toast.dismiss(id));
+  const unsaved = await leaveDocuments(connected, owner);
+  connected = repositories;
+  isLoaded = false;
+  withdrawOffers();
+  // Before anything can fail, so that it is not forgotten. Unsaved work of an account that somebody else
+  // has replaced waits without a word.
+  const isOffered = (leftover: Leftover) => owner === null || leftover.owner === null;
+  holdUnsavedWork(unsaved.filter((leftover) => !isOffered(leftover)));
+  handBackUnsavedWork(owner);
 
   try {
     await useLibraryStore.getState().reload();
   } catch {
     useLibraryStore.setState({ status: 'failed' });
+    offerUnsavedWork(unsaved.filter(isOffered));
     return;
   }
   if (isFirstVisit(repositories)) await openExample();
   else restoreOpenTabs(repositories);
-  connected = repositories.workspace;
+  isLoaded = true;
   useLibraryStore.setState({ status: 'ready' });
   saveOpenTabs();
+  offerUnsavedWork(unsaved.filter(isOffered));
+  const { groups } = useEditorStore.getState().layout;
+  void saveLeftNotes((id) => groups.some(({ activeTab }) => activeTab === id));
+  void forgetNotesOfOthers(repositories);
 }
 
 async function refresh(): Promise<void> {
@@ -105,30 +128,16 @@ async function reloadLibrary(): Promise<void> {
   shown.filter(({ id }) => !known.has(id)).forEach(closeDeletedDocument);
 }
 
-/** Saves and closes all documents. What cannot be saved is copied to the new repository. */
-async function leaveDocuments(next: WorkspaceRepository): Promise<void> {
-  const unsaved = await flushSessions();
-  await Promise.all(unsaved.map((session) => keepCopy(session, next)));
-  discardAllSessions();
-}
-
-async function keepCopy(session: DocumentSession, repository: WorkspaceRepository): Promise<void> {
-  const title = documentTitle(session.documentId);
-  const content = session.getContent();
-  try {
-    await repository.createDocument({
-      kind: 'draft',
-      title: `${title} (unsaved copy)`,
-      folderId: null,
-      content,
-    });
-    toast.info(`Kept a copy of “${title}”`, {
-      description: 'Its latest changes could not be saved, so they are in a separate draft.',
-      duration: Infinity,
-    });
-  } catch {
-    toast.error(`The latest changes to “${title}” are lost`, { duration: Infinity });
-  }
+/** Saves and closes all documents. Returns what could not be saved, also by windows closed since. */
+async function leaveDocuments(
+  previous: Repositories | null,
+  nextOwner: string | null,
+): Promise<Leftover[]> {
+  const unsaved = await leaveSessions();
+  if (!previous?.accountId || previous.accountId === nextOwner) return unsaved;
+  const ids = new Set(unsaved.map(({ document }) => document.id));
+  const noted = takeNotesOfAccount(previous).filter(({ document }) => !ids.has(document.id));
+  return [...unsaved, ...noted];
 }
 
 function restoreOpenTabs(repositories: Repositories): void {

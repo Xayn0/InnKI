@@ -6,12 +6,14 @@
 import { onChangePlaced, setDocumentCreator } from '@/features/ai';
 import { subscribeToRepositories } from '@/services/persistence';
 import { createProposedDraft } from '../actions/createProposedDraft';
+import { hasOpenOffers } from '../sessions/leftovers';
+import { answerOtherWindows } from '../sessions/otherWindows';
 import {
   endUnusedSessions,
-  flushSessions,
+  isEverythingSaved,
   saveBeforeLeaving,
-  selectOverallSaveStatus,
-  useSessionStore,
+  saveNotesOfClosedPages,
+  saveOpenSessions,
 } from '../sessions/sessionStore';
 import { selectFocusedDocumentId, useEditorStore } from '../state/editorStore';
 import { uncoverCanvas } from '../state/panelStore';
@@ -46,12 +48,16 @@ export function startWorkspace(): void {
   });
   window.addEventListener('focus', () => void refreshLibrary());
   window.addEventListener('pagehide', saveBeforeLeaving);
-  window.addEventListener('online', () => void flushSessions());
+  window.addEventListener('online', () => {
+    void saveOpenSessions();
+    void saveNotesOfClosedPages();
+  });
   window.addEventListener('beforeunload', warnAboutUnsavedChanges);
+  answerOtherWindows(async () => (await saveOpenSessions()).map(({ documentId }) => documentId));
 }
 
 /** A page that closes cuts off its running saves. While the browser asks, they usually finish. */
 function warnAboutUnsavedChanges(event: BeforeUnloadEvent): void {
-  if (selectOverallSaveStatus(useSessionStore.getState()) !== 'saved') event.preventDefault();
-  void flushSessions();
+  if (!isEverythingSaved() || hasOpenOffers()) event.preventDefault();
+  void saveOpenSessions();
 }

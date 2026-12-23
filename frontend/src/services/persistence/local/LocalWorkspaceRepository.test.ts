@@ -104,6 +104,33 @@ describe('deleting a document', () => {
   });
 });
 
+describe('documents that may be offered to an account', () => {
+  const titlesFor = async (accountId?: string) =>
+    (await repositories.workspace.listDocumentsFor(accountId)).map(({ title }) => title).sort();
+
+  it('leave out the unsaved work of everyone else', async () => {
+    const { workspace } = repositories;
+    await workspace.createDocument(draft({ title: 'Guest' }));
+    await workspace.createDocument(draft({ title: 'Of Ada', accountId: 'ada' }));
+
+    expect(await titlesFor('ada')).toEqual(['Guest', 'Of Ada']);
+    expect(await titlesFor('bob')).toEqual(['Guest']);
+    expect(await titlesFor()).toEqual(['Guest']);
+    // It is still there for whoever uses the browser without an account, as the user was told.
+    expect(await workspace.listDocuments()).toHaveLength(2);
+  });
+
+  it('leave out copies from before they said whose they are', async () => {
+    await repositories.workspace.createDocument(draft({ title: 'Homework (unsaved copy)' }));
+    expect(await titlesFor('ada')).toEqual([]);
+  });
+
+  it('do not say whose they are when they are listed', async () => {
+    const created = await repositories.workspace.createDocument(draft({ accountId: 'ada' }));
+    expect(created).not.toHaveProperty('accountId');
+  });
+});
+
 describe('folders', () => {
   it('are deleted with their subfolders, documents and files', async () => {
     const { workspace, assets } = repositories;

@@ -5,6 +5,7 @@
  * document is deleted only after the account confirmed the same content, and only if it did not
  * change in the meantime.
  */
+import { PersistenceError } from './errors';
 import { referencedAssetIds, collectSceneAssetIds } from './lib/assetReferences';
 import { deepEqual } from './lib/deepEqual';
 import { parentsFirst } from './lib/folderTree';
@@ -98,8 +99,8 @@ async function uploadDocument(
     sceneAssetIds: collectSceneAssetIds(content.scene),
   });
   for (const id of assetIds) {
-    const file = await localAssets.get(id);
-    await cloud.assets.put(file, { id, contentType: file.type });
+    const file = await localAssets.get(id).catch(nullIfMissing);
+    if (file) await cloud.assets.put(file, { id, contentType: file.type });
   }
 
   const { id, kind, title, folderId, assetId, pageCount } = document;
@@ -112,4 +113,13 @@ async function uploadDocument(
     pageCount,
     content,
   });
+}
+
+/**
+ * A file that is gone must not hold up the writing around it. Unsaved work of an account can also refer
+ * to files that are only in the account, where it finds them again.
+ */
+function nullIfMissing(error: unknown): null {
+  if (error instanceof PersistenceError && error.code === 'not-found') return null;
+  throw error;
 }
