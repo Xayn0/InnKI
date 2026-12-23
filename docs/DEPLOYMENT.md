@@ -23,7 +23,7 @@ GitHub Actions does the rest:
 | `access-rules.yml` | When `supabase/` or `backend/` changed | Builds the database from nothing with all migrations, checks its rules (`supabase/tests`) and attacks it with `check_access` |
 | `uptime.yml` | Every 15 minutes | Checks the live app, see section 7 |
 
-They need no secrets. Actions are pinned to a commit, and Dependabot proposes updates once a month.
+They need no secrets. Actions are pinned to a commit; update them by hand now and then.
 
 ## 2. Configuration
 
