@@ -69,7 +69,7 @@ function ImportOfferDialog({ userId, isWorthMoving, next }: ImportOfferProps & {
       <DialogContent
         size="sm"
         title={`Move ${countDocuments(documentIds.length)} to your account?`}
-        description="You created them on this device before signing in. In your account they open on all your devices. Otherwise they stay here, and you find them again when you sign out."
+        description="They are saved on this device. In your account they open on all your devices. Otherwise they stay here, and you find them again when you sign out."
       >
         <DialogFooter>
           <DialogClose asChild>

@@ -1,30 +1,17 @@
 import { cn } from '@/shared/lib/cn';
 import { Separator } from '@/shared/ui';
 import { inkCssColor } from '../engine/palette';
-import { TOOL_CHOICES, useToolStore, type StyledTool, type ToolStyle } from '../state/toolStore';
+import { useStyleChoice } from '../hooks/useStyleChoice';
+import { TOOL_CHOICES } from '../state/toolStore';
 import { StyleSwatch } from './StyleSwatch';
 
 /** Diameters of the dots that stand for the small, medium and large size, in pixels. */
 const SIZE_DOTS = [5, 9, 14];
 
-interface ToolStylePickerProps {
-  tool: StyledTool;
-  /** While another tool is in use, the choices are only a way back to this one. */
-  isActive: boolean;
-  colorsClassName?: string;
-}
-
-/** Color and size choices for one tool. Picking one also activates the tool. */
-export function ToolStylePicker({ tool, isActive, colorsClassName }: ToolStylePickerProps) {
-  const { color, size } = useToolStore((state) => state.styles[tool]);
-  const setStyle = useToolStore((state) => state.setStyle);
-  const setTool = useToolStore((state) => state.setTool);
+/** Color and size choices for the selection or the active tool. */
+export function ToolStylePicker({ colorsClassName }: { colorsClassName?: string }) {
+  const { tool, color, size, isActive, pick } = useStyleChoice();
   const { colors, sizes } = TOOL_CHOICES[tool];
-
-  const pick = (patch: Partial<ToolStyle>) => {
-    setStyle(tool, patch);
-    setTool(tool);
-  };
 
   return (
     <div className={cn('flex items-center', !isActive && 'opacity-60')}>

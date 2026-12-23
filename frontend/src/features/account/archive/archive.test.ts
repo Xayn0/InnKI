@@ -13,14 +13,15 @@ const quietly = () => {};
 const repositories = getRepositories();
 const { workspace, assets } = repositories;
 
-function contentWith(assetId: string): DocumentContent {
+function contentWith(assetId: string, secondAssetId = assetId): DocumentContent {
   const scene: SceneData = {
     ...createEmptyScene('grid'),
     elements: {
       image: { ...BASE, id: 'image', type: 'image', assetId },
+      second: { ...BASE, id: 'second', type: 'image', assetId: secondAssetId },
       text: { ...BASE, id: 'text', type: 'text', text: 'x < 1', fontSize: 20, color: 'ink.blue' },
     },
-    order: ['image', 'text'],
+    order: ['image', 'second', 'text'],
   };
   const createdAt = '2026-12-23T00:00:00Z';
   const thread = [{ id: 'm1', role: 'user' as const, text: 'Why <b>?', createdAt }];
@@ -78,6 +79,20 @@ describe('writeArchive', () => {
     expect(incomplete).toEqual(['Broken']);
     expect(Object.keys(await unpack(file))).toContain('documents/Algebra 1 2/Sets.html');
   });
+
+  it('keeps everything else of a document that lacks a file', async () => {
+    vi.spyOn(console, 'error').mockImplementation(quietly);
+    const there = await assets.put(new Blob([PICTURE]), { contentType: 'image/png' });
+    await workspace.createDocument({
+      kind: 'draft',
+      title: 'Broken',
+      folderId: null,
+      content: contentWith('gone', there),
+    });
+    const entries = await unpack((await writeArchive(repositories, null, quietly)).file);
+    expect(strFromU8(entries['documents/Broken.html'] ?? new Uint8Array())).toContain('x &lt; 1');
+    expect(Object.keys(entries)).toContain('files/Broken.png');
+  });
 });
 
 describe('readArchive', () => {
@@ -85,7 +100,7 @@ describe('readArchive', () => {
     const [original] = await workspace.listDocuments();
     const { file } = await writeArchive(repositories, null, quietly);
     const result = await readArchive(file, repositories, 'Opened', quietly);
-    expect(result).toEqual({ opened: 1, failed: [] });
+    expect(result).toEqual({ opened: 1, failed: [], incomplete: [] });
 
     const copy = (await workspace.listDocuments()).find(({ id }) => id !== original?.id);
     if (!original || !copy) throw new Error('A document is missing.');
@@ -105,6 +120,29 @@ describe('readArchive', () => {
     const image = after.scene.elements.image;
     if (image?.type !== 'image') throw new Error('The picture is missing.');
     expect(await (await assets.get(image.assetId)).text()).toBe(strFromU8(PICTURE));
+  });
+
+  it('opens a document although one of its files is missing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(quietly);
+    const there = await assets.put(new Blob([PICTURE]), { contentType: 'image/png' });
+    const original = await workspace.createDocument({
+      kind: 'draft',
+      title: 'Broken',
+      folderId: null,
+      content: contentWith('gone', there),
+    });
+    const { file } = await writeArchive(repositories, null, quietly);
+    const result = await readArchive(file, repositories, 'Opened', quietly);
+    expect(result).toEqual({ opened: 2, failed: [], incomplete: ['Broken'] });
+
+    const copy = (await workspace.listDocuments()).find(
+      ({ id, title }) => title === 'Broken' && id !== original.id,
+    );
+    const { elements } = (await workspace.loadContent(copy?.id ?? '')).scene;
+    expect(elements.text).toMatchObject({ text: 'x < 1' });
+    const { second } = elements;
+    if (second?.type !== 'image') throw new Error('The picture is missing.');
+    expect(await (await assets.get(second.assetId)).text()).toBe(strFromU8(PICTURE));
   });
 
   it.each([

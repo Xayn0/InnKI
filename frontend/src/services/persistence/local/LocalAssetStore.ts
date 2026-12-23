@@ -1,5 +1,6 @@
 /** AssetStore for guests: files live in this browser's IndexedDB. */
 import { PersistenceError } from '../errors';
+import { rememberFile } from '../recentFiles';
 import type { AssetStore } from '../types';
 import type { DatabaseProvider } from './database';
 
@@ -22,7 +23,9 @@ export class LocalAssetStore implements AssetStore {
     const db = await this.database();
     const asset = await db.get('assets', assetId);
     if (!asset) throw new PersistenceError('not-found', 'This file is no longer available.');
-    return new Blob([asset.bytes], { type: asset.contentType });
+    const file = new Blob([asset.bytes], { type: asset.contentType });
+    rememberFile(assetId, file);
+    return file;
   }
 
   async delete(assetId: string): Promise<void> {

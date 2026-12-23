@@ -5,6 +5,8 @@ import type { DocumentContent, DocumentMeta, FolderRecord } from '../types';
 export interface LocalDocument extends DocumentMeta {
   /** Files used inside the scene, so deleting a document need not read every other scene. */
   sceneAssetIds: string[];
+  /** See CreateDocumentInput. */
+  accountId?: string;
 }
 
 export interface LocalSchema extends DBSchema {

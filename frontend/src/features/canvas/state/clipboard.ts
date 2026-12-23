@@ -1,6 +1,7 @@
 /** Moves elements to and from the system clipboard and turns pasted images into elements. */
 import { nanoid } from 'nanoid';
-import { getRepositories } from '@/services/persistence';
+import { ensureFiles, getRepositories, PersistenceError, trackWork } from '@/services/persistence';
+import { toast } from '@/shared/ui';
 import { AddElementsCommand } from '../commands/AddElementsCommand';
 import { visibleWorldRect } from '../model/camera';
 import { copyElements, pickElements } from '../model/elements';
@@ -42,16 +43,62 @@ export function pasteElements(store: SceneStore, view: ViewStore, elements: Canv
   if (!bounds) return;
   const from = rectCenter(bounds);
   const to = viewportCenter(view);
-  addAndSelect(store, copyElements(elements, { x: to.x - from.x, y: to.y - from.y }), 'Paste');
+  const copies = copyElements(elements, { x: to.x - from.x, y: to.y - from.y });
+  const files = filesFromElsewhere(store, copies);
+  if (files.length === 0) addAndSelect(store, copies, 'Paste');
+  else void trackWork(store, pasteWithFiles(store, copies, files));
+}
+
+/** Pictures in the clipboard that this document does not show yet. */
+function filesFromElsewhere(store: SceneStore, elements: CanvasElement[]): string[] {
+  const { scene } = store.getState();
+  const known = new Set(Object.values(scene.elements).flatMap(fileOf));
+  return [...new Set(elements.flatMap(fileOf))].filter((id) => !known.has(id));
+}
+
+/**
+ * The document that a picture was copied from can be gone, and its file with it. Then the file is stored
+ * again if this page still has it. A picture without a file is left out, because it would stay blank.
+ */
+async function pasteWithFiles(
+  store: SceneStore,
+  elements: CanvasElement[],
+  files: string[],
+): Promise<void> {
+  let missing = files;
+  let reason = 'Its original was deleted. Copy the image again from somewhere else.';
+  try {
+    missing = await ensureFiles(files, getRepositories().assets);
+  } catch (error) {
+    console.error('Storing a copied image failed', error);
+    reason = error instanceof PersistenceError ? error.message : 'Please try again.';
+  }
+  const complete = elements.filter(
+    (element) => !fileOf(element).some((id) => missing.includes(id)),
+  );
+  if (complete.length > 0) addAndSelect(store, complete, 'Paste');
+  if (complete.length < elements.length) {
+    toast.error('An image could not be pasted', { description: reason });
+  }
+}
+
+function fileOf(element: CanvasElement): string[] {
+  return 'assetId' in element ? [element.assetId] : [];
 }
 
 /** Stores the image as an asset and places it in the middle of the screen. */
-export async function pasteImage(store: SceneStore, view: ViewStore, image: File): Promise<void> {
+export function pasteImage(store: SceneStore, view: ViewStore, image: File): Promise<void> {
+  // The document can be closed during the upload, but it must not miss the image.
+  return trackWork(store, storeAndPlace(store, view, image));
+}
+
+async function storeAndPlace(store: SceneStore, view: ViewStore, image: File): Promise<void> {
+  const { assets } = getRepositories();
   // Decoding first, so that a broken file is rejected before it is stored.
   const bitmap = await createImageBitmap(image);
   const size = fitImage(bitmap, view);
   bitmap.close();
-  const assetId = await getRepositories().assets.put(image, { contentType: image.type });
+  const assetId = await assets.put(image, { contentType: image.type });
   const center = viewportCenter(view);
   const element: ImageElement = {
     id: nanoid(),

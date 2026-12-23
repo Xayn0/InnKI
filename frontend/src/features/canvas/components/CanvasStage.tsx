@@ -10,6 +10,7 @@ import { useReportCamera } from '../hooks/useReportCamera';
 import { useViewport } from '../hooks/useViewport';
 import { ORIGIN_CAMERA } from '../model/homeCamera';
 import { createViewStore } from '../state/viewStore';
+import { BackToContent } from './BackToContent';
 import { CanvasToolbar } from './CanvasToolbar';
 import type { CanvasViewProps } from './CanvasView';
 import { ContentLayer } from './ContentLayer';
@@ -68,11 +69,16 @@ export function CanvasStage({
           role="application"
           aria-label="Canvas"
           tabIndex={0}
-          className="absolute inset-0 touch-none outline-none"
+          // The outline is for the keyboard, and goes once the user draws. Browsers would keep it.
+          onPointerDown={({ currentTarget }) => (currentTarget.dataset.pointer = '')}
+          onBlur={({ currentTarget }) => delete currentTarget.dataset.pointer}
+          // Drawn inside, because the canvas fills its pane.
+          className="absolute inset-0 touch-none -outline-offset-2 data-pointer:outline-none"
         />
-        <TextEditor />
+        <TextEditor surface={surface} />
         {renderPreviewActions && <PreviewActions render={renderPreviewActions} />}
         <SelectionToolbar onAsk={onAskAboutSelection} />
+        <BackToContent />
         <CanvasToolbar />
       </div>
     </CanvasContext>

@@ -1,5 +1,6 @@
 /** AssetStore for signed-in users: the private `assets` bucket, one folder per user. */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { rememberFile } from '../recentFiles';
 import type { AssetStore } from '../types';
 import type { Database } from './database.types';
 import { toAssetError } from './errors';
@@ -30,6 +31,7 @@ export class SupabaseAssetStore implements AssetStore {
   async get(assetId: string): Promise<Blob> {
     const { data, error } = await this.bucket.download(this.path(assetId));
     if (error) throw toAssetError(error);
+    rememberFile(assetId, data);
     return data;
   }
 

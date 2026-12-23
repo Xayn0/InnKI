@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { blockOf, pageOf, sceneOf } from '../testing/fixtures';
 import { visibleWorldRect, worldRectToScreen } from './camera';
 import { rectContainsRect } from './geometry';
-import { homeCamera, ORIGIN_CAMERA, resizeCamera } from './homeCamera';
+import { homeCamera, ORIGIN_CAMERA, resizeCamera, returnCamera } from './homeCamera';
 import { createEmptyScene } from './types';
 
 const viewport = { width: 900, height: 700 };
@@ -68,5 +68,24 @@ describe('resizeCamera', () => {
     const camera = { x: 10, y: 20, zoom: 2 };
     expect(resizeCamera(camera, scene, viewport, narrow)).toBe(camera);
     expect(resizeCamera(ORIGIN_CAMERA, createEmptyScene(), viewport, narrow)).toBe(ORIGIN_CAMERA);
+  });
+});
+
+describe('returnCamera', () => {
+  it('shows all of a draft again', () => {
+    const scene = sceneOf(blockOf('a', { x: 0, y: 0, width: 300, height: 200 }));
+    const lost = { x: 5000, y: 5000, zoom: 2 };
+    expect(returnCamera(lost, scene, viewport)).toEqual(homeCamera(scene, viewport));
+  });
+
+  it('goes to the page of a PDF that is closest, not to the first one', () => {
+    const pages = Array.from({ length: 30 }, (_, index) =>
+      pageOf(`page-${index}`, { x: 0, y: index * 1100, width: 816, height: 1056 }),
+    );
+    const besidePage20 = { x: 3000, y: 20 * 1100 + 100, zoom: 1 };
+    const camera = returnCamera(besidePage20, sceneOf(...pages), viewport);
+    expect(
+      worldRectToScreen(camera, { x: 0, y: 20 * 1100, width: 816, height: 1056 }).y,
+    ).toBeCloseTo(76);
   });
 });

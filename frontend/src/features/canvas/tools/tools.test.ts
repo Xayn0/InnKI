@@ -2,12 +2,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CameraController } from '../engine/CameraController';
 import { screenToWorld } from '../model/camera';
-import type { CanvasElement, TextElement } from '../model/types';
+import type { CanvasElement } from '../model/types';
 import { createSceneStore, type SceneStore } from '../state/sceneStore';
 import { useToolStore, type ToolName } from '../state/toolStore';
 import { createViewStore, type ViewStore } from '../state/viewStore';
-import { sceneOf, strokeOf } from '../testing/fixtures';
-import { commitText } from '../text/textEditing';
+import { sceneOf, strokeOf, textOf } from '../testing/fixtures';
+import { finishText, typeText } from '../text/textEditing';
 import { createTools } from './createTools';
 import type { PointerSample, ToolPointerEvent } from './Tool';
 
@@ -172,39 +172,25 @@ describe('hand', () => {
 });
 
 describe('text', () => {
-  const lastText = () => elements().findLast((e): e is TextElement => e.type === 'text');
-
-  it('starts typing where the user taps and stores the result', () => {
+  it('starts typing where the user taps', () => {
     drag('text', [[400, 400]]);
-    expect(view.getState().editing).toMatchObject({ isNew: true, element: { x: 400 } });
-    commitText(store, view, 'n is even  ');
-    expect(lastText()?.text).toBe('n is even');
-    expect(view.getState().editing).toBeNull();
+    expect(view.getState().editing?.element).toMatchObject({ x: 400, text: '' });
+    typeText(store, view, 'n is even', { width: 90, height: 28 });
+    expect(elements().at(-1)).toMatchObject({ x: 400, text: 'n is even' });
   });
 
-  it('discards text that stays empty', () => {
-    drag('text', [[400, 400]]);
-    commitText(store, view, '  \n ');
-    expect(ids()).toEqual(['top', 'bottom']);
-    expect(store.getState().canUndo).toBe(false);
-  });
-
-  it('removes a text that was emptied, undoably', () => {
-    drag('text', [[400, 400]]);
-    commitText(store, view, 'hello');
-    const text = lastText();
-    view.setState({ editing: text ? { element: text, isNew: false } : null });
-    commitText(store, view, '');
-    expect(lastText()).toBeUndefined();
-    store.getState().undo();
-    expect(lastText()).toEqual(text);
+  it('opens the text that was tapped', () => {
+    const text = textOf('text', 'n is even', { x: 400, y: 400 });
+    store = createSceneStore(sceneOf(text));
+    drag('text', [[410, 410]]);
+    expect(view.getState().editing?.element).toBe(text);
   });
 
   it('only closes the open editor when tapping elsewhere', () => {
     drag('text', [[400, 400]]);
     const tool = press('text', [[600, 600]]);
-    // The canvas takes focus on press, which makes the editor save and close.
-    commitText(store, view, 'done');
+    // The canvas takes focus on press, which closes the editor.
+    finishText(store, view);
     tool.onPointerUp(event([600, 600]));
     expect(view.getState().editing).toBeNull();
   });

@@ -22,6 +22,9 @@ type WriteTransaction = IDBPTransaction<LocalSchema, StoreNames<LocalSchema>[], 
 
 const INITIAL_VERSION = 1;
 
+/** The title of unsaved work from an account, from before the document said which account it was. */
+const UNSAVED_COPY_TITLE = / \(unsaved copy\)$/;
+
 export class LocalWorkspaceRepository implements WorkspaceRepository {
   private readonly database: DatabaseProvider;
   private readonly assets: AssetStore;
@@ -138,6 +141,20 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
   }
 
   /* Used only by the import into an account (importLocalDocuments.ts). */
+
+  /**
+   * The documents that may be offered to an account: those that were created here without one, and
+   * its own unsaved work. The unsaved work of others must never end up there.
+   */
+  async listDocumentsFor(accountId: string | undefined): Promise<DocumentMeta[]> {
+    const db = await this.database();
+    const documents = await db.getAll('documents');
+    const isAllowed = (document: LocalDocument) =>
+      document.accountId === undefined
+        ? !UNSAVED_COPY_TITLE.test(document.title)
+        : document.accountId === accountId;
+    return documents.filter(isAllowed).map(toMeta);
+  }
 
   /** Deletes a document unless it changed after `updatedAt`. Returns whether it was deleted. */
   async deleteDocumentIfUnchanged(id: string, updatedAt: string): Promise<boolean> {
@@ -266,7 +283,11 @@ function abortQuietly(tx: WriteTransaction): void {
   }
 }
 
-function toMeta({ sceneAssetIds: _internal, ...meta }: LocalDocument): DocumentMeta {
+function toMeta({
+  sceneAssetIds: _assets,
+  accountId: _account,
+  ...meta
+}: LocalDocument): DocumentMeta {
   return meta;
 }
 

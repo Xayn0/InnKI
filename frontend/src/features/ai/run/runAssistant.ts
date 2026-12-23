@@ -4,6 +4,7 @@
  */
 import { nanoid } from 'nanoid';
 import { getCanvas } from '@/features/canvas';
+import { trackWork } from '@/services/persistence';
 import { AssistantError, toFailure } from '../api/AssistantError';
 import { streamAgentRun } from '../api/streamAgentRun';
 import { buildRunContext } from '../context/buildRunContext';
@@ -45,12 +46,16 @@ export interface Question {
 
 /**
  * Asks a question in the open conversation. Outcomes, errors included, end up there, also when the user
- * has opened another one in the meantime.
+ * has opened another one in the meantime. The document can be closed, but its session stays until the
+ * answer is there to be saved.
  */
-export async function runAssistant(question: Question): Promise<void> {
-  const { documentId, documentTitle, instruction } = question;
-  if (isRunning(documentId)) return;
+export function runAssistant(question: Question): Promise<void> {
+  if (isRunning(question.documentId)) return Promise.resolve();
+  return trackWork(question.documentId, answerQuestion(question));
+}
 
+async function answerQuestion(question: Question): Promise<void> {
+  const { documentId, documentTitle, instruction } = question;
   const { mode: chosenMode, model, scope, answerStyle } = useSettingsStore.getState();
   const asked = { mode: question.mode ?? chosenMode, model };
   const { threadId, thread, pending } = getSession(documentId);

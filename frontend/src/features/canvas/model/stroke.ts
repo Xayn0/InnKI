@@ -85,6 +85,22 @@ export function createStrokeElement(points: readonly number[], style: StrokeStyl
   };
 }
 
+/** The same stroke with a thicker or thinner line. The path of the pen tip stays where it is. */
+export function resizeStroke(stroke: StrokeElement, size: number): StrokeElement {
+  const growth = (size - stroke.size) / 2;
+  return {
+    ...stroke,
+    size,
+    x: round(stroke.x - growth),
+    y: round(stroke.y - growth),
+    width: round(stroke.width + 2 * growth),
+    height: round(stroke.height + 2 * growth),
+    points: stroke.points.map((value, index) =>
+      index % POINT_STRIDE === POINT_STRIDE - 1 ? value : round(value + growth),
+    ),
+  };
+}
+
 export function forEachSample(
   points: readonly number[],
   visit: (x: number, y: number, pressure: number) => void,

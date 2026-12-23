@@ -128,7 +128,12 @@ that resolve to CSS variables, so black ink stays readable on dark paper.
 **Commands and undo** (Command pattern, `commands/`). Every content change is a pure `Command`
 (`apply(scene) → scene`, `revert(scene) → scene`). The scene store keeps undo and redo stacks.
 Drawing, erasing, moving, pasting and accepting AI proposals all go through `execute(command)`,
-so they are all undoable the same way.
+so they are all undoable the same way. A step that grows while the user is at it, such as typing or
+moving with the arrow keys, goes through `revise`, which replaces the latest step with its new version.
+
+**Typed text** (`text/`) is in the scene from the first letter on, so that autosave and the note of
+unsaved changes cover it like ink. The text field shows what the scene holds, also after an undo. One
+session of typing is one undo step, and a text without letters is not in the scene at all.
 
 **Stores** (`state/`). `createSceneStore(initial)` (a factory) returns a zustand vanilla store per
 open document:
@@ -142,6 +147,7 @@ interface SceneState {
   canRedo: boolean;
 
   execute(command: Command): void;
+  revise(last: Command | null, build: (before: SceneData) => Command | null): Command | null;
   undo(): void;
   redo(): void;
   setSelection(ids: ElementId[]): void;
@@ -153,7 +159,8 @@ type SceneStore = StoreApi<SceneState>;
 The camera is view state, not content. It lives in a `viewStore` per mounted view, together with the
 gesture in progress, and is never part of undo. Two views of one document therefore share the scene
 but look at different places. Tool settings (active tool, pen color and size, finger-drawing toggle)
-live in a global `toolStore`.
+live in a global `toolStore`. The color and size buttons are about the selection if it has ink or text
+in it, and about the active tool otherwise (`hooks/useStyleChoice.ts`).
 
 **Rendering** (`engine/`). Layered, back to front:
 1. *Backdrop canvas*: the paper pattern (dots, grid or lines), PDF pages and images.
@@ -164,8 +171,8 @@ live in a global `toolStore`.
 4. *Live canvas*: only the stroke being drawn. It must not use the `desynchronized` hint: Android phones and
    Windows laptops have then shown the layer as a solid sheet that hides everything below it.
 5. *SVG overlay*: lasso path and selection box.
-6. *Controls*: toolbar, selection toolbar, text editor, and the ✓/✗ pills of pending proposals. They
-   keep their size at every zoom.
+6. *Controls*: toolbar, selection toolbar, text editor, the ✓/✗ pills of pending proposals, and a
+   button back to the content while the view rests on empty paper. They keep their size at every zoom.
 
 Strokes become outlines with `perfect-freehand` and are cached as `Path2D` per points array, so moved
 and duplicated strokes reuse their path. Redraws are batched to one `requestAnimationFrame`. Panning
@@ -195,6 +202,11 @@ canvas never imports pdf.js.
   and ctrl/⌘ + wheel or a trackpad pinch zooms.
 - Coalesced events (`getCoalescedEvents`) give full-resolution ink. Predicted events are
   not used: in fast handwriting they are wrong at every turn and flicker around the tip.
+
+Without a pointer, Enter opens a text on free paper in the middle of the view or the selected one, the
+arrow keys move the selection or else the view, and pasted text goes to the middle of the view
+(`state/shortcuts.ts`, `text/placeText.ts`). The canvas has an outline while it has the keyboard focus,
+until a pointer touches it.
 
 **Tools** (Strategy pattern, `tools/`). Each tool implements one interface
 (`onPointerDown / Move / Up / Cancel`, cursor) and turns pointer input into previews and commands:
@@ -251,6 +263,10 @@ height that goes with it. The placement algorithm needs the size before it can p
 The Markdown and math renderers are a third of the app's code, so they are a separate chunk
 (`richText/`), loaded with `loadRichText()`. Measuring a block and opening a document that contains
 typed content wait for it. If it cannot be loaded, the source text is shown.
+
+The first visit opens an example with formulas, so its toolbar would wait for the app, then this chunk,
+then the math fonts, one after the other. `preload.config.ts` adds a small script to `index.html` that
+requests all of them at once on a first visit, with a low priority, so that the app window comes first.
 
 ### 3.3 AI assistant (`features/ai`)
 
@@ -344,15 +360,24 @@ State is split by how it changes and how long it lives (`state/`):
 
 - **Document sessions**: opening a document loads its content through the repository and creates a
   scene store. It hydrates the AI thread and restores the camera. Each document has exactly one
-  session, even when it is shown in both groups, and it saves to the repository it was loaded from.
+  session, even when it is shown in both groups, and it saves to the repository it was loaded from. It
+  ends once no tab shows the document, everything is saved, and nothing is on its way into the document
+  any more. Whoever does such work, like the assistant writing an answer or a picture being uploaded,
+  registers it with `trackWork`.
 - **Autosave** (`sessions/Autosave.ts`): changes are saved after a short pause (0.4 s in the browser,
   1.5 s to an account), at least every 10 s, and when the page is hidden or the tab closes. Saves never
-  overlap, and failed ones are retried. Closing the page with unsaved changes asks first.
+  overlap, and failed ones are retried. Closing the page with unsaved changes asks first, and what a
+  save may no longer manage is noted down in this browser (3.5).
 - **Changes from elsewhere**: the lists are refreshed when the user returns to the app. A document that
   was deleted in another window or on another device is closed, and what was on screen can be kept as a
-  new draft. The content of an open document is not refreshed.
+  new document, PDFs included if this page has shown them. The content of an open document is not refreshed.
 - **Switching between guest and account** (`lifecycle/`): the open documents are saved to where they came
   from, then everything is loaded from the new repositories.
+- **Unsaved work after a sign-out** (`sessions/leftovers.ts`): it is never stored outside of the account by
+  itself, because the next person at a shared device could open it there. It stays in the page, which asks
+  whether to keep a copy in this browser. If the same user signs in again, it is saved to its document. If
+  somebody else does, the question goes away and the work waits unseen. To make this rare, all windows of
+  the browser save before one of them signs out (`sessions/otherWindows.ts`).
 - **Explorer** (`components/explorer/`): `useExplorerPointer` decides what a press becomes. On an icon or
   name, or anywhere on several selected rows, it drags (`startItemDrag`). Elsewhere it draws a selection
   rectangle (`startRectangleSelection`). A finger scrolls, and drags only after resting on an item. Both
@@ -399,9 +424,27 @@ Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, cont
   conditional on the stored version. If another tab or device saved in between, the changes are merged
   per element and chat message (`lib/mergeContent.ts`); where both changed the same one, the later save
   wins.
+- **Saves without an answer** (`lib/saveMarks.ts`): when the connection drops or the page closes during a
+  save, it may have arrived all the same. Every save therefore leaves a mark in the content (`saves`: the
+  page and a number). Whoever loads the document next knows from it which changes are included, and does not
+  take them for somebody else's or apply them twice. Only the latest 40 pages that saved are remembered.
+- **Notes in this browser** (`deviceNotes.ts`): a closing page cannot finish a save, but it can write to
+  localStorage. It notes the changes that are not confirmed, each with a fingerprint of what it was based
+  on. The rules for applying them are in `features/workspace/sessions/unsavedChanges.ts`: nothing newer is
+  replaced or removed, and what was edited on both sides is there twice, with a message. This happens as
+  soon as the owner is back, not only when the document is opened. Questions to the assistant that are not
+  sent or not answered are noted, too, and come back in the text field.
+- **Whose data it is**: every note names its account, or guest mode. The notes of an account are removed when
+  it is signed out here, but not while it can only not be reached, for example offline. A guest document
+  that is a copy of unsaved work from an account carries `accountId`, and only that account is offered to
+  import it. Copies from before that are recognized by their title, "… (unsaved copy)", and are offered to
+  nobody, because nobody can tell whose they are. They stay where they are, in guest mode.
 - **Import**: after sign-in, the user is offered to move the documents of this device into the account.
   Only documents with work of their own count, not the untouched example. The offer comes back when new
   ones were created. A local copy is deleted only once the account has it.
+- **Missing files** never hold up the writing around them, neither in an import, nor in a download or when
+  one is opened again. Files go when no stored document uses them any more. `recentFiles.ts` keeps the last
+  64 MB that this page has shown, so that a copied picture or the copy of a PDF can still store its file again.
 - **Limits**: signed-in users need a connection to open a document that is not open yet, because cloud
   documents are not cached on the device. How much an account can store is limited in the database, see
   [supabase/README.md](../supabase/README.md).
@@ -457,6 +500,12 @@ one-time code (PKCE):
   or going back to the settings.
 - Before the page is left, the open documents are saved. A guest's work is in IndexedDB, and the offer to
   move it into the account appears after the return as after any sign-in.
+
+**Signing out.** Everything is saved first, in all windows. If that fails, a dialog says so before the user
+signs out. Afterwards, nothing of the account can be read on the device, unless the user asked to keep a copy
+of unsaved work (3.4). This also holds when the session ends elsewhere, for example with "Sign out
+everywhere". If no window was open then, unsaved changes that were noted here are removed at the next start,
+with a message: nobody can tell who is in front of the screen by then.
 
 **May the developer read my notes?** (`account/components/ReadingQuestion.tsx`)
 - Asked once after the first sign-in, however the user signed in. One dialog at a time: it follows after a new

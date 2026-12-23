@@ -43,6 +43,12 @@ export interface StoredChatMessage extends ChatTurn {
   threadId?: string;
 }
 
+/** Says that a document includes the saves of one page up to `count`. See lib/saveMarks.ts. */
+export interface SaveMark {
+  page: string;
+  count: number;
+}
+
 /** The heavy part of a document, loaded when it is opened. */
 export interface DocumentContent {
   scene: SceneData;
@@ -50,6 +56,8 @@ export interface DocumentContent {
   camera: Camera | null;
   /** The messages of all conversations. Within each of them they are in order. */
   thread: StoredChatMessage[];
+  /** The saves it includes. Missing in documents that an earlier version saved last. */
+  saves?: SaveMark[];
 }
 
 export interface CreateDocumentInput {
@@ -60,6 +68,11 @@ export interface CreateDocumentInput {
   content: DocumentContent;
   assetId?: string;
   pageCount?: number;
+  /**
+   * For a guest document that holds unsaved work of an account: the id of that account. Nobody else is
+   * ever offered the document. Accounts themselves do not store it.
+   */
+  accountId?: string;
 }
 
 export interface WorkspaceRepository {
@@ -96,4 +109,6 @@ export interface Repositories {
   assets: AssetStore;
   /** "local" for guests (IndexedDB), "cloud" for signed-in users (Supabase). */
   mode: 'local' | 'cloud';
+  /** The user whose account it is. Missing for guests. */
+  accountId?: string;
 }

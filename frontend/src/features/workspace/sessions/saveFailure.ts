@@ -1,6 +1,6 @@
 /**
  * Tells the user when a document cannot be saved, and stops telling them once it is. Also tells them
- * when a part of a stored document cannot be read.
+ * when a part of a stored document cannot be read, or is there twice.
  */
 import { toast } from '@/shared/ui';
 import { errorMessage } from '../lib/errorMessage';
@@ -30,6 +30,16 @@ export function reportDamage({ documentId, damagedCount }: DocumentSession): voi
   const what = damagedCount === 1 ? 'One item' : `${damagedCount} items`;
   toast.info(`${what} in “${documentTitle(documentId)}” could not be read`, {
     description: 'Everything else is here. What is damaged is removed with your next change.',
+    duration: Infinity,
+  });
+}
+
+export function reportConflicts({ documentId, conflictCount }: DocumentSession): void {
+  const what = conflictCount === 1 ? 'One item' : `${conflictCount} items`;
+  toast.info(`${what} in “${documentTitle(documentId)}” changed in two places`, {
+    id: `conflicts-${documentId}`,
+    description:
+      'Both versions are there, one below the other. Delete the one that you do not need.',
     duration: Infinity,
   });
 }

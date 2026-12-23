@@ -11,6 +11,7 @@ import {
   screenToWorld,
   zoomCameraAt,
 } from '../model/camera';
+import { returnCamera } from '../model/homeCamera';
 import { rectUnion } from '../model/geometry';
 import { sceneElements } from '../model/elements';
 import type { Camera, Point, Rect, SceneData, Size } from '../model/types';
@@ -65,6 +66,11 @@ export class CameraController {
   fitContent(scene: SceneData): void {
     const bounds = rectUnion(sceneElements(scene));
     if (bounds) this.moveTo(fitRect(bounds, this.viewport));
+  }
+
+  /** Goes back to the content from somewhere on empty paper. */
+  returnTo(scene: SceneData): void {
+    this.moveTo(returnCamera(this.camera, scene, this.viewport));
   }
 
   /** Brings a world rect into view with the smallest possible change. */

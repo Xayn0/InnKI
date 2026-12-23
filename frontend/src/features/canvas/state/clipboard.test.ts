@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getRepositories, unfinishedWork } from '@/services/persistence';
+import { useToastStore } from '@/shared/ui/toastStore';
+import type { ImageElement } from '../model/types';
 import { pageOf, sceneOf, strokeInRect } from '../testing/fixtures';
-import { copySelection, readElements } from './clipboard';
+import { copySelection, pasteElements, pasteImage, readElements } from './clipboard';
 import { createSceneStore } from './sceneStore';
+import { createViewStore } from './viewStore';
 
 const RECT = { x: 0, y: 0, width: 40, height: 20 };
 const stroke = strokeInRect('stroke', RECT);
@@ -29,5 +33,61 @@ describe('readElements', () => {
 
   it.each(['', 'not JSON', '{}', 'null'])('ignores %j', (data) => {
     expect(readElements(clipboardWith(data))).toEqual([]);
+  });
+});
+
+describe('pictures', () => {
+  const { assets } = getRepositories();
+  const file = () => new File(['picture'], 'picture.png', { type: 'image/png' });
+  const view = createViewStore({ x: 0, y: 0, zoom: 1 });
+  const imageOf = (assetId: string): ImageElement => ({
+    ...RECT,
+    id: 'image',
+    type: 'image',
+    author: 'user',
+    createdAt: 0,
+    assetId,
+  });
+  const pasted = (store: ReturnType<typeof createSceneStore>) =>
+    Object.values(store.getState().scene.elements);
+
+  beforeEach(() => useToastStore.setState({ toasts: [] }));
+
+  it('are stored again if the document that they were copied from is gone', async () => {
+    const assetId = await assets.put(file(), { contentType: 'image/png' });
+    // The original is on the canvas, and then its document is deleted.
+    await assets.get(assetId);
+    await assets.delete(assetId);
+
+    const store = createSceneStore(sceneOf());
+    pasteElements(store, view, [imageOf(assetId), stroke]);
+    await unfinishedWork(store);
+    expect(pasted(store).map(({ type }) => type)).toEqual(['image', 'stroke']);
+    expect(await (await assets.get(assetId)).text()).toBe('picture');
+  });
+
+  it('are left out with a message if nobody has the file any more', async () => {
+    const store = createSceneStore(sceneOf());
+    pasteElements(store, view, [imageOf('deleted elsewhere'), stroke]);
+    await unfinishedWork(store);
+    expect(pasted(store).map(({ type }) => type)).toEqual(['stroke']);
+    expect(useToastStore.getState().toasts[0]?.message).toBe('An image could not be pasted');
+  });
+
+  it('are pasted at once next to their original', () => {
+    const store = createSceneStore(sceneOf(imageOf('here')));
+    pasteElements(store, view, [imageOf('here')]);
+    expect(pasted(store)).toHaveLength(2);
+  });
+
+  it('are announced while they are being stored, so that the document waits for them', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 10, height: 10, close: () => {} }));
+    const store = createSceneStore(sceneOf());
+    const pasting = pasteImage(store, view, file());
+    expect(unfinishedWork(store)).not.toBeNull();
+    await pasting;
+    expect(pasted(store)).toHaveLength(1);
+    expect(unfinishedWork(store)).toBeNull();
+    vi.unstubAllGlobals();
   });
 });

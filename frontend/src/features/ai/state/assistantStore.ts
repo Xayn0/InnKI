@@ -5,11 +5,13 @@
 import { create } from 'zustand';
 import type { StoredChatMessage } from '@/services/persistence/types';
 import type { PendingProposal } from '../proposals/PendingProposal';
+import { noteQuestion, readNotedQuestion } from './questionNotes';
 import {
   FIRST_THREAD_ID,
   mergeThreads,
   runningAnswer,
   toStoredThread,
+  unansweredQuestion,
   type ThreadMessage,
 } from './thread';
 
@@ -20,7 +22,7 @@ export interface AssistantSession {
   /** The other conversations about the document, by their id. */
   otherThreads: Readonly<Record<string, ThreadMessage[]>>;
   pending: PendingProposal[];
-  /** Text typed into the panel but not sent yet. */
+  /** Text typed into the panel but not sent yet. It survives a reload, see questionNotes.ts. */
   draft: string;
 }
 
@@ -70,9 +72,17 @@ export function updateSession(documentId: string, patch: Partial<AssistantSessio
       [documentId]: { ...(sessions[documentId] ?? EMPTY_SESSION), ...patch },
     },
   }));
+  noteQuestion(documentId, unansweredText(getSession(documentId)));
+}
+
+/** The questions that still need an answer, and then what is not sent yet. */
+function unansweredText(session: AssistantSession): string {
+  const questions = Object.values(allThreads(session)).map(unansweredQuestion);
+  return [...questions, session.draft].filter(Boolean).join('\n\n');
 }
 
 export function dropSession(documentId: string): void {
+  noteQuestion(documentId, '');
   useAssistantStore.setState(({ sessions }) => {
     const { [documentId]: _dropped, ...rest } = sessions;
     return { sessions: rest };
@@ -111,9 +121,14 @@ export function setMessages(documentId: string, threadId: string, thread: Thread
 
 /* --------------------- Saving conversations, used by document sessions ------------------------ */
 
-/** Loads a document's saved conversations. The latest one is open, unless one already is. */
+/**
+ * Loads a document's saved conversations, and what an earlier page has left unanswered. The latest
+ * conversation is open, unless one already is.
+ */
 export function hydrateThread(documentId: string, messages: StoredChatMessage[]): void {
   const session = getSession(documentId);
+  const isKnown = documentId in useAssistantStore.getState().sessions;
+  const draft = isKnown ? session.draft : readNotedQuestion(documentId);
   const threads = allThreads(session);
   const threadOf = (message: StoredChatMessage) => message.threadId ?? FIRST_THREAD_ID;
   for (const id of new Set(messages.map(threadOf))) {
@@ -128,7 +143,7 @@ export function hydrateThread(documentId: string, messages: StoredChatMessage[])
   const isOneOpen = session.thread.length > 0;
   const openId = isOneOpen || !latest ? session.threadId : threadOf(latest);
   const { [openId]: thread = NO_MESSAGES, ...otherThreads } = threads;
-  updateSession(documentId, { threadId: openId, thread, otherThreads });
+  updateSession(documentId, { threadId: openId, thread, otherThreads, draft });
 }
 
 /** The conversations as they should be saved with the document. */

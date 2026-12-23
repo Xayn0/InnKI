@@ -13,12 +13,17 @@ const LONGEST_SIDE_PX = 1600;
  * Pictures of the PDF pages that something is written on, as data addresses by element id. A browser
  * cannot show PDF pages behind ink. Pages without notes can be read in the original.
  */
-export async function renderAnnotatedPages(scene: SceneData): Promise<Map<string, string>> {
+export async function renderAnnotatedPages(
+  scene: SceneData,
+  hasFile: (assetId: string) => boolean,
+): Promise<Map<string, string>> {
   const elements = sceneElements(scene);
   const notes = elements.filter(({ type }) => type !== 'pdf-page');
   const pages = elements.filter(
     (element): element is PdfPageElement =>
-      element.type === 'pdf-page' && notes.some((note) => rectsIntersect(note, element)),
+      element.type === 'pdf-page' &&
+      hasFile(element.assetId) &&
+      notes.some((note) => rectsIntersect(note, element)),
   );
 
   const images = new Map<string, string>();

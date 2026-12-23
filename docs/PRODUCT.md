@@ -63,13 +63,19 @@ More examples the AI must handle well:
 - **Ink is never lost**: only the user can remove what they wrote. Interrupted strokes, a resting
   hand must not delete anything.
 - **Lasso**: free-form selection, then move, delete, duplicate, copy, or ✨ Ask AI about the selection.
-- **Text**: tap to type (keyboard users).
+  Picking a color or size changes what is selected and keeps it selected.
+- **Text**: tap to type. It is saved while it is typed, and one undo takes back all of it.
+- **Keyboard only**: T and Enter place a text on free paper, Enter opens the selected one, and the arrow
+  keys move the selection, or the view if nothing is selected (Shift: farther). An outline shows when the
+  canvas has the focus.
 - **Palm rejection**: once a pen is detected, touch pans and zooms instead of drawing. A
   "draw with finger" toggle covers stylus-less tablets.
 - **Undo / redo**: buttons, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y, **two-finger tap = undo**,
   three-finger tap = redo.
 - Paper: blank, dots (default), grid, lines.
-- Paste images (e.g. a screenshot of the problem statement).
+- Paste images (e.g. a screenshot of the problem statement) and plain text. Both appear where the user is
+  looking, selected and ready to be moved.
+- **Never lost**: when only empty paper is on screen, a small button leads back to the notes.
 - **Pen test** in the settings: a box to write in that shows whether the pen arrives as a pen, with its
   pressure and buttons, so that a problem with a tablet driver can be seen at once.
 

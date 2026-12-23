@@ -47,7 +47,8 @@ export function useRepositories(): Repositories {
 export function connectAccount(client: SupabaseClient<Database>, userId: string): void {
   const open = (): Repositories => {
     const assets = new SupabaseAssetStore(client, userId);
-    return { mode: 'cloud', assets, workspace: new SupabaseWorkspaceRepository(client, assets) };
+    const workspace = new SupabaseWorkspaceRepository(client, assets);
+    return { mode: 'cloud', accountId: userId, assets, workspace };
   };
   openAgain = open;
   activate(open());
@@ -72,9 +73,9 @@ export function announceNewDocuments(): void {
   activate({ ...active });
 }
 
-/** Guest documents that are still stored in this browser, whoever is signed in. */
+/** Guest documents that are still stored in this browser and may be offered to whoever is signed in. */
 export function listDocumentsOnDevice(): Promise<DocumentMeta[]> {
-  return local.workspace.listDocuments();
+  return local.workspace.listDocumentsFor(active.accountId);
 }
 
 export function loadDocumentOnDevice(documentId: string): Promise<DocumentContent> {
@@ -89,7 +90,10 @@ export async function importDocumentsFromDevice(
   const account = active;
   if (account.mode !== 'cloud') throw new Error('Importing requires a signed-in user.');
   try {
-    return await importLocalDocuments(local, account, documentIds, onProgress);
+    // The ids can come from an offer that was made to an earlier user of this browser.
+    const allowed = new Set((await listDocumentsOnDevice()).map(({ id }) => id));
+    const ids = documentIds.filter((id) => allowed.has(id));
+    return await importLocalDocuments(local, account, ids, onProgress);
   } finally {
     // Also after a partial import.
     if (active === account) announceNewDocuments();
