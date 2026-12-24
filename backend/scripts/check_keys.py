@@ -19,10 +19,11 @@ import zlib
 from contextlib import aclosing
 
 from app.core.config import Settings
-from app.llm.accounts import Account, ServerService
+from app.core.errors import ModelNotSetUp
+from app.llm.accounts import ALL_SERVICES, Account, ServerService
 from app.llm.base import FailureReason, LLMError
 from app.llm.budget import DailyBudget
-from app.llm.catalog import AUTO_MODEL_ID
+from app.llm.catalog import AUTO_MODEL_ID, FREE_MODELS
 from app.llm.chain import Route
 from app.llm.gateway import ModelGateway
 from app.llm.types import (
@@ -37,12 +38,14 @@ from app.main import server_keys
 
 WAIT_S = 25
 
-NAMES: dict[Account | ServerService, tuple[str, str]] = {
-    "anthropic": ("Anthropic", "ANTHROPIC_API_KEY"),
-    "openrouter": ("OpenRouter", "OPENROUTER_API_KEY"),
-    "cloudflare": ("Cloudflare", "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN"),
-    "zai": ("Z.ai", "ZAI_API_KEY"),
-    "groq": ("Groq", "GROQ_API_KEY"),
+VARIABLES: dict[Account | ServerService, str] = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+    "cloudflare": "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN",
+    "requesty": "REQUESTY_API_KEY",
+    "vercel": "VERCEL_AI_GATEWAY_API_KEY",
+    "zai": "ZAI_API_KEY",
+    "groq": "GROQ_API_KEY",
 }
 
 PROBLEMS: dict[FailureReason, str] = {
@@ -107,6 +110,18 @@ async def check(route: Route) -> str:
     return f"works, answered in {time.monotonic() - started:.1f} s"
 
 
+def routes_on(gateway: ModelGateway) -> list[Route]:
+    """Everything that the server's keys are used for: what "Auto" asks, and each free model."""
+    routes = list(gateway.open_chain(AUTO_MODEL_ID, {}).routes)
+    for model in FREE_MODELS:
+        try:
+            routes += gateway.open_chain(model.id, {}).routes
+        except ModelNotSetUp:
+            continue
+    # Most free models are in both.
+    return list({(route.spec.endpoint, route.spec.model): route for route in routes}.values())
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description="Check the AI keys of this server.")
     parser.add_argument("--free", action="store_true", help="leave out the models that cost money")
@@ -118,15 +133,15 @@ async def main() -> None:
     keys = server_keys(settings)
     gateway = ModelGateway(keys, DailyBudget(settings.daily_budget_usd))
     try:
-        # What "Auto" asks on the server's keys is all that they are ever used for.
-        for route in gateway.open_chain(AUTO_MODEL_ID, {}).routes:
+        for route in routes_on(gateway):
             if not (free_only and route.model.price):
-                name, _ = NAMES[route.spec.account]
+                name = ALL_SERVICES[route.spec.account].label
                 print(f"{name:11} {route.spec.model:40} {await check(route)}", flush=True)
     finally:
         await gateway.aclose()
-    for account, (name, variables) in NAMES.items():
+    for account, variables in VARIABLES.items():
         if account not in keys:
+            name = ALL_SERVICES[account].label
             print(f"{name:11} not set up: put {variables} in backend/.env")
 
 

@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import type { StoredChatMessage } from '@/services/persistence/types';
 import type { PendingProposal } from '../proposals/PendingProposal';
+import type { ChangeState } from '../protocol';
 import type { OtherNote } from '../run/noteLibrary';
 import { noteQuestion, readNotedQuestion } from './questionNotes';
 import {
@@ -25,6 +26,8 @@ export interface AssistantSession {
   /** The other documents that the user has added to a conversation, by its id. See chosenNotes.ts. */
   notes: Readonly<Record<string, readonly OtherNote[]>>;
   pending: PendingProposal[];
+  /** What became of the changes that no longer wait, by their id. */
+  decided: Readonly<Record<string, Exclude<ChangeState, 'pending'>>>;
   /** Text typed into the panel but not sent yet. It survives a reload, see questionNotes.ts. */
   draft: string;
 }
@@ -43,6 +46,7 @@ const EMPTY_SESSION: AssistantSession = {
   otherThreads: {},
   notes: {},
   pending: [],
+  decided: {},
   draft: '',
 };
 
@@ -96,6 +100,12 @@ export function dropSession(documentId: string): void {
 /** Whether an answer is being written in the open conversation. */
 export function isRunning(documentId: string): boolean {
   return runningAnswer(getSession(documentId).thread) !== null;
+}
+
+/** What became of a change. Unknown when it had no effect, or when its subject was removed. */
+export function changeStateOf(documentId: string, changeId: string): ChangeState | undefined {
+  const { pending, decided } = getSession(documentId);
+  return pending.some(({ id }) => id === changeId) ? 'pending' : decided[changeId];
 }
 
 /* ---------------------------------------- Conversations --------------------------------------- */

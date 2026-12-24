@@ -57,7 +57,12 @@ export async function buildRunContext(
   const scope = selection.length > 0 ? 'visible' : chosenScope;
   const maxSide = legibleSide(scene);
   const waiting = pendingRegions(pending, scene);
-  const page = readPage(scene, selection, maxSide);
+  const page = readPage(
+    scene,
+    selection,
+    maxSide,
+    waiting.map(({ bounds }) => bounds),
+  );
   const found = withPending(page.regions, waiting);
   const plan = planImages(found, viewport, maxSide, scope);
   const render = (area: Rect) => canvas.renderSnapshot(area, { maxSidePx: IMAGE_SIDE });

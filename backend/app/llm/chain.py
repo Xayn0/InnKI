@@ -70,6 +70,8 @@ class FallbackChain:
     CLAUDE_SILENCE_S = 60.0
     # All routes together, until one of them writes.
     PATIENCE_S = 30.0
+    # The pinned route has no replacement, and services with a limit per minute are back by then.
+    PINNED_PATIENCE_S = 75.0
     # A model of the user's own account with nothing to fall back on may take its time.
     ONLY_CHOICE_S = 75.0
     # A route is not asked when there is less time left than this to answer in.
@@ -103,8 +105,7 @@ class FallbackChain:
         """
         loop = asyncio.get_running_loop()
         candidates = (self.pinned,) if self.pinned else self._ready_routes()
-        patience = self.ONLY_CHOICE_S if self._is_only_choice else self.PATIENCE_S
-        deadline = loop.time() + patience
+        deadline = loop.time() + self._patience_s
         latest_start = deadline - self.MIN_ATTEMPT_S
         has_output = False
         for delay in (0.0, *self.RETRY_DELAYS_S):
@@ -203,7 +204,7 @@ class FallbackChain:
         """
         loop = asyncio.get_running_loop()
         # A pinned route and the only one have nobody to make room for.
-        has_alternative = not (self.pinned or self._is_only_choice)
+        has_alternative = not self.pinned and len(self.routes) > 1
         first_sign_s = self.FIRST_SIGN_S if has_alternative else self._silence_s(route)
         until = min(loop.time() + first_sign_s, deadline)
         while True:
@@ -216,6 +217,12 @@ class FallbackChain:
                     until = min(until, deadline)
             elif not isinstance(event, TurnStarted):
                 return event
+
+    @property
+    def _patience_s(self) -> float:
+        if self._is_only_choice:
+            return self.ONLY_CHOICE_S
+        return self.PINNED_PATIENCE_S if self.pinned else self.PATIENCE_S
 
     @property
     def _is_only_choice(self) -> bool:

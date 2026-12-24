@@ -14,7 +14,7 @@ import {
   type PendingProposal,
 } from '../proposals/PendingProposal';
 import { isObsolete, toAcceptCommand, toPreviewItem } from '../proposals/resolveProposal';
-import { getSession, updateSession } from '../state/assistantStore';
+import { getSession, updateSession, type AssistantSession } from '../state/assistantStore';
 import { createDocument } from './documentCreator';
 import { followCanvas } from './followCanvas';
 
@@ -30,7 +30,7 @@ export function addPending(
   const others = pending.filter(
     (other) => !takesBack.includes(other.id) && !changesAnyOf(other, ids),
   );
-  setPending(documentId, [...others, proposal]);
+  setPending(documentId, [...others, proposal], 'replaced');
 }
 
 /** Removes proposals that the AI itself takes back, for example to do them differently. */
@@ -39,6 +39,7 @@ export function takeBackPending(documentId: string, proposalIds: readonly string
   setPending(
     documentId,
     pending.filter(({ id }) => !proposalIds.includes(id)),
+    'replaced',
   );
 }
 
@@ -73,6 +74,7 @@ function acceptChanges(documentId: string, accepted: readonly PendingProposal[])
   setPending(
     documentId,
     pending.filter((proposal) => !accepted.includes(proposal)),
+    'accepted',
   );
   if (command) canvas.execute(command);
 }
@@ -90,7 +92,7 @@ async function acceptDocument(
   try {
     const isCreated = await createDocument({ style, title, sections }, { documentId, isAutomatic });
     // Otherwise it stays, so that the user can try again.
-    if (isCreated) rejectPending(documentId, id);
+    if (isCreated) leaveOut(documentId, 'accepted', id);
   } finally {
     documentsInProgress.delete(id);
   }
@@ -105,10 +107,15 @@ export function undecidedDocument(documentId: string): PendingDocument | undefin
 
 /** Takes one proposal off the list, or all of them. */
 export function rejectPending(documentId: string, proposalId?: string): void {
+  leaveOut(documentId, 'rejected', proposalId);
+}
+
+function leaveOut(documentId: string, decision: Decision, proposalId?: string): void {
   const { pending } = getSession(documentId);
   setPending(
     documentId,
     pending.filter(({ id }) => proposalId !== undefined && id !== proposalId),
+    decision,
   );
 }
 
@@ -133,8 +140,18 @@ export function revealPending(documentId: string, proposalId: string): void {
   if (area) canvas.revealRect(area);
 }
 
-function setPending(documentId: string, pending: PendingProposal[]): void {
-  updateSession(documentId, { pending });
+type Decision = AssistantSession['decided'][string];
+
+/** `decision` is what happened to the proposals that are no longer in the list. */
+function setPending(
+  documentId: string,
+  pending: PendingProposal[],
+  decision: Decision = 'replaced',
+): void {
+  const { pending: before, decided } = getSession(documentId);
+  const gone = before.filter(({ id }) => !pending.some((proposal) => proposal.id === id));
+  const decisions = Object.fromEntries(gone.map(({ id }) => [id, decision]));
+  updateSession(documentId, { pending, decided: { ...decided, ...decisions } });
   showGhosts(documentId);
   if (pending.length > 0) keepUpToDate(documentId);
   else stopUpdating(documentId);

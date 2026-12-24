@@ -9,7 +9,14 @@ import type { StoredChatMessage } from '@/services/persistence/types';
 import { assertNever } from '@/shared/lib/assert';
 import { truncate } from '@/shared/lib/truncate';
 import type { Failure } from '../api/AssistantError';
-import { LIMITS, type AgentEvent, type AgentMode, type ChatTurn, type ModelRef } from '../protocol';
+import {
+  LIMITS,
+  type AgentEvent,
+  type AgentMode,
+  type ChangeState,
+  type ChatTurn,
+  type ModelRef,
+} from '../protocol';
 
 export interface Activity {
   id: string;
@@ -25,6 +32,13 @@ export interface UserMessage {
   text: string;
 }
 
+/** Something that an answer proposed, in words. */
+export interface MadeChange {
+  /** The id of the proposal. */
+  id: string;
+  what: string;
+}
+
 /** How an answer ended. */
 export type Outcome = { status: 'done' | 'stopped' } | { status: 'failed'; failure: Failure };
 
@@ -38,6 +52,8 @@ export type AssistantMessage = ({ status: 'running' } | Outcome) & {
   changeCount: number;
   /** How many new documents it proposed. */
   documentCount: number;
+  /** All of its proposals, for the AI to remember. Unknown for answers loaded from a saved document. */
+  changes: MadeChange[];
   /** What the user asked for. Unknown for answers loaded from a saved document. */
   request?: { mode: AgentMode; model: string };
   /** The model that answered, which can differ from the requested one. */
@@ -72,6 +88,7 @@ export function newExchange(
       activities: [],
       changeCount: 0,
       documentCount: 0,
+      changes: [],
       request,
     },
   ];
@@ -130,6 +147,11 @@ export function countProposal(answer: AssistantMessage, effect: ProposalEffect):
     : { ...answer, changeCount: answer.changeCount + 1 };
 }
 
+export function noteChange(answer: AssistantMessage, { id, what }: MadeChange): AssistantMessage {
+  const change = { id, what: truncate(what, LIMITS.changeText) };
+  return { ...answer, changes: [...answer.changes, change] };
+}
+
 export function finishAnswer(answer: AssistantMessage, outcome: Outcome): AssistantMessage {
   return {
     ...answer,
@@ -174,10 +196,29 @@ export function toStoredThread(thread: readonly ThreadMessage[]): StoredChatMess
   });
 }
 
-export function toHistory(thread: readonly ThreadMessage[]): ChatTurn[] {
+/**
+ * What the model gets to see again. With `stateOf`, which knows what became of a change, it also hears
+ * what it did on the canvas.
+ */
+export function toHistory(
+  thread: readonly ThreadMessage[],
+  stateOf?: (changeId: string) => ChangeState | undefined,
+): ChatTurn[] {
+  const made = new Map(
+    thread.map((message) => [message.id, message.role === 'assistant' ? message.changes : []]),
+  );
   return toStoredThread(thread)
     .slice(-MAX_HISTORY_TURNS)
-    .map(({ role, text }) => ({ role, text: truncate(text, LIMITS.turnText) }));
+    .map(({ id, role, text }) => {
+      const turn = { role, text: truncate(text, LIMITS.turnText) };
+      const changes = (made.get(id) ?? []).flatMap(({ id: changeId, what }) => {
+        const state = stateOf?.(changeId);
+        return state ? [{ what, state }] : [];
+      });
+      return changes.length > 0
+        ? { ...turn, changes: changes.slice(-LIMITS.changesPerTurn) }
+        : turn;
+    });
 }
 
 /** The last question while it has no answer that is worth keeping, or null. */
@@ -222,5 +263,6 @@ function fromStored({ id, role, text, createdAt }: StoredChatMessage): ThreadMes
     activities: [],
     changeCount: 0,
     documentCount: 0,
+    changes: [],
   };
 }

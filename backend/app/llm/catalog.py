@@ -3,9 +3,9 @@
 Pure data: change models here and nowhere else. Names and prices were checked on 2026-12-23 against
 https://platform.claude.com/docs/en/models/overview,
 https://platform.claude.com/docs/en/about-claude/pricing, https://openrouter.ai/api/v1/models
-(which charges the same) and Groq's /models; Cloudflare's and Z.ai's on 2026-12-24 against
-https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/ and
-https://docs.z.ai/guides/vlm/glm-4.6v.
+(which charges the same) and Groq's /models; the other free ones on 2026-12-24 against
+https://developers.cloudflare.com/workers-ai/platform/pricing/, https://ai-gateway.vercel.sh/v1/models,
+https://docs.requesty.ai/features/free-models and https://docs.z.ai/guides/vlm/glm-4.6v.
 """
 
 from dataclasses import dataclass, replace
@@ -64,6 +64,8 @@ class CatalogModel:
     routes: tuple[RouteSpec, ...]
     # None for models that cost nothing.
     price: Price | None = None
+    # How far a free model goes, in words for the user.
+    allowance: str | None = None
 
 
 def _claude(
@@ -123,36 +125,184 @@ FABLE = _claude(
     effort="high",
     max_tokens=32_000,
 )
+
+
+def _free(
+    model_id: str, label: str, endpoint: Endpoint, model: str, allowance: str | None = None
+) -> CatalogModel:
+    return CatalogModel(
+        id=f"free-{model_id}",
+        label=label,
+        tier="fast",
+        routes=(RouteSpec(endpoint, model, max_tokens=8_000),),
+        allowance=allowance,
+    )
+
+
+# The notes at the free models are measurements of 2026-12-24, each request with two pictures and a
+# tool. Where there are none, there was no key yet. The allowances are for all users together. They
+# are worked out from the limits of the service, with 14,000 input and 1,000 output tokens per call.
+#
+# Not offered:
+# - models without vision or tools
+# - openrouter/free, which picks a model at random
+# - nvidia/nemotron-3-nano-omni, which sent nothing in 60 seconds
+# - OVHcloud, which accepts no more than 1,000 characters without a paid account
+# - services whose free plan excludes users in the EU (Google), or anything but trying the models
+#   out (NVIDIA, SambaNova, Cohere, Cerebras)
+
+# 10,000 neurons a day for all models at Cloudflare. Nothing sent there is kept or trained on.
+CLOUDFLARE_GEMMA = _free(
+    "cloudflare-gemma-4-26b",
+    "Gemma 4 26B",
+    "cloudflare",
+    "@cf/google/gemma-4-26b-a4b-it",
+    "about 50 answers a day",
+)
+CLOUDFLARE_LLAMA = _free(
+    "cloudflare-llama-4-scout",
+    "Llama 4 Scout",
+    "cloudflare",
+    "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "about 20 answers a day",
+)
+CLOUDFLARE_QWEN = _free(
+    "cloudflare-qwen-3.8-27b",
+    "Qwen 3.8 27B",
+    "cloudflare",
+    "@cf/qwen/qwen3.8-27b",
+    "about 10 answers a day",
+)
+# 200 calls a day. Keeps what is sent for 30 days, and does not train on it.
+REQUESTY_GEMMA = _free(
+    "requesty-gemma-4-31b",
+    "Gemma 4 31B",
+    "requesty",
+    "google/gemma-4-31b-it",
+    "about 150 answers a day",
+)
+# 5 dollars a month for all models at Vercel, until its owner buys credit. No provider of these
+# trains on what is sent.
+VERCEL_QWEN = _free(
+    "vercel-qwen-3.7-flash",
+    "Qwen 3.7 Flash",
+    "vercel",
+    "alibaba/qwen3.7-flash",
+    "about 200 answers a day",
+)
+VERCEL_MISTRAL = _free(
+    "vercel-mistral-5-nano",
+    "Mistral 5 Nano",
+    "vercel",
+    "mistral/mistral-5-nano",
+    "about 75 answers a day",
+)
+VERCEL_MUSE = _free(
+    "vercel-muse-ember",
+    "Muse Ember",
+    "vercel",
+    "meta/muse-ember",
+    "about 60 answers a day",
+)
+VERCEL_GPT = _free(
+    "vercel-gpt-5-mini",
+    "GPT-5 mini",
+    "vercel",
+    "openai/gpt-5-mini",
+    "about 20 answers a day",
+)
+# 50 calls a day for all free models at OpenRouter, failed ones included. This one answered half of
+# the samples over half an hour, all pictures read right in 5 to 8 seconds, while gemma and nemotron
+# were full or down every time. A day earlier it answered pictures with random tokens.
+OPENROUTER_PARTICLE = _free(
+    "openrouter-particle-1",
+    "Particle 1",
+    "openrouter",
+    "particle-ai/particle-1:free",
+    "often busy",
+)
+# Full (429) or down (503) at every try.
+OPENROUTER_GEMMA_31B = _free(
+    "openrouter-gemma-4-31b",
+    "Gemma 4 31B",
+    "openrouter",
+    "google/gemma-4-31b-it:free",
+    "often busy",
+)
+OPENROUTER_GEMMA_26B = _free(
+    "openrouter-gemma-4-26b",
+    "Gemma 4 26B",
+    "openrouter",
+    "google/gemma-4-26b-a4b-it:free",
+    "often busy",
+)
+OPENROUTER_NEMOTRON = _free(
+    "openrouter-nemotron-3.5-vl",
+    "Nemotron 3.5 Super VL",
+    "openrouter",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "often busy",
+)
+ZAI_GLM = _free(
+    "zai-glm-4.6v-flash", "GLM 4.6V Flash", "zai", "glm-4.6v-flash", "one question at a time"
+)
+# Right in 2 seconds. The free tier allows this whole server 100 calls a day and about one per
+# minute, with 7000 input tokens, of which each image takes 2048, and 1000 output tokens. A request
+# for more is refused outright.
+GROQ_QWEN = CatalogModel(
+    id="free-groq-qwen-3.8-27b",
+    label="Qwen 3.8 27B",
+    tier="fast",
+    routes=(
+        RouteSpec("groq", "qwen/qwen3.8-27b", effort="low", max_tokens=1_000, prompt_form="short"),
+    ),
+    allowance="about 30 answers a day",
+)
+
+# Each can be chosen by name. In the order of the list that users see.
+FREE_MODELS = (
+    CLOUDFLARE_GEMMA,
+    CLOUDFLARE_LLAMA,
+    CLOUDFLARE_QWEN,
+    REQUESTY_GEMMA,
+    VERCEL_QWEN,
+    VERCEL_MISTRAL,
+    VERCEL_MUSE,
+    VERCEL_GPT,
+    OPENROUTER_PARTICLE,
+    OPENROUTER_GEMMA_31B,
+    OPENROUTER_GEMMA_26B,
+    OPENROUTER_NEMOTRON,
+    ZAI_GLM,
+    GROQ_QWEN,
+)
+
 FREE = CatalogModel(
     id="free",
     label="Free model",
     tier="fast",
-    # In the order they are asked. The notes are measurements of 2026-12-24, each request with two
-    # pictures and a tool. Not used: openrouter/free, which picks a model at random, and
-    # nvidia/nemotron-3-nano-omni, which sent nothing in 60 seconds.
-    routes=(
-        # First, because its allowance belongs to this server alone (10,000 neurons a day, about 75
-        # questions), and nothing sent there is trained on. Not measured: there was no key yet.
-        RouteSpec("cloudflare", "@cf/google/gemma-4-26b-a4b-it", max_tokens=8_000),
-        # Answered half of the samples over half an hour, all pictures read right in 5 to 8
-        # seconds, while gemma and nemotron were full or down every time. A day earlier it answered
-        # pictures with random tokens.
-        RouteSpec("openrouter", "particle-ai/particle-1:free", max_tokens=8_000),
-        # Full (429) or down (503) at every try. Refusing takes under a second, so they stay for
-        # the hours when they have room.
-        RouteSpec("openrouter", "google/gemma-4-31b-it:free", max_tokens=8_000),
-        RouteSpec("openrouter", "google/gemma-4-26b-a4b-it:free", max_tokens=8_000),
-        RouteSpec("openrouter", "nvidia/nemotron-3.5-super-vl:free", max_tokens=8_000),
-        # Not measured: there was no key yet. Takes about one request at a time.
-        RouteSpec("zai", "glm-4.6v-flash", max_tokens=8_000),
-        # Right in 2 seconds, but last: the free tier allows about one model call per minute for
-        # this whole server, 7000 input tokens with 2048 for each image, and 1000 output tokens. A
-        # request for more is refused outright.
-        RouteSpec("groq", "qwen/qwen3.8-27b", effort="low", max_tokens=1_000, prompt_form="short"),
+    # In the order they are asked: first those whose allowance belongs to this server alone, by how
+    # far it goes and what happens to the data. Those that share an allowance with a better one are
+    # left out. The busy ones refuse in under a second, so they stay for the hours when they have
+    # room. Groq is last because it gets the short prompt.
+    routes=tuple(
+        route
+        for model in (
+            CLOUDFLARE_GEMMA,
+            REQUESTY_GEMMA,
+            VERCEL_QWEN,
+            OPENROUTER_PARTICLE,
+            OPENROUTER_GEMMA_31B,
+            OPENROUTER_GEMMA_26B,
+            OPENROUTER_NEMOTRON,
+            ZAI_GLM,
+            GROQ_QWEN,
+        )
+        for route in model.routes
     ),
 )
 
-MODELS = (OPUS, SONNET, HAIKU, FABLE, FREE)
+MODELS = (OPUS, SONNET, HAIKU, FABLE, FREE, *FREE_MODELS)
 
 
 def _at_low_effort(model: CatalogModel) -> CatalogModel:
@@ -180,4 +330,4 @@ def models_paid_by_server(model_id: str) -> tuple[CatalogModel, ...]:
     """The models this server's own keys may serve for `model_id`. Empty: the caller has to pay."""
     if model_id == AUTO_MODEL_ID:
         return AUTO_ON_SERVER_KEYS
-    return (FREE,) if model_id == FREE.id else ()
+    return tuple(model for model in (FREE, *FREE_MODELS) if model.id == model_id)

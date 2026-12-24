@@ -23,13 +23,16 @@ import type { AnnotationStyle, GraphSpec, PlotSpec } from '@/features/canvas/mod
  * `replace`, `document`, `move` proposals and `inside` placement, only from the version that
  * introduced it.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** The first version of the server that reads `CanvasContext.sections`. */
 export const SECTIONS_VERSION = 4;
 
 /** The first version of the server that reads `AgentRunRequest.notes` and `library`. */
 export const NOTES_VERSION = 4;
+
+/** The first version of the server that reads `ChatTurn.changes`. */
+export const CHANGES_VERSION = 5;
 
 /** The backend refuses a request beyond these. Texts are counted in characters. */
 export const LIMITS = {
@@ -38,6 +41,8 @@ export const LIMITS = {
   regions: 500,
   regionText: 20_000,
   turnText: 20_000,
+  changesPerTurn: 20,
+  changeText: 400,
   pdfText: 60_000,
   moreSnapshots: 5,
   /** The characters and the pictures of one attached note. */
@@ -66,7 +71,8 @@ export type ContextRegionKind = 'ink' | 'block' | 'text' | 'annotation' | 'pdf-p
 
 /**
  * Something on the canvas the agent can refer to and anchor output to. Ink regions are
- * clusters of nearby strokes ("ink-1", "ink-2", ...). Other regions use the element id.
+ * clusters of nearby strokes ("ink-1", "ink-2", ...) or drawn frames ("frame-1", ...). Other regions use
+ * the element id.
  */
 export interface ContextRegion {
   id: string;
@@ -82,8 +88,8 @@ export interface ContextRegion {
    */
   pending?: boolean;
   /**
-   * Source text for blocks/text elements (Markdown/LaTeX), and what a line that divides the page is.
-   * Absent for other ink: read it from the image.
+   * Source text for blocks/text elements (Markdown/LaTeX), and what frames and lines that divide the
+   * page are. Absent for other ink: read it from the image.
    */
   content?: string;
 }
@@ -158,6 +164,21 @@ export interface ListedNote {
 export interface ChatTurn {
   role: 'user' | 'assistant';
   text: string;
+  /**
+   * What an answer did on the canvas. Only for a server from protocol version 5 on. Missing for
+   * answers from before the page was loaded.
+   */
+  changes?: PastChange[];
+}
+
+/** What became of a change: it still waits for the user, or it went one of these ways. */
+export type ChangeState = 'pending' | 'accepted' | 'rejected' | 'replaced';
+
+/** A change of an earlier answer, so that the AI knows what it did and what became of it. */
+export interface PastChange {
+  /** In words, such as `wrote by hand, inside the drawn frame: "x = 3"`. */
+  what: string;
+  state: ChangeState;
 }
 
 export interface AgentRunRequest {
@@ -170,7 +191,7 @@ export interface AgentRunRequest {
    */
   model: string;
   answerStyle: AnswerStyle;
-  /** Earlier turns of this document's thread, oldest first (text only). */
+  /** Earlier turns of this document's thread, oldest first. */
   history: ChatTurn[];
   canvas: CanvasContext;
   /**
@@ -337,8 +358,16 @@ export interface ModelInfo {
   label: string;
   /** fast: quick lookups. balanced: default. deep: slow, strongest reasoning. */
   tier: 'fast' | 'balanced' | 'deep';
-  /** False when it takes an AI account of the caller's own, which the caller does not have. */
+  /**
+   * Whether it can answer now. If not, a free model needs a key of the server's, and any other one an AI
+   * account of the caller's own. Both can be chosen.
+   */
   available: boolean;
+  /** Missing before protocol version 5. */
+  isFree?: boolean;
+  /** Who runs it, and how far its free allowance goes. Only for a single free model. */
+  service?: string;
+  allowance?: string;
 }
 
 export interface ModelsResponse {

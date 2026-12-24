@@ -14,6 +14,7 @@ from app.core.errors import (
     AppError,
     AuthenticationError,
     InvalidRequest,
+    ModelNotSetUp,
     PlanLimitReached,
     ProviderFailed,
     RateLimited,
@@ -30,6 +31,7 @@ STATUS_CODES: dict[type[AppError], int] = {
     PlanLimitReached: 403,
     RateLimited: 429,
     ProviderFailed: 502,
+    ModelNotSetUp: 503,
     ServiceUnavailable: 503,
 }
 

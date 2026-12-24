@@ -11,8 +11,8 @@ import anthropic
 import httpx2
 import openai
 
-from app.core.errors import InvalidRequest
-from app.llm.accounts import SERVICES, Account, AccountKey, ServerService
+from app.core.errors import InvalidRequest, ModelNotSetUp
+from app.llm.accounts import ALL_SERVICES, Account, AccountKey, ServerService
 from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.base import LLMError, LLMProvider
 from app.llm.breaker import CircuitBreaker
@@ -75,28 +75,34 @@ class ModelGateway:
             raise LLMError("timed_out") from error
 
     def is_available(self, model: CatalogModel, user_keys: UserKeys) -> bool:
-        """Whether this caller can choose the model."""
-        return bool(self.open_chain(model.id, user_keys).routes)
+        """Whether the model can answer this caller."""
+        return bool(self._catalog_routes((model,), model.id, user_keys))
 
     def open_chain(self, model_id: str, user_keys: UserKeys) -> FallbackChain:
         """Routes on the user's own keys come first, then the server's. Both keep catalog order.
 
-        The chain is empty when the model needs a key of the user's own and there is none.
+        The chain is empty when the model needs a key of the user's own and there is none. Raises
+        ModelNotSetUp when it needs one of this server's that is missing.
         """
         if own := own_model(model_id):
             return FallbackChain(self._routes((own,), user_keys, uses_own_key=True))
         models = models_for(model_id)
         if not models:
             raise InvalidRequest(f"There is no model called '{model_id}'.")
-        paid_by_server = models_paid_by_server(model_id)
+        routes = self._catalog_routes(models, model_id, user_keys)
+        if not routes and models[0].price is None:
+            raise ModelNotSetUp(_describe_missing_key(models[0]))
+        return FallbackChain(routes, self._breaker)
+
+    def _catalog_routes(
+        self, models: tuple[CatalogModel, ...], model_id: str, user_keys: UserKeys
+    ) -> list[Route]:
         user_keys = {a: key for a, key in user_keys.items() if a in CATALOG_ACCOUNTS}
-        return FallbackChain(
-            [
-                *self._routes(models, user_keys, uses_own_key=True),
-                *self._routes(paid_by_server, self._server_keys, uses_own_key=False),
-            ],
-            self._breaker,
-        )
+        paid_by_server = models_paid_by_server(model_id)
+        return [
+            *self._routes(models, user_keys, uses_own_key=True),
+            *self._routes(paid_by_server, self._server_keys, uses_own_key=False),
+        ]
 
     def _routes(
         self,
@@ -134,7 +140,7 @@ class ModelGateway:
                     max_retries=0,
                 )
             )
-        base_url = key.base_url or SERVICES[endpoint].base_url
+        base_url = key.base_url or ALL_SERVICES[endpoint].base_url
         if endpoint == "anthropic":
             return AnthropicProvider(
                 anthropic.AsyncAnthropic(
@@ -151,3 +157,10 @@ class ModelGateway:
             ),
             asks_for_usage=endpoint in ("openrouter", "groq"),
         )
+
+
+def _describe_missing_key(model: CatalogModel) -> str:
+    """Of a free model. Its key is one of this server's."""
+    services = {ALL_SERVICES[route.account].label for route in model.routes}
+    missing = f"has no key for {services.pop()}" if len(services) == 1 else "has no key for one"
+    return f"{model.label} is not set up yet: InnKI {missing}. Choose another model for now."

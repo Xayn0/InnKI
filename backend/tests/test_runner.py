@@ -18,7 +18,8 @@ from app.agent.runner import MISSING_NOTES_ACTIVITY, AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
 from app.core.errors import InvalidRequest
 from app.llm.base import LLMError
-from app.llm.chain import FallbackChain
+from app.llm.catalog import CLOUDFLARE_GEMMA
+from app.llm.chain import FallbackChain, Route
 from app.llm.types import ImagePart, TextDelta, ToolResultsMessage, TurnStarted
 from tests.fakes import (
     FakeMathEngine,
@@ -367,6 +368,27 @@ async def test_a_model_the_server_does_not_pay_for_asks_for_an_own_account():
 
     assert failed.error.code == "no_model"
     assert "Connect one in the settings" in failed.error.message
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "told"),
+    [
+        (LLMError("bad_key", 401), "model_unavailable", "Cloudflare did not accept InnKI's key"),
+        (LLMError("no_credit", 402), "model_unavailable", "used up what Cloudflare gives for free"),
+        (LLMError("rejected", 400), "model_unavailable", "Cloudflare refused the question"),
+        (LLMError("unavailable", 503), "model_unavailable", "did not answer"),
+        (LLMError("rate_limited", 429, 1200), "rate_limited", "in about 20 minutes, or choose"),
+    ],
+)
+async def test_a_free_model_chosen_by_name_says_what_is_wrong_with_it(error, code, told):
+    [spec] = CLOUDFLARE_GEMMA.routes
+    provider = ScriptedProvider(*[[error]] * 3)
+    route = Route(CLOUDFLARE_GEMMA, spec, provider, uses_own_key=False)
+
+    [failed] = await collect(FallbackChain([route]))
+
+    assert failed.error.code == code
+    assert told in failed.error.message
 
 
 async def test_ask_mode_offers_no_way_to_touch_the_canvas():

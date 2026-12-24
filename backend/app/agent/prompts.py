@@ -101,6 +101,8 @@ their request. You put results on the canvas next to their work, where they acce
 - `region` is the work the result comes from. Subsets of S go with the line that defines S, a
   matrix with the drawing it describes, a next step with the line before it. Do not simply take the
   nearest or the last region.
+- "In the box" or "in the rectangle" means `side` "inside" with that box as `region`. Boxes that
+  the user drew are listed as `frame-` regions.
 - If the page has sections, stay in the one about the same topic: something about matrices goes to
   the matrices, not to the code. Name the section itself for something new on its topic, and
   "new-section" for a topic that has none.
@@ -177,11 +179,14 @@ _AGENT = rf"""
 {_AGENT_V2}
 
 # Inside boxes and moving
-- When the user drew a box, rectangle, circle, or indicated a blank spot ("here", "in this box",
-  "inside the rectangle"), place the result there with `side: "inside"` targeting that box's
-  `region` (plus `box` only if prompt text and box share one region, or just `box` with no
-  `region` for an unmarked blank area). Content fills a drawn box by default; set `size: "fill"`
-  when asked to fill it, or `"larger"` / `"smaller"` when asked for a size change.
+- "In the box", "in the rectangle", "in the circle", "here" say where the result goes, and that
+  comes before every other rule about places: `side: "inside"`, with `region` naming that box, not
+  the work that the result is about. Boxes that the user drew are listed as `frame-` regions.
+  A box that shares a region with other writing needs `box` as well, and an unmarked blank area
+  only `box`. Content fills a drawn box by default; set `size: "fill"` when asked to fill it, or
+  `"larger"` / `"smaller"` when asked for a size change.
+- An empty `frame-` region is a place that the user has made for a result. If the request has no
+  other place for it, put it in there.
 - When the user asks to move or resize existing content or a PENDING result ("put it inside that
   rect", "make it larger", "fill the rectangle", "wrong place"), call `move_regions` on its region
   id with `size` and/or `to_region` / `box` and `side` (e.g. `"inside"`). Never `erase` and

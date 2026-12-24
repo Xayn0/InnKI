@@ -8,7 +8,9 @@ import { trackWork } from '@/services/persistence';
 import { AssistantError, toFailure } from '../api/AssistantError';
 import { streamAgentRun } from '../api/streamAgentRun';
 import { buildRunContext } from '../context/buildRunContext';
+import { describeChange } from '../proposals/describeChange';
 import {
+  CHANGES_VERSION,
   PROTOCOL_VERSION,
   SECTIONS_VERSION,
   type AgentMode,
@@ -17,6 +19,7 @@ import {
 } from '../protocol';
 import {
   allThreads,
+  changeStateOf,
   dropSession,
   getMessages,
   getSession,
@@ -33,6 +36,7 @@ import {
   countProposal,
   finishAnswer,
   newExchange,
+  noteChange,
   toHistory,
   updateAnswer,
   type Activity,
@@ -102,7 +106,10 @@ async function answerQuestion(question: Question): Promise<void> {
       version: PROTOCOL_VERSION,
       instruction,
       answerStyle,
-      history: toHistory(thread),
+      history:
+        version >= CHANGES_VERSION
+          ? toHistory(thread, (id) => changeStateOf(documentId, id))
+          : toHistory(thread),
       canvas: canvasFor(version, context.canvas),
     };
     const ownKey = tabKeyFor(model);
@@ -111,7 +118,10 @@ async function answerQuestion(question: Question): Promise<void> {
       const complete = { ...request, ...attachments };
       for await (const event of streamAgentRun(complete, { signal, ownKey })) {
         if (event.type === 'proposal') {
-          const placed = await results.place(event.proposal, signal);
+          const { proposal } = event;
+          const placed = await results.place(proposal, signal);
+          const what = describeChange(proposal, context);
+          change((current) => noteChange(current, { id: proposal.id, what }));
           if (placed) change((current) => countProposal(current, placed));
         } else {
           if (event.type === 'notes.requested') requested = event.noteIds;

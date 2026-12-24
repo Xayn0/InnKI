@@ -4,9 +4,9 @@ from collections.abc import Sequence
 
 from app.agent.protocol import ErrorInfo
 from app.core.durations import describe_seconds
-from app.llm.accounts import SERVICES, Account
+from app.llm.accounts import ALL_SERVICES, SERVICES, Account
 from app.llm.base import FailureReason, LLMError
-from app.llm.catalog import FREE
+from app.llm.catalog import FREE, FREE_MODELS
 from app.llm.chain import FailedRoute, NoRouteAvailable, Route
 from app.llm.types import StopReason
 
@@ -51,6 +51,8 @@ def explain_no_route(error: NoRouteAvailable) -> ErrorInfo:
             return ErrorInfo(code=failure.error.reason, message=_own_key_problem(failure))
     if all(failure.route.uses_own_key for failure in failures):
         return _explain_own_failure(failures[-1])
+    if failures[-1].route.model in FREE_MODELS:
+        return _explain_free_model(failures[-1])
 
     busy = [failure for failure in failures if failure.error.reason == "rate_limited"]
     if busy:
@@ -74,6 +76,28 @@ def explain_no_route(error: NoRouteAvailable) -> ErrorInfo:
         message="No AI model answered. Try again in a moment, or connect your own AI account in "
         "the settings.",
     )
+
+
+def _explain_free_model(failure: FailedRoute) -> ErrorInfo:
+    """Why one free model, which the user has chosen by name, did not answer."""
+    route, error = failure.route, failure.error
+    service, model = ALL_SERVICES[route.spec.account].label, route.model.label
+    match error.reason:
+        case "rate_limited":
+            return ErrorInfo(
+                code="rate_limited",
+                message=f"{model} is busy, or InnKI has used up what {service} gives for free. "
+                f"{_when_to_retry([error])}, or choose another model.",
+            )
+        case "bad_key":
+            problem = f"{service} did not accept InnKI's key. It may be wrong or not active yet"
+        case "no_credit":
+            problem = f"InnKI has used up what {service} gives for free"
+        case "rejected":
+            problem = f"{service} refused the question to {model}"
+        case "unavailable" | "timed_out":
+            problem = f"{model} did not answer. {service} may have a problem"
+    return ErrorInfo(code="model_unavailable", message=f"{problem}. Choose another model for now.")
 
 
 def explain_interruption(error: LLMError) -> ErrorInfo:

@@ -12,6 +12,9 @@ interface Section {
   freeBelow?: number;
 }
 
+// Drawing a page full of strokes takes most of the usual 30 seconds when other tests run as well.
+test.describe.configure({ timeout: 60_000 });
+
 /** Where the line across the page is. */
 const DIVIDER_Y = 420;
 
@@ -85,8 +88,24 @@ async function writeDividedPage(page: Page): Promise<void> {
   await expectSavedElements(page, 65);
 }
 
+/** A slanted box in five strokes, with gaps at two corners, as in a bug report. */
+async function drawLooseBox(page: Page): Promise<void> {
+  const sides: Point[][] = [
+    [
+      ...line({ x: 520, y: 190 }, { x: 485, y: 200 }, 4),
+      ...line({ x: 485, y: 205 }, { x: 545, y: 480 }),
+    ],
+    line({ x: 500, y: 190 }, { x: 560, y: 190 }),
+    line({ x: 630, y: 189 }, { x: 890, y: 182 }),
+    line({ x: 895, y: 183 }, { x: 985, y: 470 }),
+    line({ x: 590, y: 482 }, { x: 975, y: 466 }),
+  ];
+  for (const side of sides) await drawWithPen(page, side);
+}
+
 async function ask(page: Page, question: string): Promise<void> {
-  await page.getByRole('button', { name: 'Show assistant' }).click();
+  const show = page.getByRole('button', { name: 'Show assistant' });
+  if (await show.isVisible()) await show.click();
   await page.getByRole('textbox', { name: 'Ask the assistant' }).fill(question);
   await page.getByRole('button', { name: 'Send' }).click();
 }
@@ -101,6 +120,55 @@ const nextStep = (regionId: string | undefined) =>
     placement: 'below',
     width: 'medium',
   });
+
+test('a result goes into a loosely drawn box, and the next question knows of it', async ({
+  page,
+}) => {
+  await openEmptyDraft(page);
+  await zoomOut(page, 12);
+  for (const top of [200, 240, 280]) {
+    for (const column of [0, 1, 2, 3]) {
+      await writeLetter(page, { x: 330 + column * 26, y: top }, 22);
+    }
+  }
+  await drawLooseBox(page);
+  await expectSavedElements(page, 53);
+  const box = edgesOf((await savedStrokes(page, 'user')).slice(-5));
+  const requests = await stubServer(
+    page,
+    () =>
+      run('', {
+        id: 'summary',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: '$a = 2k + 1$\n\n$b = 2k + 3$',
+        anchor: { regionId: 'frame-1' },
+        placement: 'inside',
+        width: 'medium',
+      }),
+    5,
+  );
+
+  await ask(page, 'summarize it in the rectangle');
+  await page
+    .getByRole('region', { name: 'Editor' })
+    .getByRole('button', { name: 'Accept', exact: true })
+    .click();
+  await expect.poll(async () => (await savedStrokes(page, 'ai')).length).toBeGreaterThan(5);
+
+  const [frame] = requests[0]?.canvas.regions ?? [];
+  expect(frame).toMatchObject({ id: 'frame-1', content: expect.stringContaining('still empty') });
+  const result = edgesOf(await savedStrokes(page, 'ai'));
+  expect(result.left).toBeGreaterThan(box.left);
+  expect(result.top).toBeGreaterThan(box.top);
+  expect(result.bottom).toBeLessThan(box.bottom);
+
+  await ask(page, 'where did you put it?');
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]?.history?.at(-1)?.changes).toEqual([
+    { what: expect.stringContaining('inside the drawn frame'), state: 'accepted' },
+  ]);
+});
 
 test('an answer continues the section it belongs to, in the size of the writing', async ({
   page,

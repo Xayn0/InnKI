@@ -11,6 +11,7 @@ export interface RunRequest {
   version: number;
   instruction: string;
   answerStyle?: 'handwriting' | 'typed';
+  history?: Array<{ role: string; text: string; changes?: object[] }>;
   canvas: {
     documentTitle: string;
     focus: 'selection' | 'viewport';
@@ -24,6 +25,7 @@ export interface RunRequest {
       rect: { x: number; y: number; width: number; height: number };
       selected: boolean;
       pending?: boolean;
+      content?: string;
     }>;
     pdfText?: string;
   };

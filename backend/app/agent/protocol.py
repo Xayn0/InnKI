@@ -32,7 +32,7 @@ class WireModel(BaseModel):
 
 # The newest version of this protocol that the server understands. Apps ask for it before they send
 # fields that older servers refuse.
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 
 # --------------------------------------------------------------------------------------------
 # Request
@@ -137,9 +137,19 @@ class ListedNote(WireModel):
     folder: str | None = Field(default=None, max_length=200)
 
 
+class PastChange(WireModel):
+    """Something that an earlier answer did on the canvas, and what became of it."""
+
+    # In words of the app, such as ``wrote by hand, inside the drawn frame: "x = 3"``.
+    what: str = Field(max_length=400)
+    state: Literal["pending", "accepted", "rejected", "replaced"]
+
+
 class ChatTurn(WireModel):
     role: Literal["user", "assistant"]
     text: str = Field(max_length=20_000)
+    # Empty for apps older than protocol version 5, and for answers from before a reload.
+    changes: list[PastChange] = Field(default_factory=list, max_length=20)
 
 
 class AgentRunRequest(WireModel):
@@ -411,7 +421,13 @@ class ModelInfo(WireModel):
     id: str
     label: str
     tier: Literal["fast", "balanced", "deep"]
+    # Whether it can answer now. If not, a free model needs a key of this server's, and any other
+    # one an AI account of the caller's own.
     available: bool
+    is_free: bool = False
+    # Who runs it, and how far its free allowance goes. Only for a single free model.
+    service: str | None = None
+    allowance: str | None = None
 
 
 class ModelsResponse(WireModel):

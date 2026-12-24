@@ -3,6 +3,21 @@
 What changes for the people who use InnKI. The version is set in `frontend/package.json` and
 `backend/pyproject.toml`, and the settings show it.
 
+## 1.2.0
+
+### New
+- **Free models by name.** The model menu lists each free model, who runs it and about how far it goes in a day.
+  One that is not set up yet says so.
+
+### Fixed
+- A box, circle or other outline drawn in several strokes, with gaps at its corners, is now seen as one. "In the
+  rectangle" puts the answer in it, and not next to it.
+- The assistant knows what it did on the canvas and whether you accepted it. Asked about it, it no longer makes
+  up a reason or offers to do what is already done.
+- On a page with a lot on it, the last free model refused every question. The assistant gives up less often now
+  when the others are busy.
+- An answer that needs several steps waits for a service that is back within a minute, instead of breaking off.
+
 ## 1.1.0
 
 ### New

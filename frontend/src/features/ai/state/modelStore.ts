@@ -32,6 +32,12 @@ export function loadModels(): Promise<void> {
   return loading;
 }
 
+/** Loads the list again. If that fails, the one from before stays. */
+export function refreshModels(): Promise<void> {
+  loading = null;
+  return loadModels();
+}
+
 /** A question does not wait longer than this to learn what the server understands. */
 const MAX_WAIT_MS = 1000;
 
@@ -51,13 +57,10 @@ function leaveMissingModel(models: readonly ModelInfo[]): void {
   if (!models.some(({ id }) => id === model)) setModel(AUTO_MODEL);
 }
 
-/** Whether a model runs for everyone, or with an account the user has connected. */
-export function isModelUsable(model: ModelInfo, connected: readonly ProviderId[]): boolean {
-  return (
-    model.available ||
-    connected.includes('openrouter') ||
-    (connected.includes('anthropic') && isClaude(model.id))
-  );
+/** Whether a model runs with an AI account of the user's own only, and there is none for it. */
+export function needsOwnAccount(model: ModelInfo, connected: readonly ProviderId[]): boolean {
+  if (model.available || model.isFree || connected.includes('openrouter')) return false;
+  return !(connected.includes('anthropic') && isClaude(model.id));
 }
 
 export function isClaude(modelId: string): boolean {

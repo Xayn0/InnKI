@@ -9,6 +9,7 @@ import {
   subscribeToThread,
   useAssistantStore,
 } from '../state/assistantStore';
+import { useModelStore } from '../state/modelStore';
 import { useSettingsStore } from '../state/settingsStore';
 import type { AssistantMessage } from '../state/thread';
 import { deleteThread } from '../state/threads';
@@ -92,7 +93,7 @@ describe('runAssistant', () => {
     const run = runAssistant(question);
     await requestArrives();
     expect(requests[0]).toMatchObject({
-      version: 4,
+      version: 5,
       instruction: 'List the subsets',
       model: 'auto',
       canvas: { documentTitle: 'Sets', regions: [{ id: 'ink-1', kind: 'ink', image: 0 }] },
@@ -236,6 +237,34 @@ describe('runAssistant', () => {
     expect(getSession(DOC).pending).toMatchObject([
       { id: 'p2', kind: 'add', data: { markdown: '$y$' } },
     ]);
+  });
+
+  it('tells the AI what became of its earlier changes, if the server understands that', async () => {
+    const answerOnce = async (id: string, count: number) => {
+      const run = runAssistant(question);
+      await requestArrives(count);
+      send({ ...write, proposal: { ...write.proposal, id } });
+      send({ type: 'run.completed' });
+      await run;
+    };
+    await answerOnce('p1', 1);
+    rejectPending(DOC);
+    await answerOnce('p2', 2);
+    expect(requests[1]?.history).toEqual([
+      { role: 'user', text: 'List the subsets' },
+      { role: 'assistant', text: '' },
+    ]);
+
+    useModelStore.setState({ protocolVersion: 5 });
+    await answerOnce('p3', 3);
+    const what = 'wrote typed, to the right of what was there, not in it: "$x$"';
+    expect(requests[2]?.history.map(({ changes }) => changes)).toEqual([
+      undefined,
+      [{ what, state: 'rejected' }],
+      undefined,
+      [{ what, state: 'pending' }],
+    ]);
+    useModelStore.setState({ protocolVersion: 3 });
   });
 
   it('coalesces erase of a pending result plus a new write in the same run into one change', async () => {

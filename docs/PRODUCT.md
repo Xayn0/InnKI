@@ -173,7 +173,8 @@ More examples the AI must handle well:
 - Model picker: **Auto**, plus specific models. With the user's own account, Auto starts at the best Claude;
   otherwise InnKI pays for Claude Haiku and goes on to free models when that is not available, because there
   is no money for AI. Waiting is bad: a model that does not answer is left for the next, and after about 30
-  seconds the app says what the user can do.
+  seconds the app says what the user can do. The free models can be chosen by name as well, each with who runs it
+  and how far its allowance goes. Those that have no key yet are listed too, and a question to one says so.
 - **Before the very first question** in a browser, a short notice says that questions go to AI companies, that
   providers of free models may keep them, and to leave out what is confidential. It is not shown when only the
   user's own AI account can answer.
@@ -207,4 +208,4 @@ native apps.
 - The AI's output must be *correct* (exact math is computed, not guessed), *well placed* and
   *well formatted* (KaTeX math, real tables).
 - The code must read as if written by a careful senior engineer. See [ARCHITECTURE.md](./ARCHITECTURE.md)
-  and [CLAUDE.md](../CLAUDE.md).
+  and [CONVENTIONS.md](CONVENTIONS.md).

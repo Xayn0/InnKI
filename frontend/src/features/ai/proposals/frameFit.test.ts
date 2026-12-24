@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 import {
   capitalHeight,
   distanceToSegment,
+  polygonContainsPoint,
   rectBottom,
+  rectCenter,
   rectContainsRect,
   rectRight,
   rectUnion,
@@ -18,7 +20,8 @@ import {
 import { measureByHand, writeByHand } from '@/features/handwriting';
 import type { CanvasProposal } from '../protocol';
 import { block, contextWith, rect, sceneOf, typedResult } from '../testing/fixtures';
-import { WrittenPage } from '../testing/WrittenPage';
+import { findFrames } from '../page/frames';
+import { drawLooseFrame, WrittenPage } from '../testing/WrittenPage';
 import { enclosingInterior, innerBoxOf } from './innerBox';
 import { materializeProposal } from './materializeProposal';
 import type { PendingProposal } from './PendingProposal';
@@ -230,6 +233,38 @@ describe('frame interior and default filling', () => {
     // Must substantially fill the interior (at least 70% of the limiting dimension).
     const fillRatio = Math.max(placed.width / inner.width, placed.height / inner.height);
     expect(fillRatio).toBeGreaterThan(0.75);
+  });
+
+  it('writes into a loose frame with gaps at its corners, and stays within its slanted sides', async () => {
+    const letter = 95;
+    const page = new WrittenPage();
+    await page.write(['$S = 4(k+1)$', '$3 | a^2 => 3 | a$'], { x: -2300, y: 300 }, letter);
+    const sides = drawLooseFrame(page, { x: 0, y: 0 }, letter);
+    const scene = page.scene();
+    const [frame] = findFrames(Object.values(scene.elements) as StrokeElement[], letter);
+    const bounds = rectUnion(sides)!;
+    const elementIds = sides.map(({ id }) => id);
+    const context = contextWith([{ id: 'frame-1', bounds, elementIds }]);
+
+    const made = await materializeProposal(
+      {
+        id: 'p',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: '$a = 2k+1$, $b = 2k+3$\n\n$S = 4(k+1)$\n\n$3 | a^2 => 3 | a$\n\n$n = p k$',
+        anchor: { regionId: 'frame-1' },
+        placement: 'inside',
+        width: 'medium',
+      },
+      context,
+      () => ({ scene, viewport: rect(-2600, -300, 7000, 4000), zoom: 0.22, pending: [] }),
+    );
+
+    if (made?.proposal?.kind !== 'add') throw new Error('Expected add');
+    const placed = rectUnion(made.proposal.elements)!;
+    expectClearsBorders(placed, sides);
+    expect(polygonContainsPoint(frame!.outline, rectCenter(placed))).toBe(true);
+    expect(placed.width).toBeGreaterThan(0.4 * bounds.width);
   });
 
   it('keeps rounded rectangle and circle interiors strictly inside their curved borders', () => {
