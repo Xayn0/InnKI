@@ -78,6 +78,18 @@ test('the page goes along with a panel at its edge', async ({ page }) => {
   await expectInk(page, BEFORE_STROKE, false);
 });
 
+test('the app cannot be scrolled over to a panel that waits beside it', async ({ page }) => {
+  await openEmptyDraft(page);
+  await page.getByRole('button', { name: 'Hide assistant' }).click();
+  const closed = page.getByRole('complementary', { name: 'Assistant', includeHidden: true });
+  await expect(closed).toBeHidden();
+  const canvas = page.getByRole('application', { name: 'Canvas' });
+  const before = await canvas.boundingBox();
+  // As a browser does on its own to show something there, and Playwright's WebKit before a click.
+  await closed.evaluate((panel) => panel.scrollIntoView({ inline: 'end' }));
+  expect(await canvas.boundingBox()).toEqual(before);
+});
+
 test('a panel that is toggled while it slides ends up as asked last', async ({ page }) => {
   await drawAwayFromEdge(page);
   for (let press = 0; press < 5; press += 1) await page.keyboard.press('Control+b');
