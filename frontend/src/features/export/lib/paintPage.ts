@@ -62,6 +62,8 @@ export type ImageSource = (element: CanvasElement) => Promise<PageImage | null>;
 
 export type PagePainter = (page: PDFPage, content: PageContent) => Promise<void>;
 
+const BATCH = 1000;
+
 export function createPagePainter(imageOf: ImageSource): PagePainter {
   const readColor = createColorReader();
 
@@ -83,7 +85,13 @@ export function createPagePainter(imageOf: ImageSource): PagePainter {
       return setGraphicsState(name);
     };
 
-    const operators: PDFOperator[] = [concatTransformationMatrix(...matrix)];
+    // A long stroke is thousands of operators, too many to hand over in one call.
+    const write = (operators: PDFOperator[]) => {
+      for (let start = 0; start < operators.length; start += BATCH) {
+        page.pushOperators(...operators.slice(start, start + BATCH));
+      }
+    };
+    write([pushGraphicsState(), concatTransformationMatrix(...matrix)]);
     // As on the canvas: pictures lie below typed content.
     const layered = [
       ...elements.filter(({ type }) => type === 'image'),
@@ -96,15 +104,15 @@ export function createPagePainter(imageOf: ImageSource): PagePainter {
       const name = page.node.newXObject('Im', picture.image.ref);
       // An image is drawn into a square that grows upwards, so it is turned over.
       const place = concatTransformationMatrix(width, 0, 0, -height, x, y + height);
-      operators.push(...inWindow(element.id, isolated([place, drawObject(name)])));
+      write(inWindow(element.id, isolated([place, drawObject(name)])));
     }
     for (const shape of markShapes(elements)) {
       const color = readColor(shape.color);
       const alpha = round(color.alpha * shape.opacity);
       const painted = isolated([opacity(alpha), ...paintShape(shape, color)]);
-      operators.push(...inWindow(shape.elementId, painted));
+      write(inWindow(shape.elementId, painted));
     }
-    page.pushOperators(...isolated(operators));
+    write([popGraphicsState()]);
   };
 }
 

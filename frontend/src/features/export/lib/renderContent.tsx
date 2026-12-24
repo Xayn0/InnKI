@@ -95,7 +95,6 @@ async function rasterize(
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('width', String(width));
   svg.setAttribute('height', String(height));
-  svg.setAttribute('viewBox', `0 0 ${width / scale} ${height / scale}`);
   const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
   style.textContent = css;
   const host = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
@@ -108,7 +107,9 @@ async function rasterize(
     lineHeight,
     fontSize,
     color: 'var(--fg)',
-    transform: `translate(${-area.x}px, ${-area.y}px)`,
+    // Scaled here and not by a viewBox: WebKit places positioned HTML as if there were none.
+    transformOrigin: '0 0',
+    transform: `scale(${scale}) translate(${-area.x}px, ${-area.y}px)`,
   });
   host.append(content);
   svg.append(style, host);
