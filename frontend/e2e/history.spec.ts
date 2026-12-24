@@ -267,11 +267,18 @@ test('signed-in accounts sync history and trash, isolate sign-out, and degrade c
   await supabase.serve(page);
 
   await page.goto('./');
+  // Signing in while the example is still being made would put it into the account.
+  await expect(tab(page, 'Subsets of S')).toBeVisible();
   await page.getByRole('button', { name: 'Sign in to sync' }).click();
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: email })).toBeVisible();
+  // The editor comes back, with the account's own tabs, once its documents are there.
+  await expect(tab(page, 'Subsets of S')).toBeHidden();
+  await expect(
+    page.getByRole('main').getByRole('button', { name: 'New draft' }).first(),
+  ).toBeVisible();
 
   await createDraft(page, 'Untitled');
   await drawWithPen(page, FIRST_STROKE);
