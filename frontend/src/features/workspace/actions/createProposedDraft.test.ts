@@ -82,8 +82,8 @@ it('creates a draft in the same folder, one section below the other, and opens i
 
   const { scene } = await repositories.workspace.loadContent(document.id);
   const [first, second] = scene.order.map((id) => scene.elements[id]);
-  expect(first).toMatchObject({ x: 0, y: 0, data: { title: 'Rules', markdown: '$x^n$' } });
-  expect(second).toMatchObject({ x: 0, data: { markdown: 'One example' } });
+  expect(first).toMatchObject({ x: 48, y: 48, data: { title: 'Rules', markdown: '$x^n$' } });
+  expect(second).toMatchObject({ x: 48, data: { markdown: 'One example' } });
   expect(second?.y).toBeGreaterThan(120);
   expect(writeByHandMock).not.toHaveBeenCalled();
 });
@@ -102,7 +102,7 @@ it('writes each section by hand when requested, with distinct groups', async () 
   if (first?.type !== 'stroke' || second?.type !== 'stroke') {
     throw new Error('Expected handwritten stroke elements.');
   }
-  expect(first).toMatchObject({ author: 'ai', y: 0 });
+  expect(first).toMatchObject({ author: 'ai', y: 48 });
   expect(second).toMatchObject({ author: 'ai' });
   expect(second.y).toBeGreaterThan(100);
   expect(first.groupId).toBeTruthy();
