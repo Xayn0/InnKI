@@ -246,6 +246,14 @@ until a pointer touches it.
 `InkTool` (pen and highlighter), `EraserTool` (hit-tests strokes along the eraser path), `LassoTool`
 (free-form polygon selection, then move), `HandTool`, `TextTool`.
 
+**Draw-and-hold shapes** (`shapes/`, pure). When `holdForShapes` is enabled in `toolStore`, `InkTool`
+watches for the tip resting within a few screen pixels for ~0.6 s at the end of a stroke without adding
+work to pointer routing, smoothing or the live canvas. `recognizeShape` fits a straight line, arrow,
+rectangle, triangle or ellipse only when the stroke is clearly larger than a letter on screen and the
+fit is unambiguous; handwriting stays untouched. Moving on without lifting adjusts the clean shape
+(`adjustShape`), and lifting commits ordinary `StrokeElement`s with even pressure (`shapeToPoints`)
+as two undo steps so the first undo restores the rough drawing.
+
 **Layout intelligence** (`layout/`, pure functions with unit tests):
 - `clusterStrokes(strokes)` groups nearby strokes into *ink regions* (`ink-1`, `ink-2`, … in reading
   order). These are what the AI "sees" as addressable things. It compares only strokes at a similar

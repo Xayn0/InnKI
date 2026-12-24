@@ -64,6 +64,10 @@ More examples the AI must handle well:
 - **Pen**: pressure-sensitive, smoothed, low latency (coalesced pointer events).
   Theme-aware colors (black ink turns light on dark paper), 3 sizes.
 - **Highlighter**: translucent, drawn under the ink.
+- **Draw and hold**: draw a rough line, arrow, rectangle, triangle or ellipse with the pen or
+  highlighter and hold at the end to straighten it into ordinary ink; drag before lifting to adjust
+  its size or angle, and undo once to return to the rough drawing. Can be turned off in Settings →
+  Pen and touch.
 - **Eraser**: stroke eraser. The pen's eraser button (while held) and its eraser end switch to it.
 - **Pen buttons work as in OneNote**: one erases, the other one draws a lasso. The selection can
   then be dragged with the tip alone.
@@ -192,7 +196,7 @@ More examples the AI must handle well:
   promise nothing that InnKI cannot ensure: it is an early test version without backups, for people from 16.
 
 ## Non-goals for the MVP
-Real-time collaboration, automatic handwriting recognition while writing, shape recognition,
+Real-time collaboration, automatic handwriting recognition while writing,
 native apps.
 
 ## Quality bar
