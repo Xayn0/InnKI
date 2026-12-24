@@ -8,6 +8,7 @@ import {
   getRepositories,
   openForReading,
   type AssetStore,
+  type Repositories,
 } from '@/services/persistence';
 import { toast } from '@/shared/ui';
 import { ARCHIVE_EXTENSION, ARCHIVE_MIME_TYPE, safeFileName } from './format';
@@ -41,14 +42,19 @@ export async function downloadArchive(account: object | null): Promise<void> {
 
 /** Opens an archive from Settings > Account > "Open a download…", into a dated folder. */
 export async function openDownloadArchive(file: File): Promise<void> {
+  const repositories = getRepositories();
   progress(`Opening “${file.name}”…`);
   try {
     const folderName = `Download opened on ${today()}`;
-    const { opened, failed, incomplete } = await readArchive(file, getRepositories(), {
+    const { opened, failed, incomplete } = await readArchive(file, repositories, {
       wrapInFolder: folderName,
       verifyPdf: verifyPdfInBrowser,
-      onProgress: (done, total) => progress(`Opening your documents… ${done} of ${total}`),
+      onProgress: (done, total) => {
+        requireSameUser(repositories);
+        progress(`Opening your documents… ${done} of ${total}`);
+      },
     });
+    requireSameUser(repositories);
     announceNewDocuments();
     const count = opened === 1 ? '1 document is' : `${opened} documents are`;
     if (failed.length > 0) reportIncomplete('Some documents could not be opened', failed);
@@ -102,13 +108,18 @@ export async function openArchiveFile(
   file: File,
   { parentFolderId = null, parentFolderName = null }: OpenArchiveFileOptions = {},
 ): Promise<OpenedArchive | null> {
+  const repositories = getRepositories();
   progress(`Opening “${file.name}”…`);
   try {
-    const result = await readArchive(file, getRepositories(), {
+    const result = await readArchive(file, repositories, {
       parentFolderId,
       verifyPdf: verifyPdfInBrowser,
-      onProgress: (done, total) => progress(`Opening “${file.name}”… ${done} of ${total}`),
+      onProgress: (done, total) => {
+        requireSameUser(repositories);
+        progress(`Opening “${file.name}”… ${done} of ${total}`);
+      },
     });
+    requireSameUser(repositories);
     const summary = describeAdded(result, parentFolderName);
     if (result.failed.length > 0) {
       toast.error(`${summary}, but some documents could not be opened`, {
@@ -212,7 +223,21 @@ function listTitles(titles: string[]): string {
   return `${shown.join(', ')}${more}`;
 }
 
+class UserChanged extends Error {}
+
+/** The next user must neither get the documents nor read their names. */
+function requireSameUser({ workspace }: Repositories): void {
+  if (getRepositories().workspace !== workspace) throw new UserChanged();
+}
+
 function reportFailure(message: string, error: unknown): void {
+  if (error instanceof UserChanged) {
+    toast.info('Opening the file was stopped', {
+      id: TOAST_ID,
+      description: 'You signed in or out before it was done. Open it again.',
+    });
+    return;
+  }
   console.error(message, error);
   const description =
     error instanceof ArchiveError ? error.message : 'Check your connection and try again.';

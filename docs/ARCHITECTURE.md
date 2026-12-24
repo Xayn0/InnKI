@@ -434,12 +434,15 @@ State is split by how it changes and how long it lives (`state/`):
 - **Autosave** (`sessions/Autosave.ts`): changes are saved after a short pause (0.4 s in the browser,
   1.5 s to an account), at least every 10 s, and when the page is hidden or the tab closes. Saves never
   overlap, and failed ones are retried. Closing the page with unsaved changes asks first, and what a
-  save may no longer manage is noted down in this browser (3.5).
+  save may no longer manage is noted down in this browser (3.5). While saving fails, every further attempt
+  renews that note, so that a crash after hours without a connection costs a minute at most.
 - **Changes from elsewhere**: the lists are refreshed when the user returns to the app. A document that
   was deleted in another window or on another device is closed, and what was on screen can be kept as a
   new document, PDFs included if this page has shown them. The content of an open document is not refreshed.
 - **Switching between guest and account** (`lifecycle/`): the open documents are saved to where they came
-  from, then everything is loaded from the new repositories.
+  from, then everything is loaded from the new repositories. A task that takes a while, like an upload or
+  an answer that becomes a new draft, asks `isStillHere` before it creates anything, so that the work of one
+  user does not end up with the next one.
 - **Unsaved work after a sign-out** (`sessions/leftovers.ts`): it is never stored outside of the account by
   itself, because the next person at a shared device could open it there. It stays in the page, which asks
   whether to keep a copy in this browser. If the same user signs in again, it is saved to its document. If
@@ -489,8 +492,9 @@ Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, cont
   document through the active pair would make it forget which version an open editor has seen.
 - **No lost updates** (`lib/ContentSync.ts`): both implementations save through it. Writes are
   conditional on the stored version. If another tab or device saved in between, the changes are merged
-  per element and chat message (`lib/mergeContent.ts`); where both changed the same one, the later save
-  wins.
+  per element and chat message (`lib/mergeContent.ts`). An edit beats a removal, and what was edited on both
+  sides is there twice, one version below the other (`lib/bothVersions.ts`). Of two places, the later save
+  wins. An open document shows the changes of others only when it is opened again.
 - **Saves without an answer** (`lib/saveMarks.ts`): when the connection drops or the page closes during a
   save, it may have arrived all the same. Every save therefore leaves a mark in the content (`saves`: the
   page and a number). Whoever loads the document next knows from it which changes are included, and does not
@@ -499,9 +503,11 @@ Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, cont
   localStorage. It notes the changes that are not confirmed, each with a fingerprint of what it was based
   on. The rules for applying them are in `features/workspace/sessions/unsavedChanges.ts`: nothing newer is
   replaced or removed, and what was edited on both sides is there twice, with a message. This happens as
-  soon as the owner is back, not only when the document is opened. Questions to the assistant that are not
-  sent or not answered are noted, too, and come back in the text field.
-- **Whose data it is**: every note names its account, or guest mode. The notes of an account are removed when
+  soon as the owner is back, not only when the document is opened. The notes of a page that is still open
+  are its own business (`lib/openPages.ts`), and whoever applies a note takes it over. Questions to the
+  assistant that are not sent or not answered are noted, too, and come back in the text field.
+- **Whose data it is**: new rows name their owner, and the database refuses them once somebody else is signed
+  in. Every note names its account, or guest mode. The notes of an account are removed when
   it is signed out here, but not while it can only not be reached, for example offline. A guest document
   that is a copy of unsaved work from an account carries `accountId`, and only that account is offered to
   import it. Copies from before that are recognized by their title, "… (unsaved copy)", and are offered to
@@ -621,7 +627,9 @@ of the initial bundle. Both `features/account` and `features/workspace` import o
   directory entry count, path safety (no traversal or escaping `files/`/`innki/`), streaming
   byte-counted decompression (stops zip bombs even with forged headers), JSON nesting depth, folder
   depth and cycles, element and stroke-point counts, existing `readScene` validation, and strict
-  magic-byte + MIME allowlist validation (plus `pdf.js` verification in the browser for PDFs).
+  magic-byte + MIME allowlist validation (plus `pdf.js` verification in the browser for PDFs). A refused
+  file counts as missing, so the writing around it still opens; a document of nothing else is refused.
+  People keep their downloads as a backup, so the limits have to stay far above what an account can hold.
   Opened documents always receive new ids and never overwrite existing items; failed opens roll back
   every folder and document created.
 - **Delivery and opening**: sharing uses `navigator.share` when `navigator.canShare` accepts files
