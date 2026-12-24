@@ -53,6 +53,10 @@ test('a question about a selection survives the notice', async ({ page }) => {
   await field(page).fill('What is this?');
   await field(page).press('Enter');
   await expect(notice(page)).toBeVisible();
+  // The dialog library hands Escape to the upper layer only a frame or two after that layer opens.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
   await page.keyboard.press('Escape');
   await expect(notice(page)).toBeHidden();
   await expect(field(page)).toBeFocused();
