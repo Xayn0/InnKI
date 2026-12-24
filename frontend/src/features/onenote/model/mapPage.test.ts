@@ -1,202 +1,119 @@
 import { describe, expect, it } from 'vitest';
-import {
-  HALF_INCH_TO_PX,
-  HIMETRIC_TO_PX,
-  mapPageToScene,
-  PAGE_MARGIN,
-  tableToMarkdown,
-  type ResolvedImageAsset,
-} from './mapPage';
-import type { ParsedPage, ParsedStroke } from './types';
+import { rectBottom, sceneElements, type CanvasElement, type Size } from '@/features/canvas';
+import { parsedImage, parsedPage, parsedParagraph, parsedStroke } from '../testFixtures';
+import { mapPage } from './mapPage';
+import type { StoredPicture } from './mapPicture';
+import type { OutlineBlock, ParsedPage } from './parsedSection';
+import { HALF_INCH, HIMETRIC } from './units';
 
-function makeStroke(overrides: Partial<ParsedStroke> = {}): ParsedStroke {
-  return {
-    points: [0, 0, 0.4, 254, 127, 0.8],
-    has_pressure: true,
-    ignore_pressure: false,
-    width: 70,
-    height: 70,
-    color: 0x00101010, // near-black
-    transparency: null,
-    pen_tip: null,
-    raster_operation: 0,
-    offset_x: 0,
-    offset_y: 0,
-    scaling_x: null,
-    scaling_y: null,
-    embedded: false,
-    ...overrides,
-  };
+const MARGIN = 48;
+const PICTURE: StoredPicture = { assetId: 'stored', size: { width: 800, height: 600 } };
+const BLOCK_HEIGHT = 300;
+
+async function elementsOf(page: Partial<ParsedPage>): Promise<CanvasElement[]> {
+  const measure = async (_: string, width: number): Promise<Size> => ({
+    width,
+    height: BLOCK_HEIGHT,
+  });
+  const { scene } = await mapPage(parsedPage(page), new Map([[0, PICTURE]]), measure);
+  return sceneElements(scene);
 }
 
-function emptyPage(overrides: Partial<ParsedPage> = {}): ParsedPage {
-  return {
-    title: 'Lecture 1',
-    level: 0,
-    strokes: [],
-    outlines: [],
-    images: [],
-    skipped: { audio: 0, video: 0, attachments: 0, images: 0, other: 0 },
-    truncated_strokes: false,
-    ...overrides,
-  };
+function outline(...blocks: OutlineBlock[]): Partial<ParsedPage> {
+  return { outlines: [{ offset_x: 1, offset_y: 6, max_width: 8, blocks }] };
 }
 
-describe('mapPageToScene', () => {
-  it('maps pen ink with pressure, near-black default color, and no negative coordinates', () => {
-    let seq = 0;
-    const page = emptyPage({
-      strokes: [
-        makeStroke({
-          offset_x: -10,
-          offset_y: -20,
-        }),
-      ],
+describe('mapPage', () => {
+  it('maps pen ink with its pressure to the corner of the paper', async () => {
+    const [stroke] = await elementsOf({
+      strokes: [parsedStroke({ offset_x: -10, offset_y: -20 })],
     });
-
-    const { scene, truncatedElements } = mapPageToScene(page, new Map(), {
-      scale: 1,
-      makeId: () => `el-${++seq}`,
-      now: 1000,
+    expect(stroke).toMatchObject({
+      type: 'stroke',
+      tool: 'pen',
+      color: 'ink.default',
+      simulatePressure: false,
+      x: MARGIN,
+      y: MARGIN,
     });
-
-    expect(truncatedElements).toBe(false);
-    expect(scene.order).toEqual(['el-1']);
-    const el = scene.elements['el-1'];
-    expect(el?.type).toBe('stroke');
-    if (el?.type !== 'stroke') return;
-    expect(el.tool).toBe('pen');
-    expect(el.color).toBe('ink.default');
-    expect(el.simulatePressure).toBe(false);
-    // Shifted cleanly onto InnKI's fixed (0, 0) paper corner with PAGE_MARGIN.
-    expect(el.x).toBe(PAGE_MARGIN);
-    expect(el.y).toBe(PAGE_MARGIN);
-    // Pressure values preserved in flat [x, y, p] array.
-    expect(el.points[2]).toBeCloseTo(0.4, 2);
-    expect(el.points[5]).toBeCloseTo(0.8, 2);
-    // Geometry delta matches HIMETRIC_TO_PX.
-    expect(el.points[3]! - el.points[0]!).toBeCloseTo(254 * HIMETRIC_TO_PX, 1);
-    expect(el.points[4]! - el.points[1]!).toBeCloseTo(127 * HIMETRIC_TO_PX, 1);
+    if (stroke?.type !== 'stroke') throw new Error('Expected a stroke.');
+    const [x1 = 0, y1 = 0, pressure1, x2 = 0, y2 = 0, pressure2] = stroke.points;
+    expect([pressure1, pressure2]).toEqual([0.4, 0.8]);
+    expect(x2 - x1).toBeCloseTo(254 * HIMETRIC, 1);
+    expect(y2 - y1).toBeCloseTo(127 * HIMETRIC, 1);
   });
 
-  it('sets simulatePressure when ignore_pressure is true or pressure is missing', () => {
-    let seq = 0;
-    const page = emptyPage({
+  it('simulates pressure that is missing or meant to be ignored', async () => {
+    const strokes = await elementsOf({
       strokes: [
-        makeStroke({ ignore_pressure: true }),
-        makeStroke({ has_pressure: false, points: [0, 0, -1, 100, 0, -1] }),
+        parsedStroke({ ignore_pressure: true }),
+        parsedStroke({ has_pressure: false, points: [0, 0, -1] }),
       ],
     });
-    const { scene } = mapPageToScene(page, new Map(), { scale: 1, makeId: () => `s-${++seq}` });
-    const s1 = scene.elements['s-1'];
-    const s2 = scene.elements['s-2'];
-    expect(s1?.type === 'stroke' && s1.simulatePressure).toBe(true);
-    expect(s2?.type === 'stroke' && s2.simulatePressure).toBe(true);
-    if (s2?.type === 'stroke') {
-      expect(s2.points[2]).toBe(0.5);
-    }
+    expect(strokes).toMatchObject([{ simulatePressure: true }, { simulatePressure: true }]);
+    expect(strokes[1]).toHaveProperty('points.2', 0.5);
   });
 
-  it('maps highlighter strokes under pen strokes with translucent color', () => {
-    let seq = 0;
-    const page = emptyPage({
-      strokes: [
-        makeStroke({ color: 0x00101010 }),
-        makeStroke({
-          width: 400,
-          height: 56,
-          color: 0x0020f3fa, // bright yellow
-          transparency: 127,
-          pen_tip: 1,
-          raster_operation: 9,
-        }),
-      ],
+  it('puts pictures below text, and highlighters below pens', async () => {
+    const highlighter = parsedStroke({ color: 0x0020f3fa, width: 400, raster_operation: 9 });
+    const elements = await elementsOf({
+      ...outline(parsedParagraph('Text'), { kind: 'image', image: parsedImage() }),
+      strokes: [parsedStroke(), highlighter],
+      images: [parsedImage(), parsedImage({ is_background: true, width: 20 })],
     });
-    const { scene } = mapPageToScene(page, new Map(), { scale: 1, makeId: () => `h-${++seq}` });
-    const first = scene.elements[scene.order[0]!];
-    const second = scene.elements[scene.order[1]!];
-    expect(first?.type === 'stroke' && first.tool).toBe('highlighter');
-    expect(first?.type === 'stroke' && first.color).toBe('ink.highlight-yellow');
-    expect(first?.type === 'stroke' && first.size).toBeGreaterThanOrEqual(14);
-    expect(second?.type === 'stroke' && second.tool).toBe('pen');
-  });
-
-  it('maps plain text to TextElement, formatted outlines and tables to Markdown BlockElements, and images via AssetStore', () => {
-    let seq = 0;
-    const assets = new Map<number, ResolvedImageAsset>([
-      [0, { assetId: 'asset-img-0', naturalSize: { width: 800, height: 600 } }],
+    expect(elements).toMatchObject([
+      { type: 'image', width: 20 * HALF_INCH },
+      { type: 'image' },
+      { type: 'image' },
+      { type: 'text' },
+      { type: 'stroke', tool: 'highlighter', color: 'ink.highlight-yellow' },
+      { type: 'stroke', tool: 'pen' },
     ]);
-    const page = emptyPage({
-      images: [
-        {
-          image_index: 0,
-          extension: 'png',
-          offset_x: 1,
-          offset_y: 1,
-          width: 6,
-          height: 4,
-          is_background: false,
-          alt_text: 'Diagram',
-        },
-      ],
-      outlines: [
-        {
-          offset_x: 1,
-          offset_y: 6,
-          max_width: 8,
-          blocks: [
-            {
-              kind: 'paragraph',
-              indent: 0,
-              list_marker: null,
-              heading_level: null,
-              font_size_pt: 12,
-              runs: [{ text: 'Plain note line' }],
-            },
-            {
-              kind: 'table',
-              rows: [
-                ['Name', 'Value | Unit'],
-                ['Alpha', '42'],
-              ],
-              col_widths: [3, 4],
-            },
-          ],
-        },
-      ],
-    });
-
-    const { scene } = mapPageToScene(page, assets, { scale: 1, makeId: () => `e-${++seq}` });
-    const elements = scene.order.map((id) => scene.elements[id]!);
-    const img = elements.find((e) => e.type === 'image');
-    const txt = elements.find((e) => e.type === 'text');
-    const blk = elements.find((e) => e.type === 'block');
-
-    expect(img).toMatchObject({
-      type: 'image',
-      assetId: 'asset-img-0',
-      width: 6 * HALF_INCH_TO_PX,
-      height: 4 * HALF_INCH_TO_PX,
-    });
-    expect(txt).toMatchObject({ type: 'text', text: 'Plain note line', color: 'ink.default' });
-    expect(blk?.type).toBe('block');
-    if (blk?.type === 'block' && blk.data.kind === 'markdown') {
-      expect(blk.data.markdown).toContain('| Name | Value \\| Unit |');
-      expect(blk.data.markdown).toContain('| Alpha | 42 |');
-    }
-    // Every element is placed strictly on non-negative paper coordinates.
-    for (const el of elements) {
-      expect(el.x).toBeGreaterThanOrEqual(PAGE_MARGIN);
-      expect(el.y).toBeGreaterThanOrEqual(PAGE_MARGIN);
-    }
   });
 
-  it('escapes pipes and newlines in Markdown tables', () => {
-    expect(
-      tableToMarkdown([
-        ['Col A', 'Col | B'],
-        ['Line 1\nLine 2', 'ok'],
-      ]),
-    ).toBe('| Col A | Col \\| B |\n| --- | --- |\n| Line 1 Line 2 | ok |');
+  it.each([
+    ['both sides', { width: 6, height: 2 }, { width: 6 * HALF_INCH, height: 2 * HALF_INCH }],
+    ['only its width', { width: 8 }, { width: 8 * HALF_INCH, height: 6 * HALF_INCH }],
+    ['only its height', { height: 6 }, { width: 8 * HALF_INCH, height: 6 * HALF_INCH }],
+    ['no size', {}, PICTURE.size],
+  ])('gives a picture its size if OneNote tells %s', async (_, given, expected) => {
+    const [picture] = await elementsOf({ images: [parsedImage(given)] });
+    expect(picture?.width).toBeCloseTo(expected.width, 1);
+    expect(picture?.height).toBeCloseTo(expected.height, 1);
+  });
+
+  it('leaves out pictures that could not be stored', async () => {
+    expect(await elementsOf({ images: [parsedImage({ image_index: 7 })] })).toEqual([]);
+  });
+
+  it('keeps plain text plain, and turns formatted text and tables into Markdown', async () => {
+    const elements = await elementsOf(
+      outline(
+        parsedParagraph('Plain', { font_size_pt: 12 }),
+        parsedParagraph('text'),
+        { kind: 'table', rows: [['Name'], ['Alpha']], col_widths: [3, 4] },
+        parsedParagraph('', { runs: [{ text: 'Bold', bold: true }] }),
+      ),
+    );
+    expect(elements).toMatchObject([
+      { type: 'text', text: 'Plain\ntext', color: 'ink.default' },
+      { type: 'block', data: { markdown: '| Name |\n| --- |\n| Alpha |' }, width: 7 * HALF_INCH },
+      { type: 'block', data: { markdown: '**Bold**' } },
+    ]);
+  });
+
+  it('places the parts of an outline below each other, however high they turn out', async () => {
+    const elements = await elementsOf(
+      outline(
+        { kind: 'table', rows: [['A long cell']], col_widths: [] },
+        { kind: 'ink', strokes: [parsedStroke({ embedded: true })] },
+        parsedParagraph('After it'),
+      ),
+    );
+    const [table, text, ink] = elements;
+    if (!table || !ink || !text) throw new Error('A part is missing.');
+    expect(table.height).toBe(BLOCK_HEIGHT);
+    expect(ink.y).toBeGreaterThan(rectBottom(table));
+    expect(text.y).toBeGreaterThan(rectBottom(ink));
   });
 });

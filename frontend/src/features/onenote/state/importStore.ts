@@ -1,45 +1,9 @@
-/** Tracks an active OneNote import so the dialog and drop-toasts stay in sync and cancellable. */
+/** The import that is running, for the dialog. It goes on when the dialog is closed. */
 import { create } from 'zustand';
-import type { ImportProgress } from '../model/types';
+import type { ImportProgress } from '../worker/protocol';
 
-interface OneNoteImportState {
-  status: 'idle' | 'running';
-  fileName: string | null;
-  progress: ImportProgress | null;
-  controller: AbortController | null;
-  begin(fileName: string): AbortController;
-  setProgress(progress: ImportProgress): void;
-  cancel(): void;
-  finish(): void;
+interface ImportState {
+  running: { progress: ImportProgress; cancel: () => void } | null;
 }
 
-export const useOneNoteImportStore = create<OneNoteImportState>()((set, get) => ({
-  status: 'idle',
-  fileName: null,
-  progress: null,
-  controller: null,
-
-  begin: (fileName) => {
-    const controller = new AbortController();
-    set({
-      status: 'running',
-      fileName,
-      progress: {
-        phase: 'loading',
-        message: `Starting import of “${fileName}”…`,
-        done: 0,
-        total: 1,
-      },
-      controller,
-    });
-    return controller;
-  },
-
-  setProgress: (progress) => set({ progress }),
-
-  cancel: () => {
-    get().controller?.abort();
-  },
-
-  finish: () => set({ status: 'idle', fileName: null, progress: null, controller: null }),
-}));
+export const useImportStore = create<ImportState>(() => ({ running: null }));

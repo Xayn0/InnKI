@@ -1,9 +1,10 @@
 //! Thin WebAssembly binding over `onenote_parser` for client-side OneNote import in InnKI.
 //!
-//! Exports three bounded entry points for the browser Web Worker:
-//! - `parse_section`: parses a single `.one` section into metadata JSON plus lazy raw image buffers.
-//! - `unpack_onepkg`: unpacks `.one` and `.onetoc2` files from a `.onepkg` CAB archive with size caps.
-//! - `resolve_notebook_order`: reads `.onetoc2` table-of-contents files to recover original section order.
+//! Exports three entry points for the Web Worker of the frontend, which describes them in
+//! `frontend/src/features/onenote/worker/parser.ts`:
+//! - `parse_section`: a `.one` section as JSON, and the files of its images one by one.
+//! - `unpack_onepkg`: the `.one` and `.onetoc2` files of a `.onepkg` CAB archive, within size limits.
+//! - `TocResolver`: the order of the sections, which is in the `.onetoc2` files (tables of contents).
 
 pub mod extract;
 pub mod package;
@@ -17,8 +18,7 @@ use wasm_bindgen::prelude::*;
 use crate::extract::{ParsedSection, extract_section};
 use crate::package::{PackageEntry, PackageEntryMeta, PackageManifest, resolve_section_order, unpack_cab};
 
-/// Minimal dummy `FileSystem` for `Parser::parse_section_buffer` (which reads directly from the
-/// supplied byte slice without touching any filesystem).
+/// The parser needs a `FileSystem`, although `parse_section_buffer` never uses it.
 #[derive(Clone, Copy)]
 struct NoopFs;
 
@@ -49,7 +49,8 @@ impl FileSystem for NoopFs {
     }
 }
 
-/// Error kinds surfaced to JS so encrypted sections get a clear explanation.
+/// Why a section cannot be read. JavaScript gets it as a text that begins with the kind, because the
+/// app tells people about encrypted sections.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ParseSectionError {
     Encrypted(String),
@@ -67,7 +68,7 @@ impl ParseSectionError {
     }
 }
 
-/// Pure Rust entry point for parsing a `.one` section buffer.
+/// `parse_section` without the types of JavaScript, for the tests.
 pub fn parse_section_core(
     file_name: &str,
     data: &[u8],
@@ -80,6 +81,8 @@ pub fn parse_section_core(
     Ok(extract_section(&section))
 }
 
+/// `onenote_parser` has no public error kinds, so this goes by the text of its messages. Check it when
+/// the version of the parser changes.
 fn classify_error(msg: &str) -> ParseSectionError {
     let lower = msg.to_ascii_lowercase();
     if msg.contains("ObjectDataEncryptionKey") || lower.contains("encrypt") {
@@ -184,7 +187,7 @@ pub fn unpack_onepkg(data: &[u8]) -> Result<OnepkgHandle, JsValue> {
     })
 }
 
-/// Helper builder for passing `.onetoc2` files from JS into `resolve_section_order`.
+/// Collects what `resolve_section_order` needs, because JavaScript can only pass one file at a time.
 #[wasm_bindgen]
 pub struct TocResolver {
     tocs: Vec<(String, Vec<u8>)>,

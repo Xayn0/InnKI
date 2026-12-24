@@ -601,21 +601,25 @@ exports entirely in the browser; nothing is sent to a server.
   bounded `.onepkg` unpacking. The prebuilt `.wasm` (~876 KB raw, ~369 KB gzip) and JS glue are
   committed under `frontend/public/onenote/` so frontend builds do not need Rust. `pwa.config.ts`
   excludes them from precaching so users who never import never download them.
-- **Worker isolation (`worker/`)**: parsing runs inside a dedicated Web Worker (`onenoteWorker.ts`)
-  that fetches the WASM module on first use and streams sections back one by one with transferred
-  image buffers. `workerClient.ts` enforces a per-step watchdog timeout and cancels mid-import by
-  terminating the worker.
-- **Mapping (`model/mapPage.ts`, `model/color.ts`)**: sections become folders and pages become
-  drafts in original `.onetoc2` / page-series order. HIMETRIC ink coordinates and half-inch offsets
-  scale into InnKI world units and shift onto non-negative paper coordinates (`>= 48`), respecting
-  the fixed `(0, 0)` corner. Near-black ink and OneNote standard pen colors map to theme-aware
-  palette keys (`ink.default`, `ink.blue`, …), highlighters (`R2_MASKPEN` or transparency) become
-  translucent strokes, tables become GFM Markdown blocks, and pictures go through `AssetStore`.
-- **Untrusted input (`model/limits.ts`, `model/sniffZip.ts`)**: strict caps on packed/unpacked byte
-  sizes, ZIP/CAB entry counts, path traversal, section/page counts, and serialized draft size (12 MB,
-  below Supabase's 16 MB limit). Every scene passes through `readScene`. Broken or password-protected
-  sections, oversized pages, and unsupported media (audio, video, file attachments) are skipped
-  without aborting the rest and named in a plain-English summary (`model/summary.ts`).
+- **Worker (`worker/`)**: `readInWorker.ts` starts `onenoteWorker.ts` for one file and hands over what it
+  finds as an async generator: the sections one by one, in the order of the notebook. The app stores one
+  before it asks for the next. A worker that is silent for 25 seconds is ended, as is one whose import
+  is cancelled. The time in which the app stores pages does not count. `openNotebook.ts` makes a section,
+  a package and a ZIP look the same.
+- **Import (`import/`)**: `importOneNoteFile.ts` goes through the messages of the worker.
+  `ImportFolders.ts` creates a folder for the notebook, each section group and each section, and
+  `importPage.ts` a draft for each page, with its pictures in the `AssetStore`.
+- **Mapping (`model/`)**: `mapPage.ts` puts a page together from strokes, pictures and outlines
+  (`mapStroke.ts`, `mapPicture.ts`, `mapOutline.ts`) and moves it to the corner of the paper. Offsets in
+  half inches and ink in hundredths of a millimeter become units of the canvas (`units.ts`). Black ink
+  and the usual pens of OneNote get our theme-aware colors (`color.ts`), and highlighters stay
+  transparent. Plain text becomes text, formatted text and tables become Markdown blocks (`markdown.ts`),
+  which are measured first, so that the next part of the outline is below them.
+- **Untrusted input**: `model/limits.ts` bounds the sizes of files, sections and drafts (12 MB, because an
+  account takes 16 MB) and the numbers of files, sections, pages and elements. The parser has its own
+  bounds for packages, ink and images, and its output has no broken numbers (`package.rs`, `extract.rs`).
+  Every scene passes through `readScene`. What is broken, encrypted, too large or unsupported (audio,
+  video, attachments) is left out, and `model/summary.ts` says so in the end.
 
 ### 3.7 Offline use and updates (`pwa.config.ts`, `app/offerUpdates.ts`)
 
@@ -685,34 +689,36 @@ with a message: nobody can tell who is in front of the screen by then.
 
 ### 3.9 Archives and file sharing (`features/archive`)
 
-One format (`FORMAT_VERSION = 1`), one writer (`writeArchive.ts`) and one reader (`readArchive.ts`)
-serve both full account downloads (`InnKI YYYY-MM-DD.zip`) and selective sharing (`<title>.innki`).
-`features/archive/index.ts` loads the ZIP and rendering code lazily on first use so `fflate` stays out
-of the initial bundle. Both `features/account` and `features/workspace` import only from
-`features/archive/index.ts`, and `features/ai` takes the pictures of other notes from there;
-`features/archive` depends only on `canvas`, `blocks`, `pdf` and `services/persistence`.
+One format (`FORMAT_VERSION = 1`, described in `format.ts`), one writer (`writeArchive.ts`) and one reader
+(`readArchive.ts`) serve both full account downloads (`InnKI YYYY-MM-DD.zip`) and selective sharing
+(`<title>.innki`). `features/archive/index.ts` loads the ZIP and rendering code lazily on first use so
+`fflate` stays out of the initial bundle. Other features import only from there: `features/account` and
+`features/workspace` for the files, `features/ai` and `features/history` for pictures of documents that are
+not open. `features/archive` depends only on `canvas`, `blocks`, `pdf` and `services/persistence`.
 
-- **Contents**: `README.txt` (with app version and date), `innki/library.json`, `innki/<id>.json`
-  per document, `files/<name>` for original PDFs and images, and under `documents/` per document:
-  an HTML page (strict `default-src 'none'` CSP, SVG ink and links), a plain Markdown file
-  (`<title>.md`) listing kind, size, camera, app version, date, regions in reading order with canvas
-  coordinates and author (`user` or `ai`) and conversations, and legible PNG picture(s) split into
-  parts when a draft is large (`planPictures.ts`, `renderPictures.ts`), with a companion `- ai.png`
-  that tints AI content purple when AI elements are present.
+- **Contents** (`ArchiveWriter.ts`): `README.txt` (with app version and date), `innki/library.json`,
+  `innki/<id>.json` per document, and `files/<name>` for original PDFs and images. `writeReadableCopies.ts`
+  adds what people read without InnKI, under `documents/`: an HTML page (`documentPage.ts`, with a strict
+  `default-src 'none'` CSP, SVG ink and links), plain Markdown (`documentMarkdown.ts`) with kind, size,
+  camera, date, regions in reading order with place and author (`user` or `ai`) and conversations, and PNG
+  pictures that are large enough to read (`planPictures.ts` divides large drafts, `renderPictures.ts`
+  draws). Where the AI contributed, a second picture `- ai.png` tints its content purple.
 - **Privacy in shared `.innki` files**: `WriteArchiveMode` (`'backup' | 'share'`) makes it impossible
-  to write `account.json` when sharing. `selectItems.ts` includes only the selected documents and
-  subtrees, promotes topmost selected items to archive root so unselected ancestor folders never
-  leak, strips internal sync `saves` and unknown fields, and remaps document, folder and asset ids to
-  fresh UUIDs.
-- **Hostile input defense** (`safeZip.ts`, `validateFile.ts`, `limits.ts`): packed size, central
-  directory entry count, path safety (no traversal or escaping `files/`/`innki/`), streaming
-  byte-counted decompression (stops zip bombs even with forged headers), JSON nesting depth, folder
-  depth and cycles, element and stroke-point counts, existing `readScene` validation, and strict
-  magic-byte + MIME allowlist validation (plus `pdf.js` verification in the browser for PDFs). A refused
-  file counts as missing, so the writing around it still opens; a document of nothing else is refused.
-  People keep their downloads as a backup, so the limits have to stay far above what an account can hold.
-  Opened documents always receive new ids and never overwrite existing items; failed opens roll back
-  every folder and document created.
+  to write `account.json` when sharing. `selectItems.ts` takes only the chosen documents and folders with
+  what is in them, puts the topmost ones at the root so that the names of folders around them never leak,
+  and drops fields that a storage has added. `documentContent.ts` does the same for contents and their
+  save marks. Documents, folders and files get random ids.
+- **Hostile input**: `limits.ts` has all bounds, and each check is in one place. `safeZip.ts`: size, number and
+  paths of the files, and the bytes that come out of them. `readJson.ts`: depth. `readLibrary.ts`: folders
+  (number, depth, circles), documents and addresses of files. `documentContent.ts`: elements, stroke points
+  and messages, then `readScene`. `validateFile.ts`: PDFs and pictures by their bytes, with an allowlist, and
+  in the browser `pdf.js` opens every PDF. A refused file counts as missing, so the writing around it still
+  opens; a document of nothing else is refused. People keep their downloads as a backup, so the limits have
+  to stay far above what an account can hold. Opened documents always get new ids and never overwrite
+  existing items (`ArchiveTarget.ts`); a failed attempt removes every folder, document and file it created.
+- **ZIP files from outside**, here and from OneNote, are read by `shared/lib/readZip.ts`. It finds files by the
+  directory of the ZIP and stops unpacking at a limit, whatever the directory says about sizes. The
+  streaming reader of `fflate` looks for signatures instead, which can also be inside of a PDF.
 - **Delivery and opening**: sharing uses `navigator.share` when `navigator.canShare` accepts files
   and falls back to downloading. `.innki` files and old v1.0 `.zip` downloads open by dropping
   anywhere on the app or onto an explorer folder, via "Open file" in the sidebar or folder menu, via

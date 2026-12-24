@@ -8,6 +8,7 @@ export * from './model/geometry';
 export { markBounds, noteSize } from './model/annotation';
 export { inkWidth, pressureFor } from './model/inkWidth';
 export { moveElement, occupiedAreas, pickElements, sceneElements } from './model/elements';
+export { createStrokeElement } from './model/stroke';
 export * from './api';
 export { isCanvasElement, readScene } from './model/validation';
 
