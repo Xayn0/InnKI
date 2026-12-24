@@ -1,6 +1,6 @@
 # InnKI
 
-InnKI is a scratchpad with an AI next to it. You write by hand on an endless canvas, ask for
+InnKI is a scratchpad with an AI next to it. You write by hand on a page that grows with you, ask for
 something, and the answer appears on the paper beside your work. You then accept or reject it.
 
 It is made for tablets with a pen, and also works with a drawing tablet or a mouse.
@@ -12,10 +12,13 @@ Try it at <https://xayn0.github.io/InnKI/>. You do not need an account.
 
 ## What it does
 
-- **Writing**: pen with pressure, highlighter, eraser, lasso, typed text with math, undo by two-finger tap.
+- **Writing**: pen with pressure, highlighter, eraser, lasso, clean shapes, typed text with math, undo by
+  two-finger tap.
 - **Asking**: lists, tables, matrices, function plots, graphs, the next step, or a check of your work. A math
-  engine computes exact results, so the AI does not have to guess them.
+  engine computes exact results, so the AI does not have to guess them. A question can use other notes.
 - **PDFs**: open a problem sheet, write on it, and ask about it. Two documents fit side by side.
+- **In and out**: import from OneNote with real ink, export as PDF or picture, share a note as a file.
+- **Nothing lost**: earlier versions and deleted documents can be brought back for 30 days.
 - **Offline**: InnKI can be installed as an app. Everything except the AI works without a network.
 - **Your data**: guests' documents stay in the browser. With an account, they sync between devices.
 
@@ -49,11 +52,13 @@ Without an AI key everything but the assistant works, and without Supabase every
 | [`frontend/`](frontend/) | The app: React, TypeScript, Vite, Tailwind. One folder per feature in `src/features/` |
 | [`backend/`](backend/) | The API: FastAPI. Runs the AI and the math engine, and stores no documents |
 | [`supabase/`](supabase/README.md) | Database tables, access rules and file storage for accounts |
+| [`onenote-wasm/`](onenote-wasm/README.md) | The parser for OneNote files (Rust, compiled to WebAssembly) |
 | [`docs/`](docs/) | The documents below |
 
 - [PRODUCT.md](docs/PRODUCT.md): what InnKI should do, and for whom.
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works, and where to start reading for a change.
 - [CLAUDE.md](CLAUDE.md): coding conventions, for people and for AI agents.
+- [CHANGELOG.md](CHANGELOG.md): what each version changed.
 
 ## Deploy
 

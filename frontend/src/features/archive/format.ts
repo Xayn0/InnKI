@@ -15,7 +15,6 @@ import type { DocumentMeta, FolderRecord } from '@/services/persistence';
 
 export const LIBRARY_PATH = 'innki/library.json';
 export const FORMAT_VERSION = 1;
-export const APP_VERSION = '1.1';
 export const ARCHIVE_EXTENSION = '.innki';
 export const ARCHIVE_MIME_TYPE = 'application/vnd.innki+zip';
 export const ARCHIVE_ACCEPT = '.innki,.zip,application/vnd.innki+zip,application/zip';

@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, type ComponentType, type KeyboardEvent } from 'react';
+import { env } from '@/config/env';
 import { AssistantSettings } from '@/features/ai';
 import { cn } from '@/shared/lib/cn';
 import { Dialog, DialogContent } from '@/shared/ui';
@@ -68,34 +69,37 @@ export function SettingsDialog({ section, onClose }: SettingsDialogProps) {
         className="top-[8dvh] flex h-[min(34rem,84dvh)] max-h-none flex-col overflow-hidden p-0 max-sm:top-[4dvh] max-sm:h-[92dvh] [&>div]:mt-3 [&>div]:min-h-0 [&>div]:flex-1 [&>h2]:px-5 [&>h2]:pt-4"
       >
         <div className="flex h-full max-sm:flex-col">
-          <div
-            ref={tabsRef}
-            role="tablist"
-            aria-label="Settings sections"
-            onKeyDown={handleKeyDown}
-            className="flex shrink-0 gap-0.5 max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-2 max-sm:[scrollbar-width:none] sm:w-48 sm:flex-col sm:px-3"
-          >
-            {SECTIONS.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                id={`settings-tab-${id}`}
-                aria-selected={id === section}
-                aria-controls="settings-panel"
-                tabIndex={id === section ? 0 : -1}
-                onClick={() => select(id)}
-                className={cn(
-                  'pressable flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left whitespace-nowrap focus-visible:-outline-offset-2 pointer-coarse:h-10',
-                  id === section
-                    ? 'bg-surface-active font-medium text-fg'
-                    : 'text-fg-muted hover:bg-surface-hover hover:text-fg',
-                )}
-              >
-                <Icon aria-hidden className="size-4 shrink-0" />
-                {label}
-              </button>
-            ))}
+          <div className="flex shrink-0 flex-col justify-between sm:w-48">
+            <div
+              ref={tabsRef}
+              role="tablist"
+              aria-label="Settings sections"
+              onKeyDown={handleKeyDown}
+              className="flex gap-0.5 max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-2 max-sm:[scrollbar-width:none] sm:flex-col sm:px-3"
+            >
+              {SECTIONS.map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  id={`settings-tab-${id}`}
+                  aria-selected={id === section}
+                  aria-controls="settings-panel"
+                  tabIndex={id === section ? 0 : -1}
+                  onClick={() => select(id)}
+                  className={cn(
+                    'pressable flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left whitespace-nowrap focus-visible:-outline-offset-2 pointer-coarse:h-10',
+                    id === section
+                      ? 'bg-surface-active font-medium text-fg'
+                      : 'text-fg-muted hover:bg-surface-hover hover:text-fg',
+                  )}
+                >
+                  <Icon aria-hidden className="size-4 shrink-0" />
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="px-5 pb-4 text-xs text-fg-muted max-sm:hidden">InnKI {env.appVersion}</p>
           </div>
           <div
             role="tabpanel"

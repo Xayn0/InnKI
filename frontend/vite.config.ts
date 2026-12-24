@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { contentSecurityPolicy } from './csp.config.ts';
+import packageJson from './package.json' with { type: 'json' };
 import { preloadFirstVisit } from './preload.config.ts';
 import { pwaOptions } from './pwa.config.ts';
 
@@ -21,6 +22,7 @@ export default defineConfig({
     // Last, because it lists the scripts that the others have added.
     contentSecurityPolicy(),
   ],
+  define: { __APP_VERSION__: JSON.stringify(packageJson.version) },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

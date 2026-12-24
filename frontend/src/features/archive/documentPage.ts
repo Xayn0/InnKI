@@ -1,9 +1,9 @@
 /** A document as a web page of its own, which any browser shows without InnKI. */
+import { env } from '@/config/env';
 import { renderSvg } from '@/features/canvas';
 import type { DocumentContent, DocumentMeta, StoredChatMessage } from '@/services/persistence';
 import { escapeHtml } from '@/shared/lib/escapeHtml';
 import type { PictureLink } from './documentMarkdown';
-import { APP_VERSION } from './format';
 
 const STYLES = `
   body { margin: 2rem auto; max-width: 75rem; padding: 0 1rem; font: 16px/1.5 system-ui, sans-serif; color: #1f1f1f; background: #fff; }
@@ -73,7 +73,7 @@ function describe(
   archive: PageArchive | undefined,
 ): string {
   const origin = archive
-    ? `exported from InnKI ${APP_VERSION}, on ${toDate(archive.exportedAt)}`
+    ? `exported from InnKI ${env.appVersion}, on ${toDate(archive.exportedAt)}`
     : 'downloaded from InnKI';
   const view = camera
     ? ` Camera: x=${round(camera.x, 10)}, y=${round(camera.y, 10)}, zoom=${round(camera.zoom, 100)}.`

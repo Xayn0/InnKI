@@ -1,10 +1,10 @@
 /** The text that explains an archive to somebody who unpacks it. */
-import { APP_VERSION } from './format';
+import { env } from '@/config/env';
 
 const ADDRESS = 'https://xayn0.github.io/InnKI/';
 
 export function sharedReadme(exportedAt: string): string {
-  return `Shared from InnKI ${APP_VERSION} on ${exportedAt.slice(0, 10)} (${ADDRESS}).
+  return `Shared from InnKI ${env.appVersion} on ${exportedAt.slice(0, 10)} (${ADDRESS}).
 
 This file is a ZIP archive. It holds only the shared documents and never any account data.
 
@@ -18,7 +18,7 @@ innki       The same documents in InnKI's own format. Drop this file anywhere on
 }
 
 export function backupReadme(exportedAt: string): string {
-  return `This is everything you have in InnKI ${APP_VERSION}, downloaded on ${exportedAt.slice(0, 10)} (${ADDRESS}).
+  return `This is everything you have in InnKI ${env.appVersion}, downloaded on ${exportedAt.slice(0, 10)} (${ADDRESS}).
 
 documents   Per document: a web page (.html), plain Markdown (.md) with regions and
             conversations, and PNG pictures (with " - ai.png" highlighting AI content).
