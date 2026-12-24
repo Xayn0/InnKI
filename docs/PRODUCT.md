@@ -129,6 +129,14 @@ More examples the AI must handle well:
   both as an image and as extracted text.
 - Ask about a PDF exactly like about a canvas. The suggestions and the wording are about its pages.
 
+### Import from OneNote
+- Import `.one` sections, `.onepkg` notebooks (Windows export), or `.zip` notebook exports (OneNote
+  for the web, personal accounts) from the explorer menu, the command palette, or by dropping them
+  onto the app. Everything runs locally in the browser; nothing is sent to a server.
+- Sections become folders and pages become editable drafts with real pressure-sensitive handwriting,
+  highlighters, typed text, Markdown tables, and pictures. Unsupported items (such as audio
+  recordings or password-protected sections) are left out and named in a summary at the end.
+
 ### AI assistant
 - Right-side panel (a sheet on tablets) built around **conversations**. It shows the open one as a quiet
   transcript, with an activity log ("Reading your handwriting…", "Computing 2⁴ subsets…") and
