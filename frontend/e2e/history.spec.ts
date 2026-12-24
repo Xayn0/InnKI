@@ -210,14 +210,14 @@ test('restoring a version keeps the AI conversation, and restoring a deleted doc
 
   // Delete the document and check the 30-day message.
   await page.getByRole('button', { name: 'Show sidebar' }).click();
-  // The view is kept as well, so the panels have to be at rest.
+  // The view is kept as well, so the sidebar has to have made its room, and be at rest.
   await expect
     .poll(async () => {
       const before = await canvasPoint(page, 0, 0);
       await page.waitForTimeout(200);
-      return (await canvasPoint(page, 0, 0)).x - before.x;
+      return before.x > 0 && (await canvasPoint(page, 0, 0)).x === before.x;
     })
-    .toBe(0);
+    .toBe(true);
   await expectInk(page, await canvasPoint(page, 240, 340));
   await page.getByRole('treeitem', { name: 'Untitled', exact: true }).focus();
   await page.keyboard.press('Delete');
