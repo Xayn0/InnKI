@@ -1,152 +1,121 @@
-/**
- * End-to-end tests for client-side OneNote import (.one, .zip, dialog, command palette, explorer
- * menu, drag-and-drop, lazy WASM loading, non-negative paper placement, and corrupt file handling).
- */
-import fs from 'node:fs';
-import path from 'node:path';
+/** Importing files from OneNote, with the real parser and files that OneNote has written. */
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
-import { zipSync } from 'fflate';
+import { strToU8, zipSync } from 'fflate';
 import { openEmptyDraft, tab } from './support/app.ts';
+import { row } from './support/explorer.ts';
+import { dropFile } from './support/files.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
-const FIXTURES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/onenote');
-const ONENOTE_DESKTOP_PATH = path.join(FIXTURES_DIR, 'onenote_desktop.one');
-const INK_SAMPLE_PATH = path.join(FIXTURES_DIR, 'ink.one');
+/** See its README. */
+const FIXTURES = fileURLToPath(new URL('fixtures/onenote/', import.meta.url));
 
-test('does not load OneNote WebAssembly until the user imports from OneNote', async ({ page }) => {
-  const onenoteRequests: string[] = [];
-  page.on('request', (request) => {
-    if (request.url().includes('/onenote/')) onenoteRequests.push(request.url());
-  });
+function importDialog(page: Page) {
+  return page.getByRole('dialog', { name: 'Import from OneNote' });
+}
 
-  await openEmptyDraft(page);
-  expect(onenoteRequests).toEqual([]);
-});
-
-test('opens the Import from OneNote dialog from the sidebar, folder menu, and command palette', async ({
+test('is offered in the sidebar, the menu of a folder and the command palette', async ({
   page,
 }) => {
+  const requests: string[] = [];
+  page.on('request', (request) => requests.push(request.url()));
   await openEmptyDraft(page);
 
-  // 1. Explorer sidebar toolbar button next to Upload PDF.
   await page.getByRole('button', { name: 'Import from OneNote' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Import from OneNote' });
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('File → Export');
-  await expect(dialog).toContainText('Export notebook');
-  await expect(dialog).toContainText('Upload PDF');
-  await dialog.getByRole('button', { name: 'Close' }).first().click();
-  await expect(dialog).toBeHidden();
+  await expect(importDialog(page)).toContainText('File → Export');
+  await expect(importDialog(page)).toContainText('Export notebook');
+  await expect(importDialog(page)).toContainText('Upload PDF');
+  await importDialog(page).getByRole('button', { name: 'Close' }).first().click();
+  await expect(importDialog(page)).toBeHidden();
 
-  // 2. Command palette (Ctrl+K).
   await page.keyboard.press('Control+k');
   await page.getByPlaceholder('Search commands').fill('OneNote');
   await page.getByRole('option', { name: 'Import from OneNote' }).click();
-  await expect(page.getByRole('dialog', { name: 'Import from OneNote' })).toBeVisible();
+  await expect(importDialog(page)).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // 3. Folder "More" menu next to Upload PDF here.
   await page.getByRole('button', { name: 'New folder' }).click();
-  await page.getByRole('textbox', { name: 'Name' }).press('Enter');
-  const folderRow = page.getByRole('treeitem', { name: 'New folder' });
-  await folderRow.hover();
+  await page.keyboard.press('Enter');
+  await row(page, 'New folder').hover();
   await page.getByRole('button', { name: 'More for New folder' }).click();
   await page.getByRole('menuitem', { name: 'Import from OneNote here' }).click();
-  await expect(page.getByRole('dialog', { name: 'Import from OneNote' })).toBeVisible();
+  await expect(importDialog(page)).toBeVisible();
+
+  // The parser is large, so it is loaded with the first import.
+  expect(requests.filter((address) => address.includes('/onenote/'))).toEqual([]);
 });
 
-test('imports a real .one file with editable ink, tables, text, and images, and persists on reload', async ({
+test('imports a section with ink, text, a table and a picture, to go on writing', async ({
   page,
 }) => {
   await openEmptyDraft(page);
-
   await page.getByRole('button', { name: 'Import from OneNote' }).click();
-  const chooser = page.waitForEvent('filechooser');
+  const choosing = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Choose OneNote file…' }).click();
-  await (await chooser).setFiles(ONENOTE_DESKTOP_PATH);
+  await (await choosing).setFiles(`${FIXTURES}onenote_desktop.one`);
 
-  // Section becomes a folder, pages become drafts with their titles, first draft opens.
   await expect(page.getByText('Imported 3 pages.')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole('treeitem', { name: 'onenote_desktop' })).toBeVisible();
-  await expect(page.getByRole('treeitem', { name: 'Test', exact: true })).toBeVisible();
-  await expect(page.getByRole('treeitem', { name: 'Another page' })).toBeVisible();
-  await expect(page.getByRole('treeitem', { name: 'Page 3' })).toBeVisible();
+  await expect(importDialog(page)).toBeHidden();
+  for (const name of ['onenote_desktop', 'Test', 'Another page', 'Page 3']) {
+    await expect(row(page, name)).toBeVisible();
+  }
   await expect(tab(page, 'Test')).toHaveAttribute('aria-selected', 'true');
 
-  // Verify stored elements have real pressure-bearing strokes and zero negative coordinates.
-  const stats = await readStoredSceneStats(page);
-  expect(stats.strokeCount).toBeGreaterThanOrEqual(11);
-  expect(stats.minX).toBeGreaterThanOrEqual(0);
-  expect(stats.minY).toBeGreaterThanOrEqual(0);
-  expect(stats.hasRealPressure).toBe(true);
+  const imported = await readStoredElements(page);
+  const countOf = (type: string) => imported.filter((element) => element.type === type).length;
+  expect(countOf('stroke')).toBe(11);
+  expect(countOf('image')).toBe(1);
+  expect(countOf('block')).toBeGreaterThan(0);
+  expect(countOf('text')).toBeGreaterThan(0);
+  expect(imported.every(({ x, y }) => x >= 0 && y >= 0)).toBe(true);
+  expect(imported.some(({ simulatePressure }) => simulatePressure === false)).toBe(true);
 
-  // User can keep writing directly on the imported draft and reload without losing work.
-  const beforeCount = stats.totalElements;
   await drawWithPen(page, line({ x: 520, y: 420 }, { x: 660, y: 420 }));
-  await expect
-    .poll(async () => (await readStoredSceneStats(page)).totalElements)
-    .toBe(beforeCount + 1);
-
+  const readCount = async () => (await readStoredElements(page)).length;
+  await expect.poll(readCount).toBe(imported.length + 1);
   await page.reload();
   await expect(tab(page, 'Test')).toBeVisible();
-  expect((await readStoredSceneStats(page)).totalElements).toBe(beforeCount + 1);
+  expect(await readCount()).toBe(imported.length + 1);
 });
 
-test('accepts a dropped OneNote web .zip export onto the app window', async ({ page }) => {
+test('imports a notebook from the web that is dropped onto the app', async ({ page }) => {
   await openEmptyDraft(page);
-
-  const inkBytes = new Uint8Array(fs.readFileSync(INK_SAMPLE_PATH));
-  const zipBytes = zipSync({ 'Web Notebook/Handwriting.one': inkBytes });
-
-  await dropFileOnWindow(page, 'Web Notebook.zip', 'application/zip', zipBytes);
-
-  await expect(page.getByText('Imported 1 page.')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole('treeitem', { name: 'Web Notebook' })).toBeVisible();
-  await expect(page.getByRole('treeitem', { name: 'Handwriting' })).toBeVisible();
+  const handwriting = new Uint8Array(await readFile(`${FIXTURES}ink.one`));
+  const bytes = zipSync({
+    'Web Notebook/Handwriting.one': handwriting,
+    'Web Notebook/Algebra/Rings.one': handwriting,
+    'Web Notebook/Broken.one': strToU8('broken'),
+  });
+  await dropFile(page, page.locator('main'), { name: 'Web Notebook.zip', bytes });
+  await expect(page.getByText('Imported 2 pages.')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('1 damaged section could not be read.')).toBeVisible();
   await expect(tab(page, 'Testing…')).toHaveAttribute('aria-selected', 'true');
-
-  const stats = await readStoredSceneStats(page);
-  expect(stats.strokeCount).toBeGreaterThanOrEqual(30);
-  expect(stats.minX).toBeGreaterThanOrEqual(0);
-  expect(stats.minY).toBeGreaterThanOrEqual(0);
+  for (const name of ['Web Notebook', 'Algebra', 'Rings', 'Handwriting']) {
+    await expect(row(page, name).first()).toBeVisible();
+  }
+  const strokes = (await readStoredElements(page)).filter(({ type }) => type === 'stroke');
+  expect(strokes).toHaveLength(2 * 34);
 });
 
-test('refuses a corrupt .one file without crashing the app', async ({ page }) => {
+test('says so when there is nothing to read in a file', async ({ page }) => {
   await openEmptyDraft(page);
-
-  await dropFileOnWindow(
-    page,
-    'damaged.one',
-    'application/octet-stream',
-    new TextEncoder().encode('definitely not a valid OneNote file'),
-  );
-
+  const bytes = strToU8('definitely not from OneNote');
+  await dropFile(page, page.locator('main'), { name: 'damaged.one', bytes });
   await expect(page.getByText('No pages could be imported')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();
 });
 
-async function dropFileOnWindow(
-  page: Page,
-  name: string,
-  mimeType: string,
-  bytes: Uint8Array,
-): Promise<void> {
-  await page.evaluate(
-    ({ fileName, type, data }) => {
-      const file = new File([new Uint8Array(data)], fileName, { type });
-      const transfer = new DataTransfer();
-      transfer.items.add(file);
-      window.dispatchEvent(
-        new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
-      );
-    },
-    { fileName: name, type: mimeType, data: [...bytes] },
-  );
+interface StoredElement {
+  type: string;
+  x: number;
+  y: number;
+  simulatePressure?: boolean;
 }
 
-async function readStoredSceneStats(page: Page) {
+/** The elements of all documents in this browser. */
+function readStoredElements(page: Page): Promise<StoredElement[]> {
   return page.evaluate(async () => {
     const settle = <T>(request: IDBRequest<T>) =>
       new Promise<T>((resolve, reject) => {
@@ -154,41 +123,10 @@ async function readStoredSceneStats(page: Page) {
         request.onerror = () => reject(request.error);
       });
     const database = await settle(indexedDB.open('innki'));
-    const contents = (await settle(
-      database.transaction('contents').objectStore('contents').getAll(),
-    )) as Array<{
-      content: {
-        scene: {
-          elements: Record<
-            string,
-            { type: string; x: number; y: number; simulatePressure?: boolean; points?: number[] }
-          >;
-          order: string[];
-        };
-      };
-    }>;
+    const documents = await settle<
+      Array<{ content: { scene: { elements: Record<string, StoredElement> } } }>
+    >(database.transaction('contents').objectStore('contents').getAll());
     database.close();
-
-    let totalElements = 0;
-    let strokeCount = 0;
-    let minX = Infinity;
-    let minY = Infinity;
-    let hasRealPressure = false;
-
-    for (const row of contents) {
-      const { elements, order } = row.content.scene;
-      totalElements += order.length;
-      for (const id of order) {
-        const el = elements[id];
-        if (!el) continue;
-        if (el.x < minX) minX = el.x;
-        if (el.y < minY) minY = el.y;
-        if (el.type === 'stroke') {
-          strokeCount += 1;
-          if (el.simulatePressure === false) hasRealPressure = true;
-        }
-      }
-    }
-    return { totalElements, strokeCount, minX, minY, hasRealPressure };
+    return documents.flatMap(({ content }) => Object.values(content.scene.elements));
   });
 }

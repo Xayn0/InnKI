@@ -1,5 +1,9 @@
-//! Extracts structured pages, ink strokes, text outlines, tables, images, and skipped-item
-//! summaries from a `onenote_parser::section::Section`.
+//! Turns a parsed section into what the frontend needs: pages with ink, text, tables and images, and a
+//! count of what was left out. It drops numbers that are not finite and cuts what is too much, so the
+//! frontend does not check again.
+//!
+//! The `Serialize` types are the wire format. `frontend/src/features/onenote/model/parsedSection.ts`
+//! describes the fields that the frontend uses. Change both together.
 
 use std::io::Read;
 
@@ -138,6 +142,7 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+/// The files of the images in a section. Pages refer to them by their index.
 struct ImageCollector {
     blobs: Vec<Vec<u8>>,
     total_bytes: usize,
@@ -151,6 +156,8 @@ impl ImageCollector {
         }
     }
 
+    /// Prefers the original file. If browsers cannot show it, OneNote may have a second version for the
+    /// web. `None` if there is no usable file or too much of them.
     fn push_from_image(&mut self, img: &Image, offset_x: f32, offset_y: f32) -> Option<ParsedImage> {
         if self.blobs.len() >= MAX_IMAGES_PER_SECTION {
             return None;
@@ -224,6 +231,7 @@ fn read_bounded(reader: Box<dyn Read>, max_bytes: usize) -> Option<Vec<u8>> {
     Some(buf)
 }
 
+/// Only formats that browsers show.
 fn normalize_image_ext(ext: Option<&str>) -> Option<String> {
     let clean = ext?.trim().trim_start_matches('.').to_ascii_lowercase();
     match clean.as_str() {
@@ -242,6 +250,7 @@ fn sniff_image_ext_from_reader(mut reader: Box<dyn Read>) -> Option<String> {
     sniff_image_ext(&head[..n])
 }
 
+/// Does not know AVIF, for which the recorded extension counts.
 fn sniff_image_ext(bytes: &[u8]) -> Option<String> {
     if bytes.len() >= 8 && bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         return Some("png".to_string());
@@ -297,6 +306,7 @@ pub fn extract_section(section: &Section) -> (ParsedSection, Vec<Vec<u8>>) {
     (parsed, images.blobs)
 }
 
+/// What counts for a whole page, however deep its content is nested.
 struct PageBuildState {
     stroke_count: usize,
     point_count: usize,
@@ -370,6 +380,8 @@ fn finite_or_zero(v: Option<f32>) -> f32 {
     }
 }
 
+/// Adds the strokes of an ink container and those inside of it. The offsets of containers add up.
+/// `embedded` ink is part of a line of text, whose place is not known here, so it has none.
 fn collect_ink(
     ink: &Ink,
     parent_x: f32,
@@ -503,6 +515,7 @@ fn extract_outline(
     })
 }
 
+/// `indent` is how far OneNote indents the items. Groups do not count.
 fn walk_outline_items(
     items: &[OutlineItem],
     indent: u8,
@@ -644,6 +657,7 @@ fn extract_table(
     ExtractedTable { rows, col_widths }
 }
 
+/// A cell can only have text. Images and ink in it go to `extra_blocks`, before the table.
 fn collect_cell_text(
     elements: &[OutlineElement],
     ox: f32,
@@ -708,6 +722,8 @@ fn list_marker_of(lists: &[List]) -> Option<String> {
     Some(if is_numbered { "1." } else { "-" }.to_string())
 }
 
+/// The runs of a paragraph, its heading level, and its font size in points. OneNote counts text in UTF-16
+/// units and font sizes in half points.
 fn extract_rich_text(rt: &RichText) -> (Vec<TextRun>, Option<u8>, Option<f32>) {
     let base_style = rt.paragraph_style();
     let heading_level = heading_level_of(base_style.style_id());

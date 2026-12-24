@@ -123,6 +123,8 @@ pub struct OrderedSection {
     pub groups: Vec<String>,
 }
 
+/// The files of a notebook, for a `FileSystem` that only exists in memory. The parser reads the tables of
+/// contents from it, and `ordered` records which sections it asks for next.
 struct RecordingStore {
     tocs: HashMap<TypedPathBuf, Bytes>,
     sections: HashSet<TypedPathBuf>,
@@ -130,6 +132,8 @@ struct RecordingStore {
     ordered: Mutex<Vec<String>>,
 }
 
+/// Refuses to open a section after recording it: only the order matters here, and each section is
+/// parsed on its own later.
 #[derive(Clone, Copy)]
 struct RecordingFs<'a> {
     store: &'a RecordingStore,
@@ -330,6 +334,7 @@ fn is_recycle_bin(path: &str) -> bool {
         .any(|seg| seg.eq_ignore_ascii_case("OneNote_RecycleBin"))
 }
 
+/// The section groups of a section: its folders below the one with the topmost table of contents.
 fn group_parts(vpath: &str, root_prefix: &str) -> Vec<String> {
     let stripped = vpath
         .strip_prefix(root_prefix)

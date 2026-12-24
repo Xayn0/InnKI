@@ -47,7 +47,7 @@ export const pwaOptions: Partial<VitePWAOptions> = {
       'assets/pdf-*.js',
       'assets/runExport-*.js',
       'assets/onenoteWorker-*.js',
-      'assets/runOneNoteImport-*.js',
+      'assets/importOneNoteFiles-*.js',
       'assets/OneNoteImportDialog-*.js',
     ],
     cleanupOutdatedCaches: true,
