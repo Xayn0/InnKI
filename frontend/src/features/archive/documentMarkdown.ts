@@ -2,10 +2,10 @@
  * A document as plain Markdown, for people and AI agents: what it is, then every region with its place,
  * author and text, and the conversations with the assistant. Pure.
  */
+import { env } from '@/config/env';
 import { occupiedAreas, rectUnion, sceneElements, type Rect } from '@/features/canvas';
 import type { DocumentContent, DocumentMeta, StoredChatMessage } from '@/services/persistence';
 import { findDocumentRegions, type DocumentRegion } from './documentRegions';
-import { APP_VERSION } from './format';
 
 export interface PictureLink {
   /** Relative to the document. */
@@ -41,7 +41,7 @@ export function documentMarkdown(
     `- Size: ${describeSize(rectUnion(sceneElements(scene).flatMap(occupiedAreas)))}`,
     `- Camera: ${describeCamera(camera)}`,
     `- Last changed: ${document.updatedAt}`,
-    `- Exported: ${exportedAt} (InnKI ${APP_VERSION})`,
+    `- Exported: ${exportedAt} (InnKI ${env.appVersion})`,
     ...(originalPdf ? [`- Original PDF: ${link(originalPdf)}`] : []),
     ...listPictures(pictures),
     '',

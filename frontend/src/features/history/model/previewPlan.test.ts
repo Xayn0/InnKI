@@ -55,7 +55,7 @@ describe('planPreview', () => {
   it('reports an empty scene with no pages', () => {
     expect(planPreview(createEmptyScene())).toEqual({
       pages: [],
-      initialPage: 0,
+      firstShown: 0,
       summary: 'Empty page',
     });
   });
@@ -79,7 +79,7 @@ describe('planPreview', () => {
       order: ['p1', 'p2', 't1'],
     });
     expect(plan.pages).toHaveLength(2);
-    expect(plan.initialPage).toBe(1);
+    expect(plan.firstShown).toBe(1);
     expect(plan.summary).toBe('2 PDF pages · 1 text note');
   });
 

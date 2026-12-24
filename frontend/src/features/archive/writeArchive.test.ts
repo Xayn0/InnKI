@@ -1,14 +1,9 @@
 import { strFromU8 } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { env } from '@/config/env';
 import type { DocumentContent, Repositories } from '@/services/persistence';
 import { createTestRepositories } from '@/services/persistence/testFixtures';
-import {
-  APP_VERSION,
-  isArchiveFile,
-  LIBRARY_PATH,
-  PathNames,
-  type ArchivedLibrary,
-} from './format';
+import { isArchiveFile, LIBRARY_PATH, PathNames, type ArchivedLibrary } from './format';
 import { renderDocumentPictures } from './renderPictures';
 import { allText, contentOf, element, image, PNG, text, unpack } from './testFixtures';
 import { writeArchive, type WriteArchiveMode } from './writeArchive';
@@ -98,7 +93,7 @@ describe('a download of everything', () => {
     expect(page).toContain('Why &lt;b&gt;?');
     expect(page).toContain('href="../../files/Sets.png"');
     expect(page).toContain('href="Sets.md"');
-    expect(page).toContain(`InnKI ${APP_VERSION}, on 2026-12-23`);
+    expect(page).toContain(`InnKI ${env.appVersion}, on 2026-12-23`);
 
     const markdown = read('documents/Algebra 1 2/Sets.md');
     expect(markdown).toContain('# Sets');
@@ -106,7 +101,7 @@ describe('a download of everything', () => {
     expect(markdown).toContain('- File: [../../files/Sets.png]');
     expect(markdown).toContain('[AI highlighted](Sets%20-%20ai.png)');
 
-    expect(read('README.txt')).toContain(`InnKI ${APP_VERSION}, downloaded on 2026-12-23`);
+    expect(read('README.txt')).toContain(`InnKI ${env.appVersion}, downloaded on 2026-12-23`);
     expect(read('account.json')).toContain('a@b.co');
     expect(allText(entries)).not.toContain('secret-page');
   });

@@ -184,18 +184,18 @@ export class DocumentSession {
     this.notes = [note];
   }
 
-  /** Flushes any queued background version snapshots before opening Version history. */
+  /** Awaited before the version history is shown, so that it has everything it should have. */
   prepareHistory(): Promise<void> {
     return this.versions.prepareForHistory(this.scene.getState().scene);
   }
 
   /**
-   * Restores an earlier canvas state as one undoable step, keeping the current AI conversation
-   * untouched and recording the pre-restore canvas in version history so no work is lost.
+   * Puts an earlier state onto the canvas, in one step that can be undone. The current one goes into the
+   * version history first. The conversations stay as they are.
    */
-  async restoreScene(targetScene: SceneData): Promise<void> {
+  async restoreScene(earlier: SceneData): Promise<void> {
     const currentScene = this.scene.getState().scene;
-    const nextScene = readScene(targetScene);
+    const nextScene = readScene(earlier);
     if (hasRichText(nextScene)) await loadRichText();
     await this.versions.recordBeforeRestore(currentScene);
     this.scene.getState().execute(new ReplaceSceneCommand(currentScene, nextScene));

@@ -16,7 +16,6 @@ import { acceptUnknownExtensions } from '@/shared/lib/pickFiles';
 
 export const LIBRARY_PATH = 'innki/library.json';
 export const FORMAT_VERSION = 1;
-export const APP_VERSION = '1.1';
 export const ARCHIVE_EXTENSION = '.innki';
 export const ARCHIVE_MIME_TYPE = 'application/vnd.innki+zip';
 /** For the file picker. */

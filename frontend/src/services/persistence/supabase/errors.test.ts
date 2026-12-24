@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toAssetError, unwrap } from './errors';
+import { throwIfFailed, toAssetError, unwrap } from './errors';
 
 /** The answers were recorded from the hosted project. */
 describe('the limits of an account', () => {
@@ -27,25 +27,20 @@ describe('the limits of an account', () => {
       message: expect.stringContaining('storage of your account is full'),
     });
   });
+});
 
-  it('marks unmigrated history tables and history limits as unavailable', () => {
-    expect(() =>
-      unwrap({
-        data: null,
-        error: { code: 'PGRST205', message: 'Could not find the table public.document_versions' },
-        status: 404,
-      }),
-    ).toThrow(/not available/);
+describe('Recently deleted', () => {
+  it('says so when something does not fit', () => {
+    const error = { code: '23514', message: 'trash_limit' };
+    expect(() => throwIfFailed({ data: null, error, status: 400 })).toThrow(
+      expect.objectContaining({ code: 'unavailable', message: expect.stringMatching(/room/) }),
+    );
+  });
 
-    expect(() =>
-      unwrap({
-        data: null,
-        error: {
-          code: '23514',
-          message: 'violates check constraint "document_versions_scene_size"',
-        },
-        status: 400,
-      }),
-    ).toThrow(/not enough room to store more history/);
+  it('is unavailable until the database has its tables and functions', () => {
+    const error = { code: 'PGRST202', message: 'Could not find the function' };
+    expect(() => throwIfFailed({ data: null, error, status: 404 })).toThrow(
+      expect.objectContaining({ code: 'unavailable' }),
+    );
   });
 });

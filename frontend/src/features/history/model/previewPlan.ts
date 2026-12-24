@@ -1,13 +1,15 @@
 /**
- * Pure planning helpers for rendering a readable preview of a stored scene, whether it is an
- * empty draft, a wide canvas, a tall column of notes, or a multi-page annotated PDF.
+ * What the preview of a stored canvas shows. A PDF has its pages. A draft is one picture, unless it is so
+ * tall that the writing would be too small to read. Then it is cut into parts.
  */
 import {
   inflateRect,
   occupiedAreas,
+  rectBottom,
   rectsIntersect,
   rectUnion,
   sceneElements,
+  type CanvasElement,
   type PdfPageElement,
   type Rect,
   type SceneData,
@@ -19,103 +21,82 @@ export interface PreviewPage {
 }
 
 export interface PreviewPlan {
+  /** Empty if there is nothing on the canvas. */
   pages: PreviewPage[];
-  /** Default page index: the first page with annotations on a PDF, else 0. */
-  initialPage: number;
+  /** The page to begin with: the first one of a PDF that somebody has written on. */
+  firstShown: number;
+  /** What there is to see: "2 PDF pages · 1 stroke". */
   summary: string;
 }
 
-const PREVIEW_MARGIN = 32;
-/** Above this height-to-width ratio, a draft is sliced so ink does not shrink into a thin strip. */
+const DRAFT_MARGIN = 32;
+const PDF_MARGIN = 16;
+/** Notes this close to a page belong to it. */
+const PDF_REACH = 80;
+/** Height to width. */
 const MAX_ASPECT_RATIO = 2.2;
-const SLICE_ASPECT = 1.4;
+const PART_ASPECT_RATIO = 1.4;
+const MIN_PART_HEIGHT = 400;
+
+/** The elements in the order in which they are summed up, and how to call them. */
+const NOUNS: Array<[noun: string, types: Array<CanvasElement['type']>]> = [
+  ['PDF page', ['pdf-page']],
+  ['stroke', ['stroke']],
+  ['text note', ['text']],
+  ['AI block', ['block', 'annotation']],
+  ['image', ['image']],
+];
 
 export function planPreview(scene: SceneData): PreviewPlan {
   const elements = sceneElements(scene);
-  if (elements.length === 0) {
-    return { pages: [], initialPage: 0, summary: 'Empty page' };
-  }
-
   const pdfPages = elements
-    .filter((element): element is PdfPageElement => element.type === 'pdf-page')
-    .sort((a, b) => a.pageNumber - b.pageNumber || a.y - b.y);
-  const summary = describeElements(elements);
+    .filter((element) => element.type === 'pdf-page')
+    .toSorted((a, b) => a.pageNumber - b.pageNumber || a.y - b.y);
+  const plan =
+    pdfPages.length > 0
+      ? planPdf(
+          pdfPages,
+          elements.filter(({ type }) => type !== 'pdf-page'),
+        )
+      : { pages: planDraft(elements), firstShown: 0 };
+  return { ...plan, summary: summarize(elements) };
+}
 
-  if (pdfPages.length > 0) {
-    const notes = elements.filter((element) => element.type !== 'pdf-page');
-    const pages = pdfPages.map((page) => {
-      const nearby = notes.filter((note) =>
-        occupiedAreas(note).some((area) => rectsIntersect(area, inflateRect(page, 80))),
-      );
-      const union = rectUnion([page, ...nearby.flatMap(occupiedAreas)]) ?? page;
-      return {
-        label: `Page ${page.pageNumber} of ${pdfPages.length}`,
-        region: inflateRect(union, 16),
-      };
-    });
-    const annotatedIndex = pdfPages.findIndex((page) =>
-      notes.some((note) => occupiedAreas(note).some((area) => rectsIntersect(area, page))),
-    );
+function planPdf(pdfPages: PdfPageElement[], notes: CanvasElement[]): Omit<PreviewPlan, 'summary'> {
+  const notesIn = (area: Rect) =>
+    notes.filter((note) => occupiedAreas(note).some((part) => rectsIntersect(part, area)));
+  const pages = pdfPages.map((page) => {
+    const areas = notesIn(inflateRect(page, PDF_REACH)).flatMap(occupiedAreas);
     return {
-      pages,
-      initialPage: annotatedIndex >= 0 ? annotatedIndex : 0,
-      summary,
+      label: `Page ${page.pageNumber} of ${pdfPages.length}`,
+      region: inflateRect(rectUnion([page, ...areas]) ?? page, PDF_MARGIN),
     };
-  }
+  });
+  const firstWithNotes = pdfPages.findIndex((page) => notesIn(page).length > 0);
+  return { pages, firstShown: Math.max(0, firstWithNotes) };
+}
 
+function planDraft(elements: CanvasElement[]): PreviewPage[] {
   const bounds = rectUnion(elements.flatMap(occupiedAreas));
-  if (!bounds) return { pages: [], initialPage: 0, summary: 'Empty page' };
-  const padded = inflateRect(bounds, PREVIEW_MARGIN);
-  const ratio = padded.height / Math.max(padded.width, 1);
+  if (!bounds) return [];
+  const whole = inflateRect(bounds, DRAFT_MARGIN);
+  if (whole.height <= whole.width * MAX_ASPECT_RATIO)
+    return [{ label: 'Whole page', region: whole }];
 
-  if (ratio <= MAX_ASPECT_RATIO) {
-    return {
-      pages: [{ label: 'Page 1 of 1', region: padded }],
-      initialPage: 0,
-      summary,
-    };
-  }
-
-  const sliceHeight = Math.max(400, Math.round(padded.width * SLICE_ASPECT));
-  const pages: PreviewPage[] = [];
-  for (let y = padded.y; y < padded.y + padded.height; y += sliceHeight) {
-    const height = Math.min(sliceHeight, padded.y + padded.height - y);
-    pages.push({
-      label: `Part ${pages.length + 1}`,
-      region: { x: padded.x, y, width: padded.width, height },
-    });
-  }
-  return {
-    pages: pages.map((page, index) => ({ ...page, label: `Part ${index + 1} of ${pages.length}` })),
-    initialPage: 0,
-    summary,
-  };
+  const partHeight = Math.max(MIN_PART_HEIGHT, whole.width * PART_ASPECT_RATIO);
+  const count = Math.ceil(whole.height / partHeight);
+  return Array.from({ length: count }, (_, index) => {
+    const y = whole.y + index * partHeight;
+    const height = Math.min(partHeight, rectBottom(whole) - y);
+    return { label: `Part ${index + 1} of ${count}`, region: { ...whole, y, height } };
+  });
 }
 
-function describeElements(elements: ReturnType<typeof sceneElements>): string {
-  let strokes = 0;
-  let texts = 0;
-  let blocks = 0;
-  let images = 0;
-  let pdfPages = 0;
-
-  for (const element of elements) {
-    if (element.type === 'stroke') strokes += 1;
-    else if (element.type === 'text') texts += 1;
-    else if (element.type === 'block' || element.type === 'annotation') blocks += 1;
-    else if (element.type === 'image') images += 1;
-    else if (element.type === 'pdf-page') pdfPages += 1;
-  }
-
-  const parts: string[] = [];
-  if (pdfPages > 0) parts.push(plural(pdfPages, 'PDF page'));
-  if (strokes > 0) parts.push(plural(strokes, 'stroke'));
-  if (texts > 0) parts.push(plural(texts, 'text note'));
-  if (blocks > 0) parts.push(plural(blocks, 'AI block'));
-  if (images > 0) parts.push(plural(images, 'image'));
-  return parts.length > 0 ? parts.join(' · ') : 'Empty page';
-}
-
-function plural(count: number, noun: string): string {
-  return count === 1 ? `1 ${noun}` : `${count} ${noun}s`;
+function summarize(elements: CanvasElement[]): string {
+  const parts = NOUNS.flatMap(([noun, types]) => {
+    const count = elements.filter(({ type }) => types.includes(type)).length;
+    if (count === 0) return [];
+    return [count === 1 ? `1 ${noun}` : `${count} ${noun}s`];
+  });
+  return parts.join(' · ') || 'Empty page';
 }

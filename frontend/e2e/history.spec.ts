@@ -17,6 +17,8 @@ const ON_FIRST = { x: 480, y: 340 };
 const SECOND_STROKE = line({ x: 400, y: 480 }, { x: 560, y: 480 });
 const ON_SECOND = { x: 480, y: 480 };
 
+const EMAIL = 'ada@example.com';
+
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Sidebar' });
 
@@ -34,6 +36,39 @@ async function openRecentlyDeleted(page: Page) {
   const trash = dialog(page, 'Recently deleted');
   await expect(trash).toBeVisible();
   return trash;
+}
+
+async function signIn(page: Page, supabase: FakeSupabase): Promise<void> {
+  supabase.addAccount(EMAIL, 'correct horse');
+  await stubAccountApi(page);
+  await supabase.serve(page);
+  await page.goto('./');
+  // Signing in while the example is still being made would put it into the account.
+  await expect(tab(page, 'Subsets of S')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in to sync' }).click();
+  await page.getByLabel('Email', { exact: true }).fill(EMAIL);
+  await page.getByLabel('Password', { exact: true }).fill('correct horse');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: EMAIL })).toBeVisible();
+  // The editor comes back, with the account's own tabs, once its documents are there.
+  await expect(tab(page, 'Subsets of S')).toBeHidden();
+  await expect(
+    page.getByRole('main').getByRole('button', { name: 'New draft' }).first(),
+  ).toBeVisible();
+}
+
+/** Uploads a PDF into a new folder. */
+async function addFolderWithPdf(page: Page, folder: string, title: string): Promise<void> {
+  await page.getByRole('button', { name: 'New folder' }).click();
+  const nameInput = page.getByRole('textbox', { name: 'Name' });
+  await nameInput.fill(folder);
+  await nameInput.press('Enter');
+  await page.getByRole('treeitem', { name: folder }).click({ button: 'right' });
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Upload PDF here' }).click();
+  const buffer = createPdf([['Problem 1', 'Compute the integral.']]);
+  await (await chooser).setFiles({ name: `${title}.pdf`, mimeType: 'application/pdf', buffer });
+  await expect(tab(page, title)).toBeVisible();
 }
 
 async function countLocalAssets(page: Page): Promise<number> {
@@ -175,6 +210,15 @@ test('restoring a version keeps the AI conversation, and restoring a deleted doc
 
   // Delete the document and check the 30-day message.
   await page.getByRole('button', { name: 'Show sidebar' }).click();
+  // The view is kept as well, so the panels have to be at rest.
+  await expect
+    .poll(async () => {
+      const before = await canvasPoint(page, 0, 0);
+      await page.waitForTimeout(200);
+      return (await canvasPoint(page, 0, 0)).x - before.x;
+    })
+    .toBe(0);
+  await expectInk(page, await canvasPoint(page, 240, 340));
   await page.getByRole('treeitem', { name: 'Untitled', exact: true }).focus();
   await page.keyboard.press('Delete');
   await dialog(page, 'Delete “Untitled”?').getByRole('button', { name: 'Delete draft' }).click();
@@ -197,18 +241,7 @@ test('Recently deleted restores folders, falls back to top level when parent is 
   await openEmptyDraft(page);
 
   // Create folder "Physics" and upload a PDF inside it.
-  await page.getByRole('button', { name: 'New folder' }).click();
-  const nameInput = page.getByRole('textbox', { name: 'Name' });
-  await nameInput.fill('Physics');
-  await nameInput.press('Enter');
-  await expect(page.getByRole('treeitem', { name: 'Physics' })).toBeVisible();
-
-  await page.getByRole('treeitem', { name: 'Physics' }).click({ button: 'right' });
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('menuitem', { name: 'Upload PDF here' }).click();
-  const buffer = createPdf([['Problem 1', 'Compute the integral.']]);
-  await (await chooser).setFiles({ name: 'Sheet.pdf', mimeType: 'application/pdf', buffer });
-  await expect(tab(page, 'Sheet')).toBeVisible();
+  await addFolderWithPdf(page, 'Physics', 'Sheet');
   const heading = { x: 395, y: 220 };
   await expectInk(page, heading);
   await expect.poll(() => countLocalAssets(page)).toBe(1);
@@ -259,33 +292,15 @@ test('Recently deleted restores folders, falls back to top level when parent is 
 test('signed-in accounts sync history and trash, isolate sign-out, and degrade cleanly if unmigrated', async ({
   page,
 }) => {
-  const email = 'ada@example.com';
-  const password = 'correct horse';
   const supabase = new FakeSupabase();
-  supabase.addAccount(email, password);
-  await stubAccountApi(page);
-  await supabase.serve(page);
-
-  await page.goto('./');
-  // Signing in while the example is still being made would put it into the account.
-  await expect(tab(page, 'Subsets of S')).toBeVisible();
-  await page.getByRole('button', { name: 'Sign in to sync' }).click();
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: email })).toBeVisible();
-  // The editor comes back, with the account's own tabs, once its documents are there.
-  await expect(tab(page, 'Subsets of S')).toBeHidden();
-  await expect(
-    page.getByRole('main').getByRole('button', { name: 'New draft' }).first(),
-  ).toBeVisible();
+  await signIn(page, supabase);
 
   await createDraft(page, 'Untitled');
   await drawWithPen(page, FIRST_STROKE);
   await expect.poll(() => supabase.documentVersions.length).toBe(1);
 
   // Simulate an unmigrated database: saving and deleting keep working, history says unavailable.
-  supabase.isHistoryUnavailable = true;
+  supabase.isHistoryMissing = true;
   await drawWithPen(page, SECOND_STROKE);
   await expect
     .poll(
@@ -300,19 +315,60 @@ test('signed-in accounts sync history and trash, isolate sign-out, and degrade c
   await page.keyboard.press('Escape');
 
   // Re-enable history tables, delete the document into account trash, then sign out.
-  supabase.isHistoryUnavailable = false;
+  supabase.isHistoryMissing = false;
   await page.getByRole('treeitem', { name: 'Untitled', exact: true }).focus();
   await page.keyboard.press('Delete');
   await dialog(page, 'Delete “Untitled”?').getByRole('button', { name: 'Delete draft' }).click();
   await expect.poll(() => supabase.deletedDocuments.length).toBe(1);
 
-  await page.getByRole('button', { name: email }).click();
+  await page.getByRole('button', { name: EMAIL }).click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sign in to sync' })).toBeVisible();
 
   // Guest Recently deleted must not show anything from the signed-out account.
   const trash = await openRecentlyDeleted(page);
   await expect(trash).toContainText('Nothing in Recently deleted');
+});
+
+test('an account gets a folder back complete, and is asked before something is deleted for good', async ({
+  page,
+}) => {
+  const supabase = new FakeSupabase();
+  await signIn(page, supabase);
+  await addFolderWithPdf(page, 'Physics', 'Sheet');
+  await expect.poll(() => supabase.documents.length).toBe(1);
+  const folder = page.getByRole('treeitem', { name: 'Physics', exact: true });
+  const deleteFolder = async () => {
+    await folder.focus();
+    await page.keyboard.press('Delete');
+    await dialog(page, 'Delete “Physics”?').getByRole('button', { name: 'Delete folder' }).click();
+  };
+
+  await deleteFolder();
+  await expect(folder).toHaveCount(0);
+  expect(supabase.files.size).toBe(1);
+  const trash = await openRecentlyDeleted(page);
+  await expect(trash.getByText('1 document ·')).toBeVisible();
+  await trash.getByRole('button', { name: 'Restore' }).click();
+  await expect(trash).toContainText('Nothing in Recently deleted');
+  await page.keyboard.press('Escape');
+  await expect(folder).toBeVisible();
+  await expect(page.getByRole('treeitem', { name: 'Sheet' })).toHaveAttribute('aria-level', '2');
+
+  supabase.isTrashFull = true;
+  await deleteFolder();
+  const question = dialog(page, 'Delete “Physics” permanently?');
+  await expect(question).toContainText('Recently deleted has no room for this.');
+  await expect(question).toContainText('This also deletes the document inside.');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(folder).toBeVisible();
+  expect(supabase.documents).toHaveLength(1);
+
+  await deleteFolder();
+  await question.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(folder).toHaveCount(0);
+  await expect.poll(() => supabase.files.size).toBe(0);
+  expect([...supabase.documents, ...supabase.deletedDocuments]).toEqual([]);
 });
 
 test('two windows keep concurrent saves and history consistent without losing work', async ({

@@ -2,6 +2,7 @@
  * Puts an archive together, document by document: each in the format of the app, together with its files
  * and copies that people can read. A document that cannot be read does not stop the others.
  */
+import { env } from '@/config/env';
 import {
   collectSceneAssetIds,
   parentsFirst,
@@ -12,7 +13,6 @@ import {
 } from '@/services/persistence';
 import { readContent, replaceFileIds } from './documentContent';
 import {
-  APP_VERSION,
   contentPath,
   FORMAT_VERSION,
   LIBRARY_PATH,
@@ -83,7 +83,7 @@ export class ArchiveWriter {
     const library: ArchivedLibrary = {
       format: 'innki',
       version: FORMAT_VERSION,
-      appVersion: APP_VERSION,
+      appVersion: env.appVersion,
       exportedAt: this.exportedAt,
       folders: this.folders.map((folder) => ({
         ...folder,

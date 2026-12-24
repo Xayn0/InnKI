@@ -1,5 +1,5 @@
-/** Plain-words timestamps and retention labels for version history and Recently deleted. */
-import { daysLeft, type VersionReason } from '@/services/persistence';
+/** Times in plain words, for version history and Recently deleted. */
+import { daysLeft } from '@/services/persistence';
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -16,55 +16,36 @@ const fullFormat = new Intl.DateTimeFormat(undefined, {
   timeStyle: 'short',
 });
 
-/** Formats a past timestamp in plain words, e.g. "Just now", "5 minutes ago", "Yesterday at 14:20". */
-export function formatPlainTime(isoTimestamp: string, nowMs: number = Date.now()): string {
-  const date = new Date(isoTimestamp);
-  const timeMs = date.getTime();
-  if (Number.isNaN(timeMs)) return isoTimestamp;
-
-  const diff = nowMs - timeMs;
-  if (diff < MINUTE_MS) return 'Just now';
-  if (diff < HOUR_MS) {
-    const minutes = Math.floor(diff / MINUTE_MS);
+/** "Just now", "5 minutes ago", "Yesterday at 14:20" or "10 Dec, 11:00". */
+export function formatPlainTime(timestamp: string, now: number = Date.now()): string {
+  const date = new Date(timestamp);
+  const age = now - date.getTime();
+  if (age < MINUTE_MS) return 'Just now';
+  if (age < HOUR_MS) {
+    const minutes = Math.floor(age / MINUTE_MS);
     return minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`;
   }
 
-  const now = new Date(nowMs);
-  if (isSameLocalDay(date, now)) return `Today at ${timeFormat.format(date)}`;
-  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  if (isSameLocalDay(date, yesterday)) return `Yesterday at ${timeFormat.format(date)}`;
+  const today = new Date(now);
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const day = date.toDateString();
+  if (day === today.toDateString()) return `Today at ${timeFormat.format(date)}`;
+  if (day === yesterday.toDateString()) return `Yesterday at ${timeFormat.format(date)}`;
   return dateTimeFormat.format(date);
 }
 
-/** Full readable date and time for tooltips and preview headers. */
-export function formatFullTime(isoTimestamp: string): string {
-  const date = new Date(isoTimestamp);
-  return Number.isNaN(date.getTime()) ? isoTimestamp : fullFormat.format(date);
+/** The same after other words: "just now", "yesterday at 14:20". */
+export function formatTimeInSentence(timestamp: string, now?: number): string {
+  const time = formatPlainTime(timestamp, now);
+  return time.replace(/^(Just|Today|Yesterday)/, (word) => word.toLowerCase());
 }
 
-/** Short label explaining why a version was kept. */
-export function reasonLabel(reason: VersionReason): string {
-  switch (reason) {
-    case 'open':
-      return 'Before editing';
-    case 'before-restore':
-      return 'Before restore';
-    case 'auto':
-      return 'Saved snapshot';
-  }
+export function formatFullTime(timestamp: string): string {
+  return fullFormat.format(new Date(timestamp));
 }
 
-/** Plain words for how many days remain before automatic deletion. */
-export function formatDaysLeft(deletedAt: string, nowMs: number = Date.now()): string {
-  const remaining = daysLeft(deletedAt, nowMs);
-  if (remaining <= 1) return '1 day left';
-  return `${remaining} days left`;
-}
-
-function isSameLocalDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
+/** How long something stays in Recently deleted. */
+export function formatDaysLeft(deletedAt: string, now: number = Date.now()): string {
+  const days = daysLeft(deletedAt, now);
+  return days === 1 ? '1 day left' : `${days} days left`;
 }

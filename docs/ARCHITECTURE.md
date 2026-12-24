@@ -64,7 +64,7 @@ InnKI/
 │  │  │  ├─ handwriting/         Writes Markdown, LaTeX and graphs as ordinary ink strokes
 │  │  │  ├─ ai/                  Assistant panel, agent client (SSE), context builder, proposals
 │  │  │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
-│  │  │  ├─ history/             Version history dialog + previews, Recently deleted, restore command
+│  │  │  ├─ history/             Earlier versions with previews, Recently deleted, restore command
 │  │  │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
 │  │  │  ├─ onenote/             Lazy Web Worker + WASM import from OneNote (.one, .onepkg, .zip)
 │  │  │  ├─ archive/             Sharing (`.innki`), full downloads (`.zip`), readable exports, safe unzipping
@@ -246,13 +246,15 @@ until a pointer touches it.
 `InkTool` (pen and highlighter), `EraserTool` (hit-tests strokes along the eraser path), `LassoTool`
 (free-form polygon selection, then move), `HandTool`, `TextTool`.
 
-**Draw-and-hold shapes** (`shapes/`, pure). When `holdForShapes` is enabled in `toolStore`, `InkTool`
-watches for the tip resting within a few screen pixels for ~0.6 s at the end of a stroke without adding
-work to pointer routing, smoothing or the live canvas. `recognizeShape` fits a straight line, arrow,
-rectangle, triangle or ellipse only when the stroke is clearly larger than a letter on screen and the
-fit is unambiguous; handwriting stays untouched. Moving on without lifting adjusts the clean shape
-(`adjustShape`), and lifting commits ordinary `StrokeElement`s with even pressure (`shapeToPoints`)
-as two undo steps so the first undo restores the rough drawing.
+**Draw-and-hold shapes** (`shapes/`). When `holdForShapes` is enabled in `toolStore`, `InkTool`
+passes tip positions to `ShapeHold`, which watches for the tip resting within a few screen pixels
+for ~0.6 s at the end of a stroke (one squared-distance check and no allocation per move while
+writing). `recognizeShape` delegates to pure modules (`straight.ts`, `closed.ts`, `fit.ts`,
+`ellipse.ts`, `rectangle.ts`, `triangle.ts`) and matches a line, arrow, rectangle, triangle or
+ellipse only when it is clearly larger than a letter on screen and the fit is unambiguous;
+handwriting stays untouched. Moving on without lifting adjusts the snapped shape (`adjustShape`),
+and lifting commits ordinary `StrokeElement`s with even pressure (`shapeToPoints`) as two undo steps
+so the first undo restores the rough drawing.
 
 **Layout intelligence** (`layout/`, pure functions with unit tests):
 - `clusterStrokes(strokes)` groups nearby strokes into *ink regions* (`ink-1`, `ink-2`, … in reading
@@ -465,15 +467,15 @@ State is split by how it changes and how long it lives (`state/`):
   overlap, and failed ones are retried. Closing the page with unsaved changes asks first, and what a
   save may no longer manage is noted down in this browser (3.5). While saving fails, every further attempt
   renews that note, so that a crash after hours without a connection costs a minute at most.
-- **Version history and Recently deleted** (`sessions/VersionRecorder.ts`, `features/history/`):
-  while a document changes, `VersionRecorder` keeps earlier canvas states in the background without
-  delaying or failing saves: the state found on opening before the first canvas edit, at most one
-  snapshot every 10 minutes while changes happen, and one right before a restore. Restoring runs a
-  single `ReplaceSceneCommand` (one undo step) and leaves the document's AI conversations untouched.
-  Deleting documents or folders moves them (with full content, including conversations) to Recently
-  deleted for 30 days, falling back to direct deletion if history storage is unavailable. Version
-  history opens from the explorer menu, tab menu and command palette; Recently deleted sits at the
-  bottom of the explorer.
+- **Version history** (`sessions/VersionRecorder.ts`, `features/history`): while a document changes, earlier
+  states of its canvas are kept in the background: the one found on opening, at most one every 10 minutes, and
+  the current one right before a restore. That never delays or fails a save. A page can have thousands of
+  strokes, so reading one goes on in short slices, and both that and storing it wait while somebody is writing
+  (`pauseInWriting`). Restoring is a single command (`ReplaceSceneCommand`), so it can be undone, and leaves
+  the conversations alone.
+- **Deleting** (`actions/deleteItems.ts`): documents and folders move to Recently deleted, where they can be
+  restored for 30 days. If that has no room or cannot be used, nothing is deleted. The user is told why, and
+  asked whether to delete it for good.
 - **Changes from elsewhere**: the lists are refreshed when the user returns to the app. A document that
   was deleted in another window or on another device is closed, and what was on screen can be kept as a
   new document, PDFs included if this page has shown them. The content of an open document is not refreshed.
@@ -519,26 +521,25 @@ State is split by how it changes and how long it lives (`state/`):
 ### 3.5 Persistence (`services/persistence`)
 
 Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, content), `AssetStore`
-(binary files) and `HistoryRepository` (version history and Recently deleted).
-- `Local*` implementations use IndexedDB via `idb` and are used for guests. `LocalHistoryRepository`
-  uses a separate database (`innki-history`, v1) so tabs still running version 1.0 are never blocked by
-  a schema version bump on `innki`.
-- `Supabase*` implementations use `@supabase/supabase-js`, with RLS-protected tables and Storage,
-  and are used when signed in. Existing tables (`documents`, `folders`) stay unchanged so 1.0 clients
-  never see deleted documents.
-- **Retention and thinning** (`lib/versionRetention.ts`): identical canvas states (canonical
-  `sceneHash`) are not stored twice. Versions are thinned to every one of the last 24 hours, then the
-  last of each UTC day for 30 days, capped at 60 per document. Deleted documents and folders expire
-  after 30 days.
-- **Unused files** (`lib/assetReferences.ts`): before deleting any file, both repositories check active
-  documents, stored versions and deleted documents so a picture or PDF still used by history or trash
-  is kept until those references are gone too. For signed-in accounts, the `storage.objects` delete
-  policy also blocks 1.0 clients from removing files still referenced by `document_versions` or
-  `deleted_documents` (a 1.0 delete still skips `deleted_documents`, so files used only by that document
-  are removed immediately; guest tabs running 1.0 do not know about `innki-history` and may remove
-  local files only history or trash uses). Storage files left behind after the database expires rows at
-  30 days are swept on the next app start once older than 30 days, because a page
-  that was closed early may have noted a picture on its device that no stored document refers to yet.
+(binary files), and `history`, which is a `VersionRepository` and a `TrashRepository` (Recently deleted).
+- `local/` uses IndexedDB via `idb` and is for guests. History is in a database of its own
+  (`innki-history`), because a new version of `innki` would lock out tabs that still run version 1.0. So
+  nothing moves between the two in one transaction: it is stored in the new place before it is deleted in the
+  old one.
+- `supabase/` uses `@supabase/supabase-js`, with RLS-protected tables and Storage, and is for signed-in
+  users. Functions in the database move documents to Recently deleted and back, so that a large folder moves
+  at once or not at all, and need not travel through the browser.
+- **Which versions stay** (`lib/versionRules.ts`): no state is kept twice (`sceneHash`). All versions of the
+  last 24 hours stay, then the last one of each day (UTC) for 30 days, and at most 60 of a document.
+- **Room for them**: an account has the limits in section 6. For guests, the browser sets the limit. When it
+  is full, the older half of the versions makes room for a new one, but nothing leaves Recently deleted.
+- **Unused files**: a file goes once no document, no version and nothing in Recently deleted uses it.
+  `LocalAssetStore.deleteUnused` looks at both databases. For accounts, a policy of the database refuses to
+  delete a file that is still in use, also when version 1.0 asks. What expires in the database leaves its files
+  behind. The app deletes those when it starts, once they are 30 days old: a page that was closed early may
+  have noted a picture on its device that no stored document refers to yet.
+- **Next to version 1.0**: it deletes for good, along with files that only this document used. In a guest's
+  browser, it knows nothing of history and can also delete files that only history uses.
 - `getRepositories()` returns the active pair, and `subscribeToRepositories` tells when it changes. The
   auth feature switches it with `connectAccount` and `disconnectAccount`, so that this layer does not
   depend on any feature.
@@ -1087,18 +1088,16 @@ documents (id uuid pk, owner_id uuid → auth.users, folder_id uuid → folders 
            content jsonb,            -- DocumentContent: { scene, camera, thread }
            scene_asset_ids jsonb,    -- generated from content: the files used in the scene
            asset_id text, page_count int, created_at, updated_at)
-document_versions (id uuid pk, owner_id uuid → auth.users (cascade), document_id uuid,
+document_versions (id uuid pk, owner_id uuid → auth.users, document_id uuid,   -- of any document, also a deleted one
            reason text check in ('open','auto','before-restore'),
-           scene jsonb,              -- SceneData only (<= 16 MB)
-           scene_hash text,          -- unique per (owner_id, document_id)
-           scene_asset_ids jsonb,    -- generated from scene
-           saved_at)                 -- server-owned, immutable
-deleted_folders (id uuid, owner_id uuid → auth.users (cascade), parent_id uuid,
-           root_folder_id uuid, name text, created_at, updated_at, deleted_at,
-           primary key (owner_id, id))
-deleted_documents (id uuid, owner_id uuid → auth.users (cascade), folder_id uuid,
-           root_folder_id uuid, kind, title, content jsonb, asset_id, page_count,
-           scene_asset_ids jsonb, created_at, updated_at, deleted_at,
+           scene jsonb,              -- SceneData
+           scene_hash text,          -- unique for each document
+           scene_asset_ids jsonb, saved_at)
+deleted_folders   (id uuid, owner_id uuid → auth.users, parent_id uuid,
+           root_folder_id uuid,      -- the folder that the user deleted
+           name text, deleted_at, primary key (owner_id, id))
+deleted_documents (id uuid, owner_id uuid → auth.users, folder_id uuid, root_folder_id uuid,
+           kind, title, content, asset_id, page_count, scene_asset_ids, deleted_at,
            primary key (owner_id, id))
 provider_credentials (owner_id uuid → auth.users, provider text check in ('openrouter', …, 'custom'),
            ciphertext text,          -- Fernet token; only the backend holds the key
@@ -1135,15 +1134,16 @@ not give.
   and after it by a trigger, which also sees parallel uploads and those through links.
 - Triggers limit the number of documents and folders and the size of all content per account, so that nobody
   can fill the database for everyone.
-- `document_versions`, `deleted_folders` and `deleted_documents` have the same owner-only RLS, no
-  `service_role` access, no `update` grant, and server-owned `owner_id`/`saved_at`/`deleted_at`. Their
-  triggers thin oldest rows before failing, enforcing per account: at most 60 versions per document and
-  500 versions / 25 MB compressed on disk in `document_versions`, 200 documents / 25 MB compressed in
-  `deleted_documents`, and 200 rows in `deleted_folders` (all single rows <= 16 MB). Deleting an account
-  cascades all three tables. The nightly `private.tidy_records()` job removes rows older than 30 days
-  and versions whose document is in neither `documents` nor `deleted_documents`. The `storage.objects`
-  delete policy checks `private.asset_is_referenced()` so neither 1.1 nor 1.0 clients can delete files
-  still used by versions or deleted documents (`service_role` bypasses RLS during account deletion).
+- `document_versions`, `deleted_folders` and `deleted_documents` belong to their owner as well. Rows cannot
+  be changed, and their times come from the database, so nobody can keep one for longer. A nightly job
+  (`private.tidy_records`) removes what is older than 30 days, and versions whose document is gone for good.
+- `move_to_trash`, `restore_from_trash` and `delete_from_trash` take the id of a document or a folder and do all
+  of their work or nothing. They run with the rights of the caller, so RLS applies.
+- An account can have 500 versions with 25 MB, and the oldest make room for new ones. Recently deleted takes
+  2000 documents, 2000 folders and 50 MB. There, nothing makes room, because the app promises 30 days: what
+  does not fit is refused. Sizes are the compressed ones on disk.
+- A file can only be deleted once nothing uses it (`private.is_asset_used`). Deleting an account removes all of
+  them, because the server key is not bound to policies.
 - `updated_at` is maintained by trigger.
 
 **Accounts and plans**

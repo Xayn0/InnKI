@@ -106,98 +106,90 @@ export interface AssetStore {
   delete(assetId: string): Promise<void>;
 }
 
-/** Why an earlier canvas state was kept. */
+/** Why an earlier state of a canvas was kept. */
 export type VersionReason = 'open' | 'auto' | 'before-restore';
 
-/** Metadata of one stored version of a document, without its scene payload. */
+export interface NewVersion {
+  documentId: string;
+  reason: VersionReason;
+  scene: SceneData;
+}
+
+/** Everything needed to list an earlier version, without loading its scene. */
 export interface DocumentVersionMeta {
   id: string;
   documentId: string;
-  savedAt: string; // ISO 8601 UTC
   reason: VersionReason;
+  /** The same for equal canvas states. See lib/sceneHash.ts. */
   sceneHash: string;
+  savedAt: string;
 }
 
-/** One stored earlier canvas state of a document. */
 export interface DocumentVersion extends DocumentVersionMeta {
   scene: SceneData;
 }
 
-/** A folder waiting in "Recently deleted". */
-export interface DeletedFolderRecord {
+/** A folder in Recently deleted. */
+export interface DeletedFolder {
   id: string;
-  parentId: string | null;
-  /** Top-most folder of the deleted subtree. Equals `id` for the root itself. */
+  /** The folder that the user deleted: this one, or one that it was in. */
   rootFolderId: string;
   name: string;
-  createdAt: string;
-  updatedAt: string;
   deletedAt: string;
 }
 
-/** Metadata of a document waiting in "Recently deleted", without its content payload. */
-export interface DeletedDocumentMeta {
+/** A document in Recently deleted, without its content. */
+export interface DeletedDocument {
   id: string;
   folderId: string | null;
-  /** Set when deleted as part of a folder; null when deleted on its own. */
+  /** The folder that the user deleted. Null if it was the document itself. */
   rootFolderId: string | null;
   kind: DocumentKind;
   title: string;
-  assetId?: string;
-  pageCount?: number;
-  createdAt: string;
-  updatedAt: string;
   deletedAt: string;
 }
 
-/** Full record of a deleted document, including its scene, camera and AI conversations. */
-export interface DeletedDocumentRecord extends DeletedDocumentMeta {
-  content: DocumentContent;
-}
-
 export interface DeletedItems {
-  folders: DeletedFolderRecord[];
-  documents: DeletedDocumentMeta[];
+  folders: DeletedFolder[];
+  documents: DeletedDocument[];
 }
 
-/**
- * Version history and Recently deleted (Repository pattern).
- * Kept apart from WorkspaceRepository so history failures never delay or break document saves,
- * and so guests can store it in a separate IndexedDB database without blocking version 1.0 tabs.
- */
-export interface HistoryRepository {
+/** Earlier states of documents, kept for 30 days along with the files they need. */
+export interface VersionRepository {
+  /** Newest first. */
   listVersions(documentId: string): Promise<DocumentVersionMeta[]>;
   loadVersion(versionId: string): Promise<DocumentVersion>;
   /**
-   * Stores an earlier canvas state unless an identical state is already kept for this document,
-   * and thins out older versions. Returns null when skipped as a duplicate or throttled.
+   * Keeps a state of the canvas if it is worth it, and thins out older ones (lib/versionRules.ts).
+   * Reading a large scene takes a while. `pause` is awaited between short pieces of that work, and once
+   * more before the scene is stored.
    */
-  saveVersion(input: {
-    documentId: string;
-    reason: VersionReason;
-    scene: SceneData;
-  }): Promise<DocumentVersionMeta | null>;
+  saveVersion(version: NewVersion, pause?: () => Promise<void>): Promise<void>;
   deleteVersion(versionId: string): Promise<void>;
   deleteDocumentVersions(documentId: string): Promise<void>;
+}
 
+/** Recently deleted: documents and folders, kept for 30 days along with the files they need. */
+export interface TrashRepository {
   listDeleted(): Promise<DeletedItems>;
-  loadDeletedDocument(id: string): Promise<DeletedDocumentRecord>;
-  /** Moves a live document to "Recently deleted" and removes it from the workspace. */
+  /** Moves a document to Recently deleted. If there is no room for it, nothing changes. */
   trashDocument(id: string): Promise<void>;
-  /** Moves a live folder subtree and all documents inside to "Recently deleted". Returns deleted doc ids. */
-  trashFolder(id: string): Promise<string[]>;
-  /** Restores a deleted document to its folder, or to the top level if that folder is gone. */
-  restoreDocument(id: string): Promise<DocumentMeta>;
-  /** Restores a deleted folder subtree and all documents inside it. */
-  restoreFolder(
-    rootFolderId: string,
-  ): Promise<{ folders: FolderRecord[]; documents: DocumentMeta[] }>;
-  purgeDeletedDocument(id: string): Promise<void>;
-  purgeDeletedFolder(rootFolderId: string): Promise<void>;
+  /** The same for a folder with everything in it. */
+  trashFolder(id: string): Promise<void>;
+  /**
+   * Puts a document or a deleted folder back, on the top level if the folder it was in is gone. Returns
+   * the ids of the documents. If one is taken again, its document gets a new one.
+   */
+  restoreDeleted(id: string): Promise<string[]>;
+  /** Deletes a document or a deleted folder for good, along with the versions. */
+  purgeDeleted(id: string): Promise<void>;
   emptyDeleted(): Promise<void>;
-  /** Removes expired versions and deleted items (> 30 days) and discards unused files. */
+  /** Clears away what is older than 30 days, versions included. Call it when the app starts. */
   purgeExpired(): Promise<void>;
 }
+
+/** Where these cannot be stored, all methods reject with `unavailable`. */
+export type HistoryRepository = VersionRepository & TrashRepository;
 
 export interface Repositories {
   workspace: WorkspaceRepository;

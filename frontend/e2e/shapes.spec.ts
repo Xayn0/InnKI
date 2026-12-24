@@ -126,7 +126,8 @@ test('leaves handwriting untouched on pause and respects the setting in Pen and 
   await expectInk(page, { x: 560, y: 364 }, false);
 
   await page.reload();
-  await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();
+  // Shortcuts work once the app is there.
+  await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toBeVisible();
   await page.keyboard.press('Control+,');
   await page.getByRole('tab', { name: 'Pen and touch' }).click();
   await expect(

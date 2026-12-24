@@ -6,7 +6,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PersistenceError } from '../errors';
-import { discardAssets, unusedAssetIds, type AssetReferences } from '../lib/assetReferences';
+import { discardAssets, unusedAssetIds } from '../lib/assetReferences';
 import { ContentSync, type ContentBackend } from '../lib/ContentSync';
 import { subtreeIds } from '../lib/folderTree';
 import type {
@@ -38,30 +38,17 @@ type AssetReferenceRow = Pick<
   'id' | 'folder_id' | 'asset_id' | 'scene_asset_ids'
 >;
 
-export type RetainedAssetReferences = () => Promise<AssetReferences[] | null>;
-
 export class SupabaseWorkspaceRepository implements WorkspaceRepository {
   private readonly client: Client;
   private readonly userId: string;
   private readonly assets: AssetStore;
   private readonly contentSync: ContentSync;
-  private retainedAssets: RetainedAssetReferences;
 
-  constructor(
-    client: Client,
-    userId: string,
-    assets: AssetStore,
-    retainedAssets: RetainedAssetReferences = async () => [],
-  ) {
+  constructor(client: Client, userId: string, assets: AssetStore) {
     this.client = client;
     this.userId = userId;
     this.assets = assets;
-    this.retainedAssets = retainedAssets;
     this.contentSync = new ContentSync(createContentBackend(client));
-  }
-
-  setRetainedAssets(retainedAssets: RetainedAssetReferences): void {
-    this.retainedAssets = retainedAssets;
   }
 
   async listFolders(): Promise<FolderRecord[]> {
@@ -175,7 +162,10 @@ export class SupabaseWorkspaceRepository implements WorkspaceRepository {
     );
   }
 
-  /** Rows go first: a file without a document is harmless, a document without its file is not. */
+  /**
+   * Rows go first: a file without a document is harmless, a document without its file is not. The
+   * database keeps files that version history or Recently deleted still need.
+   */
   private async deleteWithAssets(
     documents: AssetReferenceRow[],
     isDeleted: (document: AssetReferenceRow) => boolean,
@@ -184,11 +174,7 @@ export class SupabaseWorkspaceRepository implements WorkspaceRepository {
     const deleted = documents.filter(isDeleted).map(toAssetReferences);
     const remaining = documents.filter((row) => !isDeleted(row)).map(toAssetReferences);
     await deleteRows();
-    if (deleted.length === 0) return;
-    const retained = await this.retainedAssets();
-    // If history cannot be checked (e.g. network hiccup), keep the files rather than risk loss.
-    if (retained === null) return;
-    await discardAssets(this.assets, unusedAssetIds(deleted, [...remaining, ...retained]));
+    await discardAssets(this.assets, unusedAssetIds(deleted, remaining));
   }
 }
 

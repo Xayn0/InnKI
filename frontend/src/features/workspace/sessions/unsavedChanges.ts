@@ -19,6 +19,7 @@ import {
   type SceneData,
 } from '@/features/canvas';
 import {
+  fingerprint,
   includesSave,
   isSameButMoved,
   placeBelow,
@@ -26,7 +27,6 @@ import {
   type SaveMark,
   type StoredChatMessage,
 } from '@/services/persistence';
-import { fingerprint } from './fingerprint';
 
 /** The part of a document that is worth saving on its own. */
 export interface DocumentState {

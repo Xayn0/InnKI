@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { env } from '@/config/env';
 import type { DocumentContent, DocumentMeta } from '@/services/persistence';
 import { documentMarkdown, type MarkdownSources } from './documentMarkdown';
 import { contentOf, element, image, stroke, text } from './testFixtures';
@@ -54,7 +55,7 @@ it('describes a draft, its regions in reading order and its conversations', () =
 - Size: 538.6 × 416.1 canvas units (x: -18.6, y: 0)
 - Camera: x: -40, y: 12.5, zoom: 1.25
 - Last changed: 2026-12-23T10:00:00Z
-- Exported: 2026-12-23T12:00:00Z (InnKI 1.1)
+- Exported: 2026-12-23T12:00:00Z (InnKI ${env.appVersion})
 - Pictures:
   - Canvas (x: 0, y: 0, 400 × 400 canvas units): [normal](a.png), [AI highlighted](a%20-%20ai.png)
 

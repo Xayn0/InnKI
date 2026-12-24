@@ -1,14 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createEmptyScene, type SceneData } from '@/features/canvas';
-import { MIN_AUTO_INTERVAL_MS, PersistenceError } from '@/services/persistence';
+import { AUTO_INTERVAL_MS } from '@/services/persistence';
 import { stroke } from '../testing/fixtures';
 import { createMemoryRepositories, type MemoryRepositories } from '../testing/memoryRepositories';
 import { VersionRecorder } from './VersionRecorder';
 
-const DOC = 'doc';
+const INITIAL = sceneWith('s0');
 
-let nowMs: number;
+let now: number;
 let repositories: MemoryRepositories;
+let recorder: VersionRecorder;
 
 function sceneWith(...ids: string[]): SceneData {
   return {
@@ -19,82 +20,50 @@ function sceneWith(...ids: string[]): SceneData {
 }
 
 beforeEach(() => {
-  nowMs = Date.parse('2026-12-24T12:00:00.000Z');
+  now = 0;
   repositories = createMemoryRepositories('local');
+  recorder = new VersionRecorder('doc', INITIAL, repositories.history, () => now);
 });
 
 describe('VersionRecorder', () => {
-  it('records the opening state on first canvas change, then at most every 10 minutes', async () => {
-    const initial = sceneWith('s0');
-    const recorder = new VersionRecorder(DOC, initial, repositories.history, () => nowMs);
-
-    // Saving without changing the canvas (e.g. camera or chat only) records nothing.
-    recorder.onSaved(initial);
+  it('records the opening state on the first change of the canvas, then one every 10 minutes', async () => {
+    // As when only the view or the conversation has changed.
+    recorder.onSaved(INITIAL);
     await recorder.flush();
-    expect(repositories.versions).toHaveLength(0);
+    expect(repositories.versions).toEqual([]);
 
-    // First real edit records the opening state before the change.
-    const edited1 = sceneWith('s0', 's1');
-    recorder.onSaved(edited1);
-    await recorder.flush();
-    expect(repositories.versions).toHaveLength(1);
-    expect(repositories.versions[0]).toMatchObject({ reason: 'open', scene: initial });
-
-    // Further edits within 10 minutes do not add snapshots.
-    nowMs += 4 * 60 * 1000;
+    recorder.onSaved(sceneWith('s0', 's1'));
+    now += AUTO_INTERVAL_MS - 1;
     recorder.onSaved(sceneWith('s0', 's1', 's2'));
     await recorder.flush();
-    expect(repositories.versions).toHaveLength(1);
+    expect(repositories.versions).toMatchObject([{ reason: 'open', scene: INITIAL }]);
 
-    // After 10 minutes, an edit saves a periodic snapshot.
-    // Advance system Date.now too because memoryRepositories checks Date.now for auto interval.
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(nowMs + MIN_AUTO_INTERVAL_MS);
-      nowMs += MIN_AUTO_INTERVAL_MS;
-      const edited3 = sceneWith('s0', 's1', 's2', 's3');
-      recorder.onSaved(edited3);
-      await recorder.flush();
-      expect(repositories.versions).toHaveLength(2);
-      expect(repositories.versions[1]).toMatchObject({ reason: 'auto', scene: edited3 });
-    } finally {
-      vi.useRealTimers();
-    }
+    now += AUTO_INTERVAL_MS;
+    const latest = sceneWith('s0', 's1', 's2', 's3');
+    recorder.onSaved(latest);
+    await recorder.flush();
+    expect(repositories.versions[1]).toMatchObject({ reason: 'auto', scene: latest });
   });
 
-  it('records the current state before a restore so no work is lost', async () => {
-    const initial = sceneWith('s0');
+  it('records the current state before a restore, so that no work is lost', async () => {
     const current = sceneWith('s0', 's1');
-    const recorder = new VersionRecorder(DOC, initial, repositories.history, () => nowMs);
-
     await recorder.recordBeforeRestore(current);
-    expect(repositories.versions.map((v) => v.reason)).toEqual(['open', 'before-restore']);
-    expect(repositories.versions[0]?.scene).toEqual(initial);
-    expect(repositories.versions[1]?.scene).toEqual(current);
+    expect(repositories.versions).toMatchObject([
+      { reason: 'open', scene: INITIAL },
+      { reason: 'before-restore', scene: current },
+    ]);
   });
 
-  it('swallows history errors and retries recording the opening state once history works again', async () => {
-    const initial = sceneWith('s0');
+  it('never fails, and records the opening state once the history works again', async () => {
     const edited = sceneWith('s0', 's1');
-    const recorder = new VersionRecorder(DOC, initial, repositories.history, () => nowMs);
-
     repositories.isHistoryUnavailable = true;
     recorder.onSaved(edited);
-    await expect(recorder.flush()).resolves.toBeUndefined();
-    expect(repositories.versions).toHaveLength(0);
+    await recorder.recordBeforeRestore(edited);
+    expect(repositories.versions).toEqual([]);
 
     repositories.isHistoryUnavailable = false;
     recorder.onSaved(edited);
     await recorder.flush();
-    expect(repositories.versions).toHaveLength(1);
-    expect(repositories.versions[0]).toMatchObject({ reason: 'open', scene: initial });
-  });
-
-  it('never rejects recordBeforeRestore even when history storage fails', async () => {
-    vi.spyOn(repositories.history, 'saveVersion').mockRejectedValue(
-      new PersistenceError('unavailable', 'No room.'),
-    );
-    const recorder = new VersionRecorder(DOC, sceneWith('s0'), repositories.history, () => nowMs);
-    await expect(recorder.recordBeforeRestore(sceneWith('s0', 's1'))).resolves.toBeUndefined();
+    expect(repositories.versions).toMatchObject([{ reason: 'open', scene: INITIAL }]);
   });
 });
