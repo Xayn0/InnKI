@@ -3,9 +3,10 @@
  * renders through the existing stroke pipeline with sharp corners and uniform thickness. Pure.
  */
 import { assertNever } from '@/shared/lib/assert';
+import { clamp } from '@/shared/lib/clamp';
 import { distance } from '../model/geometry';
 import type { Point } from '../model/types';
-import { rectangleCorners } from './geometry';
+import { forEachEdge, rectangleCorners } from './geometry';
 import type { CleanShape } from './types';
 
 /** Neutral pressure: with `simulatePressure: false`, perfect-freehand draws at exact `size`. */
@@ -81,11 +82,9 @@ export function shapeToPoints(shape: CleanShape, strokeSize: number): number[] {
 }
 
 function pushClosedPolygon(out: number[], vertices: readonly Point[], strokeSize: number): void {
-  for (let i = 0; i < vertices.length; i += 1) {
-    const a = vertices[i]!;
-    const b = vertices[(i + 1) % vertices.length]!;
-    pushSegment(out, a, b, strokeSize, i === 0, true, true);
-  }
+  forEachEdge(vertices, (a, b, index) => {
+    pushSegment(out, a, b, strokeSize, index === 0, true, true);
+  });
 }
 
 /**
@@ -106,25 +105,20 @@ function pushSegment(
     if (includeStart) pushPoint(out, a);
     return;
   }
-  const steps = Math.max(
-    MIN_EDGE_STEPS,
-    Math.min(MAX_EDGE_STEPS, Math.ceil(len / Math.max(strokeSize * 1.5, len / MAX_EDGE_STEPS))),
-  );
+  const stepSize = Math.max(strokeSize * 1.5, 1e-3);
+  const steps = clamp(Math.ceil(len / stepSize), MIN_EDGE_STEPS, MAX_EDGE_STEPS);
   const lerp = (t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
   if (includeStart) pushPoint(out, a);
   if (sharpStart) {
-    const tStart = Math.min(0.02, Math.max(0.002, (strokeSize * 0.2) / len));
-    pushPoint(out, lerp(tStart));
+    pushPoint(out, lerp(clamp((strokeSize * 0.2) / len, 0.002, 0.02)));
   }
   for (let i = 1; i < steps; i += 1) {
     pushPoint(out, lerp(i / steps));
   }
   if (sharpEnd) {
-    const tNear = 1 - Math.min(0.025, Math.max(0.004, (strokeSize * 0.35) / len));
-    const tTight = 1 - Math.min(0.008, Math.max(0.0015, (strokeSize * 0.12) / len));
-    pushPoint(out, lerp(tNear));
-    pushPoint(out, lerp(tTight));
+    pushPoint(out, lerp(1 - clamp((strokeSize * 0.35) / len, 0.004, 0.025)));
+    pushPoint(out, lerp(1 - clamp((strokeSize * 0.12) / len, 0.0015, 0.008)));
   }
   pushPoint(out, b);
 }

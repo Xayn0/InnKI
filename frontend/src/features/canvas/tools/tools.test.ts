@@ -255,6 +255,7 @@ describe('draw and hold for clean shapes', () => {
     100 + i * 16,
     200 + Math.sin(i * 0.9) * 4 + i * 0.3,
   ]);
+  const lineEnd: XY = roughLine.at(-1) ?? [340, 204];
 
   function holdPath(
     name: 'pen' | 'highlighter',
@@ -283,21 +284,17 @@ describe('draw and hold for clean shapes', () => {
   ])('snaps after holding 0.6 s with %s (%s) and supports two-step undo', (toolName, pointer) => {
     vi.useFakeTimers();
     const tool = holdPath(toolName, roughLine, pointer, 650);
-    // Live preview already shows the clean, even-pressure line while still holding.
     expect(view.getState().interaction).toMatchObject({
       kind: 'drawing',
       style: { tool: toolName, simulatePressure: false },
     });
 
-    tool.onPointerUp(event(roughLine.at(-1)!, pointer));
+    tool.onPointerUp(event(lineEnd, pointer));
     const clean = elements().at(-1) as StrokeElement;
-    expect(clean.type).toBe('stroke');
-    expect(clean.tool).toBe(toolName);
-    expect(clean.simulatePressure).toBe(false);
-    // Horizontal snap makes start and end y equal.
-    expect(clean.points[1]).toBeCloseTo(clean.points.at(-2)!, 2);
+    expect(clean).toMatchObject({ type: 'stroke', tool: toolName, simulatePressure: false });
+    expect(clean.points[1]).toBeCloseTo(clean.points.at(-2) ?? 0, 2);
 
-    // First undo restores the rough drawing; second undo removes it completely.
+    // First undo restores the rough drawing; second removes it completely.
     store.getState().undo();
     const rough = elements().at(-1) as StrokeElement;
     expect(rough.id).toBe(clean.id);
@@ -307,43 +304,45 @@ describe('draw and hold for clean shapes', () => {
     store.getState().undo();
     expect(ids()).toEqual(['top', 'bottom']);
 
-    // Redo steps back through rough -> clean.
     store.getState().redo();
     expect((elements().at(-1) as StrokeElement).points).toEqual(rough.points);
     store.getState().redo();
     expect((elements().at(-1) as StrokeElement).points).toEqual(clean.points);
   });
 
-  it('does not snap before 0.6 s, or while moving, or when the setting is off', () => {
+  it.each<[string, { path: XY[]; holdMs: number; enabled?: boolean }]>([
+    ['released before 0.6 s', { path: roughLine, holdMs: 450 }],
+    ['setting is off', { path: roughLine, holdMs: 900, enabled: false }],
+    [
+      'drawing a small letter',
+      {
+        path: [
+          [100, 100],
+          [104, 114],
+          [112, 122],
+          [120, 112],
+          [118, 98],
+        ],
+        holdMs: 1200,
+      },
+    ],
+  ])('leaves rough ink untouched when %s', (_, { path, holdMs, enabled = true }) => {
     vi.useFakeTimers();
-    const early = holdPath('pen', roughLine, 'pen', 450);
-    early.onPointerUp(event(roughLine.at(-1)!));
-    const earlyStroke = elements().at(-1) as StrokeElement;
-    // Only one undo step because no shape snap happened.
-    store.getState().undo();
-    expect(ids()).toEqual(['top', 'bottom']);
-    expect(earlyStroke.points.length).toBe(roughLine.length * 3);
-
-    useToolStore.getState().setHoldForShapes(false);
-    const disabled = holdPath('pen', roughLine, 'pen', 900);
-    disabled.onPointerUp(event(roughLine.at(-1)!));
+    useToolStore.getState().setHoldForShapes(enabled);
+    const tool = holdPath('pen', path, 'pen', holdMs);
+    tool.onPointerUp(event(path.at(-1) ?? [0, 0]));
+    const stroke = elements().at(-1) as StrokeElement;
+    expect(stroke.points.length).toBe(path.length * 3);
+    // One undo step removes it completely because no shape snap happened.
     store.getState().undo();
     expect(ids()).toEqual(['top', 'bottom']);
   });
 
-  it('tolerates minor tip wobble during the hold and adjusts when dragged after snapping', () => {
+  it('tolerates minor tip wobble during the hold, adjusts on drag, and cancels cleanly', () => {
     vi.useFakeTimers();
-    const camera = new CameraController(store, view);
-    const tool = createTools({ store, view, camera, settings: useToolStore }).pen;
-    tool.onPointerDown(event(roughLine[0]!));
-    for (const point of roughLine.slice(1)) {
-      vi.advanceTimersByTime(16);
-      tool.onPointerMove(event(point));
-    }
-    const end = roughLine.at(-1)!;
-    // Small 2 px tremors while resting must not reset the 0.6 s hold timer.
-    vi.advanceTimersByTime(300);
-    tool.onPointerMove(event([end[0] + 2, end[1] - 1]));
+    const tool = holdPath('pen', roughLine, 'pen', 300);
+    // Small 2 px tremor must not reset the 0.6 s hold timer.
+    tool.onPointerMove(event([lineEnd[0] + 2, lineEnd[1] - 1]));
     vi.advanceTimersByTime(350);
     expect(view.getState().interaction).toMatchObject({
       kind: 'drawing',
@@ -355,25 +354,15 @@ describe('draw and hold for clean shapes', () => {
     tool.onPointerUp(event([500, 204]));
     const stretched = elements().at(-1) as StrokeElement;
     expect(stretched.x + stretched.width).toBeGreaterThan(495);
-  });
 
-  it('leaves handwriting untouched even after a long pause', () => {
-    vi.useFakeTimers();
-    const smallLetter: XY[] = [
-      [100, 100],
-      [104, 114],
-      [112, 122],
-      [120, 112],
-      [118, 98],
-    ];
-    const tool = holdPath('pen', smallLetter, 'pen', 1200);
-    tool.onPointerUp(event(smallLetter.at(-1)!));
-    store.getState().undo();
-    expect(ids()).toEqual(['top', 'bottom']);
+    // Cancelling clears the pending timer so nothing snaps afterwards.
+    holdPath('pen', roughLine, 'pen', 300).onPointerCancel();
+    vi.advanceTimersByTime(500);
+    expect(view.getState().interaction.kind).toBe('idle');
   });
 
   it('produces identical stored points and outlines for normal strokes with holdForShapes on vs off', () => {
-    const recorded: Array<{
+    const strokes: Array<{
       pointerType: ToolPointerEvent['pointerType'];
       samples: Array<{ x: number; y: number; pressure: number }>;
     }> = [
@@ -408,34 +397,31 @@ describe('draw and hold for clean shapes', () => {
       const localStore = createSceneStore(sceneOf());
       const localView = createViewStore({ x: 0, y: 0, zoom: 1 });
       localView.setState({ viewport: { width: 1000, height: 800 } });
-      const camera = new CameraController(localStore, localView);
       const pen = createTools({
         store: localStore,
         view: localView,
-        camera,
+        camera: new CameraController(localStore, localView),
         settings: useToolStore,
       }).pen;
       let t = 0;
-      for (const stroke of recorded) {
-        stroke.samples.forEach(({ x, y, pressure }, index) => {
-          t += 8;
-          const sample: PointerSample = { screen: { x, y }, world: { x, y }, pressure, time: t };
-          const ev: ToolPointerEvent = {
-            pointerType: stroke.pointerType,
-            current: sample,
-            samples: [sample],
-          };
+      const toEvent = (
+        pointerType: ToolPointerEvent['pointerType'],
+        x: number,
+        y: number,
+        pressure: number,
+      ): ToolPointerEvent => {
+        t += 8;
+        const sample: PointerSample = { screen: { x, y }, world: { x, y }, pressure, time: t };
+        return { pointerType, current: sample, samples: [sample] };
+      };
+      for (const { pointerType, samples } of strokes) {
+        samples.forEach(({ x, y, pressure }, index) => {
+          const ev = toEvent(pointerType, x, y, pressure);
           if (index === 0) pen.onPointerDown(ev);
           else pen.onPointerMove(ev);
         });
-        const last = stroke.samples.at(-1)!;
-        const sample: PointerSample = {
-          screen: { x: last.x, y: last.y },
-          world: { x: last.x, y: last.y },
-          pressure: 0,
-          time: t + 8,
-        };
-        pen.onPointerUp({ pointerType: stroke.pointerType, current: sample, samples: [sample] });
+        const last = samples.at(-1);
+        if (last) pen.onPointerUp(toEvent(pointerType, last.x, last.y, 0));
       }
       return localStore
         .getState()
@@ -445,25 +431,19 @@ describe('draw and hold for clean shapes', () => {
     const withOff = recordAll(false);
     const withOn = recordAll(true);
     expect(withOn).toHaveLength(withOff.length);
-    for (let i = 0; i < withOff.length; i += 1) {
-      const a = withOff[i]!;
-      const b = withOn[i]!;
+    withOff.forEach((a, i) => {
+      const b = withOn[i];
+      expect(b).toBeDefined();
+      if (!b) return;
       expect(b.points).toEqual(a.points);
-      expect({
-        x: b.x,
-        y: b.y,
-        width: b.width,
-        height: b.height,
-        simulatePressure: b.simulatePressure,
-      }).toEqual({
+      expect({ x: b.x, y: b.y, width: b.width, height: b.height, p: b.simulatePressure }).toEqual({
         x: a.x,
         y: a.y,
         width: a.width,
         height: a.height,
-        simulatePressure: a.simulatePressure,
+        p: a.simulatePressure,
       });
-      // Rendered outline polygons (and therefore painted pixels) are identical.
       expect(strokeOutline(b.points, b)).toEqual(strokeOutline(a.points, a));
-    }
+    });
   });
 });
