@@ -14,6 +14,8 @@ export type WorkspaceDialog =
   | { type: 'sign-out-unsaved'; place: 'here' | 'everywhere' }
   | { type: 'delete'; items: LibraryItem[] }
   | { type: 'move'; items: LibraryItem[] }
+  | { type: 'version-history'; documentId: string }
+  | { type: 'recently-deleted' }
   | {
       type: 'choose-note';
       notes: readonly OtherNote[];

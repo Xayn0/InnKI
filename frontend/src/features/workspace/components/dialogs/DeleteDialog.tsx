@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { subtreeIds } from '@/services/persistence';
 import { ConfirmDialog } from '@/shared/ui';
-import { deleteItems } from '../../actions/libraryActions';
+import { deleteItems, dismissDeleteMessage } from '../../actions/libraryActions';
 import { dismissMoveMessage } from '../../actions/moveItems';
 import type { LibraryItem } from '../../model/library';
 import { describeItems } from '../../model/moving';
@@ -15,7 +15,10 @@ interface DeleteDialogProps {
 
 export function DeleteDialog({ items, onClose }: DeleteDialogProps) {
   const contentCount = useContentCount(items);
-  useEffect(dismissMoveMessage, []);
+  useEffect(() => {
+    dismissMoveMessage();
+    dismissDeleteMessage();
+  }, []);
 
   return (
     <ConfirmDialog
@@ -24,8 +27,8 @@ export function DeleteDialog({ items, onClose }: DeleteDialogProps) {
       title={`Delete ${describeItems(items)}?`}
       description={
         contentCount > 0
-          ? `This also deletes the ${contentCount === 1 ? 'document' : `${contentCount} documents`} inside. It cannot be undone.`
-          : 'This cannot be undone.'
+          ? `This also deletes the ${contentCount === 1 ? 'document' : `${contentCount} documents`} inside. You can restore ${items.length === 1 ? 'it' : 'them'} from Recently deleted for 30 days.`
+          : `You can restore ${items.length === 1 ? 'it' : 'them'} from Recently deleted for 30 days.`
       }
       confirmLabel={`Delete ${describeKind(items)}`}
       tone="danger"

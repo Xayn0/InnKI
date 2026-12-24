@@ -7,6 +7,7 @@ import {
   FileUp,
   FolderInput,
   FolderPlus,
+  History,
   PencilLine,
   Share,
   Trash2,
@@ -80,7 +81,7 @@ function singleItemActions(item: LibraryItem): ItemAction[] {
       label: 'Rename',
       icon: PencilLine,
       shortcut: 'F2',
-      startsGroup: item.type === 'folder' || !isCompactScreen(),
+      startsGroup: true,
       run: () => useUiStore.getState().startRenaming({ itemId: item.id, place: 'explorer' }),
     },
   ];
@@ -104,13 +105,19 @@ function folderActions(folderId: string): ItemAction[] {
 }
 
 function documentActions(documentId: string): ItemAction[] {
+  const actions: ItemAction[] = [];
   // Narrow screens show one editor group, so there is no side to open it on.
-  if (isCompactScreen()) return [];
-  return [
-    {
+  if (!isCompactScreen()) {
+    actions.push({
       label: 'Open to the side',
       icon: Columns2,
       run: () => useEditorStore.getState().splitRight(documentId),
-    },
-  ];
+    });
+  }
+  actions.push({
+    label: 'Version history',
+    icon: History,
+    run: () => useUiStore.getState().openDialog({ type: 'version-history', documentId }),
+  });
+  return actions;
 }
