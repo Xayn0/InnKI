@@ -36,6 +36,7 @@ class Sheet:
         # What a region is besides ink: its kind, its text, whether it is pending.
         self._details: dict[str, dict] = {}
         self._selected: set[str] = set()
+        self._sections: list[dict] = []
         self._region_numbers = itertools.count(1)
         self._other_parts: list[Sheet] = []
         self.scope = "document"
@@ -112,6 +113,31 @@ class Sheet:
             [(left, top, right, max(bottom, bottom + tilt_bottom))], selected=selected
         )
 
+    def divider(self, y: int) -> str:
+        """A line across the page, a little crooked, that the user drew to divide it."""
+        width, _ = self._image.size
+        self._shaky_line(20, y, width - 20, y + 12)
+        region_id = self.region([(20, y - 2, width - 20, y + 14)])
+        self._details[region_id] = {"content": "A line that divides the page"}
+        return region_id
+
+    def section(
+        self, *region_ids: str, free_right: int | None = None, free_below: int | None = None
+    ) -> str:
+        """Tell the agent that these regions belong together, as the app does."""
+        left, top, right, bottom = _around([self.boxes[region_id] for region_id in region_ids])
+        section_id = f"section-{len(self._sections) + 1}"
+        self._sections.append(
+            {
+                "id": section_id,
+                "rect": {"x": left, "y": top, "width": right - left, "height": bottom - top},
+                "regionIds": list(region_ids),
+                "freeRight": free_right,
+                "freeBelow": free_below,
+            }
+        )
+        return section_id
+
     def block(self, content: str, box: Box, *, pending: bool = False) -> str:
         """A typeset result. Like in the app, the image only shows where it is."""
         region_id = f"block-{len(self._details) + 1}"
@@ -139,12 +165,7 @@ class Sheet:
     def region(self, boxes: list[Box], *, selected: bool = False) -> str:
         """Group what was drawn in these boxes into one ink region."""
         region_id = f"ink-{next(self._region_numbers)}"
-        self.boxes[region_id] = (
-            min(box[0] for box in boxes),
-            min(box[1] for box in boxes),
-            max(box[2] for box in boxes),
-            max(box[3] for box in boxes),
-        )
+        self.boxes[region_id] = _around(boxes)
         if selected:
             self._selected.add(region_id)
         return region_id
@@ -202,6 +223,7 @@ class Sheet:
             "regions": [
                 region for image, sheet in enumerate(sheets) for region in sheet._regions(image)
             ],
+            "sections": self._sections,
         }
 
     def _png(self) -> bytes:
@@ -230,3 +252,8 @@ class Sheet:
             }
             for region_id, (x1, y1, x2, y2) in self.boxes.items()
         ]
+
+
+def _around(boxes: list[Box]) -> Box:
+    lefts, tops, rights, bottoms = zip(*boxes, strict=True)
+    return (min(lefts), min(tops), max(rights), max(bottoms))

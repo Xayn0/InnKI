@@ -1,12 +1,22 @@
 """What the model is shown for a request."""
 
+import json
+
 import pytest
 
 from app.agent import context
 from app.agent.context import build_messages, check_canvas
+from app.agent.prompts import SYSTEM_PROMPTS
+from app.agent.tools.registry import create_registries
 from app.core.errors import InvalidRequest
 from app.llm.types import AssistantMessage, ImagePart, PromptForm, TextPart, UserMessage
-from tests.fakes import PNG_BASE64, document_canvas, run_request
+from tests.fakes import (
+    PNG_BASE64,
+    FakeMathEngine,
+    divided_canvas,
+    document_canvas,
+    run_request,
+)
 
 
 def texts(prompt_form: PromptForm = "full", **request) -> list[str]:
@@ -200,6 +210,40 @@ def test_the_short_prompt_shows_the_main_image_and_admits_it():
     assert "ink-3" not in canvas
     assert "y = 1" not in canvas
     assert request.startswith("Request:")
+
+
+def test_regions_are_listed_in_their_sections():
+    [canvas, _] = texts(version=4, canvas=divided_canvas())
+
+    assert "The user divided the page into sections" in canvas
+    lines = canvas.splitlines()
+    first, second = (
+        next(i for i, line in enumerate(lines) if line.startswith(f"section-{number}:"))
+        for number in (1, 2)
+    )
+    assert "free to the right: 80 px, below: endless" in lines[first]
+    assert [line.split(" ")[1] for line in lines[first + 1 : second]] == ["ink-1", "ink-2"]
+    assert lines[second + 1].startswith("- ink-3")
+
+
+def test_the_short_profile_stays_short():
+    """About 4,000 tokens. The free service it is for refuses a request that is any longer."""
+    tools = create_registries(FakeMathEngine())["agent-short"].specs
+    schemas = [json.dumps([tool.name, tool.description, tool.input_schema]) for tool in tools]
+
+    assert len(SYSTEM_PROMPTS["agent-short"]) + sum(map(len, schemas)) < 14_500
+
+
+def test_the_short_prompt_leaves_out_what_would_be_too_much():
+    """A page with a lot on it, after a long conversation."""
+    regions = [region(f"b{i}", content="x" * 5_000) for i in range(100)]
+    canvas = {"regions": regions, "pdfText": "z" * 50_000}
+    history = [{"role": role, "text": "y" * 300} for role in ("user", "assistant") * 5]
+
+    messages = build_messages(run_request(version=4, canvas=canvas, history=history), "short")
+
+    assert len(messages) == 3, "the latest two turns and the request"
+    assert sum(len(part) for part in texts("short", version=4, canvas=canvas)) < 6_000
 
 
 def test_what_is_in_view_outlives_the_rest_when_text_is_cut(monkeypatch):

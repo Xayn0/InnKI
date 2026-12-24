@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { rectArea, rectContainsRect, rectsIntersect, type CanvasElement } from '@/features/canvas';
+import { readPage } from '../page/readPage';
 import { LIMITS, type CanvasContext } from '../protocol';
 import { page, rect, sceneOf, stroke } from '../testing/fixtures';
-import { findRegions } from './findRegions';
 import { IMAGE_SIDE, legibleSide, planImages } from './planImages';
 
 /** The screen of a phone. */
@@ -30,7 +30,7 @@ function plan(
     scope = 'document' as CanvasContext['scope'],
   } = {},
 ) {
-  const regions = findRegions(sceneOf(...elements), selection, SIDE);
+  const { regions } = readPage(sceneOf(...elements), selection, SIDE);
   return { regions, ...planImages(regions, screen, SIDE, scope) };
 }
 
@@ -173,13 +173,12 @@ it('assigns every region to an image that shows it', () => {
 describe('legibleSide', () => {
   const pixelsPerLetter = (height: number) => {
     const letters = [1, 2, 3].map((id) => stroke(`${id}`, rect(id * 30, 0, 20, height)));
-    return (height * IMAGE_SIDE) / legibleSide(sceneOf(...letters));
+    // Without the width of the pen, which the box of a stroke includes.
+    return ((height - 2) * IMAGE_SIDE) / legibleSide(sceneOf(...letters));
   };
 
-  it('shows less paper per image when the writing is small', () => {
-    expect(pixelsPerLetter(10)).toBeCloseTo(14);
-    expect(pixelsPerLetter(24)).toBeCloseTo(14);
-    expect(pixelsPerLetter(200)).toBeGreaterThan(14);
+  it.each([10, 24, 200])('fits as much paper into an image as letters %s high allow', (height) => {
+    expect(pixelsPerLetter(height)).toBeCloseTo(14);
   });
 
   it('keeps print readable, which is smaller than handwriting', () => {
@@ -189,6 +188,36 @@ describe('legibleSide', () => {
 });
 
 describe('visible scope', () => {
+  /** Lines with letters 150 high, seen from far away. */
+  const large = (count: number) =>
+    Array.from({ length: count * 12 }, (_, index) =>
+      stroke(
+        `l${index}`,
+        rect(900 + (index % 12) * 160, 500 + Math.floor(index / 12) * 260, 110, 150),
+      ),
+    );
+
+  it('shows a whole screen of large writing in one image', () => {
+    const elements = large(18);
+    const screen = rect(300, 200, 9300, 5700);
+    const { regions } = readPage(sceneOf(...elements));
+    const side = legibleSide(sceneOf(...elements));
+    const { images, isComplete } = planImages(regions, screen, side, 'visible');
+    expect(images).toHaveLength(1);
+    expect(elements.every((element) => rectContainsRect(images[0]!, element))).toBe(true);
+    expect(isComplete).toBe(true);
+  });
+
+  it('shows the rest of the screen in more images when one would be illegible', () => {
+    const screen = rect(-500, 0, 3900, 5000);
+    const { images, regions } = plan(writing(...everyLine(120, 60)), { screen, scope: 'visible' });
+    expect(images.length).toBeGreaterThan(1);
+    const visible = regions.filter(({ bounds }) => rectsIntersect(bounds, screen));
+    expect(
+      visible.every(({ bounds }) => images.some((image) => rectContainsRect(image, bounds))),
+    ).toBe(true);
+  });
+
   it('sends only the main image and marks the plan incomplete when content is off screen', () => {
     const { regions, images, imageOf, isComplete } = plan(writing({ y: 300 }, { y: 2400 }), {
       scope: 'visible',

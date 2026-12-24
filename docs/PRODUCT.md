@@ -21,6 +21,9 @@ middle: drafts, attempts, erasing, trying again.
    the answer (with a real math engine when exact computation matters), and **writes the result on
    the canvas** by hand, as you would, or typed if you prefer, right next to your work. It never covers
    your work and never lands far away.
+   It fits into the page: the size of your letters, the same left edge and line spacing, and in the
+   section it belongs to. If you divide the page with lines or gaps, matrices go to the matrices and not
+   to the code, nothing crosses a line, and a new topic starts below the last one.
 4. The result appears as a **pending change** (a dashed ghost with ✓ / ✗), like the inline diffs a
    coding agent proposes. Accept it, reject it, or turn on
    auto-accept for new content.
@@ -120,8 +123,8 @@ More examples the AI must handle well:
   pending-change controls (Accept all / Reject all). Its title leads to the earlier conversations about
   the document, to continue or delete them.
 - **Write** (default): may write on the canvas. **Ask**: chat only.
-- **What the AI looks at**: "Visible area" (default) or "Whole canvas", and always the selection when
-  something is lassoed. Of a document that is too long to show completely, it gets the part around what
+- **What the AI looks at**: "Visible area" (default), which is everything on the screen at any zoom, or
+  "Whole canvas", and always the selection when something is lassoed. Of a document that is too long to show completely, it gets the part around what
   is on screen.
 - **How results look**: "Handwriting" (default) or "Typed".
 - Quick actions: *Summarize*, *Clean up*, *Compute*, *Check my work*, *Next step*, *Explain*.

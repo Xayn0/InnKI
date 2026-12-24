@@ -4,14 +4,15 @@
  * than type.
  */
 import { combine, EMPTY_BOX, lineArt, type Box, type Placed } from '../layout/box';
-import { LINE_GAP, stack, writeParagraph } from '../layout/paragraph';
+import { stack, writeParagraph } from '../layout/paragraph';
 import { writeText } from '../layout/writeText';
 import { looseLine } from '../pen/shapes';
 import { writeInline, type Writing } from './writeInline';
 import { writeTable } from './writeTable';
 
-/** Relative to the height of a capital. */
-const BLOCK_GAP = 0.8;
+/* Relative to the height of a capital. */
+/** Between two paragraphs, there is this much more space than between two lines. */
+const EXTRA_BLOCK_GAP = 0.35;
 const LIST_INDENT = 0.8;
 const QUOTE_INDENT = 0.7;
 const MAX_RULE = 12;
@@ -30,7 +31,8 @@ export function writeProse(parent: Element, writing: Writing): Box {
   );
   const written = boxes.filter((box) => box.lines.length > 0);
   const isTight = parent.localName === 'li';
-  return stack(written, () => (isTight ? LINE_GAP : BLOCK_GAP) * writing.size);
+  const gap = writing.lineGap + (isTight ? 0 : EXTRA_BLOCK_GAP);
+  return stack(written, () => gap * writing.size);
 }
 
 /** A title gets nothing but a line under it. */
@@ -106,7 +108,7 @@ function writeList(list: Element, writing: Writing): Box {
       { box: content, x: indent + hand.vary(0.05 * size), y: 0 },
     ]);
   });
-  return stack(boxes, () => LINE_GAP * size);
+  return stack(boxes, () => writing.lineGap * size);
 }
 
 function writeQuote(quote: Element, writing: Writing): Box {
@@ -139,6 +141,6 @@ function writeCode(element: Element, writing: Writing): Box {
   const height = { ascent: size, descent: 0.35 * size };
   return stack(
     lines.map((line) => (line.lines.length > 0 ? line : { ...line, ...height })),
-    () => LINE_GAP * size + hand.vary(0.03 * size),
+    () => writing.lineGap * size + hand.vary(0.03 * size),
   );
 }

@@ -1,4 +1,4 @@
-/** The models the server offers. Until they are loaded, or offline, there is just "Auto". */
+/** What the server offers. Until that is loaded, or offline, there is just "Auto". */
 import { create } from 'zustand';
 import { fetchModels } from '../api/accountApi';
 import { ownModelProvider } from '../lib/providers';
@@ -7,17 +7,22 @@ import { AUTO_MODEL, useSettingsStore } from './settingsStore';
 
 interface ModelState {
   models: ModelInfo[];
+  /** What the server understands. Three is the last version that did not say. */
+  protocolVersion: number;
 }
 
-export const useModelStore = create<ModelState>()(() => ({ models: [] }));
+export const useModelStore = create<ModelState>()(() => ({
+  models: [],
+  protocolVersion: 3,
+}));
 
 let loading: Promise<void> | null = null;
 
 /** Loads the list once. A failed attempt is repeated on the next call. */
 export function loadModels(): Promise<void> {
   loading ??= fetchModels().then(
-    ({ models }) => {
-      useModelStore.setState({ models });
+    ({ models, protocolVersion = 3 }) => {
+      useModelStore.setState({ models, protocolVersion });
       leaveMissingModel(models);
     },
     () => {
@@ -25,6 +30,15 @@ export function loadModels(): Promise<void> {
     },
   );
   return loading;
+}
+
+/** A question does not wait longer than this to learn what the server understands. */
+const MAX_WAIT_MS = 1000;
+
+/** The version of the protocol that the server understands, or the oldest one while it is unknown. */
+export async function serverVersion(): Promise<number> {
+  await Promise.race([loadModels(), new Promise((resolve) => setTimeout(resolve, MAX_WAIT_MS))]);
+  return useModelStore.getState().protocolVersion;
 }
 
 /**

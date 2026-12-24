@@ -29,10 +29,29 @@ export interface PlacementRequest {
   /** Occupied areas the content must not overlap. */
   obstacles: Rect[];
   preferred: PlacementSide;
-  /** Minimum clearance to the anchor and obstacles. Default 24. */
-  gap?: number;
+  /** Minimum clearance to the anchor and obstacles, beside and below them. Default 24. */
+  gap?: number | Gap;
   /** Positions completely inside this rect are preferred (soft constraint). */
   viewport?: Rect;
+  /** Where the lines start that the content continues. Below them, it starts there as well. */
+  leftEdge?: number;
+  /** How much larger than usual everything around is. What counts as far away depends on it. */
+  scale?: number;
+  /** The upper left corner of the paper, which ends there. */
+  corner?: Point;
+}
+
+export interface Gap {
+  x: number;
+  y: number;
+}
+
+/** The sides of an area. Infinite where it is open. */
+export interface Limits {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 
 type Side = Exclude<PlacementSide, 'auto'>;
@@ -48,12 +67,14 @@ const SIDES_BY_PREFERENCE: Record<Side, readonly Side[]> = {
 };
 
 /*
- * Costs are in world units, so they read as "how much farther away is still better than ...".
+ * Costs are in world units at the usual scale, so they read as "how much farther away is still better than ...".
  */
 /** Moving away from the anchor often means jumping over unrelated work, so distance is dear. */
 const DISTANCE_COST = 1.5;
-/** Being out of line with the anchor matters less than being far away. */
+/** Being out of line with the anchor matters less than being far away... */
 const SLIDE_COST = 0.5;
+/** ...unless the content continues lines that all start at the same edge. */
+const SLIDE_COST_IN_TEXT = 2;
 /** Extra cost of the 1st, 2nd, 3rd and 4th choice of side when the caller asked for one. */
 const SIDE_COST_REQUESTED = [0, 160, 200, 240] as const;
 /** With "auto", the two natural sides (right and below) are nearly equivalent. */
@@ -71,25 +92,72 @@ const EPSILON = 0.001;
 
 /** Returns the top-left world position for the new content. */
 export function findPlacement(request: PlacementRequest): Point {
-  const { anchor, size, obstacles, preferred, gap = DEFAULT_GAP, viewport } = request;
-  const blocked = [anchor, ...obstacles].map((rect) => inflateRect(rect, gap));
+  // To the right and below, the paper goes on for ever, so there is always a spot.
+  return cheapestSpot(request, ENDLESS) ?? { x: request.anchor.x, y: rectBottom(request.anchor) };
+}
+
+/** As `findPlacement`, but only inside of `area`. Null when there is no room. */
+export function findPlacementIn(area: Limits, request: PlacementRequest): Point | null {
+  return cheapestSpot(request, area);
+}
+
+const ENDLESS: Limits = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+
+function cheapestSpot(request: PlacementRequest, area: Limits): Point | null {
+  const { anchor, size, obstacles, preferred, viewport, leftEdge, scale = 1, corner } = request;
+  const { gap = DEFAULT_GAP } = request;
+  const blocked = [anchor, ...obstacles].map((rect) => withGap(rect, gap));
   const sideCosts = preferred === 'auto' ? SIDE_COST_AUTO : SIDE_COST_REQUESTED;
   const sides = SIDES_BY_PREFERENCE[preferred === 'auto' ? naturalSide(size) : preferred];
+  const allowed: Limits = {
+    ...area,
+    left: Math.max(area.left, corner?.x ?? -Infinity),
+    top: Math.max(area.top, corner?.y ?? -Infinity),
+  };
 
-  let best = { position: { x: 0, y: 0 }, cost: Infinity };
-  sides.forEach((side, rank) => {
-    for (const slide of slideOffsets(side, anchor, size, viewport)) {
-      const spot = pushClear(startBeside(side, anchor, size, slide), side, blocked);
+  let best: { position: Point; cost: number } | null = null;
+  for (const [rank, side] of sides.entries()) {
+    const continuesText = leftEdge !== undefined && (side === 'below' || side === 'above');
+    const beside = continuesText ? { ...anchor, x: leftEdge } : anchor;
+    const slideCost = continuesText ? SLIDE_COST_IN_TEXT : SLIDE_COST;
+    for (const slide of slideOffsets(side, beside, size, viewport)) {
+      const start = startBeside(side, beside, size, slide);
+      const onPaper = {
+        ...start,
+        x: Math.max(start.x, allowed.left),
+        y: Math.max(start.y, allowed.top),
+      };
+      const spot = pushClear(onPaper, side, blocked);
+      if (!isWithin(spot, allowed)) continue;
       const cost =
         rectDistance(anchor, spot) * DISTANCE_COST +
-        Math.abs(slide) * SLIDE_COST +
-        (sideCosts[rank] ?? 0) +
-        (viewport ? costOutside(spot, viewport) : 0);
+        Math.abs(slide) * slideCost +
+        (sideCosts[rank] ?? 0) * scale +
+        (viewport ? costOutside(spot, viewport) * scale : 0);
       // Strictly cheaper only: ties keep the earlier candidate, which makes this deterministic.
-      if (cost < best.cost) best = { position: { x: spot.x, y: spot.y }, cost };
+      if (!best || cost < best.cost) best = { position: { x: spot.x, y: spot.y }, cost };
     }
-  });
-  return best.position;
+  }
+  return best?.position ?? null;
+}
+
+function withGap(rect: Rect, gap: number | Gap): Rect {
+  const { x, y } = typeof gap === 'number' ? { x: gap, y: gap } : gap;
+  return {
+    x: rect.x - x,
+    y: rect.y - y,
+    width: rect.width + 2 * x,
+    height: rect.height + 2 * y,
+  };
+}
+
+function isWithin(rect: Rect, { left, top, right, bottom }: Limits): boolean {
+  return (
+    rect.x >= left - EPSILON &&
+    rect.y >= top - EPSILON &&
+    rectRight(rect) <= right + EPSILON &&
+    rectBottom(rect) <= bottom + EPSILON
+  );
 }
 
 /** Tall results read best to the right of the work, wide ones (tables) below it. */

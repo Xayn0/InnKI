@@ -74,6 +74,8 @@ class RegionTarget(BaseModel):
             region = require_region(regions, self.region)
         elif allow_free_box and self.box is not None:
             return Anchor(rect=self.box)
+        elif self.box and (nearest := regions.nearest(self.box)):
+            region = nearest
         else:
             candidates = regions.candidates()
             if not candidates:

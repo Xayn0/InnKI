@@ -11,13 +11,17 @@ const ROW_GAP = 0.75;
 const NARROWEST_COLUMN = 2.5;
 
 export function writeTable(table: Element, writing: Writing): Box {
-  const { size, maxWidth, hand } = writing;
+  const { size, maxWidth, lineGap, hand } = writing;
   const rows = [...table.querySelectorAll('tr')].map((row) => [...row.children]);
   const pieces = rows.map((cells) => cells.map((cell) => writeInline(cell.childNodes, writing)));
   const widths = columnWidths(pieces, maxWidth, size);
   const boxes = pieces.map((row) =>
     row.map((cell, column) => {
-      const box = writeParagraph(cell, { size, maxWidth: widths[column] ?? maxWidth }, hand);
+      const box = writeParagraph(
+        cell,
+        { size, maxWidth: widths[column] ?? maxWidth, lineGap },
+        hand,
+      );
       // An empty cell still has a baseline.
       return { ...box, ascent: Math.max(box.ascent, size) };
     }),

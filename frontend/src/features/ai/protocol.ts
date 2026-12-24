@@ -23,7 +23,10 @@ import type { AnnotationStyle, GraphSpec, PlotSpec } from '@/features/canvas/mod
  * `replace`, `document`, `move` proposals and `inside` placement, only from the version that
  * introduced it.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
+
+/** The first version of the server that reads `CanvasContext.sections`. */
+export const SECTIONS_VERSION = 4;
 
 /** The backend refuses a request beyond these. Texts are counted in characters. */
 export const LIMITS = {
@@ -71,8 +74,27 @@ export interface ContextRegion {
    * replace it, for example when it is asked to do it differently. That needs no confirmation.
    */
   pending?: boolean;
-  /** Source text for blocks/text elements (Markdown/LaTeX). Absent for ink: read it from the image. */
+  /**
+   * Source text for blocks/text elements (Markdown/LaTeX), and what a line that divides the page is.
+   * Absent for other ink: read it from the image.
+   */
   content?: string;
+}
+
+/**
+ * A part of the page that the user has set apart, with a line or with a wide gap around it. The AI can
+ * name one instead of a region, to add something at its end.
+ */
+export interface ContextSection {
+  id: string;
+  /** The image that shows its regions. */
+  image: number;
+  /** What it holds, in pixels of that image. */
+  rect: PixelRect;
+  regionIds: string[];
+  /** Blank paper in pixels up to the next section or line. Missing where the page goes on. */
+  freeRight?: number;
+  freeBelow?: number;
 }
 
 export interface SnapshotImage {
@@ -97,6 +119,11 @@ export interface CanvasContext {
   /** False when the document holds more than what is shown. */
   isComplete: boolean;
   regions: ContextRegion[];
+  /**
+   * In reading order. Only for a server from protocol version 4 on, see `ModelsResponse`. Older ones
+   * refuse a request with fields that they do not know.
+   */
+  sections?: ContextSection[];
   /** Text of the PDF pages in view, when the document is an annotated PDF. */
   pdfText?: string;
 }
@@ -126,8 +153,12 @@ export interface AgentRunRequest {
 /** Which side of the anchor to place new content. "inside" puts it inside a drawn box or blank space. */
 export type Placement = 'auto' | 'right' | 'below' | 'left' | 'above' | 'inside';
 
+/** As a region: a section of its own, below everything else on the page. */
+export const NEW_SECTION = 'new-section';
+
 /** What new content relates to. regionId is preferred; rect is a fallback in snapshot pixels. */
 export interface Anchor {
+  /** A region, or for new content also a section or `NEW_SECTION`. */
   regionId?: string;
   rect?: PixelRect;
 }
@@ -262,6 +293,8 @@ export interface ModelInfo {
 
 export interface ModelsResponse {
   models: ModelInfo[];
+  /** The newest version of this protocol that the server understands. Missing before 4. */
+  protocolVersion?: number;
 }
 
 /* ---------------------------------- User credentials ------------------------------------- */

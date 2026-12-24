@@ -236,11 +236,17 @@ class _Run:
                 for event in tool_run.events:
                     yield event
             self._is_marked_done |= any(run.completes_request for run in tool_runs)
-            if self._is_marked_done and all(run.is_proposal for run in tool_runs):
+            is_last_turn = self._is_marked_done or self._has_single_turn()
+            if is_last_turn and all(run.is_proposal for run in tool_runs):
                 return
             results = ToolResultsMessage(tuple(run.result for run in tool_runs))
             self._steps += [turn.message, results]
         raise _Stopped(failures.STEP_LIMIT)
+
+    def _has_single_turn(self) -> bool:
+        """Whether the service would refuse a second request, or keep the user waiting for it."""
+        route = self._chain.pinned
+        return route is not None and route.spec.prompt_form == "short"
 
     async def _model_turn(self, step: int) -> AsyncGenerator[AgentEvent | TurnFinished, None]:
         """Stream one model call as agent events, then the finished turn.

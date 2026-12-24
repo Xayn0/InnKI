@@ -5,10 +5,12 @@
 import { nanoid } from 'nanoid';
 import { BLOCK_WIDTHS, sizeBlock } from '@/features/blocks';
 import { useToolStore, type BlockData, type Point, type Rect, type Size } from '@/features/canvas';
+import { clamp } from '@/shared/lib/clamp';
 import { writeByHand, type HandwritingStyle } from '@/features/handwriting';
 import type { AnswerStyle, WidthHint } from '../protocol';
 import type { Surroundings } from './blockPlacement';
-import { handwritingNear } from './handwritingNear';
+import { handwritingNear, usualLetterHeight } from './handwritingNear';
+import type { PagePlace } from './pagePlace';
 import type { Result } from './PendingProposal';
 
 /** The two ways to produce content. Replaced in tests, where nothing is rendered. */
@@ -30,8 +32,10 @@ export interface CompositionOptions {
   width?: WidthHint;
   /** How wide the original was that the result takes the place of. */
   originalWidth?: number;
-  /** The writing that the result belongs to. */
-  near: Rect;
+  /** The work that the result belongs to, and the writing there. Null on an empty page. */
+  place: Pick<PagePlace, 'anchor' | 'strokes' | 'lines'> | null;
+  /** The room that there is for it. */
+  maxWidth?: number;
   /** When set, wraps and scales the result to fit inside this interior rectangle. */
   fitInside?: Rect;
   surroundings: Surroundings;
@@ -39,12 +43,13 @@ export interface CompositionOptions {
 
 /** Width of a handwritten line in heights of a capital letter. */
 const LINE_WIDTHS: Record<WidthHint, number> = { narrow: 16, medium: 26, wide: 40 };
-/** A result may take up this much of the screen. Beyond that it is written smaller. */
+/** A result may take up this much of the width of the screen. */
 const MAX_SHARE_OF_SCREEN = 0.85;
-const SMALLEST_SCALE = 0.5;
+/** What does not fit into the width, such as a large table, is written smaller, but only a little. */
+const SMALLEST_SCALE = 0.7;
 const SMALLEST_INSIDE_SCALE = 0.35;
-/** On a page without handwriting, a capital letter is this high on the screen, in pixels. */
-const DEFAULT_LETTER_PX = 22;
+/** Closer or wider lines are hard to read, in heights of a capital letter. */
+const LINE_DISTANCES = { min: 1.6, max: 2.4 };
 
 export async function composeResult(
   data: BlockData,
@@ -82,25 +87,44 @@ export function newBlock(data: BlockData, size: Size, { x, y }: Point) {
   } as const;
 }
 
+/** How the user writes at a place, for the lines that are added there. */
+function handAt(place: CompositionOptions['place'], zoom: number): HandwritingStyle {
+  const pen = useToolStore.getState().styles.pen;
+  const usual = { ...pen, letterHeight: usualLetterHeight(zoom) };
+  if (!place) return usual;
+  const hand = handwritingNear(place.anchor, place.strokes, usual);
+  const distance = place.lines?.distance;
+  if (!distance) return hand;
+  const lineDistance = distance / hand.letterHeight;
+  return { ...hand, lineDistance: clamp(lineDistance, LINE_DISTANCES.min, LINE_DISTANCES.max) };
+}
+
+function countMatrices(data: BlockData): number {
+  return data.kind === 'markdown'
+    ? data.markdown.split(/\\begin\{\w*(?:matrix|array)/).length - 1
+    : 0;
+}
+
 /** Null when it cannot be written by hand. It is typeset then, which is better than nothing. */
 async function write(
   data: BlockData,
-  { width = 'medium', originalWidth, near, fitInside, surroundings }: CompositionOptions,
+  {
+    width = 'medium',
+    originalWidth,
+    place,
+    maxWidth = Infinity,
+    fitInside,
+    surroundings,
+  }: CompositionOptions,
   writers: Writers,
 ): Promise<Composed | null> {
-  const { scene, viewport, zoom } = surroundings;
-  const pen = useToolStore.getState().styles.pen;
-  const hand = handwritingNear(near, scene, { ...pen, letterHeight: DEFAULT_LETTER_PX / zoom });
-  const screen = {
-    width: viewport.width * MAX_SHARE_OF_SCREEN,
-    height: viewport.height * MAX_SHARE_OF_SCREEN,
+  const { viewport, zoom } = surroundings;
+  const hand = handAt(place, zoom);
+  // The page grows downwards, so a long result keeps the size of the writing around it.
+  const limit = {
+    width: Math.min(fitInside?.width ?? maxWidth, viewport.width * MAX_SHARE_OF_SCREEN),
+    height: fitInside?.height ?? Infinity,
   };
-  const limit = fitInside
-    ? {
-        width: Math.min(fitInside.width, screen.width),
-        height: Math.min(fitInside.height, screen.height),
-      }
-    : screen;
   const baseHeight = fitInside
     ? Math.min(hand.letterHeight, Math.max(12, fitInside.height * 0.45))
     : hand.letterHeight;
@@ -109,7 +133,9 @@ async function write(
     : SMALLEST_SCALE;
   const writeAt = (scale: number) => {
     const style: HandwritingStyle = { ...hand, letterHeight: baseHeight * scale };
-    const line = Math.max(LINE_WIDTHS[width] * style.letterHeight, originalWidth ?? 0);
+    // There is room for about four matrices next to each other, which the model joins with arrows.
+    const lineWidth = LINE_WIDTHS[countMatrices(data) > 1 ? 'wide' : width];
+    const line = Math.max(lineWidth * style.letterHeight, originalWidth ?? 0);
     return writers.write(data, style, Math.min(line, limit.width));
   };
 

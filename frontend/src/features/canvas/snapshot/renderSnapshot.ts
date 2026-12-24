@@ -116,13 +116,15 @@ function paintHtmlContent(
 ): void {
   applyProjection(context, projection, at);
   if (element.type === 'block') {
+    // In a picture of a large area, the outline and the id would be too fine to see.
+    const unit = Math.max(1, 1 / projection.scale);
     context.strokeStyle = BLOCK_COLOR;
-    context.lineWidth = 1.5;
+    context.lineWidth = 1.5 * unit;
     context.strokeRect(0, 0, element.width, element.height);
     context.fillStyle = BLOCK_COLOR;
-    context.font = `600 14px ${FONT}`;
+    context.font = `600 ${14 * unit}px ${FONT}`;
     context.textBaseline = 'top';
-    context.fillText(element.id, 8, 8, Math.max(1, element.width - 16));
+    context.fillText(element.id, 8 * unit, 8 * unit, Math.max(1, element.width - 16 * unit));
   } else if (element.type === 'text') {
     context.fillStyle = inkOnWhite(element.color);
     context.font = `${element.fontSize}px ${FONT}`;

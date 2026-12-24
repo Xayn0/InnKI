@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getCanvas, type CanvasHandle, type SceneData } from '@/features/canvas';
+import { readPage } from '../page/readPage';
 import type { PendingProposal } from '../proposals/PendingProposal';
 import { block, openScene, rect, sceneOf, stroke, typedResult } from '../testing/fixtures';
 import { buildRunContext, type RunSettings } from './buildRunContext';
-import { findRegions } from './findRegions';
 import { pendingRegions, withPending } from './pendingRegions';
 import { toPixelRect, toVisiblePixels, toWorldRect } from './pixelMapping';
 
@@ -23,10 +23,10 @@ describe('pixel mapping', () => {
   });
 });
 
-describe('findRegions', () => {
+describe('the regions of a page', () => {
   it('separates the selected strokes from the writing around them', () => {
     const line = [0, 1, 2, 3].map((i) => stroke(`s${i}`, rect(100 + i * 25, 100, 20, 30)));
-    const regions = findRegions(sceneOf(...line), ['s2', 's3'], 1000);
+    const { regions } = readPage(sceneOf(...line), ['s2', 's3'], 1000);
     expect(regions.map(({ id, selected, elementIds }) => ({ id, selected, elementIds }))).toEqual([
       { id: 'ink-1', selected: true, elementIds: ['s2', 's3'] },
       { id: 'ink-2', selected: false, elementIds: ['s0', 's1'] },
@@ -35,7 +35,7 @@ describe('findRegions', () => {
 
   it('includes the source text of blocks', () => {
     const scene = sceneOf(block('b', rect(10, 10, 100, 50), '$x = 1$'));
-    expect(findRegions(scene, [], 1000)).toEqual([
+    expect(readPage(scene).regions).toEqual([
       {
         id: 'b',
         kind: 'block',
@@ -53,7 +53,7 @@ describe('findRegions', () => {
       groupId: 'poem-group',
     }));
     const other = stroke('other', rect(100, 100, 100, 20));
-    const regions = findRegions(sceneOf(other, ...poem), [], 1000);
+    const { regions } = readPage(sceneOf(other, ...poem), [], 1000);
     expect(regions.map(({ id, elementIds }) => ({ id, elementIds }))).toEqual([
       { id: 'ink-1', elementIds: ['other'] },
       { id: 'ink-2', elementIds: ['poem-0', 'poem-1', 'poem-2', 'poem-3'] },
@@ -65,7 +65,7 @@ describe('findRegions', () => {
       ...stroke(`poem-${i}`, rect(400, 100 + i * 80, 180, 20)),
       groupId: 'poem-group',
     }));
-    const regions = findRegions(sceneOf(...poem), [], 120);
+    const { regions } = readPage(sceneOf(...poem), [], 120);
     expect(regions.length).toBeGreaterThan(1);
     expect(regions.flatMap((r) => r.elementIds)).toEqual(['poem-0', 'poem-1', 'poem-2', 'poem-3']);
   });
@@ -75,7 +75,7 @@ describe('findRegions', () => {
       ...stroke(`poem-${i}`, rect(400, 100 + i * 80, 180, 20)),
       groupId: 'poem-group',
     }));
-    const regions = findRegions(sceneOf(...poem), ['poem-1'], 1000);
+    const { regions } = readPage(sceneOf(...poem), ['poem-1'], 1000);
     expect(regions.map(({ selected, elementIds }) => ({ selected, elementIds }))).toEqual([
       { selected: true, elementIds: ['poem-1'] },
       { selected: false, elementIds: ['poem-0'] },
@@ -98,7 +98,12 @@ describe('buildRunContext', () => {
     const canvas = getCanvas('doc');
     if (!canvas) throw new Error('The canvas is not open.');
     close();
-    const all: RunSettings = { scope: 'document', answerStyle: 'typed', pending: [], ...settings };
+    const all: RunSettings = {
+      scope: 'document',
+      answerStyle: 'typed',
+      pending: [],
+      ...settings,
+    };
     return buildRunContext({ ...canvas, ...patch }, 'Notes', all);
   }
 
@@ -145,6 +150,23 @@ describe('buildRunContext', () => {
   it('is only about the selection when there is one', async () => {
     const { canvas } = await build(scene, {}, { getSelection: () => ['near'] });
     expect(canvas).toMatchObject({ focus: 'selection', scope: 'visible', moreSnapshots: [] });
+  });
+
+  it('describes the sections of the page with the paper that is free in them', async () => {
+    const lines = (id: string, x: number, y: number) =>
+      [0, 1, 2].map((line) => stroke(`${id}${line}`, rect(x, y + line * 50, 30, 30)));
+    const { canvas, sections } = await build(
+      sceneOf(...lines('a', 100, 100), ...lines('b', 600, 100), ...lines('c', 100, 400)),
+    );
+    expect(canvas.sections).toMatchObject([
+      // Two in the left column, and one to the right of both.
+      { id: 'section-1', image: 0, freeRight: 470, freeBelow: 170 },
+      { id: 'section-2', image: 0, freeRight: 470, freeBelow: undefined },
+      { id: 'section-3', image: 0, freeRight: undefined, freeBelow: undefined },
+    ]);
+    const [first] = canvas.sections ?? [];
+    expect(first?.regionIds).not.toEqual([]);
+    expect(sections.get('section-1')?.elementIds.toSorted()).toEqual(['a0', 'a1', 'a2']);
   });
 
   it('lists pending results, also when they are off screen', async () => {
@@ -201,7 +223,7 @@ describe('pendingRegions', () => {
       replacement: block('other', rect(100, 300, 200, 60), 'new'),
     };
     const scene = sceneOf(old);
-    const all = withPending(findRegions(scene, [], 1000), pendingRegions([edit], scene));
+    const all = withPending(readPage(scene).regions, pendingRegions([edit], scene));
     expect(all).toMatchObject([{ id: 'b', content: 'new', proposalId: 'p' }]);
   });
 });

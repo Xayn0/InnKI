@@ -490,8 +490,8 @@ test('moves accepted handwritten text inside a drawn rectangle as one undo step'
   let step = 0;
   await stubAgent(page, ({ canvas }) => {
     step += 1;
-    const rectRegion = canvas.regions.reduce((lowest, current) =>
-      current.rect.y > lowest.rect.y ? current : lowest,
+    const rectRegion = canvas.regions.reduce((tallest, current) =>
+      current.rect.height > tallest.rect.height ? current : tallest,
     );
     if (step === 1) {
       return run('', {
@@ -504,8 +504,9 @@ test('moves accepted handwritten text inside a drawn rectangle as one undo step'
         width: 'narrow',
       });
     }
-    const poemRegion = canvas.regions.reduce((rightmost, current) =>
-      current.rect.x > rightmost.rect.x ? current : rightmost,
+    // Next to the rectangle, there is not enough room for it on the screen.
+    const poemRegion = canvas.regions.reduce((lowest, current) =>
+      current.rect.y > lowest.rect.y ? current : lowest,
     );
     return run('', {
       id: 'move-1',

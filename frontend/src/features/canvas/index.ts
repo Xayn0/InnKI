@@ -27,7 +27,13 @@ export {
   inReadingOrder,
   type InkCluster,
 } from './layout/clusterStrokes';
-export { findPlacement, type PlacementRequest, type PlacementSide } from './layout/findPlacement';
+export {
+  findPlacement,
+  findPlacementIn,
+  type Limits,
+  type PlacementRequest,
+  type PlacementSide,
+} from './layout/findPlacement';
 
 export {
   registerRasterProvider,
