@@ -61,24 +61,6 @@ describe('direct movements', () => {
   });
 });
 
-describe('followEdge', () => {
-  it('keeps the content in place on the screen, also beyond the limits', () => {
-    const { controller, cornerOnScreen } = open(notes);
-    controller.followEdge(-248);
-    expect(cornerOnScreen().x).toBe(EDGE_PX.x + 248);
-    controller.panBy({ x: 0, y: -100 });
-    expect(cornerOnScreen().x).toBe(EDGE_PX.x + 248);
-    controller.followEdge(248);
-    expect(cornerOnScreen().x).toBe(EDGE_PX.x);
-  });
-
-  it('leaves the corner of an empty draft at the edge', () => {
-    const { controller, cornerOnScreen } = open(createEmptyScene());
-    controller.followEdge(-248);
-    expect(cornerOnScreen().x).toBe(EDGE_PX.x);
-  });
-});
-
 describe('smooth movements', () => {
   let now = 0;
   let frames: FrameRequestCallback[] = [];
@@ -105,6 +87,32 @@ describe('smooth movements', () => {
       look?.();
     }
   }
+
+  it('leave the content in place when a panel closes, away from the edge', () => {
+    const { controller, camera, cornerOnScreen } = open(notes);
+    controller.panBy({ x: -300, y: 0 });
+    controller.followEdge(-248);
+    play();
+    expect(cornerOnScreen().x).toBe(EDGE_PX.x - 300 + 248);
+    controller.followEdge(248);
+    play();
+    expect(camera().x).toBe(300 - EDGE_PX.x);
+  });
+
+  it('take the view along when a panel moves at the edge', () => {
+    const { controller, cornerOnScreen } = open(notes);
+    controller.followEdge(-248);
+    expect(cornerOnScreen().x).toBe(EDGE_PX.x + 248);
+    play();
+    expect(cornerOnScreen().x).toBe(EDGE_PX.x);
+  });
+
+  it('still end at the edge when panels move faster than the view', () => {
+    const { controller, cornerOnScreen } = open(notes);
+    for (const distance of [-248, 248, -248, 248]) controller.followEdge(distance);
+    play();
+    expect(cornerOnScreen().x).toBe(EDGE_PX.x);
+  });
 
   it('zoom out around the corner without moving it on the way', () => {
     const { controller, camera, cornerOnScreen } = open(notes);

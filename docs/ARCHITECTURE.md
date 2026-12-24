@@ -177,8 +177,8 @@ it or above it. To the right and downwards it grows with its content.
   draft is a single screen. Beyond the corner it shows a strip of fixed width in screen pixels, which
   brings the first line out from under the toolbar. `CameraController` applies this to every movement. What
   is on screen may stay there while the user moves, even if it is out of bounds after an undo, so the view
-  never jumps. When a side panel gives its room back, ink also stays in place, and the strip is wider until
-  the user moves the view. Only an empty draft stays at its corner.
+  never jumps. When a side panel makes or takes room, ink stays in place. At the left edge of the paper,
+  the view then glides back to that edge, so that no empty strip is left and nothing is covered.
 - *Ink* (`cutStroke`): while it is being drawn, `PaperEdges` covers what is beyond the edge, so the pen
   costs nothing extra. On release, the box of the stroke is cut at the edge, and `inkOutline` ends the ink
   there. All samples are kept: a stroke that comes back is one stroke with the same shape. Version 1.0,

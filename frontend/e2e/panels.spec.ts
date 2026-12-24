@@ -27,11 +27,20 @@ async function canvasWidth(page: Page): Promise<number> {
     .evaluate((canvas) => canvas.getBoundingClientRect().width);
 }
 
+/** Draws the stroke with the left edge of the paper out of view. There, a panel moves nothing. */
+async function drawAwayFromEdge(page: Page): Promise<void> {
+  await openEmptyDraft(page);
+  await drawWithPen(page, line({ x: 900, y: 200 }, { x: 1000, y: 200 }));
+  await page.mouse.move(STROKE_START.x, STROKE_START.y);
+  await page.mouse.wheel(300, 0);
+  await expectInk(page, { x: 650, y: 200 });
+  await drawWithPen(page, STROKE);
+}
+
 test('ink stays in place and both buttons keep theirs, whatever the panels do', async ({
   page,
 }) => {
-  await openEmptyDraft(page);
-  await drawWithPen(page, STROKE);
+  await drawAwayFromEdge(page);
   const sidebarButton = page.getByRole('button', { name: /^(Show|Hide) sidebar$/ });
   const assistantButton = page.getByRole('button', { name: /^(Show|Hide) assistant$/ });
   const places = [await leftOf(sidebarButton), await leftOf(assistantButton)];
@@ -56,9 +65,21 @@ test('ink stays in place and both buttons keep theirs, whatever the panels do', 
   await expectSteady(1000);
 });
 
-test('a panel that is toggled while it slides ends up as asked last', async ({ page }) => {
+test('the page goes along with a panel at its edge', async ({ page }) => {
   await openEmptyDraft(page);
   await drawWithPen(page, STROKE);
+  await page.getByRole('button', { name: 'Hide sidebar' }).click();
+  await expect.poll(() => canvasWidth(page)).toBe(1248);
+  await expectInk(page, { x: STROKE_START.x - 248, y: STROKE_START.y });
+  await expectInk(page, { x: BEFORE_STROKE.x - 248, y: BEFORE_STROKE.y }, false);
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  await expect.poll(() => canvasWidth(page)).toBe(1000);
+  await expectInk(page, STROKE_START);
+  await expectInk(page, BEFORE_STROKE, false);
+});
+
+test('a panel that is toggled while it slides ends up as asked last', async ({ page }) => {
+  await drawAwayFromEdge(page);
   for (let press = 0; press < 5; press += 1) await page.keyboard.press('Control+b');
   await expect(panel(page, 'Sidebar')).toBeHidden();
   await expect.poll(() => canvasWidth(page)).toBe(1248);
