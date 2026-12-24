@@ -26,6 +26,8 @@ class ToolContext:
     # How results look unless the model chooses the other style.
     answer_style: AnswerStyle
     protocol_version: int = 3
+    # Ids of the other notes that the model may ask for.
+    library: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,8 @@ class ToolOutcome:
     remark: str | None = None
     # The model declared the request complete, so the run can end without asking it again.
     completes_request: bool = False
+    # Notes that the model has to read before it can go on, which ends the run.
+    requested_notes: tuple[str, ...] = ()
 
 
 class Tool[InputT: BaseModel](ABC):

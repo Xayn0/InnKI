@@ -48,6 +48,12 @@ ImageMediaType = Literal["image/png", "image/jpeg", "image/webp"]
 
 MAX_REGIONS = 500
 
+# Other notes that go along with a question: three that the user adds, and three that the assistant
+# opens.
+MAX_NOTES = 6
+MAX_OPENED_NOTES = 3
+MAX_LISTED_NOTES = 100
+
 
 class PixelRect(WireModel):
     x: float
@@ -109,6 +115,28 @@ class CanvasContext(WireModel):
     pdf_text: str | None = Field(default=None, max_length=60_000)
 
 
+class AttachedNote(WireModel):
+    """Another document of the user, to read only: it has no regions to refer to."""
+
+    title: str = Field(max_length=200)
+    kind: Literal["draft", "pdf"]
+    # What is typed on it, and the words of its PDF pages.
+    text: str | None = Field(default=None, max_length=30_000)
+    # Its handwriting and its PDF pages.
+    snapshots: list[Snapshot] = Field(default_factory=list, max_length=3)
+    # False when the note holds more than what is sent.
+    is_complete: bool = True
+
+
+class ListedNote(WireModel):
+    """A document of the user that the model may ask for. Nothing but its name is sent."""
+
+    # Only valid for this request.
+    id: str = Field(min_length=1, max_length=64)
+    title: str = Field(max_length=200)
+    folder: str | None = Field(default=None, max_length=200)
+
+
 class ChatTurn(WireModel):
     role: Literal["user", "assistant"]
     text: str = Field(max_length=20_000)
@@ -125,6 +153,10 @@ class AgentRunRequest(WireModel):
     answer_style: AnswerStyle = "typed"
     history: list[ChatTurn] = Field(default_factory=list, max_length=40)
     canvas: CanvasContext
+    # Both are empty for apps older than protocol version 4.
+    notes: list[AttachedNote] = Field(default_factory=list, max_length=MAX_NOTES)
+    # Only when the user lets the assistant look into other notes by itself, latest first.
+    library: list[ListedNote] = Field(default_factory=list, max_length=MAX_LISTED_NOTES)
 
 
 # --------------------------------------------------------------------------------------------
@@ -322,6 +354,15 @@ class ProposalEvent(WireModel):
     proposal: CanvasProposal
 
 
+class NotesRequested(WireModel):
+    """The model needs notes from the ``library`` first. Documents are in the browser, so this ends
+    the run, and the app asks the same question again with these notes.
+    """
+
+    type: Literal["notes.requested"] = "notes.requested"
+    note_ids: list[str]
+
+
 class Usage(WireModel):
     input_tokens: int
     output_tokens: int
@@ -343,7 +384,13 @@ class RunFailed(WireModel):
 
 
 AgentEvent = Annotated[
-    RunStarted | MessageDelta | Activity | ProposalEvent | RunCompleted | RunFailed,
+    RunStarted
+    | MessageDelta
+    | Activity
+    | ProposalEvent
+    | NotesRequested
+    | RunCompleted
+    | RunFailed,
     Field(discriminator="type"),
 ]
 

@@ -1,10 +1,15 @@
-import { useId, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useId, type ChangeEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { ArrowUp, Square } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { IconButton, Textarea } from '@/shared/ui';
+import { startsMention } from '../../lib/mention';
 import { LIMITS } from '../../protocol';
+import { addNote, chosenNotes, MAX_CHOSEN_NOTES } from '../../state/chosenNotes';
+import { AddNoteButton } from './AddNoteButton';
+import { ChosenNotes } from './ChosenNotes';
 
 interface AskFieldProps {
+  documentId: string;
   value: string;
   onChange: (text: string) => void;
   onSend: () => void;
@@ -12,15 +17,19 @@ interface AskFieldProps {
   /** While the assistant works, the send button turns into a stop button. */
   isRunning: boolean;
   placeholder: string;
-  /** Shown above the text. */
+  /** Shown above the text, with the button for other notes. Without it, that is next to "Send". */
   header?: ReactNode;
   /** Shown left of the send button. Without it, the button sits beside the text. */
   footer?: ReactNode;
   ref?: Ref<HTMLTextAreaElement>;
 }
 
-/** Text field and send button in one frame. Enter sends, Shift+Enter starts a new line. */
+/**
+ * Text field and send button in one frame, with the other notes that the question uses. Enter sends,
+ * Shift+Enter starts a new line, and @ names another note.
+ */
 export function AskField({
+  documentId,
   value,
   onChange,
   onSend,
@@ -32,7 +41,18 @@ export function AskField({
   ref,
 }: AskFieldProps) {
   const id = useId();
+  const addNoteButton = <AddNoteButton documentId={documentId} />;
   const canSend = !isRunning && value.trim() !== '';
+
+  const handleChange = ({ target }: ChangeEvent<HTMLTextAreaElement>) => {
+    const { value: text, selectionStart: caret } = target;
+    onChange(text);
+    const hasRoom = chosenNotes(documentId).length < MAX_CHOSEN_NOTES;
+    if (!hasRoom || !startsMention(value, text, caret)) return;
+    void addNote(documentId).then((note) => {
+      if (note) onChange(text.slice(0, caret - 1) + note.title + text.slice(caret));
+    });
+  };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // While composing (Chinese, Japanese, handwriting input), Enter confirms a word.
@@ -43,7 +63,13 @@ export function AskField({
 
   return (
     <div className="rounded-lg border border-border-strong bg-surface-raised transition-colors duration-100 focus-within:border-fg-subtle">
-      {header && <div className="flex gap-0.5 px-1.5 pt-1.5">{header}</div>}
+      {header && (
+        <div className="flex gap-0.5 px-1.5 pt-1.5">
+          {header}
+          {addNoteButton}
+        </div>
+      )}
+      <ChosenNotes documentId={documentId} />
       <label htmlFor={id} className="sr-only">
         Ask the assistant
       </label>
@@ -57,12 +83,13 @@ export function AskField({
           value={value}
           placeholder={placeholder}
           enterKeyHint="send"
-          onChange={(event) => onChange(event.target.value)}
+          onChange={handleChange}
           onKeyDown={handleKeyDown}
           className="border-0 bg-transparent outline-none focus-visible:outline-none"
         />
         <div className={cn('flex items-center gap-1', footer ? 'p-1.5' : 'p-1')}>
           {footer}
+          {!header && addNoteButton}
           {isRunning ? (
             <IconButton
               label="Stop"

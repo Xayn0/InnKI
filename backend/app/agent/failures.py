@@ -100,6 +100,12 @@ OWN_KEYS_UNREADABLE = (
 )
 
 
+NOTES_LEFT_OUT = (
+    "The AI model that was available reads too little at a time, so it answered without your other "
+    "notes."
+)
+
+
 def own_key_notice(failures: Sequence[FailedRoute]) -> str | None:
     """Why the user's own key was not used, when a run continued without it."""
     for failure in failures:

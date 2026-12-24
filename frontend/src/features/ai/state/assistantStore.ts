@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import type { StoredChatMessage } from '@/services/persistence/types';
 import type { PendingProposal } from '../proposals/PendingProposal';
+import type { OtherNote } from '../run/noteLibrary';
 import { noteQuestion, readNotedQuestion } from './questionNotes';
 import {
   FIRST_THREAD_ID,
@@ -21,6 +22,8 @@ export interface AssistantSession {
   thread: ThreadMessage[];
   /** The other conversations about the document, by their id. */
   otherThreads: Readonly<Record<string, ThreadMessage[]>>;
+  /** The other documents that the user has added to a conversation, by its id. See chosenNotes.ts. */
+  notes: Readonly<Record<string, readonly OtherNote[]>>;
   pending: PendingProposal[];
   /** Text typed into the panel but not sent yet. It survives a reload, see questionNotes.ts. */
   draft: string;
@@ -38,6 +41,7 @@ const EMPTY_SESSION: AssistantSession = {
   threadId: FIRST_THREAD_ID,
   thread: NO_MESSAGES,
   otherThreads: {},
+  notes: {},
   pending: [],
   draft: '',
 };

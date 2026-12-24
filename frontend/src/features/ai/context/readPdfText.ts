@@ -1,4 +1,4 @@
-/** The text of the PDF pages that a question is about, those on screen first. */
+/** The text of the PDF pages that a question is about, those in view first. */
 import { rectsIntersect, type CanvasElement, type Rect, type SceneData } from '@/features/canvas';
 import { extractPdfText } from '@/features/pdf';
 import { truncate } from '@/shared/lib/truncate';
@@ -10,10 +10,11 @@ import { LIMITS, type CanvasContext } from '../protocol';
  */
 export async function readPdfText(
   scene: SceneData,
-  visible: Rect,
+  visible: Rect | null,
   scope: CanvasContext['scope'],
+  max: number = LIMITS.pdfText,
 ): Promise<string | undefined> {
-  const isVisible = (page: CanvasElement) => rectsIntersect(page, visible);
+  const isVisible = (page: CanvasElement) => visible !== null && rectsIntersect(page, visible);
   const pages = Object.values(scene.elements)
     .filter((element) => element.type === 'pdf-page')
     .filter((page) => scope === 'document' || isVisible(page))
@@ -23,7 +24,7 @@ export async function readPdfText(
   for (const page of pages) {
     const pageText = await extractPdfText({ ...scene, elements: { [page.id]: page } }, page);
     if (pageText) text += `${text && '\n\n'}${pageText}`;
-    if (text.length >= LIMITS.pdfText) break;
+    if (text.length >= max) break;
   }
-  return truncate(text, LIMITS.pdfText) || undefined;
+  return truncate(text, max) || undefined;
 }

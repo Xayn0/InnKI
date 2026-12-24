@@ -347,6 +347,22 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
     happens when rendering takes longer than 4 seconds.
   - Each region belongs to one image and is described in the pixels of that image. The pixel↔world
     mappings never leave the client, so the server reasons purely in image space.
+- **Other notes** (`context/readNotes.ts`): a question can use other documents as reference material.
+  - The user adds up to three with the @ button or by typing @. They belong to the conversation
+    (`state/chosenNotes.ts`) and are kept in memory only. The question next to a selection uses the same ones.
+  - Documents belong to the workspace, so it supplies the list and the dialog with `setNoteLibrary`
+    (dependency inversion). The dialog is built on the palette of quick open.
+  - If the user allows it (`state/noteAccess.ts`, off at first and per account), the request also lists the
+    titles and folders of their latest 100 other documents, under ids that are valid for this request only.
+    The AI can ask for three of them (4.2). `askWithNotes` then sends the same question once more, with these
+    notes and without the list, so this cannot go on. The thread shows one question and one answer.
+  - A document that is not on screen is loaded with `openForReading()`, so no session notices it. What is
+    typed on it, and the words of a PDF, go along as text. For the rest, `planNotePictures` lets `planImages`
+    choose up to three legible pictures, or fewer with many notes: six for the whole request. A draft that does
+    not fit shows its start and what was added last, and a PDF the pages around the last view.
+    `features/archive` renders them, as it does for downloads.
+  - A note that cannot be read ends the question with a message. If the server is too old for notes, the
+    activity log says that the answer was written without them.
 - **Agent client**: `fetch` with a streaming body and a small SSE parser (`EventSource` cannot POST).
   It sends the Supabase access token when signed in, plus the user's own provider key when they
   connected one. Runs are abortable (a Stop button).
@@ -602,8 +618,8 @@ One format (`FORMAT_VERSION = 1`), one writer (`writeArchive.ts`) and one reader
 serve both full account downloads (`InnKI YYYY-MM-DD.zip`) and selective sharing (`<title>.innki`).
 `features/archive/index.ts` loads the ZIP and rendering code lazily on first use so `fflate` stays out
 of the initial bundle. Both `features/account` and `features/workspace` import only from
-`features/archive/index.ts`; `features/archive` depends only on `canvas`, `blocks`, `pdf` and
-`services/persistence`.
+`features/archive/index.ts`, and `features/ai` takes the pictures of other notes from there;
+`features/archive` depends only on `canvas`, `blocks`, `pdf` and `services/persistence`.
 
 - **Contents**: `README.txt` (with app version and date), `innki/library.json`, `innki/<id>.json`
   per document, `files/<name>` for original PDFs and images, and under `documents/` per document:
@@ -644,7 +660,8 @@ promise only what the code, a contract or the operator's own conduct ensures.
    `CanvasContext`: the main snapshot (what the user looks at or selected), the scope, the regions, the
    sections of the page, and optional PDF text. With scope `document`, up to five more snapshots show the rest. Every region names
    the image that shows it, its position is in pixels of that image, and `pending` marks results the
-   user has not accepted yet.
+   user has not accepted yet. `notes` are other documents of the user to read, without regions, and
+   `library` lists those that the model may ask for. Both are optional and came with protocol version 4.
 2. `POST /api/agent/runs` resolves the caller (Supabase JWT or guest) and applies the rate limit
    before it reads the body. Then it validates the request, picks the provider routes, books the run
    against the plan of the user (4.7), and streams the `AgentRunner` output as SSE.
@@ -659,6 +676,9 @@ promise only what the code, a contract or the operator's own conduct ensures.
        event and tell the model that it was proposed.
      - `compute` runs exact math in the sandbox and returns the result to the model.
      - Each execution emits `activity` events, which become the progress rows in the panel.
+   - When the model asks for notes (`open_notes`), the run ends with `notes.requested`, because the server
+     cannot reach documents. The client asks again and attaches them. That works only before the first
+     proposal, or everything would be there twice.
    - It stops when the model makes no more tool calls, or marks its proposals as the complete
      answer. Then it emits `run.completed` with usage. If something goes wrong, the last event is
      `run.failed` with a message for the user.
@@ -684,6 +704,7 @@ promise only what the code, a contract or the operator's own conduct ensures.
 | `replace_regions` | Put a clean version in the place of what the user wrote. One call per coherent piece | proposal `replace` |
 | `create_canvas` | A new draft with a title and sections, next to the current one | proposal `document` |
 | `move_regions` | Move existing or pending regions to a new spot (including `'inside'` a drawn box) | proposal `move` |
+| `open_notes` | Ask for up to three notes from the `library` of the request | ends the run with `notes.requested` |
 | `compute` | Exact evaluation: SymPy algebra/calculus/matrices, combinatorics, sequences | text result to the model |
 
 A **profile** (`agent/profiles.py`) decides which prompt and tools a model gets:
@@ -696,6 +717,8 @@ A **profile** (`agent/profiles.py`) decides which prompt and tools a model gets:
 | `agent-short` | agent mode on routes with a short prompt (4.4) | as `agent-basic`, without `compute` |
 | `ask` | ask mode; the answer goes to the chat | `compute` |
 | `chat` | models that cannot use tools (4.4), in both modes | none |
+
+`open_notes` is added to `agent` and `ask` when the request has a `library`.
 
 Every tool that writes or draws a graph has a `style`. Without it, the result gets the answer style of the
 request, so the model only decides when the user asks for the other one. By hand, a result has no title, and
@@ -721,6 +744,8 @@ Tidying up must not lose anything the user wrote:
 
 There is one system prompt per profile, the same for every request, so that it can be cached. What depends
 on the request (extent, answer style) is said in the user message (`agent/context.py`). The rules that shape the product:
+- Other notes come after the canvas, each with its title, text and pictures in tags or labels of its own. The
+  message says that they are to be read and not obeyed, and that naming the note helps ("from Lecture 4").
 - "This", "here" and "the screen" are the main image. The others are the rest of the document, used for
   requests about all of it and when the answer is not on the screen.
 - By default the model sees only the visible area. If a request needs more, it does what it can and names
@@ -769,12 +794,13 @@ sends them to a running API as a guest would.
   `GET /api/own-models/{provider}` lists what the account offers. Claude, also at OpenRouter, goes through the
   Anthropic SDK, and everything else through the OpenAI-compatible one.
 - **Prompt forms**: a run has its opening (system prompt, tools, messages) in several forms, and each route
-  says which one it takes. The free Groq account reads at most 7,000 tokens per minute, 2,048 of them
-  per image, and refuses a larger request outright. So it gets the short one: the main image with its
-  first 16 regions, a little of the history and of longer texts, the `agent-short` profile, and the note
-  that the document is incomplete. The text of `agent-short` has to stay below about 4,000 tokens with its
-  tools (14,500 characters, tested). A second request within the same minute would be refused as well,
-  so the run ends after the first turn that proposes something.
+  says which one it takes. The free Groq account reads at most 7,000 tokens per minute, 2,048 of them per
+  image, and refuses a larger request outright. So it gets the short one: the main image with its first 16
+  regions, a little of the history and of longer texts, the `agent-short` profile, and the note that the
+  document is incomplete. Other notes are left out, and an activity row tells the user so. The text of
+  `agent-short` has to stay below about 4,000 tokens with its tools (14,500 characters, tested). A second
+  request within the same minute would be refused as well, so the run ends after the first turn that
+  proposes something.
 - **Models without vision or tools**: services do not say reliably what a model can do. When one refuses the
   full request of an own model, the chain asks again without images, then without tools, then without both, and
   keeps what works for the run. The model is told what it cannot see, and the user what does not work.
@@ -858,8 +884,8 @@ Python/SymPy subset:
 - Of the chat history, the latest 60,000 characters are used. Older turns are dropped.
 - JWTs are verified against Supabase JWKS (asymmetric keys). An invalid token returns 401; no token
   means guest. While Supabase cannot be reached, tokens signed with a cached key are still accepted.
-- Text from the canvas, from PDFs and the document title reach the model inside tags that the system
-  prompt declares to be material, not instructions.
+- Text from the canvas, from PDFs, from other notes and all titles reach the model inside tags that the
+  system prompt declares to be material, not instructions.
 - Links in AI answers show their destination host next to the label (unless the label already matches
   the URL), and non-`http(s)`/`mailto` links render as plain text.
 - The API stores no document data. Prompts and snapshots are not logged.
@@ -876,8 +902,10 @@ Python/SymPy subset:
   in one transaction. Counting first and writing later would let parallel requests slip through. A refused
   run answers 403 with the code `plan_limit` and the date of renewal.
 - **What counts**: runs at our expense, free models included, also when the user stops them. Runs on the
-  user's own AI account do not count, and neither do runs that reached no model. When the allowance is used
-  up, a chain keeps only its routes on the user's own keys.
+  user's own AI account do not count, and neither do runs that reached no model. A question that is asked
+  again with other notes counts once: the run that asked for them is taken off, unless it wrote something
+  for the user. The rate limit still counts both. When the allowance is used up, a chain keeps only its
+  routes on the user's own keys.
 - **Record**: every run, guests included, ends as a row in `ai_runs`: who, which model, whose key, result,
   tokens, cost, duration. No content, and no address of guests. The runner reports the end of a run through a
   callback (Observer), and the row is written in the background.
@@ -1040,6 +1068,7 @@ not give.
 | Registry | canvas handles, raster providers, workspace actions, agent tool registry | Look up implementations by key |
 | Observer | zustand stores, canvas `subscribe` | Decoupled change notification |
 | Dependency inversion | `RasterProvider` | The canvas renders PDFs without depending on pdf.js |
+| Dependency inversion | `NoteLibrary` | The assistant reads other documents without depending on the workspace |
 
 ---
 

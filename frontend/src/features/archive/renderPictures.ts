@@ -14,6 +14,7 @@ import {
   sceneElements,
   type BlockElement,
   type CanvasElement,
+  type CanvasSnapshot,
   type Rect,
   type SceneData,
   type TextElement,
@@ -53,6 +54,16 @@ export function sceneForPicture(scene: SceneData, mode: PictureMode): SceneData 
   return { ...scene, elements };
 }
 
+/** A picture of a part of a document, with blocks as readable text. The document need not be open. */
+export function renderPart(
+  scene: SceneData,
+  area: Rect,
+  maxSidePx: number,
+  mode: PictureMode = 'normal',
+): Promise<CanvasSnapshot> {
+  return renderSnapshot({ scene: sceneForPicture(scene, mode), preview: [] }, area, { maxSidePx });
+}
+
 /** Renders every planned part into PNG bytes. Returns empty when 2D canvas is unavailable (jsdom). */
 export async function renderDocumentPictures(
   scene: SceneData,
@@ -75,10 +86,7 @@ async function renderPartPng(
   part: PicturePart,
   mode: PictureMode,
 ): Promise<Uint8Array | null> {
-  const prepared = sceneForPicture(scene, mode);
-  const snapshot = await renderSnapshot({ scene: prepared, preview: [] }, part.bounds, {
-    maxSidePx: PICTURE_SIDE_PX,
-  });
+  const snapshot = await renderPart(scene, part.bounds, PICTURE_SIDE_PX, mode);
 
   const bitmap = await decodeSnapshot(snapshot.imageBase64, snapshot.mediaType);
   const headerHeight = mode === 'ai' ? LEGEND_HEIGHT : 0;

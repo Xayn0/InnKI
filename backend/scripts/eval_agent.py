@@ -29,6 +29,7 @@ from app.agent.protocol import (
     AgentEvent,
     AgentRunRequest,
     MessageDelta,
+    NotesRequested,
     ProposalEvent,
     RunCompleted,
     RunFailed,
@@ -130,6 +131,7 @@ async def _evaluate(
             "instruction": scenario.instruction,
             "model": options.model,
             "canvas": sheet.canvas(),
+            "notes": sheet.notes(),
             **scenario.settings,
         }
     )
@@ -147,8 +149,11 @@ async def _evaluate(
     result = Result(
         proposals=[event.proposal for event in events if isinstance(event, ProposalEvent)],
         chat="".join(event.text for event in events if isinstance(event, MessageDelta)).strip(),
+        requested_notes=[
+            id_ for event in events if isinstance(event, NotesRequested) for id_ in event.note_ids
+        ],
     )
-    checks = check(result) | {"run completed": isinstance(events[-1], RunCompleted)}
+    checks = check(result) | {"run completed": not isinstance(events[-1], RunFailed)}
     _print_report(scenario, events, checks, seconds)
     return sum(checks.values()), len(checks)
 

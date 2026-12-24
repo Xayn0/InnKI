@@ -180,6 +180,11 @@ def document_canvas() -> dict[str, Any]:
     }
 
 
+def attached_note(**fields: Any) -> dict[str, Any]:
+    """Another document of the user that goes along with the question."""
+    return {"title": "Lecture 4", "kind": "draft", "snapshots": [{**SNAPSHOT}], **fields}
+
+
 def divided_canvas() -> dict[str, Any]:
     """A page in two sections, with two regions in the first one."""
     rect = {"x": 100, "y": 100, "width": 200, "height": 150}
