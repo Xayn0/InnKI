@@ -27,7 +27,18 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], ...TABLET } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'], ...TABLET } },
+    {
+      name: 'webkit',
+      timeout: 60_000,
+      use: {
+        ...devices['Desktop Safari'],
+        ...TABLET,
+        // This build paints in software, so sharp screens and traces make it several times slower.
+        deviceScaleFactor: 1,
+        trace: 'off',
+        screenshot: 'only-on-failure',
+      },
+    },
     { name: 'firefox', use: { ...devices['Desktop Firefox'], ...TABLET } },
   ],
   webServer: {
