@@ -22,7 +22,7 @@ interface BlockFrameProps {
   width: number;
   /** A pending proposal: violet and dashed. It keeps full contrast, because it has to be read. */
   ghost?: boolean;
-  /** Overrides the fixed width while measuring. */
+  /** Enlarges the block, or overrides the fixed width while measuring. */
   style?: CSSProperties;
 }
 

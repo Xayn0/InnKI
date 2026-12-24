@@ -132,8 +132,10 @@ function paintHtmlContent(
     paintText(context, element.text, { x: 0, y: 0 }, element.width, lineHeight);
   } else if (element.type === 'annotation' && element.note) {
     context.fillStyle = inkOnWhite(element.color);
-    context.font = `${NOTE_FONT_SIZE}px ${FONT}`;
-    paintText(context, element.note, notePosition(element), NOTE_MAX_WIDTH, NOTE_LINE_HEIGHT);
+    const scale = element.scale ?? 1;
+    const [maxWidth, lineHeight] = [NOTE_MAX_WIDTH * scale, NOTE_LINE_HEIGHT * scale];
+    context.font = `${NOTE_FONT_SIZE * scale}px ${FONT}`;
+    paintText(context, element.note, notePosition(element), maxWidth, lineHeight);
   }
 }
 

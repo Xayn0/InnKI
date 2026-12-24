@@ -154,7 +154,7 @@ function blockAsText(block: BlockElement, mode: PictureMode): TextElement {
     width: Math.max(1, block.width - 16),
     height: Math.max(1, block.height - 12),
     text,
-    fontSize: BLOCK_FONT_SIZE,
+    fontSize: BLOCK_FONT_SIZE * (block.scale ?? 1),
     color: mode === 'ai' ? (block.author === 'ai' ? AI_COLOR : USER_COLOR) : 'ink.default',
   };
 }

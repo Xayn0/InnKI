@@ -1,5 +1,5 @@
 /** Paints strokes and AI annotations on a 2D canvas, for the screen and for snapshots. */
-import { ANNOTATION_LINE_WIDTH, annotationLines } from '../model/annotation';
+import { annotationLines, annotationLineWidth } from '../model/annotation';
 import type { AnnotationElement, StrokeElement } from '../model/types';
 import type { DisplayItem } from './displayList';
 import { inkOnWhite, type ColorResolver } from './palette';
@@ -73,11 +73,13 @@ function paintAnnotation(
     const isTranslucent = annotation.color.startsWith('ink.highlight');
     if (!isTranslucent) context.globalAlpha *= HIGHLIGHT_OPACITY;
     context.fillStyle = color;
-    context.fillRect(-3, -2, annotation.width + 6, annotation.height + 4);
+    const { width, height } = annotation;
+    const scale = annotation.scale ?? 1;
+    context.fillRect(-3 * scale, -2 * scale, width + 6 * scale, height + 4 * scale);
     return;
   }
   context.strokeStyle = color;
-  context.lineWidth = ANNOTATION_LINE_WIDTH;
+  context.lineWidth = annotationLineWidth(annotation);
   context.lineCap = 'round';
   context.lineJoin = 'round';
   context.beginPath();

@@ -70,7 +70,7 @@ function paintedBounds(element: CanvasElement): Rect {
       // Full pressure makes the line wider than its nominal size.
       return inflateRect(element, element.size / 2 + MARK_MARGIN);
     case 'annotation':
-      return inflateRect(markBounds(element), MARK_MARGIN);
+      return inflateRect(markBounds(element), MARK_MARGIN * Math.max(1, element.scale ?? 1));
     case 'text':
     case 'block':
     case 'image':
