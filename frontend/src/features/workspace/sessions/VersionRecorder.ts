@@ -5,20 +5,22 @@
  *   3. The current one right before a restore, so that no work is ever lost.
  *
  * Everything runs in the background, one write after the other, and errors are swallowed: keeping
- * history never delays, blocks or fails a save. A scene is never changed in place, so comparing the
- * objects is enough here. Reading a full page after every save would make the pen stutter.
+ * history never delays, blocks or fails a save. Nor does it make the pen stutter: a full page is read only
+ * when a version is due, and only while nobody is writing. A scene is never changed in place, so
+ * comparing the objects is enough here.
  */
+import { pauseInWriting } from '@/features/canvas';
 import type { SceneData } from '@/features/canvas/model/types';
 import {
-  MIN_AUTO_INTERVAL_MS,
-  type HistoryRepository,
+  AUTO_INTERVAL_MS,
   type VersionReason,
+  type VersionRepository,
 } from '@/services/persistence';
 
 export class VersionRecorder {
   private readonly documentId: string;
   private readonly initialScene: SceneData;
-  private readonly history: HistoryRepository;
+  private readonly history: VersionRepository;
   private readonly now: () => number;
   /** The latest state that is in the history. Null until the opening state is. */
   private recorded: { scene: SceneData; at: number } | null = null;
@@ -27,7 +29,7 @@ export class VersionRecorder {
   constructor(
     documentId: string,
     initialScene: SceneData,
-    history: HistoryRepository,
+    history: VersionRepository,
     now: () => number = () => Date.now(),
   ) {
     this.documentId = documentId;
@@ -64,7 +66,7 @@ export class VersionRecorder {
 
   private isDue(scene: SceneData): boolean {
     if (!this.recorded || scene === this.recorded.scene) return false;
-    return this.now() - this.recorded.at >= MIN_AUTO_INTERVAL_MS;
+    return this.now() - this.recorded.at >= AUTO_INTERVAL_MS;
   }
 
   private async recordOpening(currentScene: SceneData): Promise<void> {
@@ -74,7 +76,8 @@ export class VersionRecorder {
   }
 
   private async record(reason: VersionReason, scene: SceneData): Promise<void> {
-    await this.history.saveVersion({ documentId: this.documentId, reason, scene });
+    const { documentId } = this;
+    await this.history.saveVersion({ documentId, reason, scene }, pauseInWriting);
     this.recorded = { scene, at: this.now() };
   }
 

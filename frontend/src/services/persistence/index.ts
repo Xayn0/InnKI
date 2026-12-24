@@ -34,15 +34,9 @@ export { fingerprint } from './lib/fingerprint';
 export { parentsFirst, subtreeIds } from './lib/folderTree';
 export { holdPageOpen } from './lib/openPages';
 export { includesSave, nextSaveMark } from './lib/saveMarks';
-export {
-  daysLeft,
-  isAutoVersionDue,
-  isExpired,
-  MAX_VERSIONS_PER_DOCUMENT,
-  MIN_AUTO_INTERVAL_MS,
-  RETENTION_DAYS,
-} from './lib/versionRetention';
+export { daysLeft } from './lib/retention';
 export { sceneHash } from './lib/sceneHash';
+export { AUTO_INTERVAL_MS } from './lib/versionRules';
 export { PersistenceError, type PersistenceErrorCode } from './errors';
 export { ensureFiles } from './recentFiles';
 export { trackWork, unfinishedWork } from './unfinishedWork';

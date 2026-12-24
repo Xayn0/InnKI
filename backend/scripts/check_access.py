@@ -68,7 +68,7 @@ UPSERT = {"Prefer": "resolution=merge-duplicates"}
 AGREED = {"is_granted": True, "text_version": 1}
 # The limits from supabase/migrations.
 MAX_FOLDERS = 2_000
-MAX_VERSIONS_PER_DOCUMENT = 60
+MAX_VERSIONS = 500
 
 
 @dataclass(frozen=True)
@@ -260,8 +260,6 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
                     "kind": "draft",
                     "title": "x",
                     "content": {},
-                    "created_at": LONG_AGO,
-                    "updated_at": LONG_AGO,
                 },
             ),
             "put a future deletion time on a deleted document": rest.post(
@@ -271,8 +269,6 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
                     "kind": "draft",
                     "title": "x",
                     "content": {},
-                    "created_at": LONG_AGO,
-                    "updated_at": LONG_AGO,
                     "deleted_at": FAR_FUTURE,
                 },
             ),
@@ -282,8 +278,6 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
                     "id": str(uuid4()),
                     "root_folder_id": str(uuid4()),
                     "name": "x",
-                    "created_at": LONG_AGO,
-                    "updated_at": LONG_AGO,
                     "deleted_at": FAR_FUTURE,
                 },
             ),
@@ -341,9 +335,14 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
                 f"delete the {table} of others",
                 rest.delete(f"/rest/v1/{table}", params={"owner_id": f"eq.{victim.id}"}),
             )
+        emptied = rest.post("/rest/v1/rpc/delete_from_trash", json={"item": None})
+        report.check("empty only the own Recently deleted", emptied.json() == [], emptied)
         rest.put("/auth/v1/user", json={"data": {"plan": "pro"}, "app_metadata": {"plan": "pro"}})
         usage = rest.post("/rest/v1/rpc/account_usage", json={})
         report.check("still on the free plan after all this", usage.json()[0]["plan_id"] == "free")
+    with project.as_user(victim) as rest:
+        deleted = rest.get("/rest/v1/deleted_documents", params={"select": "id"})
+        report.check("others can still restore their documents", len(deleted.json()) == 1, deleted)
 
 
 def check_own_answers(project: Project, user: User, report: Report) -> None:
@@ -437,7 +436,7 @@ def check_tampering(project: Project, attacker: User, victim: User, report: Repo
 
 
 def check_history_and_trash(project: Project, user: User, report: Report) -> None:
-    """History thinning, immutability, and protecting files still used by versions."""
+    """Versions cannot be changed, make room for newer ones, and hold on to their files."""
     doc_id = str(uuid4())
     asset_id = f"version-asset-{uuid4().hex[:8]}"
     asset_path = f"{user.id}/{asset_id}"
@@ -475,7 +474,6 @@ def check_history_and_trash(project: Project, user: User, report: Report) -> Non
             "keep a file that only a version still uses", still_there.content == FILE, still_there
         )
 
-        # Thinning enforces at most MAX_VERSIONS_PER_DOCUMENT versions per document.
         extra = [
             {
                 "document_id": doc_id,
@@ -483,7 +481,7 @@ def check_history_and_trash(project: Project, user: User, report: Report) -> Non
                 "scene": {"version": 1, "paper": "dots", "elements": {}, "order": []},
                 "scene_hash": f"h-{i}",
             }
-            for i in range(MAX_VERSIONS_PER_DOCUMENT + 5)
+            for i in range(MAX_VERSIONS + 5)
         ]
         bulk = rest.post("/rest/v1/document_versions", json=extra)
         rows = rest.get(
@@ -491,8 +489,8 @@ def check_history_and_trash(project: Project, user: User, report: Report) -> Non
             params={"select": "id", "document_id": f"eq.{doc_id}"},
         )
         report.check(
-            f"thin versions of one document to {MAX_VERSIONS_PER_DOCUMENT}",
-            bulk.is_success and len(rows.json()) == MAX_VERSIONS_PER_DOCUMENT,
+            f"keep at most {MAX_VERSIONS} versions",
+            bulk.is_success and len(rows.json()) == MAX_VERSIONS,
             rows,
         )
 
@@ -572,8 +570,6 @@ def fill_account(project: Project, user: User) -> None:
                 "id": trashed_folder_id,
                 "root_folder_id": trashed_folder_id,
                 "name": "Trashed",
-                "created_at": LONG_AGO,
-                "updated_at": LONG_AGO,
             },
         ).raise_for_status()
         rest.post(
@@ -585,8 +581,6 @@ def fill_account(project: Project, user: User) -> None:
                 "kind": "draft",
                 "title": "Trashed",
                 "content": {"scene": {}, "camera": None, "thread": []},
-                "created_at": LONG_AGO,
-                "updated_at": LONG_AGO,
             },
         ).raise_for_status()
         credential = {"provider": "openai", "ciphertext": "x"}

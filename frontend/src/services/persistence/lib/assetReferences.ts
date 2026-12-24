@@ -32,7 +32,7 @@ export function unusedAssetIds(deleted: AssetReferences[], remaining: AssetRefer
  * a file that fails to delete is only wasted space and must not turn the deletion into an error.
  */
 export async function discardAssets(assets: AssetStore, ids: string[]): Promise<void> {
-  const results = await Promise.allSettled(ids.map((id) => assets.delete(id)));
+  const results = await Promise.allSettled([...new Set(ids)].map((id) => assets.delete(id)));
   const failures = results.filter((result) => result.status === 'rejected');
   if (failures.length > 0) console.warn(`${failures.length} unused file(s) could not be deleted.`);
 }

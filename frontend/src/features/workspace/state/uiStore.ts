@@ -12,7 +12,8 @@ export type WorkspaceDialog =
   | { type: 'settings'; section: SettingsSection }
   | { type: 'sign-in' }
   | { type: 'sign-out-unsaved'; place: 'here' | 'everywhere' }
-  | { type: 'delete'; items: LibraryItem[] }
+  /** `whyForGood` says why the items cannot go to Recently deleted, if that is so. */
+  | { type: 'delete'; items: LibraryItem[]; whyForGood?: string }
   | { type: 'move'; items: LibraryItem[] }
   | { type: 'version-history'; documentId: string }
   | { type: 'recently-deleted' }

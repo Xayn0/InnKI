@@ -1,42 +1,29 @@
-/**
- * Tracks how many top-level items wait in "Recently deleted" so the sidebar entry can show a quiet
- * count badge without querying IndexedDB or Supabase on every render. Cleared on account switch.
- */
+/** What is in Recently deleted, for the list and for the number in the sidebar. */
 import { create } from 'zustand';
-import { getRepositories, type DeletedItems } from '@/services/persistence';
+import { getRepositories } from '@/services/persistence';
+import { toEntries, type DeletedEntry } from '../model/deletedEntries';
+import { load, LOADING, type LoadState } from '../model/loadState';
 
 interface TrashState {
-  /** Number of top-level deleted entries (deleted root folders + standalone deleted documents). */
-  count: number;
+  trash: LoadState<DeletedEntry[]>;
 }
 
-export const useTrashStore = create<TrashState>(() => ({ count: 0 }));
+export const useTrashStore = create<TrashState>(() => ({ trash: LOADING }));
 
-export function countTopLevelDeleted({ folders, documents }: DeletedItems): number {
-  const rootFolders = folders.filter((folder) => folder.id === folder.rootFolderId).length;
-  const standaloneDocs = documents.filter((doc) => doc.rootFolderId === null).length;
-  return rootFolders + standaloneDocs;
+/** Only the answer to the latest request counts, because another user may have asked it. */
+let latestRequest = 0;
+
+/** Never rejects. A list that is there stays until the new one is. */
+export async function refreshTrash(): Promise<void> {
+  if (useTrashStore.getState().trash.status === 'failed') clearTrash();
+  latestRequest += 1;
+  const request = latestRequest;
+  const trash = await load(async () => toEntries(await getRepositories().history.listDeleted()));
+  if (request === latestRequest) useTrashStore.setState({ trash });
 }
 
-export function clearTrashCount(): void {
-  useTrashStore.setState({ count: 0 });
-}
-
-export function setTrashCount(items: DeletedItems): void {
-  useTrashStore.setState({ count: countTopLevelDeleted(items) });
-}
-
-/** Refreshes the badge from the active repository. Ignores errors so the sidebar stays quiet. */
-export async function refreshTrashCount(): Promise<void> {
-  const repositories = getRepositories();
-  try {
-    const items = await repositories.history.listDeleted();
-    if (getRepositories().history === repositories.history) {
-      setTrashCount(items);
-    }
-  } catch {
-    if (getRepositories().history === repositories.history) {
-      clearTrashCount();
-    }
-  }
+/** Call it when another user takes over. */
+export function clearTrash(): void {
+  latestRequest += 1;
+  useTrashStore.setState({ trash: LOADING });
 }
