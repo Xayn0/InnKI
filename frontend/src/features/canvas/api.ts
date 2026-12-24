@@ -46,9 +46,9 @@ export interface CanvasHandle {
   /**
    * The top left corner of the paper of a draft, in world units. There is nothing to the left of it or
    * above it, so new content must not go there. It stays the same while the document is open. Null for
-   * a PDF, which has no such edges. (Optional only for the stand-ins in tests.)
+   * a PDF, which has no such edges.
    */
-  getPaperCorner?(): Point | null;
+  getPaperCorner(): Point | null;
 
   /** Screen pixels per world unit. */
   getZoom(): number;

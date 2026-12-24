@@ -94,6 +94,7 @@ export function openCanvas(documentId: string, store: SceneStore, viewport: Rect
     getViewportWorldRect: () => viewport,
     getReadableWorldRect: () => viewport,
     getZoom: () => 1,
+    getPaperCorner: () => null,
     resetZoom: () => {},
     execute: (command) => store.getState().execute(command),
     setPreview: (items) => store.getState().setPreview(items),

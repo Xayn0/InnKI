@@ -97,5 +97,6 @@ function stateOf(canvas: CanvasHandle): CanvasState {
     scene: canvas.getScene(),
     viewport: canvas.getReadableWorldRect(),
     zoom: canvas.getZoom(),
+    corner: canvas.getPaperCorner() ?? undefined,
   };
 }
