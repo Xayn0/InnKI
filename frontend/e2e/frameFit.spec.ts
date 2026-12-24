@@ -115,21 +115,19 @@ test('writes a poem filling an uneven rectangle, resizes in place, and coalesces
           size: 'fill',
         });
       }
-      // Even if a model emits erase + write for a pending result, it coalesces into one change.
-      return run(
-        '',
-        { id: 'e4', kind: 'erase', regionIds: [pending?.id ?? ''] },
-        {
-          id: 'p4',
-          kind: 'write',
-          style: 'handwriting',
-          markdown: POEM,
-          anchor: { regionId: frame?.id },
-          placement: 'inside',
-          width: 'medium',
-          size: 'fill',
-        },
-      );
+      // Even if a model erases a pending result and writes it anew, in either order, it is one change.
+      const erase = { id: `e${turn}`, kind: 'erase', regionIds: [pending?.id ?? ''] };
+      const write = {
+        id: `p${turn}`,
+        kind: 'write',
+        style: 'handwriting',
+        markdown: POEM,
+        anchor: { regionId: frame?.id },
+        placement: 'inside',
+        width: 'medium',
+        size: 'fill',
+      };
+      return turn === 4 ? run('', erase, write) : run('', write, erase);
     },
     4,
   );
@@ -175,6 +173,13 @@ test('writes a poem filling an uneven rectangle, resizes in place, and coalesces
   const filledPoemRect = requests[3]?.canvas.regions.find((r) => r.pending)?.rect;
   expect(filledPoemRect!.height).toBeGreaterThan(smallerPoemRect!.height * 1.3);
 
+  // Turn 5: the same in the other order. The new poem takes the place of the old one.
+  await sendMessage(page, 'and another one');
+  await expect(page.getByText('1 change on the canvas.')).toHaveCount(5);
+  await expect(canvasAccept).toHaveCount(1);
+  await expect(canvasErase).toHaveCount(0);
+  await expect(changeStatus).toHaveText('1 change');
+
   // Accept the single change and verify the saved handwriting fills the interior without crossing.
   await canvasAccept.click();
   await expect
@@ -205,7 +210,7 @@ test('fills a drawn rectangle with a typed block scaled cleanly inside the borde
         id: 'typed-1',
         kind: 'write',
         style: 'typed',
-        markdown: 'The page is wide, the lines are few,\n\na box of quiet, drawn in ink.',
+        markdown: 'The page is wide, the lines are few,\na box of quiet, drawn in ink.',
         anchor: { regionId: frame?.id },
         placement: 'inside',
         width: 'medium',
@@ -220,7 +225,10 @@ test('fills a drawn rectangle with a typed block scaled cleanly inside the borde
     .getByRole('region', { name: 'Editor' })
     .getByRole('button', { name: 'Accept', exact: true });
   await expect(canvasAccept).toHaveCount(1);
-  const placed = await block(page, 'The page is wide').boundingBox();
+  const poem = block(page, 'The page is wide');
+  // Markdown would join the two lines.
+  await expect(poem.locator('br')).toHaveCount(1);
+  const placed = await poem.boundingBox();
   expect(placed).not.toBeNull();
   // Frame is ~765 x 300 on screen; the scaled block should substantially fill its interior.
   expect(placed!.width).toBeGreaterThan(360);

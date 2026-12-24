@@ -26,7 +26,7 @@ import { composeResult, type Writers } from './composeResult';
 import { MAX_DEFAULT_FILL_RATIO, SIZE_STEP } from './fitResult';
 import { surroundingWritingHeight, USUAL_LETTER } from './handwritingNear';
 import { enclosingInterior } from './innerBox';
-import { findOriginal, targetOf } from './originals';
+import { findOriginal, targetOf, type Original } from './originals';
 import { strokesOf } from './pagePlace';
 import {
   changesAnyOf,
@@ -64,6 +64,13 @@ export function currentLetterOf(
   if (text) return text.fontSize * 1.1;
   const strokes = elements.filter((el): el is StrokeElement => el.type === 'stroke');
   return strokes.length > 0 ? (capitalHeight(strokes) ?? undefined) : undefined;
+}
+
+/** The same for an original. While a pending result takes its place, that is what the user sees. */
+export function letterOf({ elements, pending }: Original): number | undefined {
+  const [shown] = pending;
+  if (!shown || !('elements' in shown)) return currentLetterOf(elements);
+  return currentLetterOf(shown.elements, 'letterHeight' in shown ? shown.letterHeight : undefined);
 }
 
 export async function materializeMove(
@@ -278,6 +285,7 @@ async function movePendingEdit(
     height: edit.size.height,
   };
   const { fitInside, surroundingLetter } = resolveTargetRoom(currentArea, options);
+  let nextData = edit.data;
   let nextSize = edit.size;
   let nextScale = edit.scale;
 
@@ -301,7 +309,10 @@ async function movePendingEdit(
     );
     const placed = composed.placeAt({ x: 0, y: 0 }).elements[0];
     nextSize = composed.size;
-    if (placed?.type === 'block' && placed.scale !== undefined) nextScale = placed.scale;
+    if (placed?.type === 'block') {
+      nextData = placed.data;
+      nextScale = placed.scale ?? 1;
+    }
   }
 
   const position = placeMoved(nextSize, currentArea, fitInside, options);
@@ -311,6 +322,7 @@ async function movePendingEdit(
     : edit.offset;
   const replacement = {
     ...edit.replacement,
+    data: nextData,
     x: position.x,
     y: position.y,
     width: nextSize.width,
@@ -318,7 +330,15 @@ async function movePendingEdit(
     scale: nextScale,
   };
   return {
-    proposal: { ...edit, id, size: nextSize, scale: nextScale, offset, replacement },
+    proposal: {
+      ...edit,
+      id,
+      data: nextData,
+      size: nextSize,
+      scale: nextScale,
+      offset,
+      replacement,
+    },
     takesBack: options.takesBack,
   };
 }
@@ -363,6 +383,7 @@ async function moveAcceptedElements(
       placed?.type === 'block'
         ? {
             ...single,
+            data: placed.data,
             x: position.x,
             y: position.y,
             width: placed.width,
@@ -472,7 +493,8 @@ function scaleElementInto(
       y,
       width: element.width * scale,
       height: element.height * scale,
-      scale: Math.max(0.1, Math.round((element.scale ?? 1) * scale * 100) / 100),
+      // Exact, because the width over the scale decides where its lines break.
+      scale: (element.scale ?? 1) * scale,
     };
   }
   return { ...element, x, y };

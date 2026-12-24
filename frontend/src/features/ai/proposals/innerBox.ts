@@ -9,14 +9,17 @@
  */
 import {
   clusterStrokes,
+  distance,
   inflateRect,
   rectArea,
   rectBottom,
   rectCenter,
-  rectContainsPoint,
   rectContainsRect,
+  rectDistance,
+  rectFromPoints,
   rectRight,
   rectsIntersect,
+  segmentDistance,
   type ElementId,
   type Point,
   type Rect,
@@ -33,6 +36,11 @@ const MARGIN_SHARE = 0.06;
 const MIN_INTERIOR_AREA_SHARE = 0.04;
 const MIN_INTERIOR_WIDTH_SHARE = 0.15;
 const MIN_INTERIOR_HEIGHT_SHARE = 0.12;
+/**
+ * The corner that a slanted or round border leaves beside the interior is at most this deep, as a share
+ * of the interior's shorter side. A gap in the next line of a paragraph is relatively farther away.
+ */
+const MAX_EDGE_SHARE = 0.15;
 
 interface GridAnalysis {
   best4: Rect | null;
@@ -56,10 +64,10 @@ export function innerBoxOf(
 }
 
 /**
- * Returns the largest walled interior inside `container` that contains `point`, or null if `point`
- * does not lie inside an enclosed frame within `container`.
+ * Returns the safe interior of the walled space inside `container` that `point` lies in, or null if
+ * there is none. Beside a slanted or round border, the point itself can be outside that rectangle.
  */
-export function innerBoxContaining(
+export function innerBoxAround(
   container: Rect,
   point: Point,
   scene: SceneData,
@@ -141,7 +149,7 @@ function pickInterior(container: Rect, analysis: GridAnalysis): Rect | null {
 function analyzeGrid(
   container: Rect,
   strokes: readonly StrokeElement[],
-  mustContain?: Point,
+  around?: Point,
 ): GridAnalysis {
   const cellW = container.width / GRID;
   const cellH = container.height / GRID;
@@ -186,7 +194,7 @@ function analyzeGrid(
       width: (c1 - c0 + 1) * cellW,
       height: (r1 - r0 + 1) * cellH,
     };
-    if (mustContain && !rectContainsPoint(candidate, mustContain)) return;
+    if (around && !isInOrBeside(candidate, around, strokes)) return;
     const area = rectArea(candidate);
     if (!bestAny || area > rectArea(bestAny)) bestAny = candidate;
     const walls =
@@ -221,6 +229,26 @@ function analyzeGrid(
   }
 
   return { best4, best3, bestAny };
+}
+
+/** Whether `point` is in `box`, or right beside it without a stroke in between. */
+function isInOrBeside(box: Rect, point: Point, strokes: readonly StrokeElement[]): boolean {
+  const nearest: Point = {
+    x: clamp(point.x, box.x, rectRight(box)),
+    y: clamp(point.y, box.y, rectBottom(box)),
+  };
+  const reach = distance(point, nearest);
+  if (reach === 0) return true;
+  if (reach > Math.min(box.width, box.height) * MAX_EDGE_SHARE) return false;
+  const way = rectFromPoints(point, nearest);
+  let isInkBetween = false;
+  for (const stroke of strokes) {
+    if (rectDistance(stroke, way) > 0) continue;
+    visitSegments(stroke, (x0, y0, x1, y1) => {
+      isInkBetween ||= segmentDistance(point, nearest, { x: x0, y: y0 }, { x: x1, y: y1 }) === 0;
+    });
+  }
+  return !isInkBetween;
 }
 
 function rasterizeStrokes(
@@ -351,9 +379,7 @@ export function enclosingInterior(
   const [container] = candidates.toSorted((a, b) => rectArea(a) - rectArea(b));
   if (!container) return null;
 
-  const center = rectCenter(area);
-  const inner = innerBoxContaining(container, center, scene, exceptIds);
-  return inner && rectContainsPoint(inner, center) ? inner : null;
+  return innerBoxAround(container, rectCenter(area), scene, exceptIds);
 }
 
 function surroundsAllSides(area: Rect, bounds: Rect, members: readonly StrokeElement[]): boolean {

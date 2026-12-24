@@ -24,7 +24,7 @@ import { NEW_SECTION, type Anchor, type Placement } from '../protocol';
 import { occupiedAreas, proposalArea } from './footprint';
 import { letterHeightNear, USUAL_LETTER, usualLetterHeight } from './handwritingNear';
 import { EVERYWHERE } from '../page/readPage';
-import { hasWalledInterior, innerBoxContaining, innerBoxOf } from './innerBox';
+import { hasWalledInterior, innerBoxAround, innerBoxOf } from './innerBox';
 import { findPagePlace, strokesOf, type PagePlace } from './pagePlace';
 import { changesAnyOf, type PendingProposal } from './PendingProposal';
 import { resolveContainer } from './resolveAnchor';
@@ -72,12 +72,7 @@ export function insideArea(
   if (!container) return null;
   // When a model supplies a rough sub-box inside an empty drawn frame, expand to the true frame.
   if (container.whole && !hasWalledInterior(container.rect, scene, exceptIds)) {
-    const expanded = innerBoxContaining(
-      container.whole,
-      rectCenter(container.rect),
-      scene,
-      exceptIds,
-    );
+    const expanded = innerBoxAround(container.whole, rectCenter(container.rect), scene, exceptIds);
     if (expanded) return expanded;
   }
   return innerBoxOf(container.rect, scene, exceptIds);

@@ -42,7 +42,7 @@ const BALANCE_TIE = 0.02;
 const PRESERVE_LINES_GAIN = 1.4;
 
 export interface FitCandidate {
-  /** Line width hint that produced `size` (in capital heights or CSS px). */
+  /** The width that `size` goes with: of a line (in capital heights), or of a block (in CSS px). */
   widthHint: number;
   /** Natural size measured at `refScale`. */
   size: Size;
@@ -52,6 +52,8 @@ export interface FitChoice {
   widthHint: number;
   /** Chosen scale (capital height for handwriting, or block scale for typed content). */
   scale: number;
+  /** The size of the chosen candidate, as it was measured. */
+  natural: Size;
   /** Expected rendered size at `scale`. */
   size: Size;
   fits: boolean;
@@ -95,7 +97,15 @@ export function fitToBox(
     const overflow = Math.max(ratioW, ratioH);
     const fits = overflow <= 1 + FIT_EPS;
     const balance = Math.min(ratioW, ratioH);
-    const next: Scored = { widthHint, scale, size: rendered, fits, overflow, balance };
+    const next: Scored = {
+      widthHint,
+      scale,
+      natural: size,
+      size: rendered,
+      fits,
+      overflow,
+      balance,
+    };
     if (!best || isBetterFit(next, best)) best = next;
     if (!widest || next.widthHint > widest.widthHint) widest = next;
   }
@@ -108,6 +118,7 @@ export function fitToBox(
   return {
     widthHint: chosen.widthHint,
     scale: chosen.scale,
+    natural: chosen.natural,
     size: chosen.size,
     fits: chosen.fits,
   };

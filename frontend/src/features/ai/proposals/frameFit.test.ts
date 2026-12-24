@@ -19,7 +19,7 @@ import { measureByHand, writeByHand } from '@/features/handwriting';
 import type { CanvasProposal } from '../protocol';
 import { block, contextWith, rect, sceneOf, typedResult } from '../testing/fixtures';
 import { WrittenPage } from '../testing/WrittenPage';
-import { innerBoxOf } from './innerBox';
+import { enclosingInterior, innerBoxOf } from './innerBox';
 import { materializeProposal } from './materializeProposal';
 import type { PendingProposal } from './PendingProposal';
 import { toAcceptCommand } from './resolveProposal';
@@ -598,6 +598,165 @@ describe('frame interior and default filling', () => {
   });
 });
 
+/** Four small lines of writing, as a tiny poem of about 90 x 40 looks. */
+function tinyWriting(x: number, y: number): StrokeElement[] {
+  return Array.from({ length: 4 }, (_, line) =>
+    polyStroke(`tiny-${line}`, linePoints(x, y + line * 12, x + 90, y + line * 12 + 3, 6), 2),
+  );
+}
+
+describe('content at the edge of a slanted frame', () => {
+  const frame = ownersRectangle();
+  const bounds = rectUnion(frame)!;
+
+  // The slanted top border is at y = 180 above x = 480, and at y = 158 above x = 980. The left one runs
+  // from (100, 205) down to (175, 525).
+  it.each([
+    ['the top border', 435, 186],
+    ['the right end of the top border', 1035, 160],
+    ['the left border', 142, 330],
+  ])('has the whole interior to grow into at %s', async (_name, x, y) => {
+    const writing = tinyWriting(x, y);
+    const ids = writing.map(({ id }) => id);
+    const scene = sceneOf(...frame, ...writing);
+    const inner = innerBoxOf(bounds, scene, ids);
+    expect(enclosingInterior(rectUnion(writing)!, ids, scene)).toEqual(inner);
+
+    const made = await materializeProposal(
+      {
+        id: 'm-edge',
+        kind: 'move',
+        regionIds: ['ink-2'],
+        anchor: {},
+        placement: 'auto',
+        size: 'fill',
+      },
+      contextWith([
+        { id: 'ink-1', bounds, elementIds: frame.map(({ id }) => id) },
+        { id: 'ink-2', bounds: rectUnion(writing)!, elementIds: ids },
+      ]),
+      () => ({ scene, viewport: rect(0, 0, 1450, 820), zoom: 1, pending: [] }),
+    );
+    if (made?.proposal?.kind !== 'move') throw new Error('Expected move');
+    const placed = rectUnion(made.proposal.elements)!;
+    expectClearsBorders(placed, frame);
+    expect(Math.max(placed.width / inner.width, placed.height / inner.height)).toBeGreaterThan(
+      0.95,
+    );
+  });
+
+  it('stays on its own side of a line that divides the frame', () => {
+    const divider = polyStroke('divider', linePoints(500, 150, 500, 555));
+    const writing = tinyWriting(390, 188);
+    const ids = writing.map(({ id }) => id);
+    const scene = sceneOf(...frame, divider, ...writing);
+    const inner = enclosingInterior(rectUnion(writing)!, ids, scene)!;
+    expectClearsBorders(inner, [...frame, divider]);
+    expect(rectRight(inner)).toBeLessThan(500);
+    expect(inner.width).toBeGreaterThan(260);
+    expect(inner.height).toBeGreaterThan(260);
+  });
+});
+
+/** Sizes of typed text as Markdown lays it out: it joins lines, unless two spaces end them. */
+function wrappingWriters(offered: (widths: readonly number[]) => readonly number[]): Writers {
+  return {
+    ...realisticTypedWriters(),
+    sizeAt: async (data, maxWidths) => {
+      if (data.kind !== 'markdown') return [{ width: 480, height: 300 }];
+      const lines = data.markdown.split(/ {2}\n|\n\n/).map((line) => line.length * 9.5);
+      const widths = offered(maxWidths).map((width) => Math.min(width, Math.max(...lines)));
+      return [...new Set(widths)].map((width) => ({
+        width,
+        height: 20 + 28 * lines.reduce((count, line) => count + Math.ceil(line / width), 0),
+      }));
+    },
+  };
+}
+
+describe('typed content in a wide frame', () => {
+  const frame = ownersRectangle();
+  const bounds = rectUnion(frame)!;
+  const scene = sceneOf(...frame);
+  const context = contextWith([{ id: 'ink-1', bounds, elementIds: frame.map(({ id }) => id) }]);
+  const poem = POEM.split('  \n');
+  const longest = Math.max(...poem.map((line) => line.length)) * 9.5;
+
+  async function typeset(proposal: Partial<CanvasProposal>, writers: Writers) {
+    const made = await materializeProposal(
+      {
+        id: 'p',
+        kind: 'write',
+        style: 'typed',
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+        ...proposal,
+      } as CanvasProposal,
+      context,
+      () => ({ scene, viewport: rect(0, 0, 1450, 820), zoom: 1, pending: [] }),
+      writers,
+    );
+    const [element] = made?.proposal?.kind === 'add' ? made.proposal.elements : [];
+    if (element?.type !== 'block') throw new Error('Expected a block');
+    expectClearsBorders(element, frame);
+    const scale = element.scale ?? 1;
+    return { data: element.data, width: element.width / scale, height: element.height / scale };
+  }
+
+  it.each([
+    ['single line breaks', '\n'],
+    ['empty lines', '\n\n'],
+    ['hard breaks', '  \n'],
+  ])('keeps the lines of a poem with %s', async (_name, lineBreak) => {
+    const placed = await typeset(
+      { markdown: poem.join(lineBreak) },
+      wrappingWriters((widths) => widths),
+    );
+    expect(placed.width).toBeCloseTo(longest);
+    expect(placed.height).toBeCloseTo(20 + 28 * poem.length);
+  });
+
+  it('shows the lines of an accepted poem when it is enlarged, as they were measured', async () => {
+    const accepted = { ...block('b1', rect(500, 250, 200, 80), poem.join('\n')), scale: 0.5 };
+    const page = sceneOf(...frame, accepted);
+    const made = await materializeProposal(
+      { id: 'm', kind: 'move', regionIds: ['b1'], anchor: {}, placement: 'auto', size: 'fill' },
+      contextWith([{ id: 'b1', kind: 'block', bounds: accepted, elementIds: ['b1'] }]),
+      () => ({ scene: page, viewport: rect(0, 0, 1450, 820), zoom: 1, pending: [] }),
+      wrappingWriters((widths) => widths),
+    );
+    if (made?.proposal?.kind !== 'move') throw new Error('Expected move');
+    const enlarged = toAcceptCommand([made.proposal], page)?.apply(page).elements['b1'];
+    expect(enlarged).toMatchObject({ id: 'b1', data: { markdown: poem.join('  \n') } });
+  });
+
+  it('still wraps one long paragraph', async () => {
+    const placed = await typeset(
+      { markdown: PARAGRAPH },
+      wrappingWriters((widths) => widths),
+    );
+    expect(placed.width).toBeLessThan(PARAGRAPH.length * 9.5 * 0.6);
+    expect(placed.data).toEqual({ kind: 'markdown', markdown: PARAGRAPH, title: undefined });
+  });
+
+  it('uses a measured size when only the wide ones are comfortable', async () => {
+    const placed = await typeset(
+      { markdown: PARAGRAPH },
+      wrappingWriters((widths) => widths.slice(-2)),
+    );
+    expect([720, 900].map((width) => Math.abs(width - placed.width) < 1e-6)).toContain(true);
+  });
+
+  it('keeps the proportions of a graph, which has only one size', async () => {
+    const placed = await typeset(
+      { kind: 'graph', graph: GRAPH },
+      wrappingWriters((widths) => widths),
+    );
+    expect(placed.width).toBeCloseTo(480);
+    expect(placed.height).toBeCloseTo(300);
+  });
+});
+
 describe('relative sizing: larger twice, smaller, and fill', () => {
   it('grows a pending handwritten result with larger twice and shrinks back with smaller, keeping text verbatim', async () => {
     const scene = sceneOf();
@@ -781,6 +940,40 @@ describe('relative sizing: larger twice, smaller, and fill', () => {
       expect(applied.width).toBeCloseTo(movedBlock.width);
     }
     expect(command?.revert(next!)).toEqual(scene);
+  });
+
+  it('keeps the line breaks of a typed block that is scaled together with ink', async () => {
+    const typed = block('b1', rect(100, 100, 303, 120), POEM);
+    const note = polyStroke('note', linePoints(100, 240, 300, 250));
+    const frame = polyStroke('frame', [
+      ...linePoints(600, 100, 1000, 100),
+      ...linePoints(1000, 100, 1000, 400),
+      ...linePoints(1000, 400, 600, 400),
+      ...linePoints(600, 400, 600, 100),
+    ]);
+    const scene = sceneOf(typed, note, frame);
+    const made = await materializeProposal(
+      {
+        id: 'm-both',
+        kind: 'move',
+        regionIds: ['b1', 'ink-1'],
+        anchor: { regionId: 'ink-2' },
+        placement: 'inside',
+        size: 'fill',
+      },
+      contextWith([
+        { id: 'b1', kind: 'block', bounds: typed, elementIds: ['b1'] },
+        { id: 'ink-1', bounds: note, elementIds: ['note'] },
+        { id: 'ink-2', bounds: frame, elementIds: ['frame'] },
+      ]),
+      () => ({ scene, viewport: rect(0, 0, 1400, 900), zoom: 1, pending: [] }),
+    );
+    if (made?.proposal?.kind !== 'move') throw new Error('Expected move');
+    const moved = made.proposal.elements.find((element) => element.type === 'block');
+    if (moved?.type !== 'block') throw new Error('Expected the block');
+    expect(moved.scale).not.toBe(1);
+    // The block is laid out at this width. A little less, and its longest line would wrap.
+    expect(moved.width / (moved.scale ?? 1)).toBeCloseTo(typed.width, 6);
   });
 
   it('enlarges a pending result when moved into a drawn frame even without an explicit size hint', async () => {

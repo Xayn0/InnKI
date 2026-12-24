@@ -29,6 +29,7 @@ import {
 import { handNear, readablePenSize, scaleFor, USUAL_LETTER } from './handwritingNear';
 import type { PagePlace } from './pagePlace';
 import type { Result } from './PendingProposal';
+import { hasExplicitLines, keepVerseLines } from './verseLines';
 
 /** The two ways to produce content. Replaced in tests, where nothing is rendered. */
 export interface Writers {
@@ -87,8 +88,14 @@ export async function composeResult(
   options: CompositionOptions,
   writers: Writers,
 ): Promise<Composed> {
-  const byHand = options.style === 'handwriting' ? await write(data, options, writers) : null;
-  return byHand ?? typeset(data, options, writers);
+  const content = options.fitInside ? withOwnLines(data) : data;
+  const byHand = options.style === 'handwriting' ? await write(content, options, writers) : null;
+  return byHand ?? typeset(content, options, writers);
+}
+
+/** In a frame, the lines of a poem decide how large it gets, so Markdown must not join them. */
+function withOwnLines(data: BlockData): BlockData {
+  return data.kind === 'markdown' ? { ...data, markdown: keepVerseLines(data.markdown) } : data;
 }
 
 /** How much paper a result may take up. Inside a frame, the frame interior is the room. */
@@ -160,7 +167,7 @@ async function typesetInside(
   };
   const candidates = await typedCandidates(data, writers);
   const choice = fitToBox(fitInside, candidates, scaleBounds, 1, {
-    preserveLines: hasExplicitLineBreaks(data),
+    preserveLines: data.kind === 'markdown' && hasExplicitLines(data.markdown),
   });
   if (!choice) {
     const { size, scale } = await sizeTyped(
@@ -175,27 +182,26 @@ async function typesetInside(
       placeAt: (position) => ({ data, elements: [newBlock(data, size, scale, position)] }),
     };
   }
-  const unscaled = candidates.find((c) => c.widthHint === choice.widthHint)?.size ?? choice.size;
   // Floor to two decimals so rounding never pushes a block past the drawn frame border.
   const scale = Math.max(0.1, Math.floor(choice.scale * 100) / 100);
-  const size: Size = { width: unscaled.width * scale, height: unscaled.height * scale };
+  const { width, height } = choice.natural;
+  const size: Size = { width: width * scale, height: height * scale };
   return {
     size,
     placeAt: (position) => ({ data, elements: [newBlock(data, size, scale, position)] }),
   };
 }
 
+/** A block may be wider or narrower than asked for, so what counts is the width it really has. */
 async function typedCandidates(data: BlockData, writers: Writers): Promise<FitCandidate[]> {
   if (writers.sizeAt) {
     const sizes = await writers.sizeAt(data, BLOCK_CANDIDATE_WIDTHS);
-    return sizes.map((size, index) => ({
-      widthHint: BLOCK_CANDIDATE_WIDTHS[index] ?? size.width,
-      size,
-    }));
+    return sizes.map((size) => ({ widthHint: size.width, size }));
   }
   const results: FitCandidate[] = [];
   for (const hint of TYPED_HINTS) {
-    results.push({ widthHint: BLOCK_WIDTHS[hint], size: await writers.size(data, hint) });
+    const size = await writers.size(data, hint);
+    results.push({ widthHint: size.width, size });
   }
   return results;
 }
@@ -261,11 +267,6 @@ function countMatrices(data: BlockData): number {
     : 0;
 }
 
-/** True when the markdown itself defines line breaks (poems with hard breaks, fenced code). */
-function hasExplicitLineBreaks(data: BlockData): boolean {
-  return data.kind === 'markdown' && /```| {2}\n|\\\n|<br\s*\/?>/i.test(data.markdown);
-}
-
 /** Null when it cannot be written by hand. It is typeset then, which is better than nothing. */
 async function write(
   data: BlockData,
@@ -321,7 +322,7 @@ async function writeInside(
       size,
     }));
     const choice = fitToBox(fitInside, candidates, bounds, 1, {
-      preserveLines: hasExplicitLineBreaks(data),
+      preserveLines: data.kind === 'markdown' && hasExplicitLines(data.markdown),
     });
     if (!choice) return null;
     let letterHeight = choice.scale;

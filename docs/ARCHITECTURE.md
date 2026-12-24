@@ -403,7 +403,8 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
   `'inside'`, `resolveContainer` + `innerBoxOf` find the empty interior of a hand-drawn box, circle or
   blank area on a resolution-independent grid (clearing slanted, rounded and multi-stroke borders and
   headings written inside, at any zoom) and `composeResult` + `fitResult` search across candidate line
-  widths (preserving explicit line breaks in poems and code) to fill that interior cleanly (capped
+  widths (preserving the lines of poems and code; `verseLines` finds poems whose lines Markdown would
+  join) to fill that interior cleanly (capped
   relative to surrounding user writing unless `size: 'fill'` is given). Explicit `size` hints (`'fill'`, `'larger'`, `'smaller'`, about 1.5× per step)
   scale relative to the current size inside frames and on free paper (where `'fill'` uses the free room
   of the section or screen). `annotate` becomes an `AnnotationElement` over the target. `edit` replaces
@@ -412,9 +413,10 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
   `placeInside`, or as close as possible when it needs more room. `move` (`moveProposal.ts`) moves or
   resizes pending results in place (re-composing their source data word-for-word) or moves/scales
   accepted elements (preserving pressure and `groupId`, updating block `scale` and text `fontSize`)
-  using synthetic `#move` ghost ids; accepting is one `UpdateElementsCommand`. `ProposalPlacer`
-  coalesces an `erase` of a pending result (or of accepted content in the same frame/spot) plus a
-  following write in the same run into one replacement so the user sees a single change.
+  using synthetic `#move` ghost ids; accepting is one `UpdateElementsCommand`. When a run erases
+  something and writes in the same place, `ProposalPlacer` turns both into one replacement, whichever
+  comes first, so the user sees a single change. A write that auto-accept has already put on the page
+  stays there, and an `erase` after it waits as a change of its own.
 - **New documents**: a `document` proposal has no place on the canvas. It waits among the pending changes
   and is shown as a card in the thread. Documents belong to the workspace, so the workspace registers the
   function that creates one with `setDocumentCreator` when the app starts (dependency inversion). It is

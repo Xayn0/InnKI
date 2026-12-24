@@ -166,6 +166,8 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
             y: moved.y,
             width: moved.width,
             height: moved.height,
+            // Only its line breaks may differ. The size was measured with them.
+            data: moved.data,
             scale: moved.scale,
           };
         }

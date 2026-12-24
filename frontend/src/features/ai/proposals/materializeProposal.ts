@@ -39,7 +39,7 @@ import {
 } from './composeResult';
 import { scaleFor, surroundingWritingHeight } from './handwritingNear';
 import { enclosingInterior } from './innerBox';
-import { currentLetterOf, materializeMove } from './moveProposal';
+import { letterOf, materializeMove } from './moveProposal';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
 import { findPagePlace, strokesOf } from './pagePlace';
 import { changesAnyOf, type PendingProposal, type TargetElement } from './PendingProposal';
@@ -57,12 +57,12 @@ export interface Materialized {
   takesBack: string[];
 }
 
-/** Optional replacement context when an earlier erase in the same run is coalesced into a write. */
+/** What new content replaces, because the AI has erased it in the same run. */
 export interface ReplaceHint {
   /** Accepted canvas elements to replace (empty when only replacing a taken-back pending result). */
   target: TargetElement[];
-  /** Pending erase proposal id from this run to remove when coalescing. */
-  eraseProposalId: string | null;
+  /** The pending proposals that become a part of the replacement. */
+  takesBack: readonly string[];
   /** Bounding area of the erased content, used as fallback location when no frame is targeted. */
   area: Rect | null;
   /** Capital height of the erased content, for relative "larger" / "smaller" sizing. */
@@ -180,7 +180,7 @@ async function addNew(
   const surroundings = lookAround();
   const takesBack = [
     ...earlierVersions(data.title, context, surroundings.pending),
-    ...(replacing?.eraseProposalId ? [replacing.eraseProposalId] : []),
+    ...(replacing?.takesBack ?? []),
   ];
   const cleared = without(surroundings, takesBack);
   const position = fitInside
@@ -294,18 +294,10 @@ async function replace(
   const surroundingLetter = beforeEnclosing
     ? surroundingWritingHeight(beforeEnclosing, before.scene, before.zoom)
     : null;
-  const [onlyPending] = beforeOriginal.pending;
-  const currentLetter =
-    onlyPending && 'elements' in onlyPending
-      ? currentLetterOf(
-          onlyPending.elements,
-          'letterHeight' in onlyPending ? onlyPending.letterHeight : undefined,
-        )
-      : currentLetterOf(beforeOriginal.elements);
   const options = {
     style,
     size,
-    currentLetter,
+    currentLetter: letterOf(beforeOriginal),
     place: {
       anchor: fitInside ?? area,
       strokes: strokesOf(before.scene),
