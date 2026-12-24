@@ -13,10 +13,11 @@ import {
   type Rect,
   type SceneData,
   type StrokeElement,
+  capitalHeight,
+  median,
 } from '@/features/canvas';
 import type { HandwritingStyle } from '@/features/handwriting';
 import { clamp } from '@/shared/lib/clamp';
-import { capitalHeight, median } from '../page/writingSize';
 import { letterSlant } from '../page/writingSlant';
 
 /** This many of the nearest strokes are about two lines, which are enough to measure letters. */

@@ -1,5 +1,5 @@
 /** Measures how large somebody writes. Pure. */
-import type { StrokeElement } from '@/features/canvas';
+import type { StrokeElement } from '../model/types';
 
 /** Dots and dashes are lower than this many widths of the pen. */
 const MIN_LETTER = 3;

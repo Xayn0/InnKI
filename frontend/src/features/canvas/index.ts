@@ -28,6 +28,8 @@ export {
   inReadingOrder,
   type InkCluster,
 } from './layout/clusterStrokes';
+export { capitalHeight, letterHeights, median } from './layout/writingSize';
+export { writingLines, type WritingLine } from './layout/writingLines';
 export {
   findPlacement,
   findPlacementIn,
@@ -43,7 +45,10 @@ export {
   type RasterElement,
 } from './engine/rasterProviders';
 
-/* For downloads that are read without InnKI. */
+/* For downloads, PDFs and pictures that are read without InnKI. */
+export { markShapes, type MarkShape, type PathStep } from './engine/markShapes';
+export { paintMarksOnWhite } from './engine/paintMarks';
+export { ElementContent, type ContentElement } from './components/ElementContent';
 export { renderSnapshot } from './snapshot/renderSnapshot';
 export { renderSvg } from './snapshot/renderSvg';
 
