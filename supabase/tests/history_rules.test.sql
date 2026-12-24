@@ -68,16 +68,22 @@ values (
   '{"scene":{"version":1,"paper":"dots","elements":{},"order":[]},"camera":null,"thread":[]}'::jsonb
 );
 
--- Per-document cap: inserting 65 versions thins down to 60 instead of failing.
-insert into public.document_versions (owner_id, document_id, reason, scene, scene_hash, saved_at)
-select
-  '00000000-0000-0000-0000-000000000001',
-  '00000000-0000-0000-0000-000000000100',
-  'auto',
-  '{"version":1,"paper":"dots","elements":{},"order":[]}'::jsonb,
-  'hash-' || i,
-  now() - ((65 - i) * interval '1 minute')
-from generate_series(1, 65) as i;
+-- Per-document cap: 65 versions, one after the other as in the app, thin down to 60 without failing.
+do $$
+begin
+  for i in 1..65 loop
+    insert into public.document_versions (owner_id, document_id, reason, scene, scene_hash, saved_at)
+    values (
+      '00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000100',
+      'auto',
+      '{"version":1,"paper":"dots","elements":{},"order":[]}'::jsonb,
+      'hash-' || i,
+      now() - ((65 - i) * interval '1 minute')
+    );
+  end loop;
+end;
+$$;
 
 select is(
   (select count(*)::integer from public.document_versions
