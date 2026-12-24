@@ -515,6 +515,12 @@ def test_a_program_by_hand_keeps_its_indentation():
     cleaned = clean_markdown(text, style="handwriting")
     assert cleaned == f"Add `a` to `s`  \nlike this:\n{program}\nand print it"
 
+    without_fence = "The sum:\n\nfor x in a:\n    s += x"
+    cleaned = clean_markdown(without_fence, style="handwriting")
+    assert cleaned == "The sum:\n\n```\nfor x in a:\n    s += x\n```"
+    for no_program in ("$x = 1$\n  $y = 2$", "- one\n  more\n- two"):
+        assert "```" not in clean_markdown(no_program, style="handwriting")
+
 
 def test_clean_markdown_is_linear_and_keeps_latex_line_breaks():
     for opening in (r"\[", r"\("):

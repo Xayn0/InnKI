@@ -57,6 +57,7 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
     if _has_open_math(text):
         text = _map_outside(_CODE, text, _close_math)
     if style == "handwriting":
+        text = _map_outside(_CODE_BLOCK, text, _fence_programs)
         text = _map_outside(_CODE_BLOCK, text, _keep_line_breaks)
     return text
 
@@ -123,6 +124,20 @@ def _strip_hard_break(line: str) -> str:
     if stripped.endswith("\\") and not stripped.endswith("\\\\"):
         return stripped[:-1].rstrip()
     return line
+
+
+def _fence_programs(text: str) -> str:
+    """Plain lines with indented ones among them are a program. Markdown keeps the indentation only
+    in a code block, which looks no different when it is written by hand.
+    """
+    paragraphs = text.split("\n\n")
+    return "\n\n".join(f"```\n{p}\n```" if _is_program(p) else p for p in paragraphs)
+
+
+def _is_program(paragraph: str) -> bool:
+    lines = paragraph.split("\n")
+    is_indented = any(line.startswith("  ") for line in lines[1:])
+    return is_indented and "$" not in paragraph and all(map(_is_paragraph, lines))
 
 
 def _keep_line_breaks(text: str) -> str:
