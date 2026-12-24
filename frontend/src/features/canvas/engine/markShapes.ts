@@ -5,14 +5,7 @@
 import { annotationLines, annotationLineWidth, highlightFill } from '../model/annotation';
 import { smoothClosedCurve } from '../model/curve';
 import { inkOutline } from '../model/stroke';
-import type {
-  AnnotationElement,
-  CanvasElement,
-  ElementId,
-  Point,
-  Rect,
-  StrokeElement,
-} from '../model/types';
+import type { AnnotationElement, CanvasElement, Point, Rect, StrokeElement } from '../model/types';
 import { inkOnWhite } from './palette';
 import { paintPass } from './paintMarks';
 
@@ -23,7 +16,6 @@ export type PathStep =
   | { kind: 'close' };
 
 export interface MarkShape {
-  elementId: ElementId;
   steps: PathStep[];
   color: string;
   /** Times the opacity that the color itself may have. */
@@ -32,18 +24,20 @@ export interface MarkShape {
   lineWidth?: number;
 }
 
-export function markShapes(elements: readonly CanvasElement[]): MarkShape[] {
+type MarkElement = StrokeElement | AnnotationElement;
+
+/** The strokes and AI marks among `elements`, in the order in which they are painted. */
+export function marksInPaintOrder(elements: readonly CanvasElement[]): MarkElement[] {
   const marks = elements.filter(
-    (element): element is StrokeElement | AnnotationElement =>
-      element.type === 'stroke' || element.type === 'annotation',
+    (element): element is MarkElement => element.type === 'stroke' || element.type === 'annotation',
   );
   return (['highlight', 'ink', 'annotation'] as const).flatMap((pass) =>
-    marks
-      .filter((element) => paintPass(element) === pass)
-      .flatMap((element) =>
-        element.type === 'stroke' ? strokeShapes(element) : annotationShapes(element),
-      ),
+    marks.filter((element) => paintPass(element) === pass),
   );
+}
+
+export function markShapes(mark: MarkElement): MarkShape[] {
+  return mark.type === 'stroke' ? strokeShapes(mark) : annotationShapes(mark);
 }
 
 function strokeShapes(stroke: StrokeElement): MarkShape[] {
@@ -59,7 +53,7 @@ function strokeShapes(stroke: StrokeElement): MarkShape[] {
     })),
     { kind: 'close' },
   ];
-  return [{ elementId: stroke.id, steps, color: inkOnWhite(stroke.color), opacity: 1 }];
+  return [{ steps, color: inkOnWhite(stroke.color), opacity: 1 }];
 }
 
 function annotationShapes(annotation: AnnotationElement): MarkShape[] {
@@ -68,11 +62,10 @@ function annotationShapes(annotation: AnnotationElement): MarkShape[] {
   if (annotation.style === 'highlight') {
     const { box, opacity } = highlightFill(annotation);
     const steps = rectSteps({ ...box, ...at(box) });
-    return [{ elementId: annotation.id, steps, color, opacity }];
+    return [{ steps, color, opacity }];
   }
   const lineWidth = annotationLineWidth(annotation);
   return annotationLines(annotation).map((line) => ({
-    elementId: annotation.id,
     steps: line.map((point, index) => ({ kind: index === 0 ? 'move' : 'line', to: at(point) })),
     color,
     opacity: 1,

@@ -7,7 +7,12 @@
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { loadRichText } from '@/features/blocks';
-import { ElementContent, type ContentElement, type Rect } from '@/features/canvas';
+import {
+  ElementContent,
+  type CanvasElement,
+  type ContentElement,
+  type Rect,
+} from '@/features/canvas';
 
 export interface ContentPicture {
   image: HTMLCanvasElement;
@@ -24,6 +29,12 @@ export interface ContentRenderer {
 const PADDING = 4;
 /** Safari draws no larger canvas. */
 const MAX_PIXELS = 16_000_000;
+
+/** Whether an element is shown as HTML, in part or as a whole. */
+export function hasContent(element: CanvasElement): element is ContentElement {
+  if (element.type === 'annotation') return element.note !== undefined;
+  return element.type === 'block' || element.type === 'text';
+}
 
 export async function createContentRenderer(): Promise<ContentRenderer> {
   await loadRichText();

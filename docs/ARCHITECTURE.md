@@ -66,6 +66,7 @@ InnKI/
 │  │  │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
 │  │  │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
 │  │  │  ├─ archive/             Sharing (`.innki`), full downloads (`.zip`), readable exports, safe unzipping
+│  │  │  ├─ export/              A document as a PDF or as pictures
 │  │  │  ├─ auth/                Supabase auth state + UI
 │  │  │  └─ account/             Profile, plan and waitlist, permission to read notes, deletion
 │  │  ├─ services/persistence/   Repository interfaces + IndexedDB and Supabase implementations
@@ -644,6 +645,35 @@ of the initial bundle. Both `features/account` and `features/workspace` import o
   and falls back to downloading. `.innki` files and old v1.0 `.zip` downloads open by dropping
   anywhere on the app or onto an explorer folder, via "Open file" in the sidebar or folder menu, via
   Settings → Account → "Open a download…", or via the PWA file handler.
+
+### 3.10 Export as PDF and picture (`features/export`)
+
+For handing work in: one document as a PDF or as PNG pictures, made entirely in the browser.
+`features/export/index.ts` loads the code and `@cantoo/pdf-lib` (the maintained fork of pdf-lib, MIT) only
+when something is exported. It depends on `canvas`, `blocks`, `pdf`, `archive` (file names) and
+`services/persistence`. The workspace offers it in the menus and passes in what the open session holds,
+or what is stored for a closed document. Pending proposals are not part of a scene and so never exported.
+
+- **Drafts** become A4 portrait pages (`model/pageLayout.ts`). The content's width fits between the
+  margins, but writing is not enlarged beyond a capital height of 14 pt. `model/paginate.ts` breaks
+  between lines of writing and around everything else. What is a little taller than a page is shrunk;
+  what is much taller, or a long drawn line, is cut at the page edges.
+- **Annotated PDFs** keep their original pages, so text stays text. The notes are drawn on top with the
+  inverse of pdf.js's viewport transform (`readPageTransforms`), which covers rotation and cropping
+  exactly as the canvas shows them. A note belongs to the page that its middle is on; notes beside all
+  pages get pages of their own at the end. A protected or damaged file is refused with a reason.
+- **What is vector**: ink and AI marks, as the same curves and colors that the canvas paints
+  (`markShapes`). Typed text, blocks and notes are pictures at 250 dpi: the browser draws the canvas's
+  own components from an SVG with the app's style sheets and fonts, where the dark theme does not apply
+  (`lib/renderContent.tsx`). No pattern of the paper, and dark ink on white in every theme.
+- **Page content** is written as text and compressed with `CompressionStream` (`lib/paintPage.ts`).
+  Building it with the library's operators blocked the page for seconds on a long draft. The work is
+  cut into short slices, can be cancelled, and reports its progress in a toast.
+- **Pictures** (`model/planPictures.ts`) are as large as reading every letter needs, within 16 million
+  pixels (Safari). A longer draft is split between its lines into several. "Copy as picture" makes one
+  picture of the selection and passes a promise to the clipboard, which Safari needs.
+- **Delivery**: the share sheet where it takes files, else a download (`shared/lib/shareFiles.ts`, which
+  `.innki` sharing uses, too). After a long export the share sheet needs a new click, so the toast offers it.
 
 **Privacy and terms** are `privacy.html` and `terms.html` next to `index.html`, plain pages without scripts.
 They say what the code does, so they change together with what is stored, sent, recorded or read. They

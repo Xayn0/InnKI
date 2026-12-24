@@ -6,12 +6,12 @@ import { EncryptedPDFError, PDFDocument, type PDFImage } from '@cantoo/pdf-lib';
 import {
   sceneElements,
   type CanvasElement,
-  type ContentElement,
   type PdfPageElement,
   type SceneData,
 } from '@/features/canvas';
 import { PdfImportError, readPageTransforms } from '@/features/pdf';
 import type { AssetStore } from '@/services/persistence';
+import { nextTask } from '@/shared/lib/nextTask';
 import { invertMatrix, shiftOrigin, worldToPage } from '../model/matrix';
 import {
   assignToPages,
@@ -24,16 +24,14 @@ import {
 } from '../model/pageLayout';
 import { ExportError } from './ExportError';
 import { canvasToBlob, loadPicture } from './loadPicture';
-import { createPagePainter, type ImageSource, type PagePainter } from './paintPage';
-import { createContentRenderer, type ContentRenderer } from './renderContent';
+import { createPagePainter, type ImageSource } from './paintPage';
+import { createContentRenderer, hasContent, type ContentRenderer } from './renderContent';
+import type { Step } from './step';
 
 /** Typed content and pictures are stored this finely, sharp on any printer. */
 const DOTS_PER_INCH = 250;
 /** A world unit of a PDF's pages is a CSS pixel. */
 const POINTS_PER_UNIT = 72 / 96;
-
-/** Called before each page. It rejects when the export is cancelled. */
-export type Step = (done: number, total: number) => Promise<void>;
 
 export interface BuiltPdf {
   bytes: Uint8Array;
@@ -45,7 +43,6 @@ export interface BuiltPdf {
 
 interface Build {
   pdf: PDFDocument;
-  paint: PagePainter;
   missing: number;
 }
 
@@ -58,7 +55,7 @@ export async function buildPdf(
   const original = elements.find((element) => element.type === 'pdf-page');
   const pdf = original ? await openOriginal(original, assets) : await PDFDocument.create();
   const renderer = await createContentRenderer();
-  const build: Build = { pdf, missing: 0, paint: () => Promise.resolve() };
+  const build: Build = { pdf, missing: 0 };
   try {
     let hasExtraPages = false;
     if (original) hasExtraPages = await annotate(build, original, assets, elements, renderer, step);
@@ -122,7 +119,9 @@ async function annotate(
     await step(index, total);
     const target = targets[page.pageNumber - 1];
     const transform = transforms[page.pageNumber - 1];
-    if (!target || !transform || notes.length === 0) continue;
+    if (notes.length === 0) continue;
+    // A damaged file can have fewer pages here than on screen, and no note may get lost quietly.
+    if (!target || !transform) throw new ExportError(new PdfImportError('corrupt').message);
     // The transform of the viewer goes from the PDF to the page as it is shown, cropped and rotated.
     const matrix = shiftOrigin(invertMatrix(transform), page);
     await paint(target, { matrix, elements: notes });
@@ -159,15 +158,16 @@ function imageSource(
       bitmap.close();
       const file = await canvasToBlob(canvas, isPhoto ? 'image/jpeg' : 'image/png');
       const bytes = await file.arrayBuffer();
-      const image: PDFImage = await (isPhoto
-        ? build.pdf.embedJpg(bytes)
-        : build.pdf.embedPng(bytes));
-      return { image, area: element };
+      const image = await (isPhoto ? build.pdf.embedJpg(bytes) : build.pdf.embedPng(bytes));
+      return { image: await compressed(image), area: element };
     }
     if (!hasContent(element)) return null;
     const { image: canvas, area } = await renderer.render(element, pixelsPerUnit);
     const image = await build.pdf.embedPng(await (await canvasToBlob(canvas)).arrayBuffer());
-    return { image, area: { ...area, x: element.x + area.x, y: element.y + area.y } };
+    return {
+      image: await compressed(image),
+      area: { ...area, x: element.x + area.x, y: element.y + area.y },
+    };
   };
 
   return (element) => {
@@ -180,9 +180,11 @@ function imageSource(
   };
 }
 
-export function hasContent(element: CanvasElement): element is ContentElement {
-  if (element.type === 'annotation') return element.note !== undefined;
-  return element.type === 'block' || element.type === 'text';
+/** Compressed now, one at a time, instead of all of them at once when the file is written. */
+async function compressed(image: PDFImage): Promise<PDFImage> {
+  await image.embed();
+  await nextTask();
+  return image;
 }
 
 async function readOriginal(page: PdfPageElement, assets: AssetStore): Promise<Blob> {
@@ -201,7 +203,10 @@ async function readOriginal(page: PdfPageElement, assets: AssetStore): Promise<B
 async function openOriginal(page: PdfPageElement, assets: AssetStore): Promise<PDFDocument> {
   const file = await readOriginal(page, assets);
   try {
-    return await PDFDocument.load(await file.arrayBuffer(), { updateMetadata: false });
+    const pdf = await PDFDocument.load(await file.arrayBuffer(), { updateMetadata: false });
+    // Fails now rather than halfway through for a file whose pages cannot be found.
+    pdf.getPages();
+    return pdf;
   } catch (cause) {
     throw new ExportError(
       cause instanceof EncryptedPDFError

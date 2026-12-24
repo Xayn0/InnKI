@@ -111,6 +111,11 @@ More examples the AI must handle well:
   folders, PDFs, pictures, ink, typed text, blocks and AI conversations — never any account data or
   unselected titles — plus plain Markdown, HTML and PNG pictures (with AI content tinted separately) so
   people and AI agents can read them without InnKI. Installed PWAs register for `.innki` files.
+- **Export to hand in**: "Export as PDF" and "Export as picture" in the menu of a document (explorer,
+  tab, canvas menu, command palette). A draft becomes A4 pages that break between lines; an annotated PDF
+  keeps its pages, with selectable text, and gets the notes on top. A picture is a PNG on white of the
+  draft or the selection, split if it is too long, and a selection can also be copied as a picture.
+  Always dark ink on white, without the paper pattern. Long exports show progress and can be cancelled.
 - **Tabs**: every opened document is a tab. Switch without closing anything.
 - **Split view**: open two documents side by side, e.g. a PDF on the left and a draft on the right.
 - **Quick open** (Ctrl+P) and a command palette (Ctrl+K).

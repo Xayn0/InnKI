@@ -2,10 +2,10 @@
 import { paintMarksOnWhite, prepareStrokePaths, type CanvasElement } from '@/features/canvas';
 import type { AssetStore } from '@/services/persistence';
 import { planPictures, type PicturePlan } from '../model/planPictures';
-import { hasContent, type Step } from './buildPdf';
 import { ExportError } from './ExportError';
 import { canvasToBlob, loadPicture } from './loadPicture';
-import { createContentRenderer, type ContentRenderer } from './renderContent';
+import { createContentRenderer, hasContent, type ContentRenderer } from './renderContent';
+import type { Step } from './step';
 
 export interface BuiltPictures {
   pictures: Blob[];

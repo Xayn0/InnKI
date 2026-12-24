@@ -13,9 +13,10 @@ import type { AssetStore } from '@/services/persistence';
 import { nextTask } from '@/shared/lib/nextTask';
 import { canShareFiles, saveFile, shareFiles } from '@/shared/lib/shareFiles';
 import { toast } from '@/shared/ui';
-import { buildPdf, type Step } from './lib/buildPdf';
+import { buildPdf } from './lib/buildPdf';
 import { buildPictures } from './lib/buildPictures';
 import { ExportError } from './lib/ExportError';
+import type { Step } from './lib/step';
 
 const TOAST_ID = 'export';
 
