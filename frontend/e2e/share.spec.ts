@@ -200,6 +200,8 @@ test('shares a PDF with its pages and the ink on them', async ({ page }) => {
   const buffer = createPdf([['Problem 1']]);
   await (await choosing).setFiles({ name: 'Worksheet.pdf', mimeType: 'application/pdf', buffer });
   await expect(tab(page, 'Worksheet')).toHaveAttribute('aria-selected', 'true');
+  // The tab is there before the page, which shows by the first letter of its heading.
+  await expectInk(page, { x: 387, y: 217 });
   await drawWithPen(page, STROKE);
   await expectInk(page, ON_STROKE);
   await expectSavedElements(page, 2);
