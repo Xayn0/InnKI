@@ -1,5 +1,5 @@
 /** Pure hit testing for the eraser (path vs. marks), taps (point) and the lasso (polygon). */
-import { ANNOTATION_LINE_WIDTH, annotationLines } from './annotation';
+import { annotationLines, annotationLineWidth } from './annotation';
 import {
   inflateRect,
   polygonContainsPoint,
@@ -10,6 +10,7 @@ import {
   segmentDistance,
 } from './geometry';
 import { sceneElements } from './elements';
+import { moveOntoPaper } from './paper';
 import { forEachSample } from './stroke';
 import type {
   AnnotationElement,
@@ -75,7 +76,7 @@ export function elementsInLasso(scene: SceneData, polygon: readonly Point[]): El
   const elements = sceneElements(scene).filter((element) => !element.locked);
   const enclosed = elements.filter((element) => {
     if (!rectsIntersect(loop, inflateRect(element, 1))) return false;
-    const points = element.type === 'stroke' ? strokePoints(element) : rectGrid(element);
+    const points = element.type === 'stroke' ? inkPoints(element) : rectGrid(element);
     const inside = points.filter((point) => polygonContainsPoint(polygon, point)).length;
     return inside >= points.length * LASSO_COVERAGE;
   });
@@ -110,9 +111,8 @@ function annotationTouched(mark: AnnotationElement, a: Point, b: Point, radius: 
     return rectsIntersect(inflateRect(rectFromPoints(a, b), radius), mark);
   }
   const toLocal = (point: Point) => ({ x: point.x - mark.x, y: point.y - mark.y });
-  return annotationLines(mark).some((line) =>
-    polylineWithin(line, toLocal(a), toLocal(b), radius + ANNOTATION_LINE_WIDTH / 2),
-  );
+  const reach = radius + annotationLineWidth(mark) / 2;
+  return annotationLines(mark).some((line) => polylineWithin(line, toLocal(a), toLocal(b), reach));
 }
 
 function polylineWithin(line: readonly Point[], a: Point, b: Point, reach: number): boolean {
@@ -126,6 +126,11 @@ function strokePoints(stroke: StrokeElement): Point[] {
   const points: Point[] = [];
   forEachSample(stroke.points, (x, y) => points.push({ x: stroke.x + x, y: stroke.y + y }));
   return points;
+}
+
+/** As `strokePoints`, but where the pen went over the edge of the paper, the ink ends with the box. */
+function inkPoints(stroke: StrokeElement): Point[] {
+  return strokePoints(stroke).map((point) => moveOntoPaper(point, stroke));
 }
 
 /** A 3x3 grid of points standing in for the area of a box-shaped element. */

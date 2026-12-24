@@ -278,10 +278,12 @@ describe('writeArchive (share .innki) privacy and selection', () => {
       documents: DocumentMeta[];
     };
 
-    const isRoot = Object.fromEntries(
-      library.folders.map(({ name, parentId }) => [name, parentId === null]),
-    );
-    expect(isRoot).toEqual({ 'Linear algebra': true, Proofs: false });
+    // The browser's database lists folders by their random ids.
+    const folders = library.folders.toSorted((a, b) => a.name.localeCompare(b.name));
+    expect(folders.map(({ name, parentId }) => ({ name, isRoot: parentId === null }))).toEqual([
+      { name: 'Linear algebra', isRoot: true },
+      { name: 'Proofs', isRoot: false },
+    ]);
     expect(library.documents.map(({ title }) => title)).toEqual(['Matrices']);
     expect(Object.keys(entries)).toContain('documents/Linear algebra/Proofs/Matrices.md');
     expect(strFromU8(entries[LIBRARY_PATH] ?? new Uint8Array())).not.toContain('Private Parent');

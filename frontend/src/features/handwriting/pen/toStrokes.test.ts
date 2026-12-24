@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { inkWidth, isCanvasElement } from '@/features/canvas';
 import { Hand } from './Hand';
 import type { PenLine } from './line';
 import { toStrokes } from './toStrokes';
@@ -34,6 +35,22 @@ describe('toStrokes', () => {
       height: 32,
     });
     expect(stroke?.points.slice(0, 2)).toEqual([1, 1]);
+  });
+
+  it('draws lines as thick as it is told to with the pressure', () => {
+    const large = { ...INK, letterHeight: 100 };
+    const widthAt = (pressure: number) =>
+      inkWidth(toStrokes([STEM], { ...large, pressure }, new Hand('x'))[0]!);
+    expect(widthAt(0.8) / widthAt(0.2)).toBeGreaterThan(1.7);
+  });
+
+  it('keeps small letters legible, whatever the pen', () => {
+    for (const size of [4, 7, 30]) {
+      const ink = { ...INK, size, letterHeight: 20, pressure: 0.9 };
+      const [stroke] = toStrokes([STEM], ink, new Hand('x'));
+      expect(inkWidth(stroke!)).toBeLessThan(0.25 * ink.letterHeight);
+      expect(isCanvasElement(stroke)).toBe(true);
+    }
   });
 
   it('gives every stroke an id of its own', () => {

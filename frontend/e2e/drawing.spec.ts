@@ -64,17 +64,17 @@ test('a color picked for selected ink changes it and keeps it selected', async (
 
 test('there is a way back from empty paper to the notes', async ({ page }) => {
   const back = page.getByRole('button', { name: 'Back to your notes' });
+  // The view can go to where the notes end on both sides, but nothing has been written there.
+  await drawWithPen(page, line({ x: 1000, y: 250 }, { x: 1100, y: 250 }));
   await page.mouse.move(500, 500);
-  await page.mouse.wheel(0, 3000);
+  await page.mouse.wheel(3000, 3000);
   await expect(back).toBeVisible();
-  await expectSavedElements(page, 2);
+  await expectSavedElements(page, 3);
   await page.reload();
   await back.click();
   await expect(back).toBeHidden();
 
-  // Both lines are where they were relative to each other, in the middle of the canvas.
-  const canvas = await page.getByRole('application', { name: 'Canvas' }).boundingBox();
-  if (!canvas) throw new Error('The canvas is not on the page.');
-  const center = canvas.x + canvas.width / 2;
-  await expectInk(page, { x: center, y: canvas.y + (76 + canvas.height - 32) / 2 - 100 });
+  // The view is at the corner of the paper again, where it was at first.
+  await expectInk(page, ON_UPPER);
+  await expectInk(page, ON_LOWER);
 });

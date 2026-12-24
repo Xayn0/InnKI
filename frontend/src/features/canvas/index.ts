@@ -6,6 +6,7 @@
 export * from './model/types';
 export * from './model/geometry';
 export { markBounds, noteSize } from './model/annotation';
+export { inkWidth, pressureFor } from './model/inkWidth';
 export { moveElement, occupiedAreas, pickElements, sceneElements } from './model/elements';
 export * from './api';
 export { isCanvasElement, readScene } from './model/validation';
@@ -27,7 +28,13 @@ export {
   inReadingOrder,
   type InkCluster,
 } from './layout/clusterStrokes';
-export { findPlacement, type PlacementRequest, type PlacementSide } from './layout/findPlacement';
+export {
+  findPlacement,
+  findPlacementIn,
+  type Limits,
+  type PlacementRequest,
+  type PlacementSide,
+} from './layout/findPlacement';
 
 export {
   registerRasterProvider,

@@ -4,6 +4,7 @@ import { AddElementsCommand } from '../commands/AddElementsCommand';
 import type { Command } from '../commands/Command';
 import { RemoveElementsCommand } from '../commands/RemoveElementsCommand';
 import { UpdateElementsCommand } from '../commands/UpdateElementsCommand';
+import { moveOntoPaper } from '../model/paper';
 import type { Point, SceneData, Size, TextElement } from '../model/types';
 import type { SceneStore } from '../state/sceneStore';
 import type { ToolStyle } from '../state/toolStore';
@@ -15,8 +16,9 @@ export function editText(view: ViewStore, element: TextElement): void {
 }
 
 /** Opens an empty text whose first line is centered on the tapped point. */
-export function startText(view: ViewStore, at: Point, style: ToolStyle): void {
-  editText(view, emptyText({ x: at.x, y: at.y - (style.size * TEXT_LINE_HEIGHT) / 2 }, style));
+export function startText(store: SceneStore, view: ViewStore, at: Point, style: ToolStyle): void {
+  const position = { x: at.x, y: at.y - (style.size * TEXT_LINE_HEIGHT) / 2 };
+  editText(view, emptyText(moveOntoPaper(position, store.getState().paperCorner), style));
 }
 
 /**

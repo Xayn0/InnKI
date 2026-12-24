@@ -18,21 +18,31 @@ import {
 } from '@/features/canvas';
 import { assertNever } from '@/shared/lib/assert';
 import type { RunContext } from '../context/buildRunContext';
+import { readLines } from '../page/textLines';
 import type { Anchor, AnswerStyle, CanvasProposal, Placement, WidthHint } from '../protocol';
 import {
   findPosition,
   findRoomInPlaceOf,
   insideArea,
   placeInside,
-  startOfPaper,
+  letterAt,
+  widthInSection,
   type Surroundings,
 } from './blockPlacement';
-import { composeResult, newBlock, WRITERS, type Writers } from './composeResult';
+import {
+  composeResult,
+  newBlock,
+  roomFor,
+  sizeTyped,
+  WRITERS,
+  type Writers,
+} from './composeResult';
+import { scaleFor } from './handwritingNear';
 import { enclosingInterior } from './innerBox';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
+import { findPagePlace, strokesOf } from './pagePlace';
 import { changesAnyOf, type PendingProposal, type Result } from './PendingProposal';
 import { placeMark } from './placeMark';
-import { resolveNeighbor } from './resolveAnchor';
 
 /** The user keeps writing during a run, so this is read right before something is placed. */
 type LookAround = () => Surroundings;
@@ -120,13 +130,13 @@ async function addNew(
   const before = lookAround();
   const fitInside =
     placement === 'inside' ? (insideArea(anchor, context, before.scene) ?? undefined) : undefined;
-  const near =
-    fitInside ??
-    resolveNeighbor(anchor, context, before.scene)?.rect ??
-    startOfPaper(before.viewport);
+  const place = fitInside
+    ? { anchor: fitInside, strokes: strokesOf(before.scene), lines: null }
+    : findPagePlace(anchor, context, before.scene);
+  const maxWidth = fitInside ? undefined : widthInSection(anchor, placement, context, before);
   const result = await composeResult(
     data,
-    { style, width, near, fitInside, surroundings: before },
+    { style, width, place, maxWidth, fitInside, surroundings: before },
     writers,
   );
 
@@ -185,8 +195,11 @@ async function edit(
   }
 
   const data: BlockData = { kind: 'markdown', markdown, title: title ?? block.data.title };
-  const hint = block.width > BLOCK_WIDTHS.medium ? 'wide' : 'medium';
-  const size = await writers.size(data, hint);
+  const hint = block.width / (block.scale ?? 1) > BLOCK_WIDTHS.medium ? 'wide' : 'medium';
+  const before = lookAround();
+  const letter = letterAt({ anchor: block, strokes: strokesOf(scene) }, before);
+  const room = roomFor(before);
+  const { size, scale } = await sizeTyped(data, hint, scaleFor(letter), room, writers);
   // The user may have moved or deleted the block while its new version was measured.
   const surroundings = lookAround();
   const current = surroundings.scene.elements[blockId];
@@ -199,8 +212,9 @@ async function edit(
       blockId,
       data,
       size,
+      scale,
       offset: { x: position.x - x, y: position.y - y },
-      replacement: newBlock(data, size, position),
+      replacement: newBlock(data, size, scale, position),
     },
     takesBack: [],
   };
@@ -229,8 +243,11 @@ async function replace(
   );
   const options = {
     style,
-    width: widthWithin(area.width),
-    near: area,
+    place: {
+      anchor: area,
+      strokes: strokesOf(before.scene),
+      lines: readLines(beforeOriginal.elements.filter((element) => element.type === 'stroke')),
+    },
     originalWidth: area.width,
     fitInside: beforeEnclosing ?? undefined,
   };
@@ -265,12 +282,6 @@ async function replace(
         : { id, kind: 'add', ...content },
     takesBack,
   };
-}
-
-/** The widest block that takes no more room than the original did. */
-function widthWithin(available: number): WidthHint {
-  if (available >= BLOCK_WIDTHS.wide) return 'wide';
-  return available >= BLOCK_WIDTHS.medium ? 'medium' : 'narrow';
 }
 
 /* ------------------------------------------- Moving ------------------------------------------- */
@@ -432,7 +443,12 @@ async function movePendingResult(
       : 'typed';
     const result = await composeResult(
       pending.data,
-      { style, near: fitInside, fitInside, surroundings: before },
+      {
+        style,
+        place: { anchor: fitInside, strokes: strokesOf(before.scene), lines: null },
+        fitInside,
+        surroundings: before,
+      },
       writers,
     );
     const position = findPosition(

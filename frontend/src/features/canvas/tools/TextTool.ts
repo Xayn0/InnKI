@@ -1,5 +1,6 @@
 import { distance } from '../model/geometry';
 import { elementAtPoint } from '../model/hitTest';
+import { isOnPaper } from '../model/paper';
 import type { Point } from '../model/types';
 import { editText, startText } from '../text/textEditing';
 import { TAP_DISTANCE_PX, type Tool, type ToolContext, type ToolPointerEvent } from './Tool';
@@ -27,9 +28,12 @@ export class TextTool implements Tool {
   onPointerUp({ current }: ToolPointerEvent): void {
     if (this.closesEditor || distance(this.start, current.screen) > TAP_DISTANCE_PX) return;
     const { store, view, settings } = this.context;
-    const existing = elementAtPoint(store.getState().scene, current.world, 0);
+    const { scene, paperCorner } = store.getState();
+    const existing = elementAtPoint(scene, current.world, 0);
     if (existing?.type === 'text') editText(view, existing);
-    else startText(view, current.world, settings.getState().styles.text);
+    else if (isOnPaper(current.world, paperCorner)) {
+      startText(store, view, current.world, settings.getState().styles.text);
+    }
   }
 
   onPointerCancel(): void {}

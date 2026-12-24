@@ -24,6 +24,7 @@ import httpx
 from pydantic import TypeAdapter
 
 from app.agent.protocol import (
+    PROTOCOL_VERSION,
     Activity,
     AgentEvent,
     AgentRunRequest,
@@ -42,8 +43,6 @@ from scripts.eval_sheet import Sheet
 Agent = Callable[[AgentRunRequest], AsyncIterator[AgentEvent]]
 
 EVENT = TypeAdapter(AgentEvent)
-# As sent by the current app, which understands every kind of proposal.
-PROTOCOL_VERSION = 3
 
 
 async def main() -> None:
@@ -92,7 +91,7 @@ async def _agent_in_process() -> AsyncIterator[Agent]:
     keys = server_keys(services.settings)
 
     async def run(request: AgentRunRequest) -> AsyncIterator[AgentEvent]:
-        chain = services.gateway.open_chain(request.model, keys, is_guest=False)
+        chain = services.gateway.open_chain(request.model, keys)
         async for event in services.runner.start(request, chain):
             yield event
         for failure in chain.failures:

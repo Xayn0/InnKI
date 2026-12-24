@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { annotationLines, markBounds, noteBounds, noteSize } from './annotation';
+import {
+  annotationLines,
+  annotationLineWidth,
+  markBounds,
+  noteBounds,
+  noteSize,
+} from './annotation';
 import { rectContainsPoint, rectContainsRect } from './geometry';
 import type { AnnotationElement, AnnotationStyle, Point } from './types';
 
@@ -53,5 +59,32 @@ describe('notes', () => {
     const { width, height } = noteSize('$\\frac{d}{dx} x^{2} = 2 \\cdot x$');
     expect(height).toBe(20);
     expect(width).toBeLessThan(140);
+  });
+});
+
+describe('a scale', () => {
+  const styles: AnnotationStyle[] = ['circle', 'underline', 'arrow', 'highlight', 'check', 'cross'];
+
+  it.each(styles)('makes a %s look the same next to writing that is larger', (style) => {
+    const usual = { ...mark(style, { x: 420, y: -80 }), x: 0, y: 0 };
+    const large = {
+      ...usual,
+      width: 6 * usual.width,
+      height: 6 * usual.height,
+      noteOffset: { x: 6 * 420, y: 6 * -80 },
+      scale: 6,
+    };
+    const enlarged = annotationLines(usual).map((line) =>
+      line.map(({ x, y }) => ({ x: expect.closeTo(6 * x), y: expect.closeTo(6 * y) })),
+    );
+    expect(annotationLines(large)).toEqual(enlarged);
+    expect(noteBounds(large)?.width).toBeCloseTo(6 * noteBounds(usual)!.width);
+    expect(noteBounds(large)?.x).toBeCloseTo(6 * noteBounds(usual)!.x);
+    expect(annotationLineWidth(large)).toBeGreaterThan(annotationLineWidth(usual));
+  });
+
+  it('moves a note without an offset of its own as well', () => {
+    const large = { ...mark('circle'), note: 'Sign error', scale: 4 };
+    expect(noteBounds(large)!.x).toBe(TARGET.x + TARGET.width + 4 * 24);
   });
 });

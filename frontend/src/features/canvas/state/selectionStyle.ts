@@ -1,8 +1,8 @@
 /** The color and size of selected ink and text: what they have in common, and how to change them. */
 import { UpdateElementsCommand } from '../commands/UpdateElementsCommand';
 import { pickElements } from '../model/elements';
-import { resizeStroke } from '../model/stroke';
-import type { StrokeElement, TextElement } from '../model/types';
+import { cutStroke, resizeStroke } from '../model/stroke';
+import type { Point, StrokeElement, TextElement } from '../model/types';
 import { measureText } from '../text/textMarkup';
 import type { SceneState, SceneStore } from './sceneStore';
 import { TOOL_CHOICES, type StyledTool, type ToolStyle } from './toolStore';
@@ -37,14 +37,14 @@ export function styleSelection(
   tool: StyledTool,
   choice: Partial<ToolStyle>,
 ): void {
-  const { scene, execute } = store.getState();
+  const { scene, paperCorner, execute } = store.getState();
   const rank = TOOL_CHOICES[tool].sizes.findIndex(({ value }) => value === choice.size);
   const restyled = selectedStyled(store.getState()).flatMap((element) => {
     const { colors, sizes } = TOOL_CHOICES[toolOf(element)];
     const color = colors.find(({ value }) => value === choice.color)?.value ?? element.color;
     const size = sizes[rank]?.value ?? sizeOf(element);
     const isUnchanged = color === element.color && size === sizeOf(element);
-    return isUnchanged ? [] : [resize({ ...element, color }, size)];
+    return isUnchanged ? [] : [resize({ ...element, color }, size, paperCorner)];
   });
   if (restyled.length > 0) {
     execute(UpdateElementsCommand.fromScene(scene, restyled, 'Change color or size'));
@@ -68,9 +68,12 @@ function sizeOf(element: StyledElement): number {
   return element.type === 'text' ? element.fontSize : element.size;
 }
 
-function resize(element: StyledElement, size: number): StyledElement {
+function resize(element: StyledElement, size: number, corner: Point | null): StyledElement {
   if (size === sizeOf(element)) return element;
-  return element.type === 'text'
-    ? { ...element, fontSize: size, ...measureText(element.text, size) }
-    : resizeStroke(element, size);
+  if (element.type === 'text') {
+    return { ...element, fontSize: size, ...measureText(element.text, size) };
+  }
+  const resized = resizeStroke(element, size);
+  // Thicker ink at the edge of the paper must not reach over it.
+  return (corner && cutStroke(resized, corner)) ?? resized;
 }

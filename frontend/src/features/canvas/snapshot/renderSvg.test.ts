@@ -57,3 +57,21 @@ it('lets nothing in a document become markup or styles', () => {
   expect(page.querySelector('.typed')?.getAttribute('style')).not.toContain('url');
   expect(page.querySelector('image')?.getAttribute('href')).toBe(evil);
 });
+
+it('shows notes and blocks at their scale', () => {
+  const mark = {
+    ...BASE,
+    type: 'annotation',
+    style: 'circle',
+    color: 'ink.ai',
+    note: 'Why?',
+  } as const;
+  const block = { ...BASE, type: 'block', data: { kind: 'markdown', markdown: 'So' } } as const;
+  const fontSizes = (scale?: number) => {
+    const scene = sceneOf({ ...mark, id: 'mark', scale }, { ...block, id: 'block', scale });
+    const typed = parse(renderSvg(scene, () => null)).querySelectorAll<HTMLElement>('.typed');
+    return [...typed].map((element) => element.style.fontSize);
+  };
+  expect(fontSizes()).toEqual(['14px', '15px']);
+  expect(fontSizes(6)).toEqual(['84px', '90px']);
+});

@@ -30,6 +30,10 @@ class WireModel(BaseModel):
         return self.model_dump(by_alias=True, exclude_none=True)
 
 
+# The newest version of this protocol that the server understands. Apps ask for it before they send
+# fields that older servers refuse.
+PROTOCOL_VERSION = 4
+
 # --------------------------------------------------------------------------------------------
 # Request
 # --------------------------------------------------------------------------------------------
@@ -40,6 +44,9 @@ AgentMode = Literal["agent", "ask"]
 AnswerStyle = Literal["handwriting", "typed"]
 ContextRegionKind = Literal["ink", "block", "text", "annotation", "pdf-page", "image"]
 ImageMediaType = Literal["image/png", "image/jpeg", "image/webp"]
+
+
+MAX_REGIONS = 500
 
 
 class PixelRect(WireModel):
@@ -65,14 +72,25 @@ class ContextRegion(WireModel):
     content: str | None = Field(default=None, max_length=20_000)
 
 
+class ContextSection(WireModel):
+    """A part of the page that the user has set apart, with a line or with a wide gap around it."""
+
+    id: str = Field(min_length=1, max_length=64)
+    # The image that shows its regions.
+    image: int = Field(default=0, ge=0)
+    # What it holds, in pixels of that image.
+    rect: PixelRect
+    region_ids: list[str] = Field(max_length=MAX_REGIONS)
+    # Blank paper in pixels up to the next section or line. None where the page goes on.
+    free_right: float | None = Field(default=None, ge=0)
+    free_below: float | None = Field(default=None, ge=0)
+
+
 class Snapshot(WireModel):
     image_base64: str = Field(min_length=1, max_length=8_000_000)
     media_type: ImageMediaType
     width_px: int = Field(gt=0, le=4096)
     height_px: int = Field(gt=0, le=4096)
-
-
-MAX_REGIONS = 500
 
 
 class CanvasContext(WireModel):
@@ -86,6 +104,8 @@ class CanvasContext(WireModel):
     # False when the document holds more than what is shown.
     is_complete: bool = True
     regions: list[ContextRegion] = Field(default_factory=list, max_length=MAX_REGIONS)
+    # In reading order. Empty for apps older than protocol version 4.
+    sections: list[ContextSection] = Field(default_factory=list, max_length=MAX_REGIONS)
     pdf_text: str | None = Field(default=None, max_length=60_000)
 
 
@@ -148,9 +168,14 @@ class PlotSpec(WireModel):
     series: list[PlotSeries]
 
 
+# As the region of an anchor: a section of its own, below everything else on the page.
+NEW_SECTION = "new-section"
+
+
 class Anchor(WireModel):
     """What new content relates to. ``region_id`` is preferred; ``rect`` is a pixel fallback."""
 
+    # A region, or for new content also a section or ``NEW_SECTION``.
     region_id: str | None = None
     rect: PixelRect | None = None
 
@@ -337,6 +362,7 @@ class ModelInfo(WireModel):
 
 class ModelsResponse(WireModel):
     models: list[ModelInfo]
+    protocol_version: int = PROTOCOL_VERSION
 
 
 # --------------------------------------------------------------------------------------------

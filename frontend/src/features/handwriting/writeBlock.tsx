@@ -16,7 +16,7 @@ import { drawPlot } from './drawing/drawPlot';
 import { readDiagram } from './drawing/readDiagram';
 import type { Handwriting, HandwritingStyle } from './index';
 import { EMPTY_BOX, type Box } from './layout/box';
-import { stack } from './layout/paragraph';
+import { LINE_GAP, lineGapFor, stack } from './layout/paragraph';
 import { joinPieces } from './layout/pieces';
 import { Hand } from './pen/Hand';
 import { toStrokes } from './pen/toStrokes';
@@ -34,8 +34,10 @@ export async function writeBlock(
   // Without the renderers, for example offline on the first visit, the source text is written.
   // Waiting also takes us out of the React effect we may be called from: flushSync needs that.
   await loadRichText();
-  const hand = new Hand(JSON.stringify(data));
-  const writing: Writing = { size: style.letterHeight, maxWidth, hand };
+  const { letterHeight: size, lineDistance, slant } = style;
+  const hand = new Hand(JSON.stringify(data), slant);
+  const lineGap = lineDistance === undefined ? LINE_GAP : lineGapFor(lineDistance);
+  const writing: Writing = { size, maxWidth, lineGap, hand };
   const { lines } = writeWithTitle(data, writing);
   // On a phone, a page takes about a tenth of a second. A pause halfway keeps the pen responsive.
   await nextTask();

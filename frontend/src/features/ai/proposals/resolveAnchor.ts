@@ -38,7 +38,8 @@ export function resolveAnchor(
   context: RunContext,
   scene: SceneData,
 ): ResolvedAnchor | null {
-  const region = anchor.regionId === undefined ? undefined : context.regions.get(anchor.regionId);
+  const { regionId = '' } = anchor;
+  const region = context.regions.get(regionId) ?? context.sections.get(regionId);
   const whole = region && currentPlace(region, scene);
   // Pixels are those of the region's image. Without a region, they can only be about the first one.
   const image = context.images[region?.image ?? 0];
@@ -88,7 +89,10 @@ function fallbackAnchor(context: RunContext, scene: SceneData): ResolvedAnchor |
 }
 
 /** A region where it is now, or where it was if the user has erased it since. */
-function currentPlace({ elementIds, bounds }: CanvasRegion, scene: SceneData): ResolvedAnchor {
+function currentPlace(
+  { elementIds, bounds }: Pick<CanvasRegion, 'elementIds' | 'bounds'>,
+  scene: SceneData,
+): ResolvedAnchor {
   const elements = pickElements(scene, elementIds);
   return { rect: rectUnion(elements) ?? bounds, elementIds: elements.map(({ id }) => id) };
 }

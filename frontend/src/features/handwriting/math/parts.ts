@@ -76,7 +76,7 @@ export function scripts(base: Box, { over, under }: Scripts, size: number, hand:
 /** Limits above and below their operator, and labels of braces and arrows. */
 export function limits(base: Box, { over, under }: Scripts, size: number, hand: Hand): Box {
   const width = Math.max(base.width, over?.width ?? 0, under?.width ?? 0);
-  const gap = 0.16 * size;
+  const gap = 0.2 * size;
   const centered = (box: Box, y: number): Placed => ({
     box,
     x: (width - box.width) / 2 + hand.vary(0.04 * size),
@@ -133,15 +133,17 @@ export function accent(
   const mark = writeText(symbol, { size, letters: 'accent' }, hand);
   const span = Math.max(base.width, 0.4 * size);
   const isWide = WIDE_ACCENTS.has(symbol) || span > 0.9 * size;
-  const widened = isWide ? scaleBox(mark, span / (mark.width || 1), 1) : mark;
+  // A hat or a tilde that only got wider would look like a line.
+  const heightening = isWide && !WIDE_ACCENTS.has(symbol) ? 1.6 : 1;
+  const widened = isWide ? scaleBox(mark, span / (mark.width || 1), heightening) : mark;
   const gap = 0.12 * size;
   return combine(
     [
       { box: base, x: 0, y: 0 },
       {
         box: widened,
-        // Letters lean to the right, so what is above them has to move along.
-        x: (base.width - widened.width) / 2 + (side === 'above' ? 0.05 * size : 0),
+        // Where letters lean to the right, what is above them has to move along.
+        x: (base.width - widened.width) / 2 + (side === 'above' ? 0.55 * hand.slant * size : 0),
         y: side === 'above' ? -base.ascent - gap : base.descent + gap + widened.ascent,
       },
     ],
@@ -207,9 +209,11 @@ export interface Strike {
 
 export function strikeOut(content: Box, strikes: readonly Strike[], size: number, hand: Hand): Box {
   const { width, ascent, descent } = content;
-  const height = (share: number) => (ascent + descent) * share - ascent;
+  // Clearly longer than the term, or it could be taken for a part of a letter such as x.
+  const margin = 0.22 * size;
+  const height = (share: number) => (ascent + descent) * share - ascent + (share - 0.5) * margin;
   const lines = strikes.map(({ from, to }) =>
-    looseLine({ x: 0, y: height(from) }, { x: width, y: height(to) }, size, hand),
+    looseLine({ x: -margin, y: height(from) }, { x: width + margin, y: height(to) }, size, hand),
   );
   return combine([{ box: content, x: 0, y: 0 }, lineArt(lines)], width);
 }

@@ -21,6 +21,9 @@ middle: drafts, attempts, erasing, trying again.
    the answer (with a real math engine when exact computation matters), and **writes the result on
    the canvas** by hand, as you would, or typed if you prefer, right next to your work. It never covers
    your work and never lands far away.
+   It fits into the page: the size of your letters, the thickness of your lines, the same left edge and
+   line spacing, and in the section it belongs to. If you divide the page with lines or gaps, matrices go
+   to the matrices and not to the code, nothing crosses a line, and a new topic starts below the last one.
 4. The result appears as a **pending change** (a dashed ghost with ✓ / ✗), like the inline diffs a
    coding agent proposes. Accept it, reject it, or turn on
    auto-accept for new content.
@@ -52,7 +55,11 @@ More examples the AI must handle well:
 ## Functional scope (MVP)
 
 ### Ink canvas
-- Infinite canvas. Pan with a finger, two fingers, middle mouse, space+drag or the hand tool.
+- **Paper without an end**: a draft has a fixed corner at the top left, like a sheet in OneNote, and grows
+  to the right and downwards with what is on it. A new draft is one screen, and there is always about one
+  more screen of free paper after the last line. Ink ends at the top and left edge, and whatever is moved,
+  pasted or typed stops there. Drafts from before keep everything where it was.
+- Pan with a finger, two fingers, middle mouse, space+drag or the hand tool.
   Zoom with pinch, ctrl/⌘ + wheel, trackpad pinch or +/−. Zoom range 10%–800%.
 - **Pen**: pressure-sensitive, smoothed, low latency (coalesced pointer events).
   Theme-aware colors (black ink turns light on dark paper), 3 sizes.
@@ -86,7 +93,8 @@ More examples the AI must handle well:
   assistant on the right (Ctrl+Alt+B). The buttons stay where they are whether a panel is open or not.
   A dot on the right one says that an answer is on its way or changes are waiting.
 - **Little moves** when a panel opens or closes: it slides over the canvas, what you wrote stays in its
-  place on the screen, and only tabs and toolbar glide along. A PDF page stays in the middle.
+  place on the screen, and only tabs and toolbar glide along. At the left edge of a draft, the page glides
+  along, too, and stays next to the panel. A PDF page stays in the middle.
 - **Explorer sidebar**: folders, drafts and PDFs. New draft, new folder, upload PDF, open file, rename,
   share as file, delete, move to folder. Collapsible; on tablets it becomes a drawer.
 - **Several items at once**, as in any file manager: Ctrl or Shift and a click, Ctrl+A, Shift and the arrow
@@ -120,8 +128,8 @@ More examples the AI must handle well:
   pending-change controls (Accept all / Reject all). Its title leads to the earlier conversations about
   the document, to continue or delete them.
 - **Write** (default): may write on the canvas. **Ask**: chat only.
-- **What the AI looks at**: "Visible area" (default) or "Whole canvas", and always the selection when
-  something is lassoed. Of a document that is too long to show completely, it gets the part around what
+- **What the AI looks at**: "Visible area" (default), which is everything on the screen at any zoom, or
+  "Whole canvas", and always the selection when something is lassoed. Of a document that is too long to show completely, it gets the part around what
   is on screen.
 - **How results look**: "Handwriting" (default) or "Typed".
 - Quick actions: *Summarize*, *Clean up*, *Compute*, *Check my work*, *Next step*, *Explain*.

@@ -14,6 +14,7 @@ import { BackToContent } from './BackToContent';
 import { CanvasToolbar } from './CanvasToolbar';
 import type { CanvasViewProps } from './CanvasView';
 import { ContentLayer } from './ContentLayer';
+import { PaperEdges } from './PaperEdges';
 import { PreviewActions } from './PreviewActions';
 import { SelectionOverlay } from './SelectionOverlay';
 import { SelectionToolbar } from './SelectionToolbar';
@@ -34,7 +35,7 @@ export function CanvasStage({
   onAskAboutSelection,
 }: CanvasViewProps) {
   const [view] = useState(() => createViewStore(initialCamera ?? ORIGIN_CAMERA));
-  const [camera] = useState(() => new CameraController(view));
+  const [camera] = useState(() => new CameraController(store, view));
   const context = useMemo(() => ({ store, view, camera }), [store, view, camera]);
 
   const root = useRef<HTMLDivElement>(null);
@@ -43,7 +44,7 @@ export function CanvasStage({
   const ink = useRef<HTMLCanvasElement>(null);
   const live = useRef<HTMLCanvasElement>(null);
 
-  useViewport(root, view, store, initialCamera !== null);
+  useViewport(root, context, initialCamera !== null);
   const router = useCanvasEngine({ root, surface, backdrop, ink, live }, context);
   useCanvasKeyboard(root, router, context);
   useClipboard(root, context);
@@ -63,6 +64,7 @@ export function CanvasStage({
         <ContentLayer />
         <canvas ref={ink} className={LAYER} />
         <canvas ref={live} className={LAYER} />
+        <PaperEdges />
         <SelectionOverlay />
         <div
           ref={surface}

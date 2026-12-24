@@ -29,7 +29,7 @@ function type(...inputs: string[]): void {
 }
 
 describe('typing a new text', () => {
-  beforeEach(() => startText(view, { x: 400, y: 400 }, { color: 'ink.blue', size: 20 }));
+  beforeEach(() => startText(store, view, { x: 400, y: 400 }, { color: 'ink.blue', size: 20 }));
 
   it('is part of the scene from the first letter on', () => {
     expect(store.getState().scene).toBe(original);

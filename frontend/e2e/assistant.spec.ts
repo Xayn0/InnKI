@@ -197,6 +197,8 @@ test('the assistant can read the whole canvas, also what is off screen', async (
   await page.mouse.move(600, 500);
   await page.mouse.wheel(0, 2400);
   await drawWithPen(page, line({ x: 360, y: 450 }, { x: 480, y: 450 }));
+  // The paper ends a screen after the notes, so only the line has made room to leave the circle.
+  await page.mouse.wheel(0, 2400);
   await page.getByRole('button', { name: 'Show assistant' }).click();
   await page.getByRole('button', { name: 'Looks at: Visible area' }).click();
   await page.getByRole('menuitemradio', { name: 'Whole canvas' }).click();
@@ -490,8 +492,8 @@ test('moves accepted handwritten text inside a drawn rectangle as one undo step'
   let step = 0;
   await stubAgent(page, ({ canvas }) => {
     step += 1;
-    const rectRegion = canvas.regions.reduce((lowest, current) =>
-      current.rect.y > lowest.rect.y ? current : lowest,
+    const rectRegion = canvas.regions.reduce((tallest, current) =>
+      current.rect.height > tallest.rect.height ? current : tallest,
     );
     if (step === 1) {
       return run('', {
@@ -504,8 +506,9 @@ test('moves accepted handwritten text inside a drawn rectangle as one undo step'
         width: 'narrow',
       });
     }
-    const poemRegion = canvas.regions.reduce((rightmost, current) =>
-      current.rect.x > rightmost.rect.x ? current : rightmost,
+    // Next to the rectangle, there is not enough room for it on the screen.
+    const poemRegion = canvas.regions.reduce((lowest, current) =>
+      current.rect.y > lowest.rect.y ? current : lowest,
     );
     return run('', {
       id: 'move-1',

@@ -27,6 +27,16 @@ function lineLengths(pieces: Piece[], maxWidth = 100): number[] {
 }
 
 describe('writeParagraph', () => {
+  it('leaves more space around a line that is tall, such as a row of matrices', () => {
+    const blankBetween = (ascent: number) => {
+      const box = { ...piece(80).box, ascent };
+      const pieces = [piece(80, { box }), piece(80, { box })];
+      const paragraph = writeParagraph(pieces, { size: 10, maxWidth: 100 }, new Hand('x'));
+      return paragraph.descent + paragraph.ascent - 2 * ascent;
+    };
+    expect(blankBetween(30)).toBeGreaterThan(blankBetween(15) + 4);
+  });
+
   it('starts a new line when the next piece does not fit', () => {
     expect(lineLengths([piece(40), piece(40), piece(40)])).toEqual([2, 1]);
     expect(lineLengths([piece(40), piece(40), piece(40)], 130)).toEqual([3]);

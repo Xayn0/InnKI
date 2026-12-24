@@ -11,6 +11,8 @@ export interface Writing {
   /** Height of a capital letter. */
   size: number;
   maxWidth: number;
+  /** The space between two lines, relative to the height of a capital. */
+  lineGap: number;
   hand: Hand;
   firm?: boolean;
   struck?: boolean;

@@ -9,8 +9,8 @@ import { escapeHtml } from '@/shared/lib/escapeHtml';
 import { parseColorToken } from '@/shared/lib/inkColor';
 import { inkOnWhite } from '../engine/palette';
 import {
-  ANNOTATION_LINE_WIDTH,
   annotationLines,
+  annotationLineWidth,
   NOTE_FONT_SIZE,
   NOTE_LINE_HEIGHT,
   NOTE_MAX_WIDTH,
@@ -18,7 +18,7 @@ import {
 } from '../model/annotation';
 import { occupiedAreas, sceneElements } from '../model/elements';
 import { inflateRect, rectUnion } from '../model/geometry';
-import { strokeOutline } from '../model/stroke';
+import { inkOutline } from '../model/stroke';
 import type {
   AnnotationElement,
   BlockElement,
@@ -89,7 +89,7 @@ function shapes(element: CanvasElement, imageAddress: ImageAddress): string {
 }
 
 function paintStroke(stroke: StrokeElement): string {
-  const [first, ...rest] = strokeOutline(stroke.points, stroke);
+  const [first, ...rest] = inkOutline(stroke);
   if (!first) return '';
   const path = `M${numbers(first.x, first.y)}L${rest.map(({ x, y }) => numbers(x, y)).join(' ')}Z`;
   return `<path d="${path}" fill="${cssColor(stroke.color)}"/>`;
@@ -97,26 +97,29 @@ function paintStroke(stroke: StrokeElement): string {
 
 function paintAnnotation(annotation: AnnotationElement): string {
   const { width, height, style, note } = annotation;
+  const scale = annotation.scale ?? 1;
   const color = cssColor(annotation.color);
+  const lineWidth = round(annotationLineWidth(annotation));
   const lines = annotationLines(annotation).map(
     (line) =>
-      `<polyline points="${line.map(({ x, y }) => numbers(x, y)).join(' ')}" fill="none" stroke="${color}" stroke-width="${ANNOTATION_LINE_WIDTH}"/>`,
+      `<polyline points="${line.map(({ x, y }) => numbers(x, y)).join(' ')}" fill="none" stroke="${color}" stroke-width="${lineWidth}"/>`,
   );
   if (style === 'highlight') {
     const size = `width="${round(width)}" height="${round(height)}"`;
     lines.push(`<rect ${size} fill="${color}" fill-opacity="0.3"/>`);
   }
   if (note) {
-    const text = `font-size:${NOTE_FONT_SIZE}px;line-height:${NOTE_LINE_HEIGHT}px;color:${color}`;
+    const [fontSize, lineHeight] = [NOTE_FONT_SIZE * scale, NOTE_LINE_HEIGHT * scale];
+    const text = `font-size:${round(fontSize)}px;line-height:${round(lineHeight)}px;color:${color}`;
     const at = notePosition(annotation);
-    lines.push(html(at, NOTE_MAX_WIDTH, NOTE_LINE_HEIGHT, text, escapeHtml(note)));
+    lines.push(html(at, NOTE_MAX_WIDTH * scale, lineHeight, text, escapeHtml(note)));
   }
   return lines.join('');
 }
 
-function paintBlock({ data, width, height }: BlockElement): string {
+function paintBlock({ data, width, height, scale }: BlockElement): string {
   const title = data.title ? `<b>${escapeHtml(data.title)}</b>\n` : '';
-  const style = 'font-size:14px;line-height:1.45';
+  const style = `font-size:${round(14 * (scale ?? 1))}px;line-height:1.45`;
   return (
     frame(width, height) +
     html({ x: 0, y: 0 }, width, height, style, title + escapeHtml(blockSource(data)))

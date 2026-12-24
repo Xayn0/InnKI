@@ -69,6 +69,7 @@ export function contextWith(regions: Array<Partial<ShownRegion> & { id: string; 
   const context: RunContext = {
     images: [{ worldRect: rect(0, 0, 1000, 1000), widthPx: 1000, heightPx: 1000 }],
     regions: new Map(full.map((region) => [region.id, region])),
+    sections: new Map(),
     answerStyle: 'typed',
     canvas: {
       documentTitle: 'Test',
@@ -93,6 +94,7 @@ export function openCanvas(documentId: string, store: SceneStore, viewport: Rect
     getViewportWorldRect: () => viewport,
     getReadableWorldRect: () => viewport,
     getZoom: () => 1,
+    getPaperCorner: () => null,
     resetZoom: () => {},
     execute: (command) => store.getState().execute(command),
     setPreview: (items) => store.getState().setPreview(items),

@@ -44,7 +44,7 @@ export function useCanvasKeyboard(
     };
 
     const run = (action: CanvasAction) => {
-      const { undo, redo, scene, setSelection } = store.getState();
+      const { undo, redo, setSelection } = store.getState();
       switch (action.kind) {
         case 'tool':
           return useToolStore.getState().setTool(action.tool);
@@ -72,7 +72,7 @@ export function useCanvasKeyboard(
         case 'zoomReset':
           return camera.zoomTo(1);
         case 'zoomToFit':
-          return camera.fitContent(scene);
+          return camera.fitContent();
         default:
           return assertNever(action);
       }

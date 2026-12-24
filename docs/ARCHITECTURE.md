@@ -127,7 +127,10 @@ distribution.
 Element types: `stroke`, `text`, `block` (rich AI content), `annotation` (AI marks such as circles or
 ticks), `pdf-page`, `image`. Everything is JSON. Stroke points are flat `[x, y, pressure, …]` arrays
 relative to the element origin. Colors are theme-aware palette keys (`ink.default`, `ink.blue`, …)
-that resolve to CSS variables, so black ink stays readable on dark paper.
+that resolve to CSS variables, so black ink stays readable on dark paper. Blocks and annotations have an
+optional `scale` that fits their text, notes and marks to large or small writing. They are laid out at the
+usual size and enlarged as a whole, so without the field they look as they did in version 1.0, which
+ignores it.
 
 **Commands and undo** (Command pattern, `commands/`). Every content change is a pure `Command`
 (`apply(scene) → scene`, `revert(scene) → scene`). The scene store keeps undo and redo stacks.
@@ -145,6 +148,7 @@ open document:
 ```ts
 interface SceneState {
   scene: SceneData;
+  readonly paperCorner: Point | null; // see "The paper" below
   selection: ElementId[];
   preview: PreviewItem[];            // pending AI proposals, drawn as ghosts
   canUndo: boolean;
@@ -166,6 +170,25 @@ but look at different places. Tool settings (active tool, pen color and size, fi
 live in a global `toolStore`. The color and size buttons are about the selection if it has ink or text
 in it, and about the active tool otherwise (`hooks/useStyleChoice.ts`).
 
+**The paper** (`model/paper.ts`). A draft has a fixed corner at the top left, with nothing to the left of
+it or above it. To the right and downwards it grows with its content.
+- *Corner*: (0, 0). Drafts from version 1.0 can have content at negative positions. It is never moved,
+  because that would break merging, undo and notes of unsaved changes. Instead, the paper of such a draft
+  begins 32 units before its content. The corner is worked out when the document is opened, stays the same
+  while it is open, and is not stored. A PDF has none (`null`), and nothing limits it.
+- *View* (`keepOnPaper`): it goes as far as the content and about one screen of free paper, so an empty
+  draft is a single screen. Beyond the corner it shows a strip of fixed width in screen pixels, which
+  brings the first line out from under the toolbar. `CameraController` applies this to every movement. What
+  is on screen may stay there while the user moves, even if it is out of bounds after an undo, so the view
+  never jumps. When a side panel makes or takes room, ink stays in place. At the left edge of the paper,
+  the view then glides back to that edge, so that no empty strip is left and nothing is covered.
+- *Ink* (`cutStroke`): while it is being drawn, `PaperEdges` covers what is beyond the edge, so the pen
+  costs nothing extra. On release, the box of the stroke is cut at the edge, and `inkOutline` ends the ink
+  there. All samples are kept: a stroke that comes back is one stroke with the same shape. Version 1.0,
+  which has no edges, shows such a stroke as a whole.
+- *Everything else* is moved onto the paper (`moveOntoPaper`), and a selection stops as a whole when its
+  first element reaches the edge (`stopAtEdge`). Other features ask `CanvasHandle.getPaperCorner()`.
+
 **Rendering** (`engine/`). Layered, back to front:
 1. *Backdrop canvas*: the paper pattern (dots, grid or lines), PDF pages and images.
 2. *HTML layer*: blocks, typed text and the notes of AI marks. A single container with a CSS
@@ -174,8 +197,9 @@ in it, and about the active tool otherwise (`hooks/useStyleChoice.ts`).
    not hidden behind it.
 4. *Live canvas*: only the stroke being drawn. It must not use the `desynchronized` hint: Android phones and
    Windows laptops have then shown the layer as a solid sheet that hides everything below it.
-5. *SVG overlay*: lasso path and selection box.
-6. *Controls*: toolbar, selection toolbar, text editor, the ✓/✗ pills of pending proposals, and a
+5. *Paper edges*: what lies beside the paper of a draft. It covers everything below it.
+6. *SVG overlay*: lasso path and selection box.
+7. *Controls*: toolbar, selection toolbar, text editor, the ✓/✗ pills of pending proposals, and a
    button back to the content while the view rests on empty paper. They keep their size at every zoom.
 
 Strokes become outlines with `perfect-freehand` and are cached as `Path2D` per points array, so moved
@@ -226,10 +250,13 @@ until a pointer touches it.
   increasing distances. It rejects any candidate that overlaps an obstacle (inflated by a gap), and
   gives up the preferred side when the content would be cut off there. This is how AI output lands
   *near* the work it belongs to without ever covering it. The AI picks the side; this algorithm
-  guarantees the geometry.
+  guarantees the geometry. `scale` adapts what counts as far to large writing, `leftEdge` lines
+  content up with the lines above it, and nothing is placed beyond the `corner` of the paper.
+  `findPlacementIn(area, request)` stays inside an area, or returns null when there is no room.
 
-**Where a document opens** (`model/homeCamera.ts`). A saved camera is restored. Otherwise a draft shows
-all of its content, and a PDF the top of its first page at the width of the pane. A draft that is one
+**Where a document opens** (`model/homeCamera.ts`). A saved camera is restored, as far as there is still
+paper. Otherwise a draft shows all of its content, from the corner of the paper if it fits on the screen
+that way, and a PDF the top of its first page at the width of the pane. A draft that is one
 long column, such as a summary by the AI, also starts at its top instead of being zoomed out. A PDF at
 page width stays at page width when its pane is resized, for example by opening the assistant.
 
@@ -262,7 +289,8 @@ Renders `BlockElement` data as HTML:
 - `plot`: SVG line plot of pre-sampled series with axes and labels.
 
 `sizeBlock(data, widthHint)` renders a block offscreen to find a width that fits its content, and the
-height that goes with it. The placement algorithm needs the size before it can place AI output.
+height that goes with it, at a scale of 1. The placement algorithm needs the size before it can place AI
+output.
 
 The Markdown and math renderers are a third of the app's code, so they are a separate chunk
 (`richText/`), loaded with `loadRichText()`. Measuring a block and opening a document that contains
@@ -276,7 +304,8 @@ requests all of them at once on a first visit, with a low priority, so that the 
 `writeBlock` dynamically on first use so the glyph tables stay out of the initial bundle. Subfolders
 cover `prose/` (inline runs and color), `math/` (formulas and `mathcolor` tinting), `drawing/`
 (graphs and plots), `glyphs/` (stroke font), `pen/` (pressure/outline synthesis), and `layout/`
-(line wrapping). Output is ordinary canvas strokes sharing one `groupId`.
+(line wrapping). Output is ordinary canvas strokes sharing one `groupId`. The style says how hard the pen
+presses and how far the letters lean. Lines that would be too thick for the letters get thinner.
 
 ### 3.3 AI assistant (`features/ai`)
 
@@ -292,17 +321,30 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
                                                               ✗ reject → drop the preview
 ```
 
+- **Page structure** (`page/`, pure): `readPage` works out how the user has organised a page. All
+  distances are relative to the height of their capital letters, which `capitalHeight` measures.
+  - `findDividers` finds the lines that divide the page: long and roughly straight, across or down, in one
+    stroke or several. Underlines, fraction bars, tables, frames, axes and edges of graphs are not.
+  - `divide` cuts the page along those lines, and then at gaps that are clearly wider than between two
+    lines of writing. The results are the **sections**. Each knows its content, the area up to the next
+    section, and the enclosure up to the user's lines. Handwriting is clustered within the lines, so no
+    region crosses one. The pages of a PDF are not divided.
+  - `readLines` tells where the lines of a block start and how far apart they are.
 - **Context builder** (`context/`): the AI gets to read the whole document. `findRegions` lists what is
   on it: strokes sharing a `groupId` (such as an accepted AI handwritten result) stay together as one
   `ink-N` region, while ungrouped strokes are clustered via `clusterStrokes`; blocks and text use their
-  element ids and include their source text. `planImages` (pure) decides on the pictures:
+  element ids and include their source text. `describeSections` adds the sections with the free paper to
+  the right and below, unless the server is older than protocol version 4: it would refuse them.
+  `GET /api/models` says which version it has. `planImages` (pure) decides on the pictures:
   - The first one is what the user means: the lasso selection with its surroundings, else what is on
     screen, else the nearest work. Writing that the edge of the screen cuts off is completed.
-  - Up to five more follow the rest of the content, in reading order. Empty paper is left out, and no
-    region is divided between two of them.
-  - How much paper fits into one picture depends on the size of the writing, so that every letter keeps
-    at least 14 px. A document that does not fit is shown from the user's position outwards, and the
-    request says that it is not complete. The same happens when rendering takes longer than 4 seconds.
+  - Up to five more follow. With the scope "Visible area" they show the rest of the screen, if one picture
+    of it would be illegible, and with "Whole canvas" the rest of the content, in reading order. Empty
+    paper is left out, and no region is divided between two of them.
+  - How much paper fits into one picture depends on the size of the writing, without any limit: letters
+    keep at least 14 px, or 10 px if that shows the whole screen at once. A document that does not fit
+    is shown from the user's position outwards, and the request says that it is not complete. The same
+    happens when rendering takes longer than 4 seconds.
   - Each region belongs to one image and is described in the pixels of that image. The pixel↔world
     mappings never leave the client, so the server reasons purely in image space.
 - **Agent client**: `fetch` with a streaming body and a small SSE parser (`EventSource` cannot POST).
@@ -311,7 +353,22 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
 - **Proposal materializer**: turns each `CanvasProposal` into a pending change. `write`, `graph` and
   `plot` become `BlockElement`s (or grouped strokes when written by hand): their size comes from
   `sizeBlock` or `writeByHand`, and their position from `findPosition` / `findPlacement` (anchor = the
-  referenced region, obstacles = everything in the scene plus earlier ghosts). When `placement` is
+  referenced region, obstacles = everything in the scene plus earlier ghosts).
+  - *Size*: a result gets the letter height of the user's writing in the same section (`letterAt`). Where
+    there is none, the nearest typed content or a PDF page shows the size, and on an empty page the zoom.
+    Typed results and marks turn it into their `scale` (`scaleFor`). A result never gets smaller for being
+    long, only a little if it is too wide.
+  - *Hand*: a handwritten result also gets the pen, the color, the slant and the line distance of the
+    writing (`handNear`, `pagePlace`). What counts for the thickness is the painted line, not the size of
+    the pen: `inkWidth` measures it, also for a mouse or finger, where it depends on the speed, and
+    `pressureFor` finds the pressure that draws it with the same pen.
+  - *Place*: a result stays in the section of its anchor. Below, it starts at the left edge of the lines
+    and keeps their spacing, also where the screen ends. If there is no room up to the next section, it
+    goes beside the work. A page grows to the right and downwards only, so if the section is full up to
+    the user's lines, or for `new-section`, the result starts a new one below everything.
+  - *Rows*: a formula breaks after its arrows, so a chain of matrices fills one row after the other.
+
+  When `placement` is
   `'inside'`, `resolveContainer` + `innerBoxOf` find the empty interior of a hand-drawn box, circle or
   blank area and `composeResult` wraps/scales the result to fit inside it. `annotate` becomes an
   `AnnotationElement` over the target. `edit` replaces a block's content. `erase` marks elements for
@@ -584,8 +641,8 @@ promise only what the code, a contract or the operator's own conduct ensures.
 
 1. The client sends `AgentRunRequest`: protocol version, instruction, mode (`agent` or `ask`, which the
    app calls "Write" and "Ask"), model, answer style (by hand or typed), recent thread, and
-   `CanvasContext`: the main snapshot (what the user looks at or selected), the scope, the regions, and
-   optional PDF text. With scope `document`, up to five more snapshots show the rest. Every region names
+   `CanvasContext`: the main snapshot (what the user looks at or selected), the scope, the regions, the
+   sections of the page, and optional PDF text. With scope `document`, up to five more snapshots show the rest. Every region names
    the image that shows it, its position is in pixels of that image, and `pending` marks results the
    user has not accepted yet.
 2. `POST /api/agent/runs` resolves the caller (Supabase JWT or guest) and applies the rate limit
@@ -635,7 +692,8 @@ A **profile** (`agent/profiles.py`) decides which prompt and tools a model gets:
 |---|---|---|
 | `agent` | agent mode from protocol version 3 | all |
 | `agent-v2` | agent mode in protocol version 2 clients, which do not understand `move` or `inside` placement | all but `move_regions` |
-| `agent-basic` | agent mode in apps older than protocol version 2, which do not understand the newest proposals, and on routes with a short prompt (4.4) | all but `redo_results`, `replace_regions`, `create_canvas` and `move_regions` |
+| `agent-basic` | agent mode in apps older than protocol version 2, which do not understand the newest proposals | all but `redo_results`, `replace_regions`, `create_canvas` and `move_regions` |
+| `agent-short` | agent mode on routes with a short prompt (4.4) | as `agent-basic`, without `compute` |
 | `ask` | ask mode; the answer goes to the chat | `compute` |
 | `chat` | models that cannot use tools (4.4), in both modes | none |
 
@@ -643,6 +701,14 @@ Every tool that writes or draws a graph has a `style`. Without it, the result ge
 request, so the model only decides when the user asks for the other one. By hand, a result has no title, and
 line breaks are kept (`tools/markdown.py`), because Markdown would join the lines. Plots are always drawn
 exactly.
+
+A tool that adds something new does not refuse a call because of its place: a result that is a little off
+is worth more than an error, after which the model writes everything again while the user waits.
+`PlacedInput.resolve_anchor` drops a `box` outside its region (models often give the place where the result
+should go), and takes the nearest region, the selection or `new-section` for one that is missing or
+unknown. `region` can also be a section. `clean_markdown` closes a formula that was left open, and the
+registry reads arguments in which LaTeX lacks the second backslash. Marks, erasures and replacements are
+about particular work, so there a wrong region is still an error.
 
 Tidying up must not lose anything the user wrote:
 - `replace_regions` refuses PDF pages and pictures, and a region that another call of the run already
@@ -671,7 +737,12 @@ on the request (extent, answer style) is said in the user message (`agent/contex
 - Results go on the canvas and are not repeated in the chat. Questions and summaries are answered in the
   chat, unless the user wants a summary on the canvas or on a new one.
 - A result belongs to a region and a side of it. The model picks both; the client works out the position.
-- When checking work, only the first wrong line is marked, with the right value in a short note.
+- On a page with sections, the topic decides: matrices go to the matrices, not to the code. What fits
+  into none of them gets `new-section`.
+- A chain of matrices goes side by side in one formula, with the operations on the arrows. What the user
+  says about the arrangement wins.
+- When checking work, only the first wrong line is marked, with the right value in a short note. A line
+  that is right in another plausible reading counts as right.
 
 After changing a prompt or a tool description, run `python -m scripts.eval_agent` in `backend/`. It lets
 a real model work on drawn scenarios and scores the results, so it uses AI quota. With `--server`, it
@@ -699,9 +770,11 @@ sends them to a running API as a guest would.
   Anthropic SDK, and everything else through the OpenAI-compatible one.
 - **Prompt forms**: a run has its opening (system prompt, tools, messages) in several forms, and each route
   says which one it takes. The free Groq account reads at most 7,000 tokens per minute, 2,048 of them
-  per image, so it gets the short one: the main image with its regions, the `agent-basic` profile, and
-  the note that the document is incomplete. The text of `agent-basic` therefore has to stay below about
-  4,500 tokens with its tools.
+  per image, and refuses a larger request outright. So it gets the short one: the main image with its
+  first 16 regions, a little of the history and of longer texts, the `agent-short` profile, and the note
+  that the document is incomplete. The text of `agent-short` has to stay below about 4,000 tokens with its
+  tools (14,500 characters, tested). A second request within the same minute would be refused as well,
+  so the run ends after the first turn that proposes something.
 - **Models without vision or tools**: services do not say reliably what a model can do. When one refuses the
   full request of an own model, the chain asks again without images, then without tools, then without both, and
   keeps what works for the run. The model is told what it cannot see, and the user what does not work.
@@ -988,7 +1061,7 @@ is the opposite: it bypasses RLS and exists only on Railway (4.7). The auth sett
 ## 9. Testing
 
 - **Frontend unit** (Vitest): geometry, placement, clustering, commands/history, SSE parser,
-  proposal materialization, repositories (with `fake-indexeddb`), components with logic of their own.
+  proposal materialization, how results fit into written pages (`pagePlacement.test.ts`), repositories (with `fake-indexeddb`), components with logic of their own.
 - **Frontend e2e** (Playwright, `frontend/e2e`): drawing with an emulated pen and touch, undo, eraser,
   lasso, tabs, split view, reload, PDF, AI proposals (accept, reject, failure), inline ask, offline start,
   damaged data, accounts, the question about reading notes, the waitlist, the notice before the first

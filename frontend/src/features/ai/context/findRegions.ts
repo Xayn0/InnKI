@@ -5,11 +5,9 @@ import {
   inReadingOrder,
   rectBottom,
   rectUnion,
-  sceneElements,
   type CanvasElement,
   type ElementId,
   type Rect,
-  type SceneData,
   type StrokeElement,
 } from '@/features/canvas';
 import type { ContextRegionKind } from '../protocol';
@@ -29,17 +27,18 @@ export interface CanvasRegion {
 }
 
 /**
- * All regions of a document, selected ones first, handwriting in reading order. Handwriting that is
- * taller than `maxHeight` becomes several regions, so that each of them fits into one picture.
+ * The regions of a part of a page, handwriting in reading order. Handwriting that is taller than
+ * `maxHeight` becomes several regions, so that each of them fits into one picture. The first piece of
+ * handwriting gets the number `firstNumber`.
  */
 export function findRegions(
-  scene: SceneData,
+  elements: readonly CanvasElement[],
   selection: readonly ElementId[],
   maxHeight: number,
+  firstNumber = 1,
 ): CanvasRegion[] {
   const selectedIds = new Set(selection);
   const isSelected = (element: CanvasElement) => selectedIds.has(element.id);
-  const elements = sceneElements(scene);
 
   // Selected strokes are clustered on their own: "this" is exactly what the user lassoed, even
   // when it is one line out of a dense paragraph.
@@ -49,7 +48,7 @@ export function findRegions(
     strokes.filter((stroke) => !isSelected(stroke)),
   ].flatMap((group) => findWriting(group, maxHeight));
   const inkRegions = writing.map(({ elementIds, bounds }, index): CanvasRegion => ({
-    id: `ink-${index + 1}`,
+    id: `ink-${firstNumber + index}`,
     kind: 'ink',
     elementIds,
     bounds,
@@ -70,9 +69,7 @@ export function findRegions(
     ];
   });
 
-  return [...inkRegions, ...otherRegions].toSorted(
-    (a, b) => Number(b.selected) - Number(a.selected),
-  );
+  return [...inkRegions, ...otherRegions];
 }
 
 type Writing = Pick<CanvasRegion, 'elementIds' | 'bounds'>;

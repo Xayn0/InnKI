@@ -25,7 +25,14 @@ from app.agent.tools.base import (
     ToolOutcome,
     require_region,
 )
-from app.agent.tools.canvas import Done, StyledInput, new_proposal_id, proposed, shown_title
+from app.agent.tools.canvas import (
+    Done,
+    StyledInput,
+    Title,
+    new_proposal_id,
+    proposed,
+    shown_title,
+)
 from app.agent.tools.markdown import clean_markdown
 
 # Text cannot stand in for these: a page of a problem sheet or a photo is more than what it says.
@@ -54,7 +61,7 @@ class RedoInput(StyledInput):
         max_length=MAX_REGIONS,
         description="Id of the PENDING result. Several, if they become one.",
     )
-    title: str | None = Field(default=None, max_length=120, description="Plain text, no LaTeX.")
+    title: Title = Field(default=None, description="Plain text, no LaTeX.")
     markdown: str = Field(
         max_length=20_000,
         description="The complete new version. Markdown with tables and $...$ or $$...$$ LaTeX.",
@@ -102,9 +109,8 @@ class ReplaceInput(StyledInput):
         "`markdown` takes their place. Never list a region whose content is not in `markdown`, "
         "nor a drawing.",
     )
-    title: str | None = Field(
+    title: Title = Field(
         default=None,
-        max_length=120,
         description="Plain text. Only if the user wrote a heading for this piece, which then does "
         "not go in `markdown` as well.",
     )
@@ -163,7 +169,7 @@ class ReplaceRegions(Tool[ReplaceInput]):
 
 
 class SectionInput(BaseModel):
-    title: str | None = Field(default=None, max_length=120, description="Plain text, no LaTeX.")
+    title: Title = Field(default=None, description="Plain text, no LaTeX.")
     markdown: str = Field(
         max_length=20_000,
         description="Markdown with tables and $...$ or $$...$$ LaTeX. Do not repeat the title.",
