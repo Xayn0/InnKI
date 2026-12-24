@@ -407,7 +407,10 @@ test.describe('with a finger on a tablet', () => {
   });
 
   test('a swipe scrolls the list', async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Only Chromium can be sent touches that scroll the page.');
+    test.skip(
+      browserName !== 'chromium',
+      'Only Chromium can be sent touches that scroll the page.',
+    );
     const drafts = Array.from({ length: 60 }, (_, index) => `Sheet ${index + 1}`);
     await openLibrary(page, drafts);
     await showSidebar(page);

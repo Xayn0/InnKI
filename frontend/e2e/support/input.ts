@@ -103,9 +103,7 @@ export async function pinch(
 ): Promise<void> {
   const screen = await openTouchscreen(page);
   for (const { x: distance } of line({ x: from, y: 0 }, { x: to, y: 0 })) {
-    await screen.show(
-      [-0.5, 0.5].map((side) => ({ x: center.x + side * distance, y: center.y })),
-    );
+    await screen.show([-0.5, 0.5].map((side) => ({ x: center.x + side * distance, y: center.y })));
   }
   await screen.show([]);
   await screen.close();
