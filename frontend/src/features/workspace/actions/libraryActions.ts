@@ -11,6 +11,7 @@ import {
 } from '@/services/persistence';
 import { toast } from '@/shared/ui';
 import { errorMessage } from '../lib/errorMessage';
+import { isStillHere } from '../lib/isStillHere';
 import { uniqueName, type LibraryItem } from '../model/library';
 import { describeItems, listNames } from '../model/moving';
 import { discardSession, ensureSession, saveOpenSessions } from '../sessions/sessionStore';
@@ -32,8 +33,10 @@ export async function addDraft(
   createScene: () => Promise<SceneData>,
 ): Promise<DocumentMeta | null> {
   let draft: DocumentMeta | null = null;
+  const repositories = getRepositories();
   await attempt('Could not create a draft', async () => {
     const content = newContent(await createScene());
+    if (!isStillHere(repositories)) return;
     const { documents, createDocument } = useLibraryStore.getState();
     const titles = documents.map((document) => document.title);
     draft = await createDocument({
@@ -69,10 +72,12 @@ export async function uploadPdfs(files: File[], folderId: string | null = null):
 
 async function uploadPdf(file: File, folderId: string | null): Promise<void> {
   const toastId = toast.info(`Adding “${file.name}”…`, { duration: Infinity });
-  const { assets } = getRepositories();
+  const repositories = getRepositories();
+  const { assets } = repositories;
   try {
     const { assetId, title, pageCount, scene } = await importPdf(file, assets);
     try {
+      if (!isStillHere(repositories)) throw new Error('The user has signed in or out.');
       const document = await useLibraryStore.getState().createDocument({
         kind: 'pdf',
         title,
@@ -90,6 +95,14 @@ async function uploadPdf(file: File, folderId: string | null): Promise<void> {
     }
     toast.dismiss(toastId);
   } catch (error) {
+    if (!isStillHere(repositories)) {
+      // Without the name, because someone else may be in front of the screen now.
+      toast.info('A PDF was not added', {
+        id: toastId,
+        description: 'You signed in or out before it was stored. Add it again.',
+      });
+      return;
+    }
     toast.error(`Could not add “${file.name}”`, {
       id: toastId,
       description: errorMessage(error, 'Something went wrong. Try again.'),
@@ -195,6 +208,7 @@ export async function openVersionAsNewDraft(
     assetId: isPdfCopy ? source.assetId : undefined,
     pageCount: isPdfCopy ? source.pageCount : undefined,
     content: newContent(scene),
+    copyOf: source.id,
   });
   revealFolder(source.folderId);
   openInEditor(created.id);

@@ -25,7 +25,7 @@ import {
   withdrawOffers,
   type Leftover,
 } from '../sessions/leftovers';
-import { closeDeletedDocument, leaveSessions } from '../sessions/sessionStore';
+import { closeDeletedDocuments, leaveSessions } from '../sessions/sessionStore';
 import { useEditorStore } from '../state/editorStore';
 import { useExplorerStore } from '../state/explorerStore';
 import { useLibraryStore } from '../state/libraryStore';
@@ -129,7 +129,7 @@ async function reloadLibrary(): Promise<void> {
   const shown = useLibraryStore.getState().documents.filter(({ id }) => open.has(id));
   await useLibraryStore.getState().reload();
   const known = knownDocumentIds();
-  shown.filter(({ id }) => !known.has(id)).forEach(closeDeletedDocument);
+  closeDeletedDocuments(shown.filter(({ id }) => !known.has(id)));
   void refreshTrashCount();
 }
 

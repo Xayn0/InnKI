@@ -22,14 +22,17 @@ export {
   canBelongTo,
   forgetNote,
   forgetNotesAbout,
+  listLeftNotes,
   listNotes,
   writeNote,
   type DeviceNote,
   type NoteKind,
 } from './deviceNotes';
 export { collectSceneAssetIds, referencedAssetIds } from './lib/assetReferences';
+export { isSameButMoved, placeBelow } from './lib/bothVersions';
 export { fingerprint } from './lib/fingerprint';
 export { parentsFirst, subtreeIds } from './lib/folderTree';
+export { holdPageOpen } from './lib/openPages';
 export { includesSave, nextSaveMark } from './lib/saveMarks';
 export {
   daysLeft,

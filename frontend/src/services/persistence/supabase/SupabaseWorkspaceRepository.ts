@@ -1,6 +1,8 @@
 /**
  * WorkspaceRepository for signed-in users (Repository pattern), on Supabase Postgres. Row-level
- * security limits every query to the caller's rows, so no query here filters by owner.
+ * security limits every query to the caller's rows, so no query here filters by owner. The client can
+ * belong to somebody else by the time a slow task gets here, though. New rows therefore say whose they
+ * are, and the database refuses them if that is not the caller.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PersistenceError } from '../errors';
@@ -40,16 +42,19 @@ export type RetainedAssetReferences = () => Promise<AssetReferences[] | null>;
 
 export class SupabaseWorkspaceRepository implements WorkspaceRepository {
   private readonly client: Client;
+  private readonly userId: string;
   private readonly assets: AssetStore;
   private readonly contentSync: ContentSync;
   private retainedAssets: RetainedAssetReferences;
 
   constructor(
     client: Client,
+    userId: string,
     assets: AssetStore,
     retainedAssets: RetainedAssetReferences = async () => [],
   ) {
     this.client = client;
+    this.userId = userId;
     this.assets = assets;
     this.retainedAssets = retainedAssets;
     this.contentSync = new ContentSync(createContentBackend(client));
@@ -73,7 +78,12 @@ export class SupabaseWorkspaceRepository implements WorkspaceRepository {
   }): Promise<FolderRecord> {
     const response = await this.client
       .from('folders')
-      .insert({ id: input.id, name: input.name, parent_id: input.parentId })
+      .insert({
+        id: input.id,
+        owner_id: this.userId,
+        name: input.name,
+        parent_id: input.parentId,
+      })
       .select(FOLDER_COLUMNS)
       .single();
     return toFolder(unwrap(response));
@@ -119,7 +129,7 @@ export class SupabaseWorkspaceRepository implements WorkspaceRepository {
   async createDocument(input: CreateDocumentInput): Promise<DocumentMeta> {
     const response = await this.client
       .from('documents')
-      .insert(toDocumentInsert(input))
+      .insert({ ...toDocumentInsert(input), owner_id: this.userId })
       .select(DOCUMENT_META_COLUMNS)
       .single();
     const row = unwrap(response);

@@ -111,7 +111,7 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
   }
 
   async createDocument(input: CreateDocumentInput): Promise<DocumentMeta> {
-    const { content, ...fields } = input;
+    const { content, copyOf, ...fields } = input;
     const createdAt = now();
     const document: LocalDocument = {
       ...fields,
@@ -122,6 +122,8 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
     };
     await this.transact(async (tx) => {
       await requireFolder(tx, document.folderId);
+      const original = copyOf && (await tx.objectStore('documents').get(copyOf));
+      if (original) document.accountId ??= original.accountId;
       await tx.objectStore('documents').add(document);
       await tx.objectStore('contents').add({ id: document.id, version: INITIAL_VERSION, content });
     });

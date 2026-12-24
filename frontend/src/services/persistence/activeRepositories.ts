@@ -50,8 +50,8 @@ export function useRepositories(): Repositories {
 export function connectAccount(client: SupabaseClient<Database>, userId: string): void {
   const open = (): Repositories => {
     const assets = new SupabaseAssetStore(client, userId);
-    const workspace = new SupabaseWorkspaceRepository(client, assets);
-    const history = new SupabaseHistoryRepository(client, workspace, assets);
+    const workspace = new SupabaseWorkspaceRepository(client, userId, assets);
+    const history = new SupabaseHistoryRepository(client, userId, workspace, assets);
     workspace.setRetainedAssets(() => history.listAssetReferences());
     return { mode: 'cloud', accountId: userId, assets, workspace, history };
   };

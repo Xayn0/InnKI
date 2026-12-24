@@ -2,7 +2,15 @@
 import { expect, type Page } from '@playwright/test';
 import { stubAccountApi } from './support/accountApi.ts';
 import { API_URL, stubAgent } from './support/agentApi.ts';
-import { expectInk, expectSavedElements, openEmptyDraft, tab } from './support/app.ts';
+import {
+  block,
+  createDraft,
+  expectInk,
+  expectSavedElements,
+  openEmptyDraft,
+  tab,
+  tool,
+} from './support/app.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { FakeSupabase, PICTURE_URL, SUPABASE_URL } from './support/supabase.ts';
 import { test } from './support/test.ts';
@@ -381,6 +389,78 @@ test.describe('unsaved work and signing out', () => {
       .getByRole('button', { name: 'Move to account' })
       .click();
     await expect.poll(() => strokes(supabase)).toEqual([1, 2]);
+  });
+
+  test('documents on their way into an account do not end up in the next one', async ({ page }) => {
+    const supabase = new FakeSupabase();
+    supabase.addAccount(EMAIL, PASSWORD);
+    supabase.addAccount(OTHER, PASSWORD);
+    await stubAccountApi(page);
+    await supabase.serve(page);
+    await openEmptyDraft(page);
+    await drawWithPen(page, STROKE);
+    await createDraft(page, 'Untitled 2');
+    await drawWithPen(page, STROKE);
+    await expectSavedElements(page, 2);
+
+    // The first document takes until somebody else has signed in.
+    let isNextHere = () => {};
+    const next = new Promise<void>((resolve) => (isNextHere = resolve));
+    await page.route(`${SUPABASE_URL}/rest/v1/documents*`, async (route) => {
+      if (route.request().method() === 'POST') await next;
+      await route.fallback();
+    });
+    await openSignIn(page);
+    await enter(page, PASSWORD);
+    await dialog(page, 'Move 2 documents to your account?')
+      .getByRole('button', { name: 'Move to account' })
+      .click();
+    await page.getByRole('button', { name: EMAIL }).click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await openSignIn(page);
+    await enter(page, PASSWORD, OTHER);
+    const offer = dialog(page, 'Move 2 documents to your account?');
+    await offer.getByRole('button', { name: 'Keep on this device' }).click();
+    isNextHere();
+
+    await expect(page.getByText('could not be imported')).toBeVisible();
+    const owner = supabase.accounts.find(({ email }) => email === OTHER);
+    expect(supabase.documents.filter(({ owner_id }) => owner_id === owner?.id)).toEqual([]);
+    await expectSavedElements(page, 2 - supabase.documents.length);
+  });
+
+  test('text that was changed in two windows is there in both versions', async ({
+    page,
+    context,
+  }) => {
+    const supabase = new FakeSupabase();
+    supabase.addAccount(EMAIL, PASSWORD);
+    await stubAccountApi(page);
+    await openAccountSettings(page, supabase);
+    await page.keyboard.press('Escape');
+    await createDraft(page, 'Untitled');
+    const texts = () =>
+      supabase.documents
+        .flatMap((row) => Object.values(contentOf(row).scene.elements))
+        .map(({ text }: { text: string }) => text);
+    const writeAt = async (window: Page, text: string) => {
+      await tool(window, 'Text').click();
+      await window.mouse.click(500, 500);
+      await window.keyboard.press('End');
+      await window.keyboard.type(text);
+      await window.keyboard.press('Escape');
+    };
+    await writeAt(page, 'Outline');
+    await expect.poll(texts).toEqual(['Outline']);
+    const second = await context.newPage();
+    await supabase.serve(second);
+    await second.goto('./');
+    await expect(block(second, 'Outline')).toBeVisible();
+
+    await writeAt(second, ' and an hour of work');
+    await expect.poll(texts).toEqual(['Outline and an hour of work']);
+    await writeAt(page, ' first');
+    await expect.poll(texts).toEqual(['Outline first', 'Outline and an hour of work']);
   });
 
   test('a page that closed during a save does not undo newer work later', async ({

@@ -1,6 +1,7 @@
 /** Assistant preferences, saved in this browser. Never put keys here (see connectionStore). */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { quietStorage } from '@/shared/lib/storage';
 import type { AgentMode, AnswerStyle, CanvasContext } from '../protocol';
 
 export const AUTO_MODEL = 'auto';
@@ -35,6 +36,6 @@ export const useSettingsStore = create<SettingsState>()(
       setAnswerStyle: (answerStyle) => set({ answerStyle }),
       setAutoAccept: (autoAccept) => set({ autoAccept }),
     }),
-    { name: 'innki.assistant', version: 1 },
+    { name: 'innki.assistant', version: 1, storage: quietStorage },
   ),
 );

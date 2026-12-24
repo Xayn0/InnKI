@@ -8,6 +8,7 @@ import {
   type FolderRecord,
   type Repositories,
 } from '@/services/persistence';
+import { createTestRepositories } from '@/services/persistence/testFixtures';
 import { APP_VERSION, isArchiveFile, LIBRARY_PATH, PathNames, safeFileName } from './format';
 import { readArchive } from './readArchive';
 import { writeArchive } from './writeArchive';
@@ -525,6 +526,38 @@ describe('readArchive', () => {
     expect(new Uint8Array(await (await assets.get(second.assetId)).arrayBuffer())).toEqual(
       PNG_BYTES,
     );
+  });
+
+  it('opens the writing of a document although one of its pictures is refused', async () => {
+    vi.spyOn(console, 'error').mockImplementation(quietly);
+    const bitmap = await assets.put(new Blob(['BM']), { contentType: 'image/bmp' });
+    await workspace.createDocument({
+      kind: 'draft',
+      title: 'Scan',
+      folderId: null,
+      content: contentWith(bitmap),
+    });
+    const { file } = await writeArchive(repositories, { kind: 'backup', account: null });
+    const result = await readArchive(file, repositories, { wrapInFolder: 'Opened' });
+    expect(result).toMatchObject({ opened: 2, failed: [], incomplete: ['Scan'] });
+  });
+
+  it('opens a download of hundreds of documents with large files', async () => {
+    const documents = Array.from({ length: 600 }, (_, index) => ({
+      id: `d${index}`,
+      title: 'Notes',
+    }));
+    const entries: Record<string, Uint8Array> = {
+      'files/lectures.pdf': new Uint8Array(101 * 1024 * 1024),
+      [LIBRARY_PATH]: strToU8(JSON.stringify({ version: 1, documents })),
+    };
+    for (const { id } of documents) {
+      entries[`innki/${id}.json`] = strToU8(JSON.stringify(contentWith('none')));
+      for (const type of ['html', 'md', 'png']) entries[`documents/${id}.${type}`] = PNG_BYTES;
+    }
+    const file = new Blob([new Uint8Array(zipSync(entries, { level: 0 }))]);
+    const result = await readArchive(file, createTestRepositories());
+    expect(result).toMatchObject({ opened: 600, failed: [] });
   });
 
   it.each([

@@ -175,7 +175,7 @@ export class LocalHistoryRepository implements HistoryRepository {
     if (!record || isExpired(record.deletedAt, this.now())) {
       throw new PersistenceError('not-found', 'This deleted document is no longer available.');
     }
-    const { sceneAssetIds: _assets, ...doc } = record;
+    const { sceneAssetIds: _assets, accountId: _account, ...doc } = record;
     return doc;
   }
 
@@ -203,6 +203,7 @@ export class LocalHistoryRepository implements HistoryRepository {
       deletedAt: new Date(this.now()).toISOString(),
       content: stored.content,
       sceneAssetIds: collectSceneAssetIds(stored.content.scene),
+      accountId: document.accountId,
     };
 
     const evictedRefs = await this.putDeletedDocuments(db, [trashed]);
@@ -251,6 +252,7 @@ export class LocalHistoryRepository implements HistoryRepository {
           deletedAt,
           content: stored.content,
           sceneAssetIds: collectSceneAssetIds(stored.content.scene),
+          accountId: doc.accountId,
         },
       ];
     });
@@ -295,6 +297,7 @@ export class LocalHistoryRepository implements HistoryRepository {
       assetId: record.assetId,
       pageCount: record.pageCount,
       content: record.content,
+      accountId: record.accountId,
     });
     await db.delete('deletedDocuments', id);
     return restored;
@@ -363,6 +366,7 @@ export class LocalHistoryRepository implements HistoryRepository {
         assetId: doc.assetId,
         pageCount: doc.pageCount,
         content: doc.content,
+        accountId: doc.accountId,
       });
       liveDocIds.add(created.id);
       restoredDocs.push(created);
@@ -618,6 +622,7 @@ function toVersionMeta({
 function toDeletedDocumentMeta({
   content: _content,
   sceneAssetIds: _assets,
+  accountId: _account,
   ...meta
 }: LocalDeletedDocument): DeletedDocumentMeta {
   return meta;

@@ -14,7 +14,6 @@ import {
 import { parentsFirst, subtreeIds } from '../lib/folderTree';
 import { sceneHash } from '../lib/sceneHash';
 import {
-  DAY_MS,
   isAutoVersionDue,
   isExpired,
   RETENTION_MS,
@@ -65,22 +64,29 @@ type DeletedDocAssetRow = Pick<
   'id' | 'root_folder_id' | 'asset_id' | 'scene_asset_ids' | 'deleted_at'
 >;
 
-/** Storage files newer than this are skipped during orphan cleanup so in-flight uploads stay safe. */
-const ORPHAN_GRACE_MS = DAY_MS;
+/**
+ * Storage files newer than this are skipped during orphan cleanup. A picture can be stored although the
+ * page closed before its document was saved. It is then only in a note on that device, which nobody
+ * knows of here, until the device is back.
+ */
+const ORPHAN_GRACE_MS = RETENTION_MS;
 
 export class SupabaseHistoryRepository implements HistoryRepository {
   private readonly client: Client;
+  private readonly userId: string;
   private readonly workspace: SupabaseWorkspaceRepository;
   private readonly assets: SupabaseAssetStore;
   private readonly now: () => number;
 
   constructor(
     client: Client,
+    userId: string,
     workspace: SupabaseWorkspaceRepository,
     assets: SupabaseAssetStore,
     now: () => number = () => Date.now(),
   ) {
     this.client = client;
+    this.userId = userId;
     this.workspace = workspace;
     this.assets = assets;
     this.now = now;
@@ -157,6 +163,7 @@ export class SupabaseHistoryRepository implements HistoryRepository {
       return null;
     }
 
+    await this.requireOwner();
     const insertResponse = await this.client
       .from('document_versions')
       .insert({
@@ -270,6 +277,7 @@ export class SupabaseHistoryRepository implements HistoryRepository {
       created_at: doc.created_at,
       updated_at: doc.updated_at,
     };
+    await this.requireOwner();
     const inserted = await this.client.from('deleted_documents').insert(trashed).select('id');
     if (inserted.error && !isUniqueViolation(inserted.error)) unwrap(inserted);
 
@@ -321,6 +329,7 @@ export class SupabaseHistoryRepository implements HistoryRepository {
     // Remove any stale rows with the same ids before inserting (e.g. after an interrupted deletion).
     const trashFolderIds = folderInserts.map((row) => row.id);
     const trashDocIds = docInserts.map((row) => row.id);
+    await this.requireOwner();
     if (trashFolderIds.length > 0) {
       await this.client.from('deleted_folders').delete().in('id', trashFolderIds);
       unwrap(await this.client.from('deleted_folders').insert(folderInserts).select('id'));
@@ -664,6 +673,15 @@ export class SupabaseHistoryRepository implements HistoryRepository {
 
     // Also sweep storage files whose database rows were already removed by the nightly cron job.
     await this.sweepOrphanedStorageFiles(nowMs).catch(() => {});
+  }
+
+  /**
+   * The database gives new rows to whoever is signed in by now. Unlike documents, these cannot say whose
+   * they are, so ask before writing what was read or drawn earlier.
+   */
+  private async requireOwner(): Promise<void> {
+    const { data } = await this.client.auth.getSession();
+    if (data.session?.user.id !== this.userId) throw new Error('The user has signed in or out.');
   }
 
   private async sweepOrphanedStorageFiles(nowMs: number): Promise<void> {

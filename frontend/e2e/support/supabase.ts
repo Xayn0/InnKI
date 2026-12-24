@@ -62,6 +62,7 @@ export class FakeSupabase {
   /** The links in the emails that nobody has opened yet. */
   private readonly links = new Map<string, { account: Account; back: URL; challenge: string }>();
   private readonly options: FakeSupabaseOptions;
+  private lastTime = 0;
 
   constructor(options: FakeSupabaseOptions = {}) {
     this.options = options;
@@ -204,6 +205,12 @@ export class FakeSupabase {
     return code;
   }
 
+  /** No two changes have the same time, as in Postgres, which counts microseconds. */
+  private nextTime(): string {
+    this.lastTime = Math.max(Date.now(), this.lastTime + 1);
+    return new Date(this.lastTime).toISOString();
+  }
+
   private find(email: string | undefined): Account | undefined {
     return this.accounts.find((account) => account.email === email);
   }
@@ -262,12 +269,14 @@ export class FakeSupabase {
     let result = rows.filter((row) => isMine(row) && matchesFilters(row, url.searchParams));
     const orderParam = url.searchParams.get('order');
     if (orderParam) result = sortRows(result, orderParam);
-    const now = new Date().toISOString();
+    const now = this.nextTime();
     if (request.method() === 'POST') {
       const isUpsert = request.headers().prefer?.includes('merge-duplicates');
       if (isUpsert) for (const row of result) rows.splice(rows.indexOf(row), 1);
       const raw = request.postDataJSON() as Row | Row[];
       const incoming = Array.isArray(raw) ? raw : [raw];
+      const isForeign = incoming.some((row) => (row[ownerColumn] ?? owner) !== owner);
+      if (isForeign) return json(route, 403, { code: '42501' });
       const times = {
         created_at: now,
         updated_at: now,

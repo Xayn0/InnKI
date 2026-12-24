@@ -4,6 +4,7 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { quietStorage } from '@/shared/lib/storage';
 import type { InkColor } from '../model/types';
 
 export type ToolName = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'hand' | 'text';
@@ -94,6 +95,7 @@ export const useToolStore = create<ToolState>()(
     {
       name: 'innki.canvas-tools',
       version: 1,
+      storage: quietStorage,
       partialize: ({ styles, fingerDrawing, penSeen, penHasPressure }) => ({
         styles,
         fingerDrawing,

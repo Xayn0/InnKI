@@ -28,6 +28,34 @@ function storeFile(text = '%PDF'): Promise<string> {
   return repositories.assets.put(new Blob([text]), { contentType: 'application/pdf' });
 }
 
+describe('unsaved work of an account that is kept in this browser', () => {
+  const offeredTo = async (accountId: string) =>
+    (await repositories.workspace.listDocumentsFor(accountId)).map(({ title }) => title);
+
+  it('still belongs to that account after it was deleted and restored', async () => {
+    const { workspace, history } = repositories;
+    const folder = await workspace.createFolder({ name: 'Algebra', parentId: null });
+    const alone = await workspace.createDocument(draft({ title: 'Alone', accountId: 'ada' }));
+    await workspace.createDocument(
+      draft({ title: 'In a folder', accountId: 'ada', folderId: folder.id }),
+    );
+    await history.trashDocument(alone.id);
+    await history.trashFolder(folder.id);
+    await history.restoreDocument(alone.id);
+    await history.restoreFolder(folder.id);
+    expect(await offeredTo('bob')).toEqual([]);
+    expect((await offeredTo('ada')).sort()).toEqual(['Alone', 'In a folder']);
+  });
+
+  it('still belongs to that account when an earlier version becomes a document', async () => {
+    const { workspace } = repositories;
+    const { id } = await workspace.createDocument(draft({ title: 'Notes', accountId: 'ada' }));
+    await workspace.createDocument(draft({ title: 'Notes (copy)', copyOf: id }));
+    expect(await offeredTo('bob')).toEqual([]);
+    expect(await offeredTo('ada')).toHaveLength(2);
+  });
+});
+
 describe('version history', () => {
   it('stores distinct versions, skips duplicates, and throttles auto versions to 10 minutes', async () => {
     const { workspace, history } = repositories;
