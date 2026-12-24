@@ -10,10 +10,21 @@ const LINE_DESCENT = 0.35;
 /** The space between two lines of the same paragraph. */
 export const LINE_GAP = 0.45;
 
+/** Lines taller than this, such as a row of matrices, need more space to look like separate ones. */
+const TALL = 2.6;
+const EXTRA_GAP = 0.45;
+
+/** That space, for lines whose distance is `lineDistance` heights of a capital. */
+export function lineGapFor(lineDistance: number): number {
+  return Math.max(0, lineDistance - LINE_ASCENT - LINE_DESCENT);
+}
+
 export interface ParagraphOptions {
   /** Height of a capital letter. */
   size: number;
   maxWidth: number;
+  /** Relative to the height of a capital. */
+  lineGap?: number;
   /** For titles. */
   underlined?: boolean;
 }
@@ -21,14 +32,18 @@ export interface ParagraphOptions {
 /** The baseline of the result is that of the first line. */
 export function writeParagraph(
   pieces: readonly Piece[],
-  { size, maxWidth, underlined }: ParagraphOptions,
+  { size, maxWidth, lineGap = LINE_GAP, underlined }: ParagraphOptions,
   hand: Hand,
 ): Box {
   const lines = breakLines(pieces, maxWidth).map((line) => {
     const box = writeLine(line, size, hand);
     return underlined ? underline(box, size, hand) : box;
   });
-  return stack(lines, () => LINE_GAP * size);
+  const isTall = (line?: Box) => line !== undefined && line.ascent + line.descent > TALL * size;
+  return stack(lines, (index) => {
+    const isBesideTall = isTall(lines[index - 1]) || isTall(lines[index]);
+    return (lineGap + (isBesideTall ? EXTRA_GAP : 0)) * size;
+  });
 }
 
 /** Boxes below each other. The baseline of the result is that of the first one. */

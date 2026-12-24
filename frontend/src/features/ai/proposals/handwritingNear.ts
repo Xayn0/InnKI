@@ -2,77 +2,60 @@
  * Finds out how the user writes around a place, so that what the AI writes there by hand looks like a
  * part of the same page: the color, the pen and the size of the letters. Pure.
  */
-import {
-  rectContainsRect,
-  rectDistance,
-  rectsIntersect,
-  sceneElements,
-  type Rect,
-  type SceneData,
-  type StrokeElement,
-} from '@/features/canvas';
+import { rectContainsRect, rectDistance, type Rect, type StrokeElement } from '@/features/canvas';
 import type { HandwritingStyle } from '@/features/handwriting';
-import { clamp } from '@/shared/lib/clamp';
+import { capitalHeight } from '../page/writingSize';
 
-/** This many strokes at the place itself say enough. Otherwise the nearest others count as well. */
-const ENOUGH_STROKES = 8;
-const MAX_STROKES = 80;
-/** Dots and dashes are lower than this many widths of the pen. */
-const MIN_LETTER = 3;
-/** Taller than this many typical letters is a bracket, an integral sign or a part of a drawing. */
-const MAX_LETTER = 2;
-/** Most letters are low, such as an "a". About one in four is as high as a capital. */
-const CAPITAL_QUANTILE = 0.75;
-const LETTER_HEIGHTS = { min: 8, max: 90 };
+/** This many of the nearest strokes are about two lines, which are enough to measure letters. */
+const ENOUGH_STROKES = 40;
+const MAX_STROKES = 300;
+/** Fewer strokes than this are often a drawing, and nobody wants letters as large as that. */
+const FEW_STROKES = 5;
+/** Without letters to go by, a capital is this high on the screen, in pixels. */
+const USUAL_LETTER_PX = 22;
 
-/** `fallback` is for pages without handwriting. */
+export function usualLetterHeight(zoom: number): number {
+  return USUAL_LETTER_PX / zoom;
+}
+
+/** `usual` is for pages without handwriting. */
 export function handwritingNear(
   place: Rect,
-  scene: SceneData,
-  fallback: HandwritingStyle,
+  written: readonly StrokeElement[],
+  usual: HandwritingStyle,
 ): HandwritingStyle {
-  const strokes = strokesNear(place, scene);
-  if (strokes.length === 0) return fallback;
+  const strokes = strokesNear(place, written);
+  const measured = letterHeight(strokes) ?? usual.letterHeight;
+  const isUncertain = strokes.length < FEW_STROKES;
   return {
-    color: mostCommon(strokes.map(({ color }) => color)) ?? fallback.color,
-    size: mostCommon(strokes.map(({ size }) => size)) ?? fallback.size,
-    letterHeight: letterHeight(strokes) ?? fallback.letterHeight,
+    color: mostCommon(strokes.map(({ color }) => color)) ?? usual.color,
+    size: mostCommon(strokes.map(({ size }) => size)) ?? usual.size,
+    letterHeight: isUncertain ? Math.min(measured, usual.letterHeight) : measured,
   };
 }
 
-function strokesNear(place: Rect, scene: SceneData): StrokeElement[] {
-  const pen = sceneElements(scene).filter(
-    (element): element is StrokeElement => element.type === 'stroke' && element.tool === 'pen',
-  );
+function strokesNear(place: Rect, written: readonly StrokeElement[]): StrokeElement[] {
+  const pen = written.filter(({ tool }) => tool === 'pen');
   // Results next to results would otherwise get smaller and smaller.
   const byUser = pen.filter(({ author }) => author === 'user');
-  const strokes = byUser.length > 0 ? byUser : pen;
-  const there = strokes.filter((stroke) => rectsIntersect(stroke, place));
-  if (there.length >= ENOUGH_STROKES) return there.slice(0, MAX_STROKES);
-  return strokes
-    .toSorted((a, b) => rectDistance(a, place) - rectDistance(b, place))
-    .slice(0, MAX_STROKES);
+  return (
+    (byUser.length > 0 ? byUser : pen)
+      // Of a large place, the latest strokes show how the user writes now.
+      .toReversed()
+      .map((stroke) => ({ stroke, distance: rectDistance(stroke, place) }))
+      .toSorted((a, b) => a.distance - b.distance)
+      .slice(0, MAX_STROKES)
+      .filter(({ distance }, index) => distance === 0 || index < ENOUGH_STROKES)
+      .map(({ stroke }) => stroke)
+  );
 }
 
-/** The height of a capital letter, or null when there are no letters. */
+/** Null when there are no letters. */
 function letterHeight(strokes: readonly StrokeElement[]): number | null {
-  const heights = strokes
-    .filter((stroke) => stroke.height > stroke.size * MIN_LETTER)
-    // A circle or a box around something, such as the node of a graph, is not a letter.
-    .filter(
-      (stroke) => !strokes.some((other) => other !== stroke && rectContainsRect(stroke, other)),
-    )
-    .map(({ height }) => height)
-    .toSorted((a, b) => a - b);
-  const typical = quantile(heights, 0.5);
-  if (typical === undefined) return null;
-  const letters = heights.filter((height) => height <= typical * MAX_LETTER);
-  const capital = quantile(letters, CAPITAL_QUANTILE) ?? typical;
-  return clamp(capital, LETTER_HEIGHTS.min, LETTER_HEIGHTS.max);
-}
-
-function quantile(sorted: readonly number[], share: number): number | undefined {
-  return sorted[Math.floor(sorted.length * share)];
+  // A circle or a box around something, such as the node of a graph, is not a letter.
+  const isAround = (stroke: StrokeElement) =>
+    strokes.some((other) => other !== stroke && rectContainsRect(stroke, other));
+  return capitalHeight(strokes.filter((stroke) => !isAround(stroke)));
 }
 
 function mostCommon<T>(values: readonly T[]): T | undefined {

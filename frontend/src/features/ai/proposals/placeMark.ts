@@ -6,6 +6,7 @@ import {
   noteSize,
   pickElements,
   type AnnotationElement,
+  type Point,
   type Rect,
 } from '@/features/canvas';
 import type { RunContext } from '../context/buildRunContext';
@@ -25,7 +26,7 @@ const AI_INK = 'ink.ai';
 export function placeMark(
   { id, target, style, note }: Extract<CanvasProposal, { kind: 'annotate' }>,
   context: RunContext,
-  { scene, pending }: Surroundings,
+  { scene, pending, corner }: Surroundings,
 ): PendingProposal | null {
   const place = resolveAnchor(target, context, scene);
   if (!place) return null;
@@ -42,7 +43,7 @@ export function placeMark(
   return {
     id,
     kind: 'mark',
-    element: note ? withNote(bare, note, occupiedAreas(scene, pending)) : bare,
+    element: note ? withNote(bare, note, occupiedAreas(scene, pending), corner) : bare,
     target: targetOf(pickElements(scene, place.elementIds)),
   };
 }
@@ -51,7 +52,12 @@ export function placeMark(
  * The note goes right next to its mark, even if that is outside the visible area: farther away, it
  * would seem to be about other work. The view is moved to it afterwards.
  */
-function withNote(mark: AnnotationElement, note: string, obstacles: Rect[]): AnnotationElement {
+function withNote(
+  mark: AnnotationElement,
+  note: string,
+  obstacles: Rect[],
+  corner?: Point,
+): AnnotationElement {
   const isArrow = mark.style === 'arrow';
   const position = findPlacement({
     // An arrow starts at the note, so until then there is only its target to stay clear of.
@@ -60,6 +66,7 @@ function withNote(mark: AnnotationElement, note: string, obstacles: Rect[]): Ann
     obstacles,
     preferred: 'right',
     gap: isArrow ? ARROW_GAP : NOTE_GAP,
+    corner,
   });
   return { ...mark, note, noteOffset: { x: position.x - mark.x, y: position.y - mark.y } };
 }

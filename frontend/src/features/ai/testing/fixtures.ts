@@ -69,6 +69,7 @@ export function contextWith(regions: Array<Partial<ShownRegion> & { id: string; 
   const context: RunContext = {
     images: [{ worldRect: rect(0, 0, 1000, 1000), widthPx: 1000, heightPx: 1000 }],
     regions: new Map(full.map((region) => [region.id, region])),
+    sections: new Map(),
     answerStyle: 'typed',
     canvas: {
       documentTitle: 'Test',

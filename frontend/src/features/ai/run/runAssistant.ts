@@ -8,7 +8,13 @@ import { trackWork } from '@/services/persistence';
 import { AssistantError, toFailure } from '../api/AssistantError';
 import { streamAgentRun } from '../api/streamAgentRun';
 import { buildRunContext } from '../context/buildRunContext';
-import { PROTOCOL_VERSION, type AgentMode, type AgentRunRequest } from '../protocol';
+import {
+  PROTOCOL_VERSION,
+  SECTIONS_VERSION,
+  type AgentMode,
+  type AgentRunRequest,
+  type CanvasContext,
+} from '../protocol';
 import {
   allThreads,
   dropSession,
@@ -19,6 +25,7 @@ import {
   updateSession,
 } from '../state/assistantStore';
 import { tabKeyFor } from '../state/connectionStore';
+import { serverVersion } from '../state/modelStore';
 import { useSettingsStore } from '../state/settingsStore';
 import {
   applyEvent,
@@ -78,6 +85,7 @@ async function answerQuestion(question: Question): Promise<void> {
   try {
     const canvas = getCanvas(documentId);
     if (!canvas) throw new AssistantError('no_canvas', 'Open the document and ask again.');
+    const version = serverVersion();
     const settings = { scope, answerStyle, pending };
     const context = await buildRunContext(canvas, documentTitle, settings, signal);
     signal.throwIfAborted();
@@ -89,7 +97,7 @@ async function answerQuestion(question: Question): Promise<void> {
       instruction,
       answerStyle,
       history: toHistory(thread),
-      canvas: context.canvas,
+      canvas: canvasFor(await version, context.canvas),
     };
     const ownKey = tabKeyFor(model);
     for await (const event of streamAgentRun(request, { signal, ownKey })) {
@@ -116,6 +124,11 @@ async function answerQuestion(question: Question): Promise<void> {
   if (!finished) return;
   placer?.showResults();
   announceAnswer({ documentId, documentTitle, threadId, answer: finished });
+}
+
+/** What a server of some version understands. It would refuse a request with anything else. */
+function canvasFor(version: number, canvas: CanvasContext): CanvasContext {
+  return version >= SECTIONS_VERSION ? canvas : { ...canvas, sections: undefined };
 }
 
 /** Stops the answer that is being written in the open conversation. */

@@ -91,7 +91,7 @@ describe('runAssistant', () => {
     const run = runAssistant(question);
     await requestArrives();
     expect(requests[0]).toMatchObject({
-      version: 3,
+      version: 4,
       instruction: 'List the subsets',
       model: 'auto',
       canvas: { documentTitle: 'Sets', regions: [{ id: 'ink-1', kind: 'ink', image: 0 }] },
@@ -353,7 +353,7 @@ describe('forgetDocument', () => {
     await requestArrives();
     send(write);
     await vi.waitFor(() => expect(lastAnswer().changeCount).toBe(1));
-    const { signal } = vi.mocked(fetch).mock.calls[0]?.[1] ?? {};
+    const { signal } = vi.mocked(fetch).mock.calls.at(-1)?.[1] ?? {};
 
     forgetDocument(DOC);
     await run;

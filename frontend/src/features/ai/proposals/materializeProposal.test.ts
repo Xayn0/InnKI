@@ -102,16 +102,22 @@ describe('new blocks', () => {
     expect(rectDistance(placed, LINE_2)).toBeLessThan(60);
   });
 
-  it.each([1, 0.5])('leave room for the accept button above them at zoom %s', async (zoom) => {
+  it('never go beyond the corner of the paper', async () => {
+    const corner = { x: 90, y: 90 };
     const line = sceneOf(stroke('line-1', LINE_1));
-    const result = await materializeProposal(
-      { ...write({ regionId: 'ink-1' }), placement: 'below' } as CanvasProposal,
-      context,
-      () => ({ scene: line, viewport, zoom, pending: [] }),
-      writersOf(SIZE),
-    );
-    const top = result?.proposal?.kind === 'add' ? (result.proposal.elements[0]?.y ?? 0) : 0;
-    expect((top - (LINE_1.y + LINE_1.height)) * zoom).toBeGreaterThanOrEqual(48);
+    for (const placement of ['left', 'above', 'auto'] as const) {
+      const proposal = { ...write({ regionId: 'ink-1' }), placement } as CanvasProposal;
+      const surroundings = { scene: line, viewport, zoom: 1, pending: [], corner };
+      const result = await materializeProposal(
+        proposal,
+        context,
+        () => surroundings,
+        writersOf(SIZE),
+      );
+      const [element] = result?.proposal?.kind === 'add' ? result.proposal.elements : [];
+      expect(element?.x).toBeGreaterThanOrEqual(corner.x);
+      expect(element?.y).toBeGreaterThanOrEqual(corner.y);
+    }
   });
 
   it('start inside the view on an empty canvas', async () => {
@@ -302,20 +308,23 @@ describe('results by hand', () => {
     expect(writeOneStroke.mock.lastCall?.[1]).toEqual({
       color: 'ink.blue',
       size: 4,
-      letterHeight: LINE_1.height,
+      // One stroke, which is higher than usual letters, can also be a drawing.
+      letterHeight: 22,
     });
   });
 
-  it('are written smaller when they would not fit on the screen', async () => {
+  it.each([
+    ['keep the size of the letters around them, however long they are', 400, 4000, [22]],
+    ['are written a little smaller when they are too wide for the screen', 1000, 200, [22, 18.7]],
+  ])('%s', async (_, width, height, expected) => {
     writeOneStroke.mockClear();
-    const tall = 1360;
     writeOneStroke.mockResolvedValueOnce({
-      strokes: [stroke('long', rect(0, 0, 400, tall))],
-      size: { width: 400, height: tall },
+      strokes: [stroke('large', rect(0, 0, width, height))],
+      size: { width, height },
     });
     await materialize(byHand);
     const heights = writeOneStroke.mock.calls.map(([, style]) => style.letterHeight);
-    expect(heights).toEqual([30, 15]);
+    expect(heights).toEqual(expected);
   });
 
   it('are typeset when they cannot be written by hand', async () => {
