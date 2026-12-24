@@ -12,12 +12,16 @@
  *   innki/<document id>.json           the complete content of a document
  */
 import type { DocumentMeta, FolderRecord } from '@/services/persistence';
+import { acceptUnknownExtensions } from '@/shared/lib/pickFiles';
 
 export const LIBRARY_PATH = 'innki/library.json';
 export const FORMAT_VERSION = 1;
 export const ARCHIVE_EXTENSION = '.innki';
 export const ARCHIVE_MIME_TYPE = 'application/vnd.innki+zip';
-export const ARCHIVE_ACCEPT = '.innki,.zip,application/vnd.innki+zip,application/zip';
+/** For the file picker. */
+export const ARCHIVE_ACCEPT = acceptUnknownExtensions(
+  '.innki,.zip,application/vnd.innki+zip,application/zip',
+);
 
 export const contentPath = (documentId: string) => `innki/${documentId}.json`;
 

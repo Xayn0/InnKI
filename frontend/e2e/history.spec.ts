@@ -6,7 +6,7 @@
 import { expect, type Page } from '@playwright/test';
 import { stubAccountApi } from './support/accountApi.ts';
 import { run, stubAgent } from './support/agentApi.ts';
-import { expectInk, expectSavedElements, openEmptyDraft, tab } from './support/app.ts';
+import { createDraft, expectInk, expectSavedElements, openEmptyDraft, tab } from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { FakeSupabase } from './support/supabase.ts';
@@ -43,11 +43,18 @@ async function signIn(page: Page, supabase: FakeSupabase): Promise<void> {
   await stubAccountApi(page);
   await supabase.serve(page);
   await page.goto('./');
+  // Signing in while the example is still being made would put it into the account.
+  await expect(tab(page, 'Subsets of S')).toBeVisible();
   await page.getByRole('button', { name: 'Sign in to sync' }).click();
   await page.getByLabel('Email', { exact: true }).fill(EMAIL);
   await page.getByLabel('Password', { exact: true }).fill('correct horse');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: EMAIL })).toBeVisible();
+  // The editor comes back, with the account's own tabs, once its documents are there.
+  await expect(tab(page, 'Subsets of S')).toBeHidden();
+  await expect(
+    page.getByRole('main').getByRole('button', { name: 'New draft' }).first(),
+  ).toBeVisible();
 }
 
 /** Uploads a PDF into a new folder. */
@@ -80,6 +87,26 @@ async function countLocalAssets(page: Page): Promise<number> {
   });
 }
 
+/** A version is written after the save that it follows, and a reload in between would cut it off. */
+async function expectStoredVersions(page: Page, count: number): Promise<void> {
+  const readCount = () =>
+    page.evaluate(async () => {
+      // Opening a database that is not there yet would create it without its stores.
+      const databases = await indexedDB.databases();
+      if (!databases.some(({ name }) => name === 'innki-history')) return 0;
+      const settle = <T>(request: IDBRequest<T>) =>
+        new Promise<T>((resolve, reject) => {
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      const database = await settle(indexedDB.open('innki-history'));
+      const stored = await settle(database.transaction('versions').objectStore('versions').count());
+      database.close();
+      return stored;
+    });
+  await expect.poll(readCount, { message: 'stored versions' }).toBe(count);
+}
+
 async function openHistoryFromPalette(page: Page): Promise<void> {
   await page.keyboard.press('Control+k');
   await page.getByPlaceholder('Search commands').fill('Version history');
@@ -93,6 +120,7 @@ test('version history shows a real preview, opens as a new draft, and restores a
   await openEmptyDraft(page);
   await drawWithPen(page, FIRST_STROKE);
   await expectSavedElements(page, 1);
+  await expectStoredVersions(page, 1);
 
   // Reload so the 1-stroke canvas becomes the opening state of the next session.
   await page.reload();
@@ -182,14 +210,14 @@ test('restoring a version keeps the AI conversation, and restoring a deleted doc
 
   // Delete the document and check the 30-day message.
   await page.getByRole('button', { name: 'Show sidebar' }).click();
-  // The view is kept as well, so the panels have to be at rest.
+  // The view is kept as well, so the sidebar has to have made its room, and be at rest.
   await expect
     .poll(async () => {
       const before = await canvasPoint(page, 0, 0);
       await page.waitForTimeout(200);
-      return (await canvasPoint(page, 0, 0)).x - before.x;
+      return before.x > 0 && (await canvasPoint(page, 0, 0)).x === before.x;
     })
-    .toBe(0);
+    .toBe(true);
   await expectInk(page, await canvasPoint(page, 240, 340));
   await page.getByRole('treeitem', { name: 'Untitled', exact: true }).focus();
   await page.keyboard.press('Delete');
@@ -267,8 +295,7 @@ test('signed-in accounts sync history and trash, isolate sign-out, and degrade c
   const supabase = new FakeSupabase();
   await signIn(page, supabase);
 
-  await page.getByRole('button', { name: 'New draft' }).first().click();
-  await expect(tab(page, 'Untitled')).toBeVisible();
+  await createDraft(page, 'Untitled');
   await drawWithPen(page, FIRST_STROKE);
   await expect.poll(() => supabase.documentVersions.length).toBe(1);
 
@@ -385,6 +412,7 @@ test('works cleanly at phone size with keyboard navigation', async ({ page }) =>
   await openEmptyDraft(page);
   await drawWithPen(page, line({ x: 100, y: 300 }, { x: 260, y: 300 }));
   await expectSavedElements(page, 1);
+  await expectStoredVersions(page, 1);
 
   await page.reload();
   await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();

@@ -1,11 +1,14 @@
 /** Which files can be imported, by their extension. */
+import { acceptUnknownExtensions } from '@/shared/lib/pickFiles';
 
 /** A section, a notebook from OneNote for Windows, and a notebook from OneNote on the web. */
 const SOURCE_KINDS = ['one', 'onepkg', 'zip'] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 /** For the file picker. */
-export const ONENOTE_ACCEPT = SOURCE_KINDS.map((kind) => `.${kind}`).join(',');
+export const ONENOTE_ACCEPT = acceptUnknownExtensions(
+  SOURCE_KINDS.map((kind) => `.${kind}`).join(','),
+);
 
 type NamedFile = Pick<File, 'name'>;
 

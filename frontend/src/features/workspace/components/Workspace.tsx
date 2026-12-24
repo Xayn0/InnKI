@@ -37,7 +37,8 @@ export function Workspace() {
 
   if (status === 'failed') return <WorkspaceFailure />;
   return (
-    <div className="fixed inset-x-0 top-(--visible-top) h-(--visible-height) overflow-hidden bg-surface">
+    // Clipped rather than hidden: browsers can scroll hidden overflow, here to a closed panel.
+    <div className="fixed inset-x-0 top-(--visible-top) h-(--visible-height) overflow-clip bg-surface">
       <PanelToggle panel="sidebar" side="left">
         <PanelLeft />
       </PanelToggle>

@@ -138,6 +138,8 @@ test('selected rows can be grabbed anywhere, and Ctrl+Z puts them back', async (
   // The folder stays closed, and the keyboard goes on with what is next to the moved rows.
   await expectRows(page, 'Algebra', 'Physics', 'Essay');
   await expect(row(page, 'Essay')).toBeFocused();
+  // The move can be undone once it is saved.
+  await expect(page.getByText('Moved 2 items to “Physics”')).toBeVisible();
   await page.keyboard.press('Control+z');
   await expectRows(page, ...CLOSED);
   await expect(page.getByText('Moved 2 items back')).toBeVisible();
@@ -147,6 +149,7 @@ test('a document that moves stays open and keeps what was just written', async (
   await openLibrary(page, LIBRARY);
   await row(page, 'Todo').click();
   await expect(tab(page, 'Todo')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();
   const ink = { x: 600, y: 500 };
   await drawWithPen(page, line({ x: 500, y: 500 }, { x: 700, y: 500 }));
   await startDrag(page, await nameOf(page, 'Todo'), await nameOf(page, 'Physics'));
@@ -404,7 +407,11 @@ test.describe('with a finger on a tablet', () => {
     await expect(bar).toHaveCount(0);
   });
 
-  test('a swipe scrolls the list', async ({ page }) => {
+  test('a swipe scrolls the list', async ({ page, browserName }) => {
+    test.skip(
+      browserName !== 'chromium',
+      'Only Chromium can be sent touches that scroll the page.',
+    );
     const drafts = Array.from({ length: 60 }, (_, index) => `Sheet ${index + 1}`);
     await openLibrary(page, drafts);
     await showSidebar(page);
