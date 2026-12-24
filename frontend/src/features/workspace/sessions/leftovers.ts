@@ -39,10 +39,13 @@ let waiting: Leftover[] = [];
 /** The offers on screen, by the id of their toast. */
 const offers = new Map<string, Leftover[]>();
 
-export function offerDeletedDocument(document: DocumentMeta, leftover: Leftover | null): void {
-  offer(leftover ? [leftover] : [], {
-    message: `“${document.title}” was deleted in another window or on another device`,
-  });
+/** One message for all of them, because only a few messages fit on the screen at the same time. */
+export function offerDeletedDocuments(documents: DocumentMeta[], leftovers: Leftover[]): void {
+  const [first] = documents;
+  if (!first) return;
+  const subject =
+    documents.length === 1 ? `“${first.title}” was` : `${documents.length} documents were`;
+  offer(leftovers, { message: `${subject} deleted in another window or on another device` });
 }
 
 /** Asks about work that could not be saved. */
