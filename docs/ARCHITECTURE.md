@@ -723,7 +723,8 @@ not open. `features/archive` depends only on `canvas`, `blocks`, `pdf` and `serv
   and falls back to downloading. `.innki` files and old v1.0 `.zip` downloads open by dropping
   anywhere on the app or onto an explorer folder, via "Open file" in the sidebar or folder menu, via
   Settings → Account → "Open a download…", or via the PWA file handler. On iOS and iPadOS the file
-  picker offers every file, because it would grey out `.innki`, an extension that the system does not know.
+  picker offers every file for `.innki` and OneNote files, because it would grey out extensions that the
+  system does not know.
 
 ### 3.10 Export as PDF and picture (`features/export`)
 
