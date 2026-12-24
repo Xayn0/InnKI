@@ -2,6 +2,7 @@ import { UpdateElementsCommand } from '../commands/UpdateElementsCommand';
 import { distance, rectContainsPoint } from '../model/geometry';
 import { moveElement, pickElements, wholeGroup } from '../model/elements';
 import { elementAtPoint, elementsInLasso } from '../model/hitTest';
+import { stopAtEdge } from '../model/paper';
 import type { Point } from '../model/types';
 import { selectionScreenRect } from '../state/selectionBounds';
 import { IDLE } from '../state/viewStore';
@@ -49,7 +50,9 @@ export class LassoTool implements Tool {
 
     if (this.grabbedSelection) {
       const { world } = event.current;
-      const offset = { x: world.x - this.start.world.x, y: world.y - this.start.world.y };
+      const { scene, selection, paperCorner } = this.context.store.getState();
+      const dragged = { x: world.x - this.start.world.x, y: world.y - this.start.world.y };
+      const offset = stopAtEdge(pickElements(scene, selection), dragged, paperCorner);
       this.context.view.setState({ interaction: { kind: 'moving', offset } });
     } else {
       this.path = [...this.path, ...event.samples.map((sample) => sample.world)];
@@ -62,9 +65,10 @@ export class LassoTool implements Tool {
     const { scene, selection, execute, setSelection } = this.context.store.getState();
     switch (interaction.kind) {
       case 'moving': {
-        const moved = pickElements(scene, selection).map((element) =>
-          moveElement(element, interaction.offset),
-        );
+        const { offset } = interaction;
+        // Pushed against the edge of the paper, it has not moved.
+        if (offset.x === 0 && offset.y === 0) break;
+        const moved = pickElements(scene, selection).map((element) => moveElement(element, offset));
         execute(UpdateElementsCommand.fromScene(scene, moved, 'Move'));
         break;
       }

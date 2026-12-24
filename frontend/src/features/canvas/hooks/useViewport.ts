@@ -1,16 +1,18 @@
 import { useLayoutEffect, type RefObject } from 'react';
+import { EDGE_MOVED } from '../api';
 import { homeCamera, resizeCamera } from '../model/homeCamera';
-import type { SceneStore } from '../state/sceneStore';
-import type { ViewStore } from '../state/viewStore';
+import { keepOnPaper } from '../model/paper';
+import { paperOf } from '../state/sceneStore';
+import type { CanvasContextValue } from './canvasContext';
 
 /**
- * Tracks the size of the canvas in the view store. Without a saved camera, the first layout also
- * decides where to look, because fitting content needs to know the size.
+ * Tracks the size of the canvas in the view store, and that its left edge moves. The first layout also
+ * decides where to look, because that depends on the size: at what was on screen the last time, as far
+ * as there is still paper.
  */
 export function useViewport(
   rootRef: RefObject<HTMLElement | null>,
-  view: ViewStore,
-  store: SceneStore,
+  { store, view, camera: controller }: CanvasContextValue,
   hasSavedCamera: boolean,
 ): void {
   useLayoutEffect(() => {
@@ -21,16 +23,24 @@ export function useViewport(
       const { camera, viewport: previous } = view.getState();
       // Hidden, e.g. in an inactive tab: keep the last known size.
       if (viewport.width === 0 || viewport.height === 0) return;
-      const { scene } = store.getState();
+      const state = store.getState();
       if (previous.width > 0) {
-        view.setState({ viewport, camera: resizeCamera(camera, scene, previous, viewport) });
+        view.setState({ viewport, camera: resizeCamera(camera, state.scene, previous, viewport) });
       } else {
-        view.setState({ viewport, camera: hasSavedCamera ? camera : homeCamera(scene, viewport) });
+        const home = hasSavedCamera
+          ? keepOnPaper(camera, paperOf(state), viewport)
+          : homeCamera(state.scene, viewport, state.paperCorner);
+        view.setState({ viewport, camera: home });
       }
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(root);
-    return () => observer.disconnect();
-  }, [rootRef, view, store, hasSavedCamera]);
+    const onEdgeMoved = ({ detail }: CustomEvent<number>) => controller.followEdge(detail);
+    root.addEventListener(EDGE_MOVED, onEdgeMoved);
+    return () => {
+      observer.disconnect();
+      root.removeEventListener(EDGE_MOVED, onEdgeMoved);
+    };
+  }, [rootRef, view, store, controller, hasSavedCamera]);
 }

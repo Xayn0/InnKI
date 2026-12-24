@@ -1,5 +1,5 @@
 import { AddElementsCommand } from '../commands/AddElementsCommand';
-import { createStrokeElement, type StrokeStyle } from '../model/stroke';
+import { createStrokeElement, cutStroke, type StrokeStyle } from '../model/stroke';
 import type { InkTool as InkToolName } from '../model/types';
 import { IDLE } from '../state/viewStore';
 import { noteWriting } from '../state/writing';
@@ -54,8 +54,10 @@ export class InkTool implements Tool {
     // The release event repeats the last position with zero pressure, so it is not recorded.
     if (this.style) {
       noteWriting();
-      const stroke = createStrokeElement(this.points, this.style);
-      this.context.store.getState().execute(new AddElementsCommand([stroke], 'Draw stroke'));
+      const { paperCorner, execute } = this.context.store.getState();
+      const drawn = createStrokeElement(this.points, this.style);
+      const stroke = paperCorner ? cutStroke(drawn, paperCorner) : drawn;
+      if (stroke) execute(new AddElementsCommand([stroke], 'Draw stroke'));
     }
     this.onPointerCancel();
   }

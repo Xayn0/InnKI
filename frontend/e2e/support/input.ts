@@ -119,3 +119,27 @@ export async function putFingerDown(page: Page, at: Point): Promise<Finger> {
     },
   };
 }
+
+/** Two fingers beside `center` that change their distance. */
+export async function pinch(
+  page: Page,
+  center: Point,
+  { from, to }: { from: number; to: number },
+): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove', distance: number) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: [-0.5, 0.5].map((side, id) => ({
+        x: center.x + side * distance,
+        y: center.y,
+        id,
+        radiusX: 8,
+        radiusY: 8,
+      })),
+    });
+  await send('touchStart', from);
+  for (const { x } of line({ x: from, y: 0 }, { x: to, y: 0 }).slice(1)) await send('touchMove', x);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await session.detach();
+}

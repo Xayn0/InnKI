@@ -55,7 +55,11 @@ More examples the AI must handle well:
 ## Functional scope (MVP)
 
 ### Ink canvas
-- Infinite canvas. Pan with a finger, two fingers, middle mouse, space+drag or the hand tool.
+- **Paper without an end**: a draft has a fixed corner at the top left, like a sheet in OneNote, and grows
+  to the right and downwards with what is on it. A new draft is one screen, and there is always about one
+  more screen of free paper after the last line. Ink ends at the top and left edge, and whatever is moved,
+  pasted or typed stops there. Drafts from before keep everything where it was.
+- Pan with a finger, two fingers, middle mouse, space+drag or the hand tool.
   Zoom with pinch, ctrl/⌘ + wheel, trackpad pinch or +/−. Zoom range 10%–800%.
 - **Pen**: pressure-sensitive, smoothed, low latency (coalesced pointer events).
   Theme-aware colors (black ink turns light on dark paper), 3 sizes.

@@ -5,7 +5,7 @@
  * its internals: they get a CanvasHandle for a document and talk to it through this interface.
  */
 import type { Command } from './commands/Command';
-import type { CanvasElement, ElementId, Rect, SceneData } from './model/types';
+import type { CanvasElement, ElementId, Point, Rect, SceneData } from './model/types';
 
 /**
  * A pending AI proposal drawn as a "ghost" over the canvas until the user accepts or rejects it,
@@ -43,6 +43,13 @@ export interface CanvasHandle {
   /** The part of it that the toolbar leaves free. New content belongs here. */
   getReadableWorldRect(): Rect;
 
+  /**
+   * The top left corner of the paper of a draft, in world units. There is nothing to the left of it or
+   * above it, so new content must not go there. It stays the same while the document is open. Null for
+   * a PDF, which has no such edges. (Optional only for the stand-ins in tests.)
+   */
+  getPaperCorner?(): Point | null;
+
   /** Screen pixels per world unit. */
   getZoom(): number;
   /** Smoothly return to 100%. */
@@ -65,6 +72,18 @@ export interface CanvasHandle {
 
   /** Notified after any scene, selection or camera change. Returns an unsubscribe function. */
   subscribe(listener: () => void): () => void;
+}
+
+/**
+ * To be dispatched on a canvas when its left edge has moved on the screen by `detail` pixels, for
+ * example because a side panel closed. Its content then stays where the user sees it.
+ */
+export const EDGE_MOVED = 'canvasedgemoved';
+
+declare global {
+  interface HTMLElementEventMap {
+    [EDGE_MOVED]: CustomEvent<number>;
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */

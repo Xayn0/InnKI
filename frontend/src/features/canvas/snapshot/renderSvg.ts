@@ -18,7 +18,7 @@ import {
 } from '../model/annotation';
 import { occupiedAreas, sceneElements } from '../model/elements';
 import { inflateRect, rectUnion } from '../model/geometry';
-import { strokeOutline } from '../model/stroke';
+import { inkOutline } from '../model/stroke';
 import type {
   AnnotationElement,
   BlockElement,
@@ -89,7 +89,7 @@ function shapes(element: CanvasElement, imageAddress: ImageAddress): string {
 }
 
 function paintStroke(stroke: StrokeElement): string {
-  const [first, ...rest] = strokeOutline(stroke.points, stroke);
+  const [first, ...rest] = inkOutline(stroke);
   if (!first) return '';
   const path = `M${numbers(first.x, first.y)}L${rest.map(({ x, y }) => numbers(x, y)).join(' ')}Z`;
   return `<path d="${path}" fill="${cssColor(stroke.color)}"/>`;

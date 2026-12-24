@@ -1,6 +1,6 @@
 /** Fillable Path2D shapes for strokes, cached because computing an outline is the slow part. */
 import { nextTask } from '@/shared/lib/nextTask';
-import { strokeOutline, type StrokeStyle } from '../model/stroke';
+import { inkOutline, strokeOutline, type StrokeStyle } from '../model/stroke';
 import type { Point, StrokeElement } from '../model/types';
 
 /**
@@ -13,7 +13,7 @@ const pathByPoints = new WeakMap<readonly number[], Path2D>();
 export function strokePath(stroke: StrokeElement): Path2D {
   let path = pathByPoints.get(stroke.points);
   if (!path) {
-    path = outlinePath(stroke.points, stroke);
+    path = smoothClosedPath(inkOutline(stroke));
     pathByPoints.set(stroke.points, path);
   }
   return path;
