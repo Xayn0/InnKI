@@ -12,9 +12,18 @@ interface PaletteProps {
   onClose: () => void;
   /** `PaletteItem`s. */
   children: ReactNode;
+  /** Shown below the list. */
+  footer?: ReactNode;
 }
 
-export function Palette({ title, placeholder, emptyText, onClose, children }: PaletteProps) {
+export function Palette({
+  title,
+  placeholder,
+  emptyText,
+  onClose,
+  children,
+  footer,
+}: PaletteProps) {
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent
@@ -39,6 +48,7 @@ export function Palette({ title, placeholder, emptyText, onClose, children }: Pa
             {children}
           </Command.List>
         </Command>
+        {footer}
       </DialogContent>
     </Dialog>
   );

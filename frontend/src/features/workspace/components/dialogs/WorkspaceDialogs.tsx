@@ -12,6 +12,7 @@ const CommandPalette = lazy(async () => ({
 }));
 const QuickOpen = lazy(async () => ({ default: (await import('./QuickOpen')).QuickOpen }));
 const MoveDialog = lazy(async () => ({ default: (await import('./MoveDialog')).MoveDialog }));
+const NotePicker = lazy(async () => ({ default: (await import('./NotePicker')).NotePicker }));
 const SettingsDialog = lazy(async () => ({
   default: (await import('../settings/SettingsDialog')).SettingsDialog,
 }));
@@ -39,6 +40,17 @@ function renderDialog(dialog: WorkspaceDialog, onClose: () => void) {
       return <DeleteDialog items={dialog.items} onClose={onClose} />;
     case 'move':
       return <MoveDialog items={dialog.items} onClose={onClose} />;
+    case 'choose-note':
+      return (
+        <NotePicker
+          notes={dialog.notes}
+          // Closing first, so that the focus can go back to the question.
+          onChoose={(note) => {
+            onClose();
+            dialog.onChoose(note);
+          }}
+        />
+      );
     default:
       return assertNever(dialog);
   }

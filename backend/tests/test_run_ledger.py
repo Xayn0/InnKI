@@ -102,6 +102,21 @@ async def test_a_run_that_the_user_stops_counts(supabase):
     assert (row["status"], row["counts_toward_plan"]) == ("cancelled", True)
 
 
+@pytest.mark.parametrize(("text", "counts"), [("", False), ("An answer all the same.", True)])
+async def test_a_question_that_comes_again_with_other_notes_counts_once(
+    client, supabase, gateway, text, counts
+):
+    call = ("open_notes", {"notes": ["note-1"]})
+    gateway.provider = ScriptedProvider(turn(text, calls=[call]))
+
+    library = [{"id": "note-1", "title": "Lecture 4"}]
+    response = await run(client, signed_in(supabase), version=4, library=library)
+
+    assert "event: notes.requested" in response.text
+    [record] = supabase.runs.values()
+    assert (record["status"], record["counts_toward_plan"]) == ("completed", counts)
+
+
 async def test_the_record_has_what_a_run_cost_us(supabase):
     price = Price(input=100, cache_write=100, cache_read=100, output=1000)
     provider = MeteredProvider(ScriptedProvider(turn("Hi")), price, DailyBudget(100))

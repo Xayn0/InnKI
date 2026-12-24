@@ -130,6 +130,12 @@ More examples the AI must handle well:
 - **What the AI looks at**: "Visible area" (default), which is everything on the screen at any zoom, or
   "Whole canvas", and always the selection when something is lassoed. Of a document that is too long to show completely, it gets the part around what
   is on screen.
+- **Other notes**: a question about one document can use others, as in "solve this with the method from my
+  lecture notes". The @ button next to "Visible area", or typing @, opens a list to search. Up to three notes
+  stay with the conversation until they are removed. With "Look into my other notes when it helps" (off at
+  first), the AI sees the titles of the latest documents and opens up to three by itself. It only reads them,
+  and names the note where that helps. Nothing is sent before the user asks something. There is no search for a
+  topic in handwriting yet, because handwriting has no text.
 - **How results look**: "Handwriting" (default) or "Typed".
 - Quick actions: *Summarize*, *Clean up*, *Compute*, *Check my work*, *Next step*, *Explain*.
 - **New drafts** by the AI appear in the thread as a card to read, with Create and Discard. With
@@ -166,7 +172,7 @@ More examples the AI must handle well:
 
 ## Non-goals for the MVP
 Real-time collaboration, automatic handwriting recognition while writing, shape recognition,
-an AI that sees other documents, native apps.
+native apps.
 
 ## Quality bar
 - Ink must feel as good as a native notes app: no lag, smooth curves, pressure visible.
