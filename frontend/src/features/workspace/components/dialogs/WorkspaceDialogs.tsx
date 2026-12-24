@@ -2,6 +2,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
 import { AuthDialog } from '@/features/auth';
 import { RecentlyDeletedDialog, VersionHistoryDialog } from '@/features/history';
+import { loadOneNoteImportDialog } from '@/features/onenote';
 import { assertNever } from '@/shared/lib/assert';
 import {
   dismissDeleteMessage,
@@ -9,6 +10,7 @@ import {
   openVersionAsNewDraft,
   restoreDocumentVersion,
 } from '../../actions/libraryActions';
+import { finishOneNoteImport } from '../../actions/shareActions';
 import { flushSessions, getReadySession } from '../../sessions/sessionStore';
 import { useLibraryStore } from '../../state/libraryStore';
 import { useUiStore, type WorkspaceDialog } from '../../state/uiStore';
@@ -24,6 +26,7 @@ const NotePicker = lazy(async () => ({ default: (await import('./NotePicker')).N
 const SettingsDialog = lazy(async () => ({
   default: (await import('../settings/SettingsDialog')).SettingsDialog,
 }));
+const OneNoteImportDialog = lazy(loadOneNoteImportDialog);
 
 export function WorkspaceDialogs() {
   const dialog = useUiStore((s) => s.dialog);
@@ -52,6 +55,14 @@ function renderDialog(dialog: WorkspaceDialog, onClose: () => void) {
       return <DocumentVersionHistory documentId={dialog.documentId} onClose={onClose} />;
     case 'recently-deleted':
       return <WorkspaceRecentlyDeleted onClose={onClose} />;
+    case 'import-onenote':
+      return (
+        <OneNoteImportDialog
+          folderId={dialog.folderId}
+          onImported={(summary) => finishOneNoteImport(summary, dialog.folderId)}
+          onClose={onClose}
+        />
+      );
     case 'choose-note':
       return (
         <NotePicker

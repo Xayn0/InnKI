@@ -66,6 +66,7 @@ InnKI/
 │  │  │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
 │  │  │  ├─ history/             Version history dialog + previews, Recently deleted, restore command
 │  │  │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
+│  │  │  ├─ onenote/             Lazy Web Worker + WASM import from OneNote (.one, .onepkg, .zip)
 │  │  │  ├─ archive/             Sharing (`.innki`), full downloads (`.zip`), readable exports, safe unzipping
 │  │  │  ├─ auth/                Supabase auth state + UI
 │  │  │  └─ account/             Profile, plan and waitlist, permission to read notes, deletion
@@ -74,11 +75,13 @@ InnKI/
 │  │  ├─ shared/ui/              Design-system primitives (Button, IconButton, Dialog, Menu, ...)
 │  │  ├─ shared/lib/             Small generic helpers (cn, assertNever, shortcuts, ...)
 │  │  └─ styles/globals.css      Design tokens (light/dark) → Tailwind theme
+│  ├─ public/onenote/            Prebuilt WASM binary + JS glue (lazy-loaded, never precached)
 │  ├─ privacy.html, terms.html   Plain pages next to the app
 │  ├─ e2e/                       Playwright tests against the production build
 │  ├─ scripts/                   exportSharedNotes.ts: makes the notes in admin.shared_notes readable
 │  ├─ pwa.config.ts              Manifest and service worker
 │  └─ csp.config.ts              Content-Security-Policy of the production build
+├─ onenote-wasm/                 Thin Rust/WASM binding over onenote_parser (MPL-2.0)
 ├─ backend/                      FastAPI app (see §5)
 ├─ supabase/                     SQL migrations + config (see §6)
 ├─ docs/                         PRODUCT.md, ARCHITECTURE.md, DEPLOYMENT.md
@@ -570,6 +573,33 @@ first use and parses and paints in workers, so a complex page never blocks the p
 
 `extractPdfText(scene, worldRect)` gives the AI the text of the pages in view. For formulas the AI
 relies on the image, because extracted math loses its layout.
+
+### 3.6a OneNote import (`features/onenote`, `onenote-wasm/`)
+
+Imports `.one` sections, `.onepkg` notebook packages (CAB archives), and OneNote for the Web `.zip`
+exports entirely in the browser; nothing is sent to a server.
+
+- **WASM parser (`onenote-wasm/` → `frontend/public/onenote/`)**: a thin Rust binding over
+  `onenote_parser` (MPL-2.0, pinned to commit `6719e5ec23f541378e1758fa8a61d57c6f189e22` of PR #60
+  for pen pressure, `ignore_pressure`, `raster_operation`, and container scaling) plus `cab` for
+  bounded `.onepkg` unpacking. The prebuilt `.wasm` (~876 KB raw, ~369 KB gzip) and JS glue are
+  committed under `frontend/public/onenote/` so frontend builds do not need Rust. `pwa.config.ts`
+  excludes them from precaching so users who never import never download them.
+- **Worker isolation (`worker/`)**: parsing runs inside a dedicated Web Worker (`onenoteWorker.ts`)
+  that fetches the WASM module on first use and streams sections back one by one with transferred
+  image buffers. `workerClient.ts` enforces a per-step watchdog timeout and cancels mid-import by
+  terminating the worker.
+- **Mapping (`model/mapPage.ts`, `model/color.ts`)**: sections become folders and pages become
+  drafts in original `.onetoc2` / page-series order. HIMETRIC ink coordinates and half-inch offsets
+  scale into InnKI world units and shift onto non-negative paper coordinates (`>= 48`), respecting
+  the fixed `(0, 0)` corner. Near-black ink and OneNote standard pen colors map to theme-aware
+  palette keys (`ink.default`, `ink.blue`, …), highlighters (`R2_MASKPEN` or transparency) become
+  translucent strokes, tables become GFM Markdown blocks, and pictures go through `AssetStore`.
+- **Untrusted input (`model/limits.ts`, `model/sniffZip.ts`)**: strict caps on packed/unpacked byte
+  sizes, ZIP/CAB entry counts, path traversal, section/page counts, and serialized draft size (12 MB,
+  below Supabase's 16 MB limit). Every scene passes through `readScene`. Broken or password-protected
+  sections, oversized pages, and unsupported media (audio, video, file attachments) are skipped
+  without aborting the rest and named in a plain-English summary (`model/summary.ts`).
 
 ### 3.7 Offline use and updates (`pwa.config.ts`, `app/offerUpdates.ts`)
 
