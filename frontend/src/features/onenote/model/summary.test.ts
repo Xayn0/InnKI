@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatImportSummary } from './summary';
-import { emptySummary } from './types';
+import { addSummaries, emptySummary, formatImportSummary } from './summary';
 
 describe('formatImportSummary', () => {
   it('formats a clean import as success', () => {
@@ -46,6 +45,14 @@ describe('formatImportSummary', () => {
     expect(result.description).toContain('1 page was too large for a draft and skipped.');
   });
 
+  it('says why pages are missing that could be read', () => {
+    const summary = { ...emptySummary(), importedPages: 2, unsavedPages: 1, truncatedPages: 1 };
+    expect(formatImportSummary(summary).description).toBe(
+      '1 page could not be saved. Check your connection and try again. ' +
+        'This notebook is very large; 1 extra page was skipped.',
+    );
+  });
+
   it('formats cancelled imports clearly', () => {
     expect(formatImportSummary({ ...emptySummary(), cancelled: true }).title).toBe(
       'Import cancelled.',
@@ -53,5 +60,25 @@ describe('formatImportSummary', () => {
     expect(
       formatImportSummary({ ...emptySummary(), importedPages: 4, cancelled: true }).title,
     ).toBe('Import cancelled after 4 pages.');
+  });
+});
+
+it('adds up the summaries of several files', () => {
+  const first = { ...emptySummary(), importedPages: 2, expandedFolderIds: ['a', 'b', 'c'] };
+  const second = {
+    ...emptySummary(),
+    importedPages: 1,
+    skippedVideo: 4,
+    firstDocumentId: 'page',
+    expandedFolderIds: ['d', 'e', 'f'],
+    cancelled: true,
+  };
+  expect(addSummaries(first, second)).toEqual({
+    ...emptySummary(),
+    importedPages: 3,
+    skippedVideo: 4,
+    firstDocumentId: 'page',
+    expandedFolderIds: ['a', 'b', 'c', 'd', 'e'],
+    cancelled: true,
   });
 });
