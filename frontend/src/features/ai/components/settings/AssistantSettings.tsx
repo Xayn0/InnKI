@@ -1,14 +1,16 @@
 import { SettingsRow, Switch } from '@/shared/ui';
 import { useLoadAssistantAccount } from '../../hooks/useAssistantAccount';
+import { LOOKS_INTO_NOTES, setNoteAccess, useNoteAccess } from '../../state/noteAccess';
 import { useSettingsStore } from '../../state/settingsStore';
 import { ModelPicker } from '../composer/ModelPicker';
 import { OwnAccount } from './OwnAccount';
 
-/** The assistant section of the settings: model, auto-accept and the user's own AI account. */
+/** The assistant section of the settings: model, auto-accept, other notes and the user's own AI account. */
 export function AssistantSettings() {
   useLoadAssistantAccount();
   const autoAccept = useSettingsStore((state) => state.autoAccept);
   const setAutoAccept = useSettingsStore((state) => state.setAutoAccept);
+  const looksIntoNotes = useNoteAccess();
   return (
     <div className="text-sm">
       <SettingsRow
@@ -25,6 +27,16 @@ export function AssistantSettings() {
           aria-label="Accept new content automatically"
           checked={autoAccept}
           onCheckedChange={setAutoAccept}
+        />
+      </SettingsRow>
+      <SettingsRow
+        title={LOOKS_INTO_NOTES}
+        description="The titles of your latest documents then go along with each question, and the AI can open up to three of them. You can always add one yourself with @."
+      >
+        <Switch
+          aria-label={LOOKS_INTO_NOTES}
+          checked={looksIntoNotes}
+          onCheckedChange={setNoteAccess}
         />
       </SettingsRow>
       <OwnAccount />

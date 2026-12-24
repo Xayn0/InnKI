@@ -39,6 +39,7 @@ class Sheet:
         self._sections: list[dict] = []
         self._region_numbers = itertools.count(1)
         self._other_parts: list[Sheet] = []
+        self._notes: list[tuple[str, Sheet]] = []
         self.scope = "document"
         # Set to False for a document that holds more than is shown.
         self.is_complete = True
@@ -53,6 +54,12 @@ class Sheet:
         part._region_numbers = self._region_numbers
         self._other_parts.append(part)
         return part
+
+    def add_note(self, title: str) -> "Sheet":
+        """Another document that the user adds to the question."""
+        note = Sheet(*self._image.size, seed=self._random.randrange(1000))
+        self._notes.append((title, note))
+        return note
 
     # ---------------------------------------- Drawing -------------------------------------------
 
@@ -206,7 +213,8 @@ class Sheet:
 
     def pngs(self) -> list[bytes]:
         """The images in the order of the request."""
-        return [sheet._png() for sheet in (self, *self._other_parts)]
+        notes = [note for _, note in self._notes]
+        return [sheet._png() for sheet in (self, *self._other_parts, *notes)]
 
     def canvas(self) -> dict:
         """The canvas part of a run request, as the client would send it."""
@@ -225,6 +233,13 @@ class Sheet:
             ],
             "sections": self._sections,
         }
+
+    def notes(self) -> list[dict]:
+        """The other notes of a run request."""
+        return [
+            {"title": title, "kind": "draft", "snapshots": [note._snapshot()]}
+            for title, note in self._notes
+        ]
 
     def _png(self) -> bytes:
         buffer = io.BytesIO()

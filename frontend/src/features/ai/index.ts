@@ -5,6 +5,7 @@ export { AssistantPanel, type AssistantPanelProps } from './components/panel/Ass
 export { ProposalActions } from './components/canvas/ProposalActions';
 export { InlineAskPopover, type InlineAskPopoverProps } from './components/canvas/InlineAskPopover';
 export { AssistantNotice } from './components/AssistantNotice';
+export { NoteAccess } from './components/NoteAccess';
 export { AssistantSettings } from './components/settings/AssistantSettings';
 export { useAssistantStatus } from './hooks/useAssistantStatus';
 
@@ -21,6 +22,9 @@ export {
   type DocumentOrigin,
   type NewDocument,
 } from './run/documentCreator';
+
+/** For using other documents in a question. */
+export { setNoteLibrary, type NoteLibrary, type OtherNote } from './run/noteLibrary';
 export { forgetDocument } from './run/runAssistant';
 
 /* Thread persistence, used by the workspace's document sessions. */

@@ -1,12 +1,15 @@
 import { Check, ChevronRight, CircleAlert } from 'lucide-react';
 import { Spinner } from '@/shared/ui';
-import { OWN_KEY_ACTIVITY } from '../../protocol';
+import { MISSING_NOTES_ACTIVITY, OWN_KEY_ACTIVITY } from '../../protocol';
 import type { Activity } from '../../state/thread';
 
 interface ActivityLogProps {
   activities: readonly Activity[];
   isRunning: boolean;
 }
+
+/** What the user has to know stays in view when the other rows are folded. */
+const NOTICES: ReadonlySet<string> = new Set([OWN_KEY_ACTIVITY, MISSING_NOTES_ACTIVITY]);
 
 /** What the assistant is doing, step by step. Folds into one line when the run is over. */
 export function ActivityLog({ activities, isRunning }: ActivityLogProps) {
@@ -30,13 +33,15 @@ export function ActivityLog({ activities, isRunning }: ActivityLogProps) {
     );
   }
 
-  const notice = activities.find((activity) => activity.id === OWN_KEY_ACTIVITY);
-  const steps = activities.filter((activity) => activity !== notice);
+  const notices = activities.filter(({ id }) => NOTICES.has(id));
+  const steps = activities.filter(({ id }) => !NOTICES.has(id));
   return (
     <>
-      {notice && (
-        <ul>
-          <ActivityRow activity={notice} />
+      {notices.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {notices.map((notice) => (
+            <ActivityRow key={notice.id} activity={notice} />
+          ))}
         </ul>
       )}
       {steps.length > 0 && (

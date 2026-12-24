@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Popover, PopoverAnchor, PopoverContent } from '@/shared/ui';
 import type { AgentMode } from '../../protocol';
 import { isAnswerVisible } from '../../run/answerViews';
+import { isUserChoosing } from '../../run/noteLibrary';
 import { runAssistant, stopAssistant } from '../../run/runAssistant';
 import { useIsRunning } from '../../state/assistantStore';
 import { afterNotice, useNoticeStore } from '../../state/noticeStore';
@@ -70,8 +71,8 @@ export function InlineAskPopover({
           if (isTyping && event.target === event.currentTarget) fieldRef.current?.focus();
         }}
         onFocusOutside={(event) => {
-          // The notice takes the focus for a moment, and the question must still be here afterwards.
-          if (useNoticeStore.getState().waiting) event.preventDefault();
+          // These take the focus for a moment, and the question must still be here afterwards.
+          if (useNoticeStore.getState().waiting || isUserChoosing()) event.preventDefault();
         }}
         onEscapeKeyDown={(event) => {
           if (!isRunning) return;
@@ -90,6 +91,7 @@ export function InlineAskPopover({
             <QuickActions onRun={ask} hasSelection disabled={isRunning} />
             <AskField
               ref={fieldRef}
+              documentId={documentId}
               value={text}
               onChange={setText}
               onSend={() => ask(text.trim())}

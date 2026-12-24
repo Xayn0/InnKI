@@ -51,6 +51,7 @@ export function Composer({ documentId, documentTitle, isPdf }: ComposerProps) {
         />
       )}
       <AskField
+        documentId={documentId}
         value={draft}
         onChange={setDraft}
         onSend={send}

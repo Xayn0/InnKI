@@ -20,6 +20,11 @@ WHOLE_DOCUMENT_VERSION = 2
 MOVE_AND_INSIDE_VERSION = 3
 
 
+def can_open_notes(request: AgentRunRequest, prompt_form: PromptForm) -> bool:
+    """Whether the model gets the list of other notes, and the tool that asks for them."""
+    return bool(request.library) and prompt_form in ("full", "no-images")
+
+
 def profile_for(request: AgentRunRequest, prompt_form: PromptForm) -> Profile:
     if prompt_form in ("no-tools", "text-only"):
         return "chat"

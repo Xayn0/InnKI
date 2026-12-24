@@ -22,6 +22,9 @@ class ToolRegistry:
             for tool in self._tools.values()
         )
 
+    def extended_by(self, tool: Tool) -> "ToolRegistry":
+        return ToolRegistry([*self._tools.values(), tool])
+
     def running_label(self, name: str) -> str:
         tool = self._tools.get(name)
         return tool.running_label if tool else "Working"

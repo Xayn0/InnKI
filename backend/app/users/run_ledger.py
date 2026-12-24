@@ -145,8 +145,10 @@ class RunRecord:
                 "model": answered and _model_name(answered),
                 "paid_by": "innki" if is_ours else "user",
                 # Nobody pays for models that were all busy. A run that the user stopped does count,
-                # because otherwise stopping early would be a way around the limit.
+                # because otherwise stopping early would be a way around the limit. When a question
+                # is asked again with other notes, only the second run counts.
                 "counts_toward_plan": is_ours
+                and not report.is_continued
                 and (answered is not None or report.status == "cancelled"),
                 "input_tokens": report.usage.input_tokens,
                 "output_tokens": report.usage.output_tokens,

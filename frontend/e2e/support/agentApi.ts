@@ -27,19 +27,31 @@ export interface RunRequest {
     }>;
     pdfText?: string;
   };
+  notes?: Array<{
+    title: string;
+    kind: string;
+    text?: string;
+    snapshots: Array<{ imageBase64: string }>;
+    isComplete: boolean;
+  }>;
+  library?: Array<{ id: string; title: string; folder?: string }>;
 }
 
 /** An AgentEvent. */
 type RunEvent = { type: string } & Record<string, unknown>;
 
-/** Answers every run with the events from `answer`. Returns the requests that were made. */
+/**
+ * Answers every run with the events from `answer`. Returns the requests that were made. Without a
+ * `protocolVersion`, the server is one from before version 4, which did not name it.
+ */
 export async function stubAgent(
   page: Page,
   answer: (request: RunRequest) => RunEvent[],
+  protocolVersion?: number,
 ): Promise<RunRequest[]> {
   const requests: RunRequest[] = [];
   await page.route(`${API_URL}/api/models`, (route) =>
-    route.fulfill({ headers: HEADERS, json: { models: [] } }),
+    route.fulfill({ headers: HEADERS, json: { models: [], protocolVersion } }),
   );
   await page.route(`${API_URL}/api/agent/runs`, async (route) => {
     const request = route.request().postDataJSON() as RunRequest;
