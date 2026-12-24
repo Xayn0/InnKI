@@ -18,7 +18,7 @@ Try it at <https://xayn0.github.io/InnKI/>. You do not need an account.
   engine computes exact results, so the AI does not have to guess them. A question can use other notes.
 - **PDFs**: open a problem sheet, write on it, and ask about it. Two documents fit side by side.
 - **In and out**: import from OneNote with real ink, export as PDF or picture, share a note as a file.
-- **Nothing lost**: earlier versions and deleted documents can be brought back for 30 days.
+- **Going back**: earlier versions and deleted documents can be brought back for 30 days.
 - **Offline**: InnKI can be installed as an app. Everything except the AI works without a network.
 - **Your data**: guests' documents stay in the browser. With an account, they sync between devices.
 
