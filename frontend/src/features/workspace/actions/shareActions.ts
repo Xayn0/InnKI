@@ -9,6 +9,13 @@ import {
   shareAsFile,
   type ArchiveSelection,
 } from '@/features/archive';
+import {
+  importOneNoteFiles,
+  isDirectOneNoteFile,
+  isOneNoteZip,
+  isZipFile,
+  type ImportSummary,
+} from '@/features/onenote';
 import { subtreeIds } from '@/services/persistence';
 import { pickFiles } from '@/shared/lib/pickFiles';
 import { toast } from '@/shared/ui';
@@ -62,17 +69,51 @@ export async function shareItems(items: LibraryItem[]): Promise<void> {
   if (useExplorerStore.getState().isChoosing) useExplorerStore.getState().clear();
 }
 
+/** Refreshes the explorer after a OneNote import, expands the imported folder and opens its first draft. */
+export async function finishOneNoteImport(
+  summary: ImportSummary,
+  parentFolderId: string | null = null,
+): Promise<void> {
+  await useLibraryStore.getState().reload();
+  if (parentFolderId !== null) usePanelStore.getState().setFolderExpanded(parentFolderId, true);
+  for (const id of summary.expandedFolderIds) {
+    usePanelStore.getState().setFolderExpanded(id, true);
+  }
+  if (summary.firstDocumentId !== null) openInEditor(summary.firstDocumentId);
+}
+
 /**
- * Opens dropped or picked files into `folderId` (null = top level). `.innki` and `.zip` files are
- * opened as InnKI archives; when `includePdfs` is true, other files go to `uploadPdfs`.
+ * Opens dropped or picked files into `folderId` (null = top level). `.one`, `.onepkg`, and OneNote
+ * `.zip` exports go to the OneNote importer; `.innki` and InnKI `.zip` files open as archives; when
+ * `includePdfs` is true, other files go to `uploadPdfs`.
  */
 export async function openFiles(
   files: File[],
   folderId: string | null = null,
   { includePdfs = false }: { includePdfs?: boolean } = {},
 ): Promise<void> {
-  const archives = files.filter(isArchiveFile);
-  const others = files.filter((file) => !isArchiveFile(file));
+  const onenoteFiles: File[] = [];
+  const archives: File[] = [];
+  const others: File[] = [];
+
+  for (const file of files) {
+    if (isDirectOneNoteFile(file)) {
+      onenoteFiles.push(file);
+    } else if (isZipFile(file) && (await isOneNoteZip(file))) {
+      onenoteFiles.push(file);
+    } else if (isArchiveFile(file)) {
+      archives.push(file);
+    } else {
+      others.push(file);
+    }
+  }
+
+  if (onenoteFiles.length > 0) {
+    await importOneNoteFiles(onenoteFiles, {
+      parentFolderId: folderId,
+      onImported: (summary) => finishOneNoteImport(summary, folderId),
+    });
+  }
 
   for (const file of archives) {
     const parentFolderName =

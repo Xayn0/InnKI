@@ -11,6 +11,7 @@ import {
   FolderPlus,
   History,
   Moon,
+  NotebookPen,
   PanelLeft,
   PanelRight,
   PencilLine,
@@ -73,6 +74,12 @@ const ACTIONS = [
     label: 'Upload PDF',
     icon: FileUp,
     run: () => pickPdfFiles((files) => void uploadPdfs(files)),
+  },
+  {
+    id: 'import-onenote',
+    label: 'Import from OneNote',
+    icon: NotebookPen,
+    run: () => useUiStore.getState().openDialog({ type: 'import-onenote', folderId: null }),
   },
   {
     id: 'open-file',

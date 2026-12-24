@@ -40,7 +40,7 @@ function policy(html: string, env: Record<string, string | undefined>): string {
   );
   const directives = {
     'default-src': ["'self'"],
-    // pdf.js decodes some images with WebAssembly.
+    // pdf.js and the lazy OneNote importer decode files with WebAssembly.
     'script-src': ["'self'", ...inlineScripts, "'wasm-unsafe-eval'"],
     // KaTeX positions the parts of a formula with style attributes.
     'style-src': ["'self'", "'unsafe-inline'"],

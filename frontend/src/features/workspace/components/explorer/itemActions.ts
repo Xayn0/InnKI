@@ -8,6 +8,7 @@ import {
   FolderInput,
   FolderPlus,
   History,
+  NotebookPen,
   PencilLine,
   Share,
   Trash2,
@@ -95,6 +96,11 @@ function folderActions(folderId: string): ItemAction[] {
       label: 'Upload PDF here',
       icon: FileUp,
       run: () => pickPdfFiles((files) => void uploadPdfs(files, folderId)),
+    },
+    {
+      label: 'Import from OneNote here',
+      icon: NotebookPen,
+      run: () => useUiStore.getState().openDialog({ type: 'import-onenote', folderId }),
     },
     {
       label: 'Open file here',
