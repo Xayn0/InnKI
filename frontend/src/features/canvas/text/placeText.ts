@@ -5,7 +5,8 @@ import { findPlacement } from '../layout/findPlacement';
 import { readableWorldRect } from '../model/camera';
 import { occupiedAreas, pickElements, sceneElements } from '../model/elements';
 import { rectCenter } from '../model/geometry';
-import type { Rect, SceneData, Size } from '../model/types';
+import { clipToPaper } from '../model/paper';
+import type { Rect, Size } from '../model/types';
 import type { SceneStore } from '../state/sceneStore';
 import { useToolStore } from '../state/toolStore';
 import type { ViewStore } from '../state/viewStore';
@@ -36,9 +37,9 @@ export function writeWithKeyboard({ store, view, camera }: Canvas): void {
   const { tool, styles } = useToolStore.getState();
   if (tool !== 'text') return;
   const height = styles.text.size * TEXT_LINE_HEIGHT;
-  const spot = freeSpot(scene, readableArea(view), { width: FIRST_WORDS_WIDTH, height });
+  const spot = freeSpot(store, view, { width: FIRST_WORDS_WIDTH, height });
   setSelection([]);
-  startText(view, { x: spot.x, y: spot.y + height / 2 }, styles.text);
+  startText(store, view, { x: spot.x, y: spot.y + height / 2 }, styles.text);
   camera.reveal(spot);
 }
 
@@ -46,7 +47,7 @@ export function writeWithKeyboard({ store, view, camera }: Canvas): void {
 export function pasteText({ store, view, camera }: Canvas, text: string): void {
   const { styles, setTool } = useToolStore.getState();
   const size = measureText(text, styles.text.size);
-  const area = readableArea(view);
+  const area = readableArea(store, view);
   const middle = rectCenter(area);
   // A long text starts where reading starts.
   const x = Math.max(area.x, middle.x - size.width / 2);
@@ -59,12 +60,14 @@ export function pasteText({ store, view, camera }: Canvas, text: string): void {
   camera.reveal({ x, y, width: size.width, height: Math.min(size.height, area.height) });
 }
 
-function readableArea(view: ViewStore): Rect {
+function readableArea(store: SceneStore, view: ViewStore): Rect {
   const { camera, viewport } = view.getState();
-  return readableWorldRect(camera, viewport);
+  return clipToPaper(readableWorldRect(camera, viewport), store.getState().paperCorner);
 }
 
-function freeSpot(scene: SceneData, area: Rect, size: Size): Rect {
+function freeSpot(store: SceneStore, view: ViewStore, size: Size): Rect {
+  const { scene, paperCorner } = store.getState();
+  const area = readableArea(store, view);
   const { x, y } = findPlacement({
     anchor: { ...rectCenter(area), width: 0, height: 0 },
     size,
@@ -75,6 +78,7 @@ function freeSpot(scene: SceneData, area: Rect, size: Size): Rect {
     preferred: 'below',
     gap: LINE_GAP,
     viewport: area,
+    corner: paperCorner ?? undefined,
   });
   return { x, y, ...size };
 }

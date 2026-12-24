@@ -145,6 +145,7 @@ open document:
 ```ts
 interface SceneState {
   scene: SceneData;
+  readonly paperCorner: Point | null; // see "The paper" below
   selection: ElementId[];
   preview: PreviewItem[];            // pending AI proposals, drawn as ghosts
   canUndo: boolean;
@@ -166,6 +167,25 @@ but look at different places. Tool settings (active tool, pen color and size, fi
 live in a global `toolStore`. The color and size buttons are about the selection if it has ink or text
 in it, and about the active tool otherwise (`hooks/useStyleChoice.ts`).
 
+**The paper** (`model/paper.ts`). A draft has a fixed corner at the top left, with nothing to the left of
+it or above it. To the right and downwards it grows with its content.
+- *Corner*: (0, 0). Drafts from version 1.0 can have content at negative positions. It is never moved,
+  because that would break merging, undo and notes of unsaved changes. Instead, the paper of such a draft
+  begins 32 units before its content. The corner is worked out when the document is opened, stays the same
+  while it is open, and is not stored. A PDF has none (`null`), and nothing limits it.
+- *View* (`keepOnPaper`): it goes as far as the content and about one screen of free paper, so an empty
+  draft is a single screen. Beyond the corner it shows a strip of fixed width in screen pixels, which
+  brings the first line out from under the toolbar. `CameraController` applies this to every movement. What
+  is on screen may stay there while the user moves, even if it is out of bounds after an undo, so the view
+  never jumps. When a side panel gives its room back, ink also stays in place, and the strip is wider until
+  the user moves the view. Only an empty draft stays at its corner.
+- *Ink* (`cutStroke`): while it is being drawn, `PaperEdges` covers what is beyond the edge, so the pen
+  costs nothing extra. On release, the box of the stroke is cut at the edge, and `inkOutline` ends the ink
+  there. All samples are kept: a stroke that comes back is one stroke with the same shape. Version 1.0,
+  which has no edges, shows such a stroke as a whole.
+- *Everything else* is moved onto the paper (`moveOntoPaper`), and a selection stops as a whole when its
+  first element reaches the edge (`stopAtEdge`). Other features ask `CanvasHandle.getPaperCorner()`.
+
 **Rendering** (`engine/`). Layered, back to front:
 1. *Backdrop canvas*: the paper pattern (dots, grid or lines), PDF pages and images.
 2. *HTML layer*: blocks, typed text and the notes of AI marks. A single container with a CSS
@@ -174,8 +194,9 @@ in it, and about the active tool otherwise (`hooks/useStyleChoice.ts`).
    not hidden behind it.
 4. *Live canvas*: only the stroke being drawn. It must not use the `desynchronized` hint: Android phones and
    Windows laptops have then shown the layer as a solid sheet that hides everything below it.
-5. *SVG overlay*: lasso path and selection box.
-6. *Controls*: toolbar, selection toolbar, text editor, the ✓/✗ pills of pending proposals, and a
+5. *Paper edges*: what lies beside the paper of a draft. It covers everything below it.
+6. *SVG overlay*: lasso path and selection box.
+7. *Controls*: toolbar, selection toolbar, text editor, the ✓/✗ pills of pending proposals, and a
    button back to the content while the view rests on empty paper. They keep their size at every zoom.
 
 Strokes become outlines with `perfect-freehand` and are cached as `Path2D` per points array, so moved
@@ -230,8 +251,9 @@ until a pointer touches it.
   content up with the lines above it, and nothing is placed beyond the `corner` of the paper.
   `findPlacementIn(area, request)` stays inside an area, or returns null when there is no room.
 
-**Where a document opens** (`model/homeCamera.ts`). A saved camera is restored. Otherwise a draft shows
-all of its content, and a PDF the top of its first page at the width of the pane. A draft that is one
+**Where a document opens** (`model/homeCamera.ts`). A saved camera is restored, as far as there is still
+paper. Otherwise a draft shows all of its content, from the corner of the paper if it fits on the screen
+that way, and a PDF the top of its first page at the width of the pane. A draft that is one
 long column, such as a summary by the AI, also starts at its top instead of being zoomed out. A PDF at
 page width stays at page width when its pane is resized, for example by opening the assistant.
 

@@ -8,6 +8,7 @@ const LINE = [
   { x: 10, y: 10 },
   { x: 30, y: 10 },
 ];
+const LINE_INSIDE = LINE.map(({ x, y }) => ({ x: x + 50, y: y + 50 }));
 const pen = strokeOf('pen', LINE, { size: 4 });
 const highlight = strokeOf('highlight', LINE, {
   tool: 'highlighter',
@@ -59,13 +60,27 @@ describe('styleSelection', () => {
   });
 
   it('makes everything large in its own terms, around the same middle', () => {
-    const store = select(pen, text, highlight);
+    const inside = strokeOf('highlight', LINE_INSIDE, {
+      tool: 'highlighter',
+      color: 'ink.highlight-yellow',
+      size: 20,
+    });
+    const store = createSceneStore(sceneOf(pen, text, inside));
+    store.getState().setSelection(['pen', 'text', 'highlight']);
     styleSelection(store, 'pen', { size: 7 });
 
     const { elements } = store.getState().scene;
     expect(elements.text).toMatchObject({ fontSize: 28 });
     expect(elements.highlight).toMatchObject({ size: 32, height: 32 });
     expect(elements.pen).toEqual(strokeOfSize(7));
+  });
+
+  it('does not let thicker ink reach over the edge of the paper', () => {
+    const store = select(highlight);
+    styleSelection(store, 'highlighter', { size: 32 });
+    const { x, y } = store.getState().scene.elements.highlight ?? {};
+    expect(y).toBe(0);
+    expect(x).toBeGreaterThanOrEqual(0);
   });
 
   it('is no step when nothing changes', () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blockOf, pageOf, sceneOf, strokeOf } from '../testing/fixtures';
 import { elementAtPoint, elementsInLasso, marksAlongPath } from './hitTest';
+import { cutStroke } from './stroke';
 import type { AnnotationElement, Point } from './types';
 
 const horizontal = strokeOf('line', [
@@ -92,5 +93,34 @@ describe('elementsInLasso', () => {
 
   it('handles an empty path', () => {
     expect(elementsInLasso(sceneOf(horizontal), [])).toEqual([]);
+  });
+});
+
+describe('a stroke that is cut off at the edge of the paper', () => {
+  const drawn = strokeOf('loop', [
+    { x: 50, y: 40 },
+    { x: 100, y: -400 },
+    { x: 150, y: 40 },
+  ]);
+  const cut = cutStroke(drawn, { x: 0, y: 0 });
+  if (!cut) throw new Error('There is ink on the paper.');
+  const moved = { ...cut, y: 600 };
+  const scene = sceneOf(moved);
+
+  it('is not erased where its ink would have been', () => {
+    const above = { x: 100, y: 400 };
+    expect(marksAlongPath(scene, above, above, 20)).toEqual([]);
+    const onInk = { x: 51, y: 630 };
+    expect(marksAlongPath(scene, onInk, onInk, 5)).toEqual(['loop']);
+  });
+
+  it('is selected by a loop around the ink that is there', () => {
+    const loop = [
+      { x: 20, y: 590 },
+      { x: 180, y: 590 },
+      { x: 180, y: 680 },
+      { x: 20, y: 680 },
+    ];
+    expect(elementsInLasso(scene, loop)).toEqual(['loop']);
   });
 });

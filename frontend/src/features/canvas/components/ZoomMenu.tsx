@@ -10,7 +10,7 @@ import { useCanvas } from '../hooks/canvasContext';
 
 /** Shows the zoom level and offers the usual zoom steps. */
 export function ZoomMenu() {
-  const { store, view, camera } = useCanvas();
+  const { view, camera } = useCanvas();
   // Rounded, so this renders only when the number shown changes, and never while panning.
   const percent = useStore(view, (state) => Math.round(state.camera.zoom * 100));
 
@@ -33,7 +33,7 @@ export function ZoomMenu() {
         <DropdownMenuItem shortcut="0" onSelect={() => camera.zoomTo(1)}>
           Zoom to 100%
         </DropdownMenuItem>
-        <DropdownMenuItem shortcut="1" onSelect={() => camera.fitContent(store.getState().scene)}>
+        <DropdownMenuItem shortcut="1" onSelect={() => camera.fitContent()}>
           Fit content
         </DropdownMenuItem>
       </DropdownMenuContent>

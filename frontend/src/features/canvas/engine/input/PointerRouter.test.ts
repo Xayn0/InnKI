@@ -29,7 +29,7 @@ beforeEach(() => {
   surface.setPointerCapture = () => {};
   store = createSceneStore(createEmptyScene());
   view = createViewStore({ x: 0, y: 0, zoom: 1 });
-  const camera = new CameraController(view);
+  const camera = new CameraController(store, view);
   const settings = useToolStore;
   const tools = createTools({ store, view, camera, settings });
   const onPress = () => {};

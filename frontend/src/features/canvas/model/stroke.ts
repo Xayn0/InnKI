@@ -4,6 +4,7 @@
  */
 import { nanoid } from 'nanoid';
 import { getStroke, type StrokeOptions } from 'perfect-freehand';
+import { rectUnion } from './geometry';
 import type { InkColor, InkTool, Point, StrokeElement } from './types';
 
 /** Everything that decides how a stroke looks, apart from its points. */
@@ -36,6 +37,9 @@ const FREEHAND_OPTIONS: Record<InkTool, StrokeOptions> = {
  */
 const OUTLINE_SCALE = 4;
 
+/** Stored samples are rounded, so they can be this much closer to the edge of their box. */
+const ROUNDING_SLACK = 0.05;
+
 /** Outline polygon of a stroke, in the same coordinates as `points`. */
 export function strokeOutline(points: readonly number[], style: StrokeStyle): Point[] {
   const input: Array<[number, number, number]> = [];
@@ -50,6 +54,24 @@ export function strokeOutline(points: readonly number[], style: StrokeStyle): Po
     last: true,
   });
   return outline.map(([x, y]) => ({ x: x / OUTLINE_SCALE, y: y / OUTLINE_SCALE }));
+}
+
+/**
+ * Outline of the ink that a stored stroke has on the paper, relative to its position. Its box ends at
+ * the edge where the pen went over it (see `cutStroke`), and so does the ink. Ordinary strokes keep
+ * half their thickness between the box and the path of the pen.
+ */
+export function inkOutline(stroke: StrokeElement): Point[] {
+  const nearest = { x: Infinity, y: Infinity };
+  forEachSample(stroke.points, (x, y) => {
+    nearest.x = Math.min(nearest.x, x);
+    nearest.y = Math.min(nearest.y, y);
+  });
+  const margin = stroke.size / 2 - ROUNDING_SLACK;
+  return clipOutline(strokeOutline(stroke.points, stroke), {
+    x: nearest.x < margin ? 0 : -Infinity,
+    y: nearest.y < margin ? 0 : -Infinity,
+  });
 }
 
 /** Builds the stored element from absolute world samples ([x, y, pressure, ...]). */
@@ -85,6 +107,27 @@ export function createStrokeElement(points: readonly number[], style: StrokeStyl
   };
 }
 
+/**
+ * Ends the ink of a stroke at the edges of the paper. The path of the pen is kept as a whole, so that
+ * what left the paper and came back stays one stroke with the same shape. Null when all of it is
+ * beyond the edges.
+ */
+export function cutStroke(stroke: StrokeElement, corner: Point): StrokeElement | null {
+  const edge = { x: corner.x - stroke.x, y: corner.y - stroke.y };
+  if (edge.x <= 0 && edge.y <= 0) return stroke;
+  const outline = clipOutline(strokeOutline(stroke.points, stroke), edge);
+  const ink = rectUnion(outline.map(({ x, y }) => ({ x, y, width: 0, height: 0 })));
+  if (!ink || ink.width === 0 || ink.height === 0) return null;
+  return {
+    ...stroke,
+    x: round(stroke.x + ink.x),
+    y: round(stroke.y + ink.y),
+    width: round(ink.width),
+    height: round(ink.height),
+    points: shiftSamples(stroke.points, { x: -ink.x, y: -ink.y }),
+  };
+}
+
 /** The same stroke with a thicker or thinner line. The path of the pen tip stays where it is. */
 export function resizeStroke(stroke: StrokeElement, size: number): StrokeElement {
   const growth = (size - stroke.size) / 2;
@@ -95,10 +138,40 @@ export function resizeStroke(stroke: StrokeElement, size: number): StrokeElement
     y: round(stroke.y - growth),
     width: round(stroke.width + 2 * growth),
     height: round(stroke.height + 2 * growth),
-    points: stroke.points.map((value, index) =>
-      index % POINT_STRIDE === POINT_STRIDE - 1 ? value : round(value + growth),
-    ),
+    points: shiftSamples(stroke.points, { x: growth, y: growth }),
   };
+}
+
+function shiftSamples(points: readonly number[], offset: Point): number[] {
+  const shifted: number[] = [];
+  forEachSample(points, (x, y, pressure) =>
+    shifted.push(round(x + offset.x), round(y + offset.y), pressure),
+  );
+  return shifted;
+}
+
+/** The part of a polygon to the right of and below `edge`. */
+function clipOutline(polygon: readonly Point[], edge: Point): Point[] {
+  return clipAxis(clipAxis(polygon, 'x', edge.x), 'y', edge.y);
+}
+
+/**
+ * Cuts a polygon along one straight line (Sutherland-Hodgman). Crossings count twice, because corners
+ * are rounded off when the outline is painted, and the cut has to be straight.
+ */
+function clipAxis(polygon: readonly Point[], axis: 'x' | 'y', edge: number): Point[] {
+  return polygon.flatMap((point, index) => {
+    const before = polygon.at(index - 1) ?? point;
+    const isInside = point[axis] >= edge;
+    if (isInside === before[axis] >= edge) return isInside ? [point] : [];
+    const share = (edge - before[axis]) / (point[axis] - before[axis]);
+    const crossing = {
+      x: before.x + (point.x - before.x) * share,
+      y: before.y + (point.y - before.y) * share,
+      [axis]: edge,
+    };
+    return isInside ? [crossing, crossing, point] : [crossing, crossing];
+  });
 }
 
 export function forEachSample(

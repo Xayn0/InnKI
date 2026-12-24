@@ -48,7 +48,7 @@ export function CanvasOptionsMenu() {
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={10}>
-        <DropdownMenuItem shortcut="1" onSelect={() => camera.fitContent(store.getState().scene)}>
+        <DropdownMenuItem shortcut="1" onSelect={() => camera.fitContent()}>
           Fit content
         </DropdownMenuItem>
         <DropdownMenuItem shortcut="0" onSelect={() => camera.zoomTo(1)}>

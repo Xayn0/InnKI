@@ -197,6 +197,8 @@ test('the assistant can read the whole canvas, also what is off screen', async (
   await page.mouse.move(600, 500);
   await page.mouse.wheel(0, 2400);
   await drawWithPen(page, line({ x: 360, y: 450 }, { x: 480, y: 450 }));
+  // The paper ends a screen after the notes, so only the line has made room to leave the circle.
+  await page.mouse.wheel(0, 2400);
   await page.getByRole('button', { name: 'Show assistant' }).click();
   await page.getByRole('button', { name: 'Looks at: Visible area' }).click();
   await page.getByRole('menuitemradio', { name: 'Whole canvas' }).click();

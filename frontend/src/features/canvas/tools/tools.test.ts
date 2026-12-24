@@ -48,7 +48,7 @@ function event([x, y]: XY, pointerType: ToolPointerEvent['pointerType'] = 'pen')
 
 /** Presses at the first point, moves through the rest, and returns the tool without releasing. */
 function press(name: ToolName, path: XY[]) {
-  const camera = new CameraController(view);
+  const camera = new CameraController(store, view);
   const tool = createTools({ store, view, camera, settings: useToolStore })[name];
   const [first = [0, 0], ...rest] = path;
   tool.onPointerDown(event(first));
@@ -163,11 +163,12 @@ describe('lasso', () => {
 
 describe('hand', () => {
   it('drags the paper with the pointer', () => {
+    view.setState({ camera: { x: 50, y: 0, zoom: 1 } });
     drag('hand', [
       [100, 100],
       [130, 90],
     ]);
-    expect(view.getState().camera).toEqual({ x: -30, y: 10, zoom: 1 });
+    expect(view.getState().camera).toEqual({ x: 20, y: 10, zoom: 1 });
   });
 });
 
@@ -201,5 +202,44 @@ describe('text', () => {
       [500, 400],
     ]);
     expect(view.getState().editing).toBeNull();
+  });
+});
+
+describe('at the edge of the paper', () => {
+  beforeEach(() => view.setState({ camera: { x: -24, y: -76, zoom: 1 } }));
+
+  it('ink ends there, and nothing is kept of a stroke beside the paper', () => {
+    drag('pen', [
+      [5, 200],
+      [15, 300],
+    ]);
+    expect(ids()).toEqual(['top', 'bottom']);
+    expect(store.getState().canUndo).toBe(false);
+
+    drag('pen', [
+      [60, 200],
+      [4, 230],
+      [60, 260],
+    ]);
+    const [, , stroke] = Object.values(store.getState().scene.elements);
+    expect(stroke).toMatchObject({ type: 'stroke', x: 0 });
+  });
+
+  it('a dragged selection stops there', () => {
+    store.getState().setSelection(['top', 'bottom']);
+    drag('lasso', [
+      [174, 176],
+      [-200, 176],
+    ]);
+    const { elements } = store.getState().scene;
+    expect(elements.top).toMatchObject({ x: 0, y: top.y });
+    expect(elements.bottom).toMatchObject({ x: 0, y: bottom.y });
+  });
+
+  it('a text starts on the paper, and not at all beside it', () => {
+    drag('text', [[10, 200]]);
+    expect(view.getState().editing).toBeNull();
+    drag('text', [[100, 78]]);
+    expect(view.getState().editing?.element).toMatchObject({ x: 76, y: 0 });
   });
 });

@@ -5,7 +5,8 @@ import { toast } from '@/shared/ui';
 import { AddElementsCommand } from '../commands/AddElementsCommand';
 import { visibleWorldRect } from '../model/camera';
 import { copyElements, pickElements } from '../model/elements';
-import { rectCenter, rectUnion } from '../model/geometry';
+import { rectCenter } from '../model/geometry';
+import { contentBounds, moveOntoPaper, stopAtEdge } from '../model/paper';
 import type { CanvasElement, ImageElement, Point, Size } from '../model/types';
 import { isCanvasElement } from '../model/validation';
 import type { SceneStore } from './sceneStore';
@@ -39,11 +40,12 @@ export function readElements(clipboard: Pick<DataTransfer, 'getData'>): CanvasEl
 }
 
 export function pasteElements(store: SceneStore, view: ViewStore, elements: CanvasElement[]): void {
-  const bounds = rectUnion(elements);
+  const bounds = contentBounds(elements);
   if (!bounds) return;
   const from = rectCenter(bounds);
   const to = viewportCenter(view);
-  const copies = copyElements(elements, { x: to.x - from.x, y: to.y - from.y });
+  const offset = { x: to.x - from.x, y: to.y - from.y };
+  const copies = copyElements(elements, stopAtEdge(elements, offset, store.getState().paperCorner));
   const files = filesFromElsewhere(store, copies);
   if (files.length === 0) addAndSelect(store, copies, 'Paste');
   else void trackWork(store, pasteWithFiles(store, copies, files));
@@ -100,13 +102,13 @@ async function storeAndPlace(store: SceneStore, view: ViewStore, image: File): P
   bitmap.close();
   const assetId = await assets.put(image, { contentType: image.type });
   const center = viewportCenter(view);
+  const position = { x: center.x - size.width / 2, y: center.y - size.height / 2 };
   const element: ImageElement = {
     id: nanoid(),
     type: 'image',
     author: 'user',
     createdAt: Date.now(),
-    x: center.x - size.width / 2,
-    y: center.y - size.height / 2,
+    ...moveOntoPaper(position, store.getState().paperCorner),
     ...size,
     assetId,
   };

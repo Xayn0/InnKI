@@ -152,3 +152,15 @@ describe('selection', () => {
     expect(store.getState().selection).toBe(selection);
   });
 });
+
+describe('paperCorner', () => {
+  it('stays where it was when the document was opened', () => {
+    const store = createSceneStore(sceneOf(blockOf('a', { x: -200, y: 0, width: 40, height: 40 })));
+    const { paperCorner, execute, undo } = store.getState();
+    expect(paperCorner).toEqual({ x: -232, y: 0 });
+    execute(RemoveElementsCommand.fromScene(store.getState().scene, ['a']));
+    expect(store.getState().paperCorner).toBe(paperCorner);
+    undo();
+    expect(store.getState().paperCorner).toBe(paperCorner);
+  });
+});

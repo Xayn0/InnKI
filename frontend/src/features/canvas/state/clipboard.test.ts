@@ -91,3 +91,19 @@ describe('pictures', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('pasting at the corner of the paper', () => {
+  it('stops at the edges and keeps the arrangement', () => {
+    const store = createSceneStore(sceneOf());
+    const view = createViewStore({ x: -24, y: -76, zoom: 1 });
+    view.setState({ viewport: { width: 100, height: 100 } });
+    pasteElements(store, view, [
+      strokeInRect('a', { x: 100, y: 100, width: 200, height: 100 }),
+      strokeInRect('b', { x: 250, y: 180, width: 100, height: 60 }),
+    ]);
+    expect(Object.values(store.getState().scene.elements)).toMatchObject([
+      { x: 0, y: 0 },
+      { x: 150, y: 80 },
+    ]);
+  });
+});

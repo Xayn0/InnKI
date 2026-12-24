@@ -4,7 +4,7 @@ import { useIsOffContent } from '../hooks/useIsOffContent';
 
 /** Shown on empty paper, so that nobody takes notes that are out of sight for lost. */
 export function BackToContent() {
-  const { store, camera } = useCanvas();
+  const { camera } = useCanvas();
   if (!useIsOffContent()) return null;
 
   return (
@@ -15,7 +15,7 @@ export function BackToContent() {
         className="pointer-events-auto shadow-popover"
         // Like the toolbar, it leaves the keyboard focus where it is.
         onMouseDown={(event) => event.preventDefault()}
-        onClick={() => camera.returnTo(store.getState().scene)}
+        onClick={() => camera.returnToContent()}
       >
         Back to your notes
       </Button>
