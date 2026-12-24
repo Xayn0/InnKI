@@ -12,13 +12,20 @@
  *   innki/<document id>.json           the complete content of a document
  */
 import type { DocumentMeta, FolderRecord } from '@/services/persistence';
+import { isIos } from '@/shared/lib/platform';
 
 export const LIBRARY_PATH = 'innki/library.json';
 export const FORMAT_VERSION = 1;
 export const APP_VERSION = '1.1';
 export const ARCHIVE_EXTENSION = '.innki';
 export const ARCHIVE_MIME_TYPE = 'application/vnd.innki+zip';
-export const ARCHIVE_ACCEPT = '.innki,.zip,application/vnd.innki+zip,application/zip';
+/**
+ * For the file picker. iOS greys out files whose extension it does not know, such as ours (WebKit
+ * bug 279606), so there it offers every file. What is picked is checked anyway.
+ */
+export const ARCHIVE_ACCEPT = isIos()
+  ? ''
+  : '.innki,.zip,application/vnd.innki+zip,application/zip';
 
 export const contentPath = (documentId: string) => `innki/${documentId}.json`;
 
