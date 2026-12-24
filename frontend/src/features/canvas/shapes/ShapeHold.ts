@@ -8,7 +8,7 @@ import type { Point } from '../model/types';
 import { adjustShape } from './adjustShape';
 import { recognizeShape } from './recognizeShape';
 import { shapeToPoints } from './renderShape';
-import type { SnappedShape } from './types';
+import type { CleanShape, SnappedShape } from './types';
 
 /** How long the tip must rest before a rough stroke snaps to a clean shape. */
 const HOLD_DELAY_MS = 600;
@@ -70,7 +70,7 @@ export class ShapeHold {
       this.adjust(tip);
       return true;
     }
-    if (this.isWithinSlop(tip.screen)) return false;
+    if (this.withinSlop(tip.screen)) return false;
     this.anchorX = tip.screen.x;
     this.anchorY = tip.screen.y;
     this.since = Date.now();
@@ -95,11 +95,8 @@ export class ShapeHold {
       this.timer = null;
       if (!this.active || this.snapped) return;
       const remaining = HOLD_DELAY_MS - (Date.now() - this.since);
-      if (remaining > TIMER_SLACK_MS) {
-        this.schedule(remaining);
-        return;
-      }
-      this.trySnap();
+      if (remaining > TIMER_SLACK_MS) this.schedule(remaining);
+      else this.trySnap();
     }, delay);
   }
 
@@ -113,26 +110,24 @@ export class ShapeHold {
     if (x === undefined || y === undefined) return;
     this.snapped = { initial: shape, holdPoint: { x, y } };
     this.dragging = false;
-    const style: StrokeStyle = { ...source.style, simulatePressure: false };
-    this.current = { points: shapeToPoints(shape, style.size), style };
-    this.onChange(this.current);
+    this.emit(shape, { ...source.style, simulatePressure: false });
   }
 
   private adjust(tip: { screen: Point; world: Point }): void {
     if (!this.snapped || !this.current) return;
     if (!this.dragging) {
-      if (this.isWithinSlop(tip.screen)) return;
+      if (this.withinSlop(tip.screen)) return;
       this.dragging = true;
     }
-    const adjusted = adjustShape(this.snapped, tip.world);
-    this.current = {
-      points: shapeToPoints(adjusted, this.current.style.size),
-      style: this.current.style,
-    };
+    this.emit(adjustShape(this.snapped, tip.world), this.current.style);
+  }
+
+  private emit(shape: CleanShape, style: StrokeStyle): void {
+    this.current = { points: shapeToPoints(shape, style.size), style };
     this.onChange(this.current);
   }
 
-  private isWithinSlop(screen: Point): boolean {
+  private withinSlop(screen: Point): boolean {
     const dx = screen.x - this.anchorX;
     const dy = screen.y - this.anchorY;
     return dx * dx + dy * dy <= HOLD_SLOP_SQ;
