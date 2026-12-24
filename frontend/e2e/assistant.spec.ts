@@ -13,6 +13,7 @@ import { circle, drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
 const DRAWING = { center: { x: 420, y: 300 }, radius: 60 };
+const SIDEBAR_WIDTH = 248;
 const TITLE = 'Subsets of S = {1, 2}';
 
 /** Answers with a table to the right of whatever the first region is. */
@@ -64,7 +65,7 @@ test.beforeEach(async ({ page }) => {
 test('a result appears next to the ink, and stays once it is accepted', async ({ page }) => {
   const requests = await stubAgent(page, answerWithTable);
   await page.getByRole('button', { name: 'Show assistant' }).click();
-  // The sidebar makes room for the assistant, but the drawing stays where it is.
+  // The sidebar makes room for the assistant, and the page goes along with it.
   await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeHidden();
   await ask(page, 'List all subsets');
 
@@ -80,7 +81,7 @@ test('a result appears next to the ink, and stays once it is accepted', async ({
   const box = await result.boundingBox();
   const { center, radius } = DRAWING;
   if (!box) throw new Error('The result is not on the canvas.');
-  const gapRight = box.x - (center.x + radius);
+  const gapRight = box.x - (center.x - SIDEBAR_WIDTH + radius);
   const gapBelow = box.y - (center.y + radius);
   expect(Math.max(gapRight, gapBelow)).toBeGreaterThan(0);
   expect(Math.max(gapRight, gapBelow)).toBeLessThan(120);
@@ -151,7 +152,8 @@ test('cleaning up replaces the handwriting, after comparing both', async ({ page
 test('one undo brings back handwriting that was replaced', async ({ page }) => {
   await stubAgent(page, proposeCleanVersion);
   await page.getByRole('button', { name: 'Show assistant' }).click();
-  const onDrawing = { x: DRAWING.center.x, y: DRAWING.center.y + DRAWING.radius };
+  const { center, radius } = DRAWING;
+  const onDrawing = { x: center.x - SIDEBAR_WIDTH, y: center.y + radius };
   await page.getByRole('button', { name: 'Clean up', exact: true }).click();
   await page.getByRole('button', { name: 'Replace', exact: true }).click();
   await expectInk(page, onDrawing, false);
