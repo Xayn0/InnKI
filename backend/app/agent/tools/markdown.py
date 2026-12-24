@@ -21,6 +21,7 @@ _LOST_RETURN = re.compile(r"\r(?=[a-z])")  # \rightarrow, \rho, \rangle
 _DISPLAY_MATH = re.compile(r"(?<!\\)\\\[((?:(?!(?<!\\)\\\[).)+?)\\\]", re.DOTALL)
 _INLINE_MATH = re.compile(r"(?<!\\)\\\(((?:(?!(?<!\\)\\\().)+?)\\\)", re.DOTALL)
 
+_CODE_BLOCK = re.compile(r"```.*?```", re.DOTALL)
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 _CODE_OR_MATH = re.compile(r"```.*?```|`[^`\n]*`|\$\$.*?\$\$|(?<!\\)\$[^$\n]+\$", re.DOTALL)
 _HTML_COLOR = re.compile(
@@ -55,7 +56,9 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
         raise ToolInputError("`markdown` is empty.")
     if _has_open_math(text):
         text = _map_outside(_CODE, text, _close_math)
-    return _keep_line_breaks(text) if style == "handwriting" else text
+    if style == "handwriting":
+        text = _map_outside(_CODE_BLOCK, text, _keep_line_breaks)
+    return text
 
 
 def _has_open_math(text: str) -> bool:

@@ -509,6 +509,13 @@ def test_markdown_normalizes_html_textcolor_and_strips_stray_backslashes():
     assert clean_markdown("line 1\\\nline 2\\", style="handwriting") == "line 1  \nline 2"
 
 
+def test_a_program_by_hand_keeps_its_indentation():
+    program = "```python\nfor x in a:\n    s += x\n```"
+    text = f"Add `a` to `s`\nlike this:\n{program}\nand print it"
+    cleaned = clean_markdown(text, style="handwriting")
+    assert cleaned == f"Add `a` to `s`  \nlike this:\n{program}\nand print it"
+
+
 def test_clean_markdown_is_linear_and_keeps_latex_line_breaks():
     for opening in (r"\[", r"\("):
         started = time.perf_counter()

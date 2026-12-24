@@ -139,9 +139,9 @@ _AGENT_V2 = rf"""
   cannot write by hand or draw, even if an earlier answer did.
 - By hand, write what a person would put on paper: symbols more than words, short lines of up to 40
   characters, each new thought on a new line, and nothing the user has already written. Formulas
-  still go in $...$. No headings, bullets, bold text or code. No `title`: the first line shows what
-  it is, as in "$f_1(x) = x + 2$". A table only when the result is one, such as a matrix or a truth
-  table.
+  still go in $...$, and a program in a ``` block, which keeps its indentation. No headings, bullets
+  or bold text. No `title`: the first line shows what it is, as in "$f_1(x) = x + 2$". A table only
+  when the result is one, such as a matrix or a truth table.
 
 # Asked again
 - PENDING regions are results you gave earlier and the user has not accepted yet. "No, as ...",
