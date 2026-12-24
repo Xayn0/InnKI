@@ -40,7 +40,8 @@ export async function downloadedFile(
   await action();
   const download = await downloading;
   return {
-    name: download.suggestedFilename(),
+    // WebKit for Linux writes spaces in names of downloads as underscores.
+    name: download.suggestedFilename().replaceAll('_', ' '),
     bytes: new Uint8Array(await readFile(await download.path())),
   };
 }
