@@ -6,11 +6,17 @@
  * decoders while counting actual decompressed bytes, so even a zip bomb whose header lies about its
  * uncompressed size aborts before exhausting memory.
  */
-import { Unzip, UnzipInflate, UnzipPassThrough, unzipSync } from 'fflate';
+import { strFromU8, Unzip, UnzipInflate, UnzipPassThrough, unzipSync } from 'fflate';
 import { ARCHIVE_LIMITS, type ArchiveLimits } from './limits';
 
 /** Feed compressed data in small slices so one inflate step cannot produce huge output. */
 const STREAM_SLICE_BYTES = 4096;
+
+const DIRECTORY_ENTRY = 0x02014b50;
+const END_OF_DIRECTORY = 0x06054b50;
+const END_OF_DIRECTORY_BYTES = 22;
+/** Bit 11 of the flags: the name is UTF-8. */
+const UTF8_NAME = 0x800;
 
 /** `message` is written for users and can be shown as is. */
 export class ArchiveError extends Error {
@@ -24,6 +30,8 @@ interface EntryInfo {
   name: string;
   size: number;
   originalSize: number;
+  /** Where the entry begins. Looking for it from the start of a large file each time would take minutes. */
+  offset: number;
 }
 
 /** Rejects traversal, absolute paths, drive letters, backslashes and control characters. */
@@ -121,7 +129,11 @@ export class SafeZip {
     unzipper.register(UnzipInflate);
 
     try {
-      for (let offset = 0; offset < this.archive.byteLength; offset += STREAM_SLICE_BYTES) {
+      for (
+        let offset = info.offset;
+        offset < this.archive.byteLength;
+        offset += STREAM_SLICE_BYTES
+      ) {
         if (failure || finished) break;
         const end = Math.min(offset + STREAM_SLICE_BYTES, this.archive.byteLength);
         const slice = this.archive.subarray(offset, end);
@@ -155,6 +167,7 @@ export class SafeZip {
 /** Reads only ZIP directory headers (filter always returns false, so nothing is inflated). */
 function inspectDirectory(archive: Uint8Array, limits: ArchiveLimits): Map<string, EntryInfo> {
   const entries = new Map<string, EntryInfo>();
+  const offsets = readOffsets(archive);
   let totalDeclared = 0;
   let count = 0;
 
@@ -178,6 +191,7 @@ function inspectDirectory(archive: Uint8Array, limits: ArchiveLimits): Map<strin
           name: info.name,
           size: info.size,
           originalSize: info.originalSize,
+          offset: offsets.get(info.name) ?? 0,
         });
         return false;
       },
@@ -188,4 +202,23 @@ function inspectDirectory(archive: Uint8Array, limits: ArchiveLimits): Map<strin
   }
 
   return entries;
+}
+
+/** Where each entry begins, from the directory at the end of the ZIP. fflate does not tell. */
+function readOffsets(archive: Uint8Array): Map<string, number> {
+  const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+  const offsets = new Map<string, number>();
+  let end = archive.byteLength - END_OF_DIRECTORY_BYTES;
+  while (end >= 0 && view.getUint32(end, true) !== END_OF_DIRECTORY) end -= 1;
+  if (end < 0) return offsets;
+
+  let at = view.getUint32(end + 16, true);
+  while (at + 46 <= end && view.getUint32(at, true) === DIRECTORY_ENTRY) {
+    const isLatin = (view.getUint16(at + 8, true) & UTF8_NAME) === 0;
+    const nameEnd = at + 46 + view.getUint16(at + 28, true);
+    const name = strFromU8(archive.subarray(at + 46, nameEnd), isLatin);
+    offsets.set(name, view.getUint32(at + 42, true));
+    at = nameEnd + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return offsets;
 }

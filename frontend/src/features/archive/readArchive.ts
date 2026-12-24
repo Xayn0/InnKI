@@ -142,6 +142,7 @@ export async function readArchive(
       // Validate every present attachment BEFORE writing anything into the user's AssetStore.
       const toStore: VerifiedAsset[] = [];
       const missingIds = new Set<string>();
+      let refusal: ArchiveError | null = null;
       for (const fileId of referenced) {
         if (newFileIds.has(fileId)) continue;
         const entry = files.get(fileId);
@@ -149,16 +150,25 @@ export async function readArchive(
           missingIds.add(fileId);
           continue;
         }
-        const bytes = zip.readEntry(entry.path, limits.maxFileBytes);
-        const expectedKind = expectedKinds.get(fileId) ?? 'image';
-        const mimeType = validateAssetBytes(bytes, expectedKind, entry.contentType);
-        if (expectedKind === 'pdf' && verifyPdf) {
-          await verifyPdf(new Blob([bytes], { type: mimeType })).catch((cause: unknown) => {
-            throw new ArchiveError('A PDF in this file is invalid or damaged.', { cause });
-          });
+        try {
+          const bytes = zip.readEntry(entry.path, limits.maxFileBytes);
+          const expectedKind = expectedKinds.get(fileId) ?? 'image';
+          const mimeType = validateAssetBytes(bytes, expectedKind, entry.contentType);
+          if (expectedKind === 'pdf' && verifyPdf) {
+            await verifyPdf(new Blob([bytes], { type: mimeType })).catch((cause: unknown) => {
+              throw new ArchiveError('A PDF in this file is invalid or damaged.', { cause });
+            });
+          }
+          toStore.push({ originalId: fileId, bytes, mimeType });
+        } catch (error) {
+          if (!(error instanceof ArchiveError)) throw error;
+          console.error('A file in the archive was refused', error);
+          missingIds.add(fileId);
+          refusal ??= error;
         }
-        toStore.push({ originalId: fileId, bytes, mimeType });
       }
+      // Like a missing file, a refused one is no reason to give up the writing around it.
+      if (refusal && !hasWriting(content)) throw refusal;
 
       const newIds = new Map<string, string>();
       for (const item of toStore) {
@@ -401,6 +411,11 @@ function validateDocumentContent(value: unknown, limits: ArchiveLimits): Documen
   }
 
   return readContent(value as Partial<DocumentContent>);
+}
+
+/** Whether there is anything in the document apart from its files. */
+function hasWriting({ scene, thread }: DocumentContent): boolean {
+  return thread.length > 0 || Object.values(scene.elements).some((item) => !('assetId' in item));
 }
 
 /** Classifies each referenced asset id by how the document uses it (PDF vs image). */
