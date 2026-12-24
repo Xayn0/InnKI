@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { rectContainsRect, type StrokeElement } from '@/features/canvas';
+import { rectContainsRect, type StrokeElement, capitalHeight } from '@/features/canvas';
 import { page as pdfPage, rect, sceneOf } from '../testing/fixtures';
 import { WrittenPage } from '../testing/WrittenPage';
 import { readPage } from './readPage';
 import { readLines } from './textLines';
-import { capitalHeight } from './writingSize';
 
 /** For each block of writing, the number of the section that holds all of it. */
 function sectionsOf(page: WrittenPage, blocks: readonly StrokeElement[][]) {

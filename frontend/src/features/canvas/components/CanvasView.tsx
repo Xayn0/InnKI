@@ -13,6 +13,10 @@ export interface CanvasViewProps {
   renderPreviewActions?: (proposalId: string) => ReactNode;
   /** The user tapped "Ask AI" on the current selection; `anchor` is its screen rect. */
   onAskAboutSelection?: (anchor: DOMRect) => void;
+  /** More entries for the canvas menu. */
+  menuItems?: ReactNode;
+  /** More buttons for the toolbar of the selection. */
+  selectionActions?: ReactNode;
 }
 
 /** The ink canvas for one document. A different document gets a fresh camera and engine. */

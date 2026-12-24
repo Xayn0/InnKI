@@ -33,6 +33,8 @@ export function CanvasStage({
   onCameraChange,
   renderPreviewActions,
   onAskAboutSelection,
+  menuItems,
+  selectionActions,
 }: CanvasViewProps) {
   const [view] = useState(() => createViewStore(initialCamera ?? ORIGIN_CAMERA));
   const [camera] = useState(() => new CameraController(store, view));
@@ -79,9 +81,9 @@ export function CanvasStage({
         />
         <TextEditor surface={surface} />
         {renderPreviewActions && <PreviewActions render={renderPreviewActions} />}
-        <SelectionToolbar onAsk={onAskAboutSelection} />
+        <SelectionToolbar onAsk={onAskAboutSelection} actions={selectionActions} />
         <BackToContent />
-        <CanvasToolbar />
+        <CanvasToolbar menuItems={menuItems} />
       </div>
     </CanvasContext>
   );

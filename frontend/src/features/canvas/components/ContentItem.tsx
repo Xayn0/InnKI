@@ -1,14 +1,9 @@
 import { memo, useRef } from 'react';
 import { useStore } from 'zustand';
-import { BlockView } from '@/features/blocks';
 import { cn } from '@/shared/lib/cn';
 import { useCanvas } from '../hooks/canvasContext';
 import { useFollowView } from '../hooks/useFollowView';
-import type { AnnotationElement, BlockElement, TextElement } from '../model/types';
-import { AnnotationNote } from './AnnotationNote';
-import { TextView } from './TextView';
-
-export type ContentElement = BlockElement | TextElement | AnnotationElement;
+import { ElementContent, type ContentElement } from './ElementContent';
 
 interface ContentItemProps {
   element: ContentElement;
@@ -58,9 +53,9 @@ export const ContentItem = memo(function ContentItem({
       }}
       className={cn('absolute', !ghost && (isReplaced || isErased) && 'opacity-25')}
     >
-      {element.type === 'block' && <BlockView element={element} ghost={ghost} />}
-      {element.type === 'text' && !isEditing && <TextView element={element} onPage={onPage} />}
-      {element.type === 'annotation' && <AnnotationNote annotation={element} onPage={onPage} />}
+      {!(element.type === 'text' && isEditing) && (
+        <ElementContent element={element} onPage={onPage} ghost={ghost} />
+      )}
     </div>
   );
 });

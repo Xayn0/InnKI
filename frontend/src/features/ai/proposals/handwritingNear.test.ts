@@ -1,9 +1,8 @@
 /** Whether what the AI adds has the size and the thickness of what is on the page. */
 import { describe, expect, it } from 'vitest';
-import { inkWidth, rectUnion, type SceneData, type StrokeElement } from '@/features/canvas';
+import { inkWidth, rectUnion, type SceneData, type StrokeElement, median } from '@/features/canvas';
 import { writeByHand } from '@/features/handwriting';
 import type { CanvasProposal } from '../protocol';
-import { median } from '../page/writingSize';
 import { block, contextWith, page as pdfPage, rect, sceneOf } from '../testing/fixtures';
 import { WrittenPage } from '../testing/WrittenPage';
 import type { Writers } from './composeResult';

@@ -10,6 +10,7 @@ import {
   type AssetStore,
   type Repositories,
 } from '@/services/persistence';
+import { saveFile, shareFiles } from '@/shared/lib/shareFiles';
 import { toast } from '@/shared/ui';
 import { ARCHIVE_EXTENSION, ARCHIVE_MIME_TYPE, safeFileName } from './format';
 import { ArchiveError, readArchive, type OpenedArchive } from './readArchive';
@@ -148,20 +149,11 @@ async function deliverSharedFile(
   filename: string,
   title: string,
 ): Promise<'shared' | 'cancelled' | 'downloaded'> {
-  if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
-    for (const type of [ARCHIVE_MIME_TYPE, 'application/zip']) {
-      const shareFile = new File([blob], filename, { type });
-      const data = { files: [shareFile], title };
-      if (!navigator.canShare(data)) continue;
-      try {
-        await navigator.share(data);
-        return 'shared';
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') return 'cancelled';
-        // Transient activation expired or OS refused the share: fall back to downloading.
-        break;
-      }
-    }
+  // Some systems take the file only as a ZIP.
+  for (const type of [ARCHIVE_MIME_TYPE, 'application/zip']) {
+    const result = await shareFiles([new File([blob], filename, { type })], title);
+    if (result === 'shared' || result === 'cancelled') return result;
+    if (result === 'refused') break;
   }
   saveFile(blob, filename);
   return 'downloaded';
@@ -246,14 +238,4 @@ function reportFailure(message: string, error: unknown): void {
 
 function today(): string {
   return new Date().toLocaleDateString('en-CA');
-}
-
-function saveFile(file: Blob, name: string): void {
-  const address = URL.createObjectURL(file);
-  const link = document.createElement('a');
-  link.href = address;
-  link.download = name;
-  link.click();
-  // Safari reads the file only after the click has been handled.
-  setTimeout(() => URL.revokeObjectURL(address), 60_000);
 }

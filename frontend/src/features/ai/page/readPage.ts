@@ -11,12 +11,12 @@ import {
   type Rect,
   type SceneData,
   type StrokeElement,
+  capitalHeight,
 } from '@/features/canvas';
 import { findRegions, type CanvasRegion } from '../context/findRegions';
 import { divideByGaps, divideByLines, type Part } from './divide';
 import { findDividers, type Divider } from './dividers';
 import { readLines } from './textLines';
-import { capitalHeight } from './writingSize';
 
 export interface PageSection {
   id: string;
