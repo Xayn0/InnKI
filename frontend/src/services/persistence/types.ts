@@ -73,6 +73,8 @@ export interface CreateDocumentInput {
    * ever offered the document. Accounts themselves do not store it.
    */
   accountId?: string;
+  /** The document that this one is a copy of. It then belongs to the same account, see `accountId`. */
+  copyOf?: string;
 }
 
 export interface WorkspaceRepository {

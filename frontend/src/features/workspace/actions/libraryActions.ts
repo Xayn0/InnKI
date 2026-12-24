@@ -208,6 +208,7 @@ export async function openVersionAsNewDraft(
     assetId: isPdfCopy ? source.assetId : undefined,
     pageCount: isPdfCopy ? source.pageCount : undefined,
     content: newContent(scene),
+    copyOf: source.id,
   });
   revealFolder(source.folderId);
   openInEditor(created.id);

@@ -13,6 +13,8 @@ export interface LocalVersionRecord extends DocumentVersion {
 
 export interface LocalDeletedDocument extends DeletedDocumentRecord {
   sceneAssetIds: string[];
+  /** See CreateDocumentInput. */
+  accountId?: string;
 }
 
 export interface HistorySchema extends DBSchema {

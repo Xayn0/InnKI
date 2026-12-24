@@ -49,6 +49,8 @@ export async function importOneNoteFiles(
         parentFolderId: options.parentFolderId ?? null,
         signal: controller.signal,
         onProgress: (progress) => {
+          // Somebody else must neither get the pages nor read their names.
+          if (getRepositories().workspace !== repositories.workspace) return controller.abort();
           useOneNoteImportStore.getState().setProgress(progress);
           showProgress(progress.message);
         },
