@@ -401,16 +401,20 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
 
   When `placement` is
   `'inside'`, `resolveContainer` + `innerBoxOf` find the empty interior of a hand-drawn box, circle or
-  blank area and `composeResult` wraps/scales the result to fit inside it. `annotate` becomes an
-  `AnnotationElement` over the target. `edit` replaces a block's content. `erase` marks elements for
-  removal. `replace` puts a block or handwritten result in the place of its originals, which are often
-  handwriting, refitting inside an enclosing drawn frame via `enclosingInterior` + `placeInside`, or
-  as close as possible when it needs more room and would cover other work. A button switches between
-  the two for comparison, and accepting is one undo step. `move` moves pending
-  proposals directly without duplicating them, or moves accepted elements (scaling strokes down
-  proportionally if needed to fit `'inside'`, preserving pressure and `groupId`) using synthetic
-  `#move` ghost ids so preview rendering never collides with faded originals; accepting is one
-  `UpdateElementsCommand`.
+  blank area on a resolution-independent grid (clearing slanted, rounded and multi-stroke borders and
+  headings written inside, at any zoom) and `composeResult` + `fitResult` search across candidate line
+  widths (preserving explicit line breaks in poems and code) to fill that interior cleanly (capped
+  relative to surrounding user writing unless `size: 'fill'` is given). Explicit `size` hints (`'fill'`, `'larger'`, `'smaller'`, about 1.5× per step)
+  scale relative to the current size inside frames and on free paper (where `'fill'` uses the free room
+  of the section or screen). `annotate` becomes an `AnnotationElement` over the target. `edit` replaces
+  a block's content. `erase` marks elements for removal. `replace` puts a block or handwritten result in
+  the place of its originals, refitting inside an enclosing drawn frame via `enclosingInterior` +
+  `placeInside`, or as close as possible when it needs more room. `move` (`moveProposal.ts`) moves or
+  resizes pending results in place (re-composing their source data word-for-word) or moves/scales
+  accepted elements (preserving pressure and `groupId`, updating block `scale` and text `fontSize`)
+  using synthetic `#move` ghost ids; accepting is one `UpdateElementsCommand`. `ProposalPlacer`
+  coalesces an `erase` of a pending result (or of accepted content in the same frame/spot) plus a
+  following write in the same run into one replacement so the user sees a single change.
 - **New documents**: a `document` proposal has no place on the canvas. It waits among the pending changes
   and is shown as a card in the thread. Documents belong to the workspace, so the workspace registers the
   function that creates one with `setDocumentCreator` when the app starts (dependency inversion). It is
@@ -814,7 +818,7 @@ promise only what the code, a contract or the operator's own conduct ensures.
 | `redo_results` | Put a new version in the place of a pending result | proposal `replace` |
 | `replace_regions` | Put a clean version in the place of what the user wrote. One call per coherent piece | proposal `replace` |
 | `create_canvas` | A new draft with a title and sections, next to the current one | proposal `document` |
-| `move_regions` | Move existing or pending regions to a new spot (including `'inside'` a drawn box) | proposal `move` |
+| `move_regions` | Move or resize existing or pending regions (including `'inside'` a drawn box, or in place with `size`) | proposal `move` |
 | `open_notes` | Ask for up to three notes from the `library` of the request | ends the run with `notes.requested` |
 | `compute` | Exact evaluation: SymPy algebra/calculus/matrices, combinatorics, sequences | text result to the model |
 
@@ -834,7 +838,8 @@ A **profile** (`agent/profiles.py`) decides which prompt and tools a model gets:
 Every tool that writes or draws a graph has a `style`. Without it, the result gets the answer style of the
 request, so the model only decides when the user asks for the other one. By hand, a result has no title, and
 line breaks are kept (`tools/markdown.py`), because Markdown would join the lines. Plots are always drawn
-exactly.
+exactly. Tools that write, draw, plot, redo, replace or move also take an optional `size` (`'fill'`,
+`'larger'`, `'smaller'`), sent only to clients from protocol version 4 on.
 
 A tool that adds something new does not refuse a call because of its place: a result that is a little off
 is worth more than an error, after which the model writes everything again while the user waits.
@@ -873,6 +878,8 @@ on the request (extent, answer style) is said in the user message (`agent/contex
 - Results go on the canvas and are not repeated in the chat. Questions and summaries are answered in the
   chat, unless the user wants a summary on the canvas or on a new one.
 - A result belongs to a region and a side of it. The model picks both; the client works out the position.
+  Inside a drawn frame, results fill the interior by default; `size` (`"fill"`, `"larger"`, `"smaller"`)
+  and `move_regions` handle resize requests without rewriting the text.
 - On a page with sections, the topic decides: matrices go to the matrices, not to the code. What fits
   into none of them gets `new-section`.
 - A chain of matrices goes side by side in one formula, with the operations on the arrows. What the user

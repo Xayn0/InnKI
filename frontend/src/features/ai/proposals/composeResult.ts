@@ -159,7 +159,9 @@ async function typesetInside(
     max: Number.isFinite(letterBounds.max) ? letterBounds.max / USUAL_LETTER : Infinity,
   };
   const candidates = await typedCandidates(data, writers);
-  const choice = fitToBox(fitInside, candidates, scaleBounds, 1);
+  const choice = fitToBox(fitInside, candidates, scaleBounds, 1, {
+    preserveLines: hasExplicitLineBreaks(data),
+  });
   if (!choice) {
     const { size, scale } = await sizeTyped(
       data,
@@ -259,6 +261,11 @@ function countMatrices(data: BlockData): number {
     : 0;
 }
 
+/** True when the markdown itself defines line breaks (poems with hard breaks, fenced code). */
+function hasExplicitLineBreaks(data: BlockData): boolean {
+  return data.kind === 'markdown' && /```| {2}\n|\\\n|<br\s*\/?>/i.test(data.markdown);
+}
+
 /** Null when it cannot be written by hand. It is typeset then, which is better than nothing. */
 async function write(
   data: BlockData,
@@ -313,7 +320,9 @@ async function writeInside(
       widthHint: ems[index] ?? Infinity,
       size,
     }));
-    const choice = fitToBox(fitInside, candidates, bounds, 1);
+    const choice = fitToBox(fitInside, candidates, bounds, 1, {
+      preserveLines: hasExplicitLineBreaks(data),
+    });
     if (!choice) return null;
     let letterHeight = choice.scale;
     const lineEm = choice.widthHint;

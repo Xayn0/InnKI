@@ -63,13 +63,25 @@ class Sheet:
 
     # ---------------------------------------- Drawing -------------------------------------------
 
-    def write(self, text: str, x: int, y: int, size: int = 52, *, selected: bool = False) -> str:
+    def write(
+        self,
+        text: str,
+        x: int,
+        y: int,
+        size: int = 52,
+        *,
+        selected: bool = False,
+        pending: bool = False,
+    ) -> str:
         """Write lines of text. `_n` and `^n` set the next character low or high."""
         boxes = [
             self.line(line, x, y + i * int(size * 1.6), size)[0]
             for i, line in enumerate(text.split("\n"))
         ]
-        return self.region(boxes, selected=selected)
+        region_id = self.region(boxes, selected=selected)
+        if pending:
+            self._details[region_id] = {"pending": True, "content": text}
+        return region_id
 
     def line(self, text: str, x: int, y: int, size: int = 52) -> tuple[Box, int]:
         """Write one line without making it a region. Returns its box and the x where it ends."""

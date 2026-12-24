@@ -38,6 +38,8 @@ export const BLOCK_CANDIDATE_WIDTHS: readonly number[] = [
 const FIT_EPS = 1e-3;
 const SCALE_TIE_RATIO = 0.02;
 const BALANCE_TIE = 0.02;
+/** Keep author-broken lines (poems, code) unbroken unless wrapping increases letter height by >40%. */
+const PRESERVE_LINES_GAIN = 1.4;
 
 export interface FitCandidate {
   /** Line width hint that produced `size` (in capital heights or CSS px). */
@@ -60,18 +62,27 @@ export interface ScaleBounds {
   max: number;
 }
 
+export interface FitOptions {
+  /** Prefer the widest (unwrapped) candidate so explicit line breaks in poems/code stay intact. */
+  preserveLines?: boolean;
+}
+
 /**
  * Picks the candidate wrapping and scale in `[bounds.min, bounds.max]` that fits inside `target`
  * at the largest size. Ties within 2% prefer better aspect balance, then wider natural lines.
+ * With `preserveLines`, keeps the widest (unwrapped) layout unless wrapping grows scale by >40%.
  */
 export function fitToBox(
   target: Size,
   candidates: readonly FitCandidate[],
   bounds: ScaleBounds,
   refScale = 1,
+  options?: FitOptions,
 ): FitChoice | null {
   if (target.width <= 0 || target.height <= 0 || refScale <= 0) return null;
-  let best: (FitChoice & { overflow: number; balance: number }) | null = null;
+  type Scored = FitChoice & { overflow: number; balance: number };
+  let best: Scored | null = null;
+  let widest: Scored | null = null;
 
   for (const { widthHint, size } of candidates) {
     if (size.width <= 0 || size.height <= 0) continue;
@@ -84,13 +95,22 @@ export function fitToBox(
     const overflow = Math.max(ratioW, ratioH);
     const fits = overflow <= 1 + FIT_EPS;
     const balance = Math.min(ratioW, ratioH);
-    const next = { widthHint, scale, size: rendered, fits, overflow, balance };
+    const next: Scored = { widthHint, scale, size: rendered, fits, overflow, balance };
     if (!best || isBetterFit(next, best)) best = next;
+    if (!widest || next.widthHint > widest.widthHint) widest = next;
   }
 
-  return best
-    ? { widthHint: best.widthHint, scale: best.scale, size: best.size, fits: best.fits }
-    : null;
+  if (!best) return null;
+  const chosen =
+    options?.preserveLines && widest?.fits && best.scale <= widest.scale * PRESERVE_LINES_GAIN
+      ? widest
+      : best;
+  return {
+    widthHint: chosen.widthHint,
+    scale: chosen.scale,
+    size: chosen.size,
+    fits: chosen.fits,
+  };
 }
 
 function isBetterFit(

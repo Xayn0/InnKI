@@ -679,6 +679,68 @@ def draw_move_inside(sheet: Sheet):
     return check
 
 
+def draw_fill_rect(sheet: Sheet):
+    """A large hand-drawn rectangle with a tiny pending poem sitting near its top edge."""
+    box_region = sheet.frame((80, 140, 1120, 560), tilt_bottom=25)
+    poem_region = sheet.write(
+        "The page is wide, the lines are few,\n"
+        "a box of quiet, drawn in ink.\n"
+        "Here words can rest and take their time,\n"
+        "and wander slowly, line by line.",
+        430,
+        175,
+        18,
+        pending=True,
+    )
+
+    def check(result: Result) -> Checks:
+        moves = result.of(MoveProposal)
+        replaces = result.of(ReplaceProposal)
+        sized = [p for p in (*moves, *replaces) if p.size in ("fill", "larger")]
+        return {
+            "one change only": len(result.proposals) == 1,
+            "uses move or redo": len(moves) + len(replaces) == 1,
+            "no erase or duplicate write": not result.of(EraseProposal)
+            and not result.of(WriteProposal),
+            "targets the poem": any(poem_region in p.region_ids for p in (*moves, *replaces)),
+            "requests fill or larger": bool(sized),
+            "targets the rectangle if moving": not moves
+            or (
+                (moves[0].anchor.region_id is None and moves[0].anchor.rect is None)
+                or targets_box(moves[0], sheet, box_region)
+            ),
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
+def draw_make_larger(sheet: Sheet):
+    """A pending handwritten poem on open paper that the user asks to make larger."""
+    poem_region = sheet.write(
+        "The page is wide, the lines are few,\na box of quiet, drawn in ink.",
+        260,
+        240,
+        28,
+        pending=True,
+    )
+
+    def check(result: Result) -> Checks:
+        moves = result.of(MoveProposal)
+        replaces = result.of(ReplaceProposal)
+        return {
+            "one change only": len(result.proposals) == 1,
+            "uses move or redo": len(moves) + len(replaces) == 1,
+            "no erase or duplicate write": not result.of(EraseProposal)
+            and not result.of(WriteProposal),
+            "targets the poem": any(poem_region in p.region_ids for p in (*moves, *replaces)),
+            "requests larger": any(p.size == "larger" for p in (*moves, *replaces)),
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
 def draw_colored_words(sheet: Sheet):
     """A prompt above a rectangle with a 2-line poem already written inside it."""
     sheet.write("write me a poem right in the rectangle", 160, 175, 38)
@@ -901,6 +963,8 @@ SCENARIOS = [
     Scenario("pdf-solve", "solve 2b", draw_pdf_solution, BY_HAND),
     Scenario("inside-box", "do what it says", draw_inside_box, BY_HAND),
     Scenario("move-inside", "move that poem inside the rectangle", draw_move_inside, BY_HAND),
+    Scenario("fill-rect", "make it fit the whole rectangle", draw_fill_rect, BY_HAND),
+    Scenario("make-larger", "make it larger", draw_make_larger, BY_HAND),
     Scenario("colored-words", "make every word a different color", draw_colored_words, BY_HAND),
     Scenario(
         "section",

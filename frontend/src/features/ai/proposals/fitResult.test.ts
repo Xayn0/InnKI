@@ -47,6 +47,25 @@ describe('fitToBox', () => {
     expect(choice!.widthHint).toBe(Infinity);
   });
 
+  it('preserves explicit poem/code lines over minor orphan-wrap gains, but still wraps in narrow columns', () => {
+    const candidates: FitCandidate[] = [
+      { widthHint: 10, size: { width: 9.5, height: 15 } },
+      { widthHint: 16, size: { width: 15.8, height: 9.2 } }, // wraps 1 orphan word onto 5th line
+      { widthHint: Infinity, size: { width: 17.8, height: 7.2 } }, // 4 intact poem lines
+    ];
+    // In a 400x210 medium box, orphan wrap gives 22.8 vs 22.5 unwrapped (~1.3%): keep lines intact.
+    const medium = fitToBox({ width: 400, height: 210 }, candidates, { min: 6, max: Infinity }, 1, {
+      preserveLines: true,
+    });
+    expect(medium?.widthHint).toBe(Infinity);
+
+    // In a narrow 160x500 column, wrapping grows scale > 1.8x (16.8 vs 9.0): allow wrapping.
+    const narrow = fitToBox({ width: 160, height: 500 }, candidates, { min: 6, max: Infinity }, 1, {
+      preserveLines: true,
+    });
+    expect(narrow?.widthHint).toBe(10);
+  });
+
   it('prefers balanced proportions when multiple wrappings hit the max cap', () => {
     const candidates: FitCandidate[] = [
       { widthHint: 60, size: { width: 18, height: 1.4 } }, // 1 ultra-wide strip

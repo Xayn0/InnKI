@@ -19,7 +19,8 @@ vi.mock('@/features/blocks', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   sizeBlock: async () => ({ width: 300, height: 120 }),
 }));
-vi.mock('@/features/handwriting', () => ({
+vi.mock('@/features/handwriting', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   writeByHand: writeByHandMock,
 }));
 
