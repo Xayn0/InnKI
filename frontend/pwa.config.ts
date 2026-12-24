@@ -40,11 +40,12 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   },
   workbox: {
     globPatterns: ['**/*.{js,css,html,svg}'],
-    // Keep pdf.js and the OneNote WASM parser out of the precache so nobody downloads them unused.
+    // Large parts that many people never need. They are kept once they have been used.
     globIgnores: [
       'pdfjs/**',
       'onenote/**',
       'assets/pdf-*.js',
+      'assets/runExport-*.js',
       'assets/onenoteWorker-*.js',
       'assets/runOneNoteImport-*.js',
       'assets/OneNoteImportDialog-*.js',
@@ -55,7 +56,7 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     runtimeCaching: [
       {
         // Their names contain a hash of the content, so a stored copy is never outdated.
-        urlPattern: /\/assets\/(pdf[-.].*\.m?js|KaTeX_.*\.woff2)$/,
+        urlPattern: /\/assets\/(pdf[-.].*\.m?js|runExport-.*\.js|KaTeX_.*\.woff2)$/,
         handler: 'CacheFirst',
         options: {
           cacheName: 'pdf-engine-and-fonts',

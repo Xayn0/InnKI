@@ -30,6 +30,19 @@ const NOTE_CHARACTER_WIDTH = NOTE_FONT_SIZE * 0.53;
 /** A note farther away than this gets a line to its mark, or it would seem to belong elsewhere. */
 const LEADER_DISTANCE = 60;
 
+/** Opacity of an AI highlight whose color is not already a translucent highlighter color. */
+const HIGHLIGHT_OPACITY = 0.22;
+
+/** The box that a highlight fills, relative to the annotation, and how see-through it is. */
+export function highlightFill(annotation: AnnotationElement): { box: Rect; opacity: number } {
+  const { width, height, color } = annotation;
+  const scale = annotation.scale ?? 1;
+  return {
+    box: { x: -3 * scale, y: -2 * scale, width: width + 6 * scale, height: height + 4 * scale },
+    opacity: color.startsWith('ink.highlight') ? 1 : HIGHLIGHT_OPACITY,
+  };
+}
+
 /** The lines that make up an annotation's mark. A highlight is a filled box and has none. */
 export function annotationLines(annotation: AnnotationElement): Point[][] {
   const scale = annotation.scale ?? 1;

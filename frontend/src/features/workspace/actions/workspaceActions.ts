@@ -5,11 +5,13 @@
 import {
   ArrowLeftRight,
   Columns2,
+  FileDown,
   FileInput,
   FilePlus2,
   FileUp,
   FolderPlus,
   History,
+  ImageDown,
   Moon,
   NotebookPen,
   PanelLeft,
@@ -31,6 +33,7 @@ import { useEditorStore } from '../state/editorStore';
 import { isCompactScreen, usePanelStore } from '../state/panelStore';
 import { useThemeStore } from '../state/themeStore';
 import { useUiStore } from '../state/uiStore';
+import { exportDocumentAsPdf, exportDocumentAsPicture, isDraft } from './exportActions';
 import { createDraft, createFolder, uploadPdfs } from './libraryActions';
 import { openFiles, pickArchiveFiles, shareDocument } from './shareActions';
 
@@ -93,6 +96,20 @@ const ACTIONS = [
     icon: Share,
     isAvailable: hasOpenDocument,
     run: () => withFocusedTab(({ documentId }) => void shareDocument(documentId)),
+  },
+  {
+    id: 'export-pdf',
+    label: 'Export as PDF',
+    icon: FileDown,
+    isAvailable: hasOpenDocument,
+    run: () => withFocusedTab(({ documentId }) => void exportDocumentAsPdf(documentId)),
+  },
+  {
+    id: 'export-picture',
+    label: 'Export as picture',
+    icon: ImageDown,
+    isAvailable: hasOpenDraft,
+    run: () => withFocusedTab(({ documentId }) => void exportDocumentAsPicture(documentId)),
   },
   {
     id: 'toggle-sidebar',
@@ -212,6 +229,11 @@ export function isActionAvailable({ isAvailable }: WorkspaceAction): boolean {
 
 function hasOpenDocument(): boolean {
   return focusedGroup(useEditorStore.getState().layout).activeTab !== null;
+}
+
+function hasOpenDraft(): boolean {
+  const documentId = focusedGroup(useEditorStore.getState().layout).activeTab;
+  return documentId !== null && isDraft(documentId);
 }
 
 function hasSeveralTabs(): boolean {

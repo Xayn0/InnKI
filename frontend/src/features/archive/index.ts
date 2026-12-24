@@ -8,7 +8,7 @@ import type { OpenArchiveFileOptions } from './archiveActions';
 import type { OpenedArchive } from './readArchive';
 import type { ArchiveSelection } from './selectItems';
 
-export { ARCHIVE_ACCEPT, ARCHIVE_EXTENSION, isArchiveFile } from './format';
+export { ARCHIVE_ACCEPT, ARCHIVE_EXTENSION, isArchiveFile, safeFileName } from './format';
 export type { ArchiveSelection, OpenArchiveFileOptions, OpenedArchive };
 
 export async function downloadArchive(account: object | null): Promise<void> {

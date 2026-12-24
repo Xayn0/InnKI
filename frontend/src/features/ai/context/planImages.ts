@@ -17,8 +17,9 @@ import {
   rectUnion,
   type Rect,
   type SceneData,
+  letterHeights,
+  median,
 } from '@/features/canvas';
-import { letterHeights, median } from '../page/writingSize';
 import { LIMITS, type CanvasContext } from '../protocol';
 import type { CanvasRegion } from './findRegions';
 
