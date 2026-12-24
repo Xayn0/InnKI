@@ -4,7 +4,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PersistenceError } from '../errors';
-import { discardAssets, unusedAssetIds } from '../lib/assetReferences';
+import { discardAssets, unusedAssetIds, type AssetReferences } from '../lib/assetReferences';
 import { ContentSync, type ContentBackend } from '../lib/ContentSync';
 import { subtreeIds } from '../lib/folderTree';
 import type {
@@ -36,15 +36,27 @@ type AssetReferenceRow = Pick<
   'id' | 'folder_id' | 'asset_id' | 'scene_asset_ids'
 >;
 
+export type RetainedAssetReferences = () => Promise<AssetReferences[] | null>;
+
 export class SupabaseWorkspaceRepository implements WorkspaceRepository {
   private readonly client: Client;
   private readonly assets: AssetStore;
   private readonly contentSync: ContentSync;
+  private retainedAssets: RetainedAssetReferences;
 
-  constructor(client: Client, assets: AssetStore) {
+  constructor(
+    client: Client,
+    assets: AssetStore,
+    retainedAssets: RetainedAssetReferences = async () => [],
+  ) {
     this.client = client;
     this.assets = assets;
+    this.retainedAssets = retainedAssets;
     this.contentSync = new ContentSync(createContentBackend(client));
+  }
+
+  setRetainedAssets(retainedAssets: RetainedAssetReferences): void {
+    this.retainedAssets = retainedAssets;
   }
 
   async listFolders(): Promise<FolderRecord[]> {
@@ -162,7 +174,11 @@ export class SupabaseWorkspaceRepository implements WorkspaceRepository {
     const deleted = documents.filter(isDeleted).map(toAssetReferences);
     const remaining = documents.filter((row) => !isDeleted(row)).map(toAssetReferences);
     await deleteRows();
-    await discardAssets(this.assets, unusedAssetIds(deleted, remaining));
+    if (deleted.length === 0) return;
+    const retained = await this.retainedAssets();
+    // If history cannot be checked (e.g. network hiccup), keep the files rather than risk loss.
+    if (retained === null) return;
+    await discardAssets(this.assets, unusedAssetIds(deleted, [...remaining, ...retained]));
   }
 }
 

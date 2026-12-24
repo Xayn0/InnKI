@@ -28,8 +28,18 @@ export {
   type NoteKind,
 } from './deviceNotes';
 export { collectSceneAssetIds, referencedAssetIds } from './lib/assetReferences';
+export { fingerprint } from './lib/fingerprint';
 export { parentsFirst, subtreeIds } from './lib/folderTree';
 export { includesSave, nextSaveMark } from './lib/saveMarks';
+export {
+  daysLeft,
+  isAutoVersionDue,
+  isExpired,
+  MAX_VERSIONS_PER_DOCUMENT,
+  MIN_AUTO_INTERVAL_MS,
+  RETENTION_DAYS,
+  sceneHash,
+} from './lib/versionRetention';
 export { PersistenceError, type PersistenceErrorCode } from './errors';
 export { ensureFiles } from './recentFiles';
 export { trackWork, unfinishedWork } from './unfinishedWork';

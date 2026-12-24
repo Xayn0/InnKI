@@ -13,6 +13,7 @@ import {
   type SceneData,
   type SceneStore,
 } from '@/features/canvas';
+import { ReplaceSceneCommand } from '@/features/history';
 import {
   canBelongTo,
   forgetNote,
@@ -35,6 +36,7 @@ import {
   type SentState,
   type UnsavedChanges,
 } from './unsavedChanges';
+import { VersionRecorder } from './VersionRecorder';
 
 /**
  * How long to wait for a pause in the writing. In this browser it is short, because it costs little.
@@ -59,6 +61,7 @@ export class DocumentSession {
   private sent: SentState[] = [];
   /** Notes in this browser about changes that this session is going to save. */
   private notes: DeviceNote[];
+  private readonly versions: VersionRecorder;
   private readonly autosave: Autosave;
   private readonly unsubscribe: Array<() => void>;
 
@@ -102,6 +105,7 @@ export class DocumentSession {
 
     hydrateThread(documentId, current.thread);
     this.saved = { scene: shown, thread: this.readableThread(content, current) };
+    this.versions = new VersionRecorder(documentId, shown, repositories.history);
     this.autosave = new Autosave({
       pauseMs: SAVE_PAUSE_MS[repositories.mode],
       save: () => this.save(),
@@ -174,6 +178,23 @@ export class DocumentSession {
     this.notes = [note];
   }
 
+  /** Flushes any queued background version snapshots before opening Version history. */
+  prepareHistory(): Promise<void> {
+    return this.versions.prepareForHistory(this.scene.getState().scene);
+  }
+
+  /**
+   * Restores an earlier canvas state as one undoable step, keeping the current AI conversation
+   * untouched and recording the pre-restore canvas in version history so no work is lost.
+   */
+  async restoreScene(targetScene: SceneData): Promise<void> {
+    const currentScene = this.scene.getState().scene;
+    const nextScene = readScene(targetScene);
+    if (hasRichText(nextScene)) await loadRichText();
+    await this.versions.recordBeforeRestore(currentScene);
+    this.scene.getState().execute(new ReplaceSceneCommand(currentScene, nextScene));
+  }
+
   /** Ends the session. Anything not saved yet is lost, so flush first. */
   dispose(): void {
     this.autosave.stop();
@@ -190,6 +211,8 @@ export class DocumentSession {
     this.saved = state;
     this.sent = [];
     this.updateNotes();
+    // Never awaited: history must not delay, block or fail saving the document.
+    this.versions.onSaved(state.scene);
   }
 
   /** What was noted is saved now, except for what has changed since the save began. */

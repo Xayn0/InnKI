@@ -219,6 +219,35 @@ function readySessions(): DocumentSession[] {
   );
 }
 
+/** Returns the open session if it is already loaded. */
+export function getReadySession(documentId: string): DocumentSession | null {
+  return getSession(documentId);
+}
+
+/** Opens the document session if needed and resolves once it is ready, or rejects if loading fails. */
+export function ensureSession(documentId: string): Promise<DocumentSession> {
+  const ready = getSession(documentId);
+  if (ready) return Promise.resolve(ready);
+  openSession(documentId);
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      const entry = getEntry(documentId);
+      if (entry?.status === 'ready') {
+        unsubscribe();
+        resolve(entry.session);
+      } else if (entry?.status === 'failed') {
+        unsubscribe();
+        reject(entry.error);
+      } else if (entry === undefined) {
+        unsubscribe();
+        reject(new Error('The document could not be opened.'));
+      }
+    };
+    const unsubscribe = useSessionStore.subscribe(check);
+    check();
+  });
+}
+
 function getEntry(documentId: string): SessionEntry | undefined {
   return useSessionStore.getState().entries[documentId];
 }

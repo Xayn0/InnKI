@@ -40,6 +40,19 @@ export class SupabaseAssetStore implements AssetStore {
     if (error) throw toAssetError(error);
   }
 
+  /** Lists stored asset ids older than `cutoffMs`, for cleaning up files after DB rows expired. */
+  async listOlderThan(cutoffMs: number): Promise<string[]> {
+    const { data, error } = await this.bucket.list(this.userId, { limit: 1000 });
+    if (error || !data) return [];
+    return data
+      .filter((entry) => {
+        if (!entry.id) return false;
+        const stamp = Date.parse(entry.updated_at || entry.created_at || '');
+        return !Number.isNaN(stamp) && stamp < cutoffMs;
+      })
+      .map((entry) => entry.name);
+  }
+
   private get bucket() {
     return this.client.storage.from(BUCKET);
   }

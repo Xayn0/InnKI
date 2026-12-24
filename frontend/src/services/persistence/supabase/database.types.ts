@@ -60,6 +60,91 @@ export type Database = {
         };
         Relationships: [];
       };
+      deleted_documents: {
+        Row: {
+          asset_id: string | null;
+          content: NonNullable<Json>;
+          created_at: string;
+          deleted_at: string;
+          folder_id: string | null;
+          id: string;
+          kind: string;
+          owner_id: string;
+          page_count: number | null;
+          root_folder_id: string | null;
+          scene_asset_ids: NonNullable<Json>;
+          title: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          asset_id?: string | null;
+          content: NonNullable<Json>;
+          created_at: string;
+          deleted_at?: never;
+          folder_id?: string | null;
+          id: string;
+          kind: string;
+          owner_id?: never;
+          page_count?: number | null;
+          root_folder_id?: string | null;
+          scene_asset_ids?: never;
+          title: string;
+          updated_at: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
+      deleted_folders: {
+        Row: {
+          created_at: string;
+          deleted_at: string;
+          id: string;
+          name: string;
+          owner_id: string;
+          parent_id: string | null;
+          root_folder_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at: string;
+          deleted_at?: never;
+          id: string;
+          name: string;
+          owner_id?: never;
+          parent_id?: string | null;
+          root_folder_id: string;
+          updated_at: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
+      document_versions: {
+        Row: {
+          document_id: string;
+          id: string;
+          owner_id: string;
+          reason: string;
+          saved_at: string;
+          scene: NonNullable<Json>;
+          scene_asset_ids: NonNullable<Json>;
+          scene_hash: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          document_id: string;
+          id?: string;
+          owner_id?: never;
+          reason: string;
+          saved_at?: never;
+          scene: NonNullable<Json>;
+          scene_asset_ids?: never;
+          scene_hash: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
       documents: {
         Row: {
           asset_id: string | null;

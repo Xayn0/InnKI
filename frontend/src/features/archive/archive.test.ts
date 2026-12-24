@@ -224,6 +224,7 @@ describe('writeArchive (share .innki) privacy and selection', () => {
         put: async () => '',
         delete: async () => {},
       },
+      history: repositories.history,
     };
 
     const { file } = await writeArchive(fakeRepos, {
@@ -286,6 +287,110 @@ describe('writeArchive (share .innki) privacy and selection', () => {
     expect(library.documents.map(({ title }) => title)).toEqual(['Matrices']);
     expect(Object.keys(entries)).toContain('documents/Linear algebra/Proofs/Matrices.md');
     expect(strFromU8(entries[LIBRARY_PATH] ?? new Uint8Array())).not.toContain('Private Parent');
+  });
+
+  it('excludes earlier versions, recently deleted items, and their assets from backups and shared files', async () => {
+    const { history } = repositories;
+    const [liveDoc] = await workspace.listDocuments();
+    if (!liveDoc) throw new Error('Missing fixture document');
+
+    // Save an earlier version containing secret text and a version-only image.
+    const oldAssetId = await assets.put(new Blob([FAKE_AI_PNG]), { contentType: 'image/png' });
+    const oldScene: SceneData = {
+      ...createEmptyScene('dots'),
+      elements: {
+        oldText: {
+          ...BASE,
+          id: 'oldText',
+          type: 'text',
+          text: 'SECRET_OLD_VERSION_TEXT',
+          fontSize: 20,
+          color: 'ink.default',
+        },
+        oldImg: { ...BASE, id: 'oldImg', type: 'image', assetId: oldAssetId },
+      },
+      order: ['oldText', 'oldImg'],
+    };
+    await history.saveVersion({
+      documentId: liveDoc.id,
+      reason: 'open',
+      scene: oldScene,
+    });
+
+    // Move a folder with a document (and trash-only image) plus a standalone doc to Recently deleted.
+    const trashedFolder = await workspace.createFolder({
+      name: 'DELETED_FOLDER_SECRET',
+      parentId: null,
+    });
+    const trashAssetId = await assets.put(new Blob([FAKE_AI_PNG]), { contentType: 'image/png' });
+    const trashedDoc = await workspace.createDocument({
+      kind: 'draft',
+      title: 'DELETED_DOC_SECRET',
+      folderId: trashedFolder.id,
+      content: {
+        scene: {
+          ...createEmptyScene('dots'),
+          elements: {
+            t: {
+              ...BASE,
+              id: 't',
+              type: 'text',
+              text: 'DELETED_BODY_SECRET',
+              fontSize: 20,
+              color: 'ink.default',
+            },
+            img: { ...BASE, id: 'img', type: 'image', assetId: trashAssetId },
+          },
+          order: ['t', 'img'],
+        },
+        camera: null,
+        thread: [],
+      },
+    });
+    await history.trashFolder(trashedFolder.id);
+
+    const standalone = await workspace.createDocument({
+      kind: 'draft',
+      title: 'STANDALONE_TRASH_SECRET',
+      folderId: null,
+      content: { scene: createEmptyScene(), camera: null, thread: [] },
+    });
+    await history.trashDocument(standalone.id);
+
+    const backup = await writeArchive(repositories, { kind: 'backup', account: null });
+    const shared = await writeArchive(repositories, {
+      kind: 'share',
+      selection: { documentIds: [liveDoc.id] },
+    });
+
+    for (const archive of [backup.file, shared.file]) {
+      const entries = await unpack(archive);
+      const paths = Object.keys(entries);
+      const fileEntries = paths.filter((path) => path.startsWith('files/'));
+      expect(fileEntries).toHaveLength(1);
+      const dump = paths
+        .map(
+          (path) =>
+            `${path}\n${path.endsWith('.png') ? '' : strFromU8(entries[path] ?? new Uint8Array())}`,
+        )
+        .join('\n');
+      expect(dump).toContain('Sets');
+      expect(dump).not.toContain('SECRET_OLD_VERSION_TEXT');
+      expect(dump).not.toContain('DELETED_FOLDER_SECRET');
+      expect(dump).not.toContain('DELETED_DOC_SECRET');
+      expect(dump).not.toContain('DELETED_BODY_SECRET');
+      expect(dump).not.toContain('STANDALONE_TRASH_SECRET');
+      expect(dump).not.toContain(oldAssetId);
+      expect(dump).not.toContain(trashAssetId);
+      expect(dump).not.toContain(trashedDoc.id);
+    }
+
+    // Both retained assets must still exist in storage for history and Recently deleted.
+    await expect(assets.get(oldAssetId)).resolves.toBeInstanceOf(Blob);
+    await expect(assets.get(trashAssetId)).resolves.toBeInstanceOf(Blob);
+
+    await history.emptyDeleted();
+    await history.deleteDocumentVersions(liveDoc.id);
   });
 });
 
