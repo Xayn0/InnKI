@@ -5,6 +5,14 @@ import { writeText } from './writeText';
 const write = (text: string, seed = 'x') => writeText(text, { size: 20 }, new Hand(seed));
 
 describe('writeText', () => {
+  it('leans the letters like the hand', () => {
+    const leanOf = (slant: number) => {
+      const points = writeText('l', { size: 100 }, new Hand('x', slant)).lines[0]!.points;
+      return points[0]!.x - points.at(-2)!.x;
+    };
+    expect(leanOf(0.3) - leanOf(-0.05)).toBeGreaterThan(20);
+  });
+
   it('never writes a letter the same way twice', () => {
     const { lines } = write('ooo');
     const shapes = lines.map(({ points }) =>

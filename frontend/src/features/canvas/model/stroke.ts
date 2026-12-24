@@ -17,9 +17,12 @@ export interface StrokeStyle {
 /** Values per sample in a flat points array: x, y, pressure. */
 const POINT_STRIDE = 3;
 
+/** How much the pressure changes the thickness of the pen: by this share of its size. */
+export const PEN_THINNING = 0.62;
+
 const FREEHAND_OPTIONS: Record<InkTool, StrokeOptions> = {
   // Little streamlining: more would round off the corners of small handwriting.
-  pen: { thinning: 0.62, smoothing: 0.5, streamline: 0.35 },
+  pen: { thinning: PEN_THINNING, smoothing: 0.5, streamline: 0.35 },
   // A marker tip has a constant width and blunt ends.
   highlighter: {
     thinning: 0,
