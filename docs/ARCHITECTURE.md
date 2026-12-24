@@ -528,7 +528,8 @@ Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, cont
   `deleted_documents` (a 1.0 delete still skips `deleted_documents`, so files used only by that document
   are removed immediately; guest tabs running 1.0 do not know about `innki-history` and may remove
   local files only history or trash uses). Storage files left behind after the database expires rows at
-  30 days are swept on the next app start once older than 24 hours.
+  30 days are swept on the next app start once older than 30 days, because a page
+  that was closed early may have noted a picture on its device that no stored document refers to yet.
 - `getRepositories()` returns the active pair, and `subscribeToRepositories` tells when it changes. The
   auth feature switches it with `connectAccount` and `disconnectAccount`, so that this layer does not
   depend on any feature.
