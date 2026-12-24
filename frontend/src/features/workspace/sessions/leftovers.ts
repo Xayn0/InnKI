@@ -18,6 +18,7 @@ import {
 } from '@/services/persistence';
 import { toast } from '@/shared/ui';
 import { errorMessage } from '../lib/errorMessage';
+import { isStillHere } from '../lib/isStillHere';
 import { useEditorStore } from '../state/editorStore';
 import { useLibraryStore } from '../state/libraryStore';
 import type { UnsavedChanges } from './unsavedChanges';
@@ -111,10 +112,6 @@ async function accept(offerId: string): Promise<void> {
       });
     }
   }
-}
-
-function isStillHere({ workspace }: Repositories): boolean {
-  return getRepositories().workspace === workspace;
 }
 
 /** Creates the copy for whoever has asked for it: in this browser for guests, else in their account. */

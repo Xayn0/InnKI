@@ -56,6 +56,7 @@ export class FakeSupabase {
   /** The links in the emails that nobody has opened yet. */
   private readonly links = new Map<string, { account: Account; back: URL; challenge: string }>();
   private readonly options: FakeSupabaseOptions;
+  private lastTime = 0;
 
   constructor(options: FakeSupabaseOptions = {}) {
     this.options = options;
@@ -197,6 +198,12 @@ export class FakeSupabase {
     return code;
   }
 
+  /** No two changes have the same time, as in Postgres, which counts microseconds. */
+  private nextTime(): string {
+    this.lastTime = Math.max(Date.now(), this.lastTime + 1);
+    return new Date(this.lastTime).toISOString();
+  }
+
   private find(email: string | undefined): Account | undefined {
     return this.accounts.find((account) => account.email === email);
   }
@@ -236,9 +243,18 @@ export class FakeSupabase {
     const { rows, ownerColumn } = this.open(table);
     const isMine = (row: Row) => row[ownerColumn] === owner;
 
-    let result = rows.filter((row) => isMine(row) && (id === undefined || row.id === id));
-    const now = new Date().toISOString();
+    // A save says which version it is based on.
+    const version = url.searchParams.get('updated_at')?.replace('eq.', '');
+    let result = rows.filter(
+      (row) =>
+        isMine(row) &&
+        (id === undefined || row.id === id) &&
+        (version === undefined || row.updated_at === version),
+    );
+    const now = this.nextTime();
     if (request.method() === 'POST') {
+      const claimed = (request.postDataJSON() as Row)[ownerColumn] ?? owner;
+      if (claimed !== owner) return json(route, 403, { code: '42501' });
       const isUpsert = request.headers().prefer?.includes('merge-duplicates');
       if (isUpsert) for (const row of result) rows.splice(rows.indexOf(row), 1);
       const times = { created_at: now, updated_at: now, answered_at: now, joined_at: now };
