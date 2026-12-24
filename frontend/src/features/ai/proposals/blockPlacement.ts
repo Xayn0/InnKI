@@ -21,7 +21,7 @@ import { clamp } from '@/shared/lib/clamp';
 import type { RunContext } from '../context/buildRunContext';
 import { NEW_SECTION, type Anchor, type Placement } from '../protocol';
 import { occupiedAreas, proposalArea } from './footprint';
-import { handwritingNear, usualLetterHeight } from './handwritingNear';
+import { letterHeightNear, USUAL_LETTER, usualLetterHeight } from './handwritingNear';
 import { EVERYWHERE } from '../page/readPage';
 import { innerBoxOf } from './innerBox';
 import { findPagePlace, strokesOf, type PagePlace } from './pagePlace';
@@ -38,9 +38,6 @@ export interface Surroundings {
   /** The upper left corner of the paper. Without one, the paper goes on in every direction. */
   corner?: Point;
 }
-
-/** The height of a capital letter that the costs in `findPlacement` are made for. */
-const USUAL_LETTER = 22;
 
 /* These distances are in heights of a capital letter, so they fit small and large writing. */
 
@@ -75,10 +72,11 @@ export function findPosition(
   anchor: Anchor,
   preferred: Placement,
   context: RunContext,
-  { scene, pending, viewport, zoom, corner }: Surroundings,
+  surroundings: Surroundings,
   /** Elements that are about to move out of the way. */
   except: readonly ElementId[] = [],
 ): Point {
+  const { scene, pending, viewport, corner } = surroundings;
   if (preferred === 'inside') {
     const inner = insideArea(anchor, context, scene);
     if (inner) return placeInside(size, inner, pending, scene);
@@ -90,7 +88,7 @@ export function findPosition(
     return findPlacement({ anchor: start, size, obstacles, preferred: 'auto', viewport, corner });
   }
 
-  const letter = letterAt(place, zoom);
+  const letter = letterAt(place, surroundings);
   const leftEdge = Math.max(place.lines?.leftEdge ?? place.anchor.x, corner?.x ?? -Infinity);
   if (anchor.regionId === NEW_SECTION) return startOfSection(leftEdge, obstacles, letter);
   const side = sideFor(anchor, preferred, context);
@@ -123,11 +121,11 @@ export function widthInSection(
   anchor: Anchor,
   preferred: Placement,
   context: RunContext,
-  { scene, zoom }: Surroundings,
+  surroundings: Surroundings,
 ): number {
-  const place = findPagePlace(anchor, context, scene);
+  const place = findPagePlace(anchor, context, surroundings.scene);
   if (!place?.section) return Infinity;
-  const letter = letterAt(place, zoom);
+  const letter = letterAt(place, surroundings);
   const right = place.section.area.right - SIDE_GAP * letter;
   const beside = right - rectRight(place.anchor) - SIDE_GAP * letter;
   const below = right - (place.lines?.leftEdge ?? place.anchor.x);
@@ -141,9 +139,13 @@ function sideFor({ regionId = '' }: Anchor, preferred: Placement, { sections }: 
   return sections.has(regionId) ? 'below' : 'auto';
 }
 
-function letterAt({ anchor, strokes }: Pick<PagePlace, 'anchor' | 'strokes'>, zoom: number) {
-  const usual = { color: '', size: 0, letterHeight: usualLetterHeight(zoom) };
-  return handwritingNear(anchor, strokes, usual).letterHeight;
+/** The height of the capitals at a place, or on an empty page of those that would look usual there. */
+export function letterAt(
+  place: Pick<PagePlace, 'anchor' | 'strokes'> | null,
+  { scene, viewport, zoom }: Surroundings,
+): number {
+  const { anchor, strokes } = place ?? { anchor: viewport, strokes: [] };
+  return letterHeightNear(anchor, strokes, usualLetterHeight(anchor, scene, zoom));
 }
 
 function lineGap({ lines }: PagePlace, letter: number): number {
@@ -220,8 +222,9 @@ export function findRoomInPlaceOf(
   original: Rect,
   originalIds: readonly ElementId[],
   size: Size,
-  { scene, pending, viewport, zoom, corner }: Surroundings,
+  surroundings: Surroundings,
 ): Point {
+  const { scene, pending, viewport, corner } = surroundings;
   // An earlier proposal for the same work is about to be replaced by this one.
   const otherPending = pending.filter((proposal) => !changesAnyOf(proposal, originalIds));
   const paper = Object.values(scene.elements).filter(isPaper);
@@ -234,7 +237,7 @@ export function findRoomInPlaceOf(
   if (isFree(writing) && (rectContainsRect(original, inPlace) || isFree(paper))) {
     return { x: inPlace.x, y: inPlace.y };
   }
-  const letter = letterAt({ anchor: original, strokes: strokesOf(scene) }, zoom);
+  const letter = letterAt({ anchor: original, strokes: strokesOf(scene) }, surroundings);
   return findPlacement({
     anchor: { x: original.x, y: original.y, width: 0, height: 0 },
     size,
