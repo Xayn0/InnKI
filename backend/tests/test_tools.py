@@ -704,8 +704,9 @@ async def test_size_hint_reaches_v4_proposals_and_is_dropped_for_v3_clients():
     )
     assert v3_write.size is None
     assert "size" not in v3_write.to_wire()
-    with pytest.raises(ToolInputError, match="Give `to_region`"):
+    with pytest.raises(ToolInputError, match="Give `to_region`") as refusal:
         await propose("move_regions", context=v3, regions=["ink-1"], size="larger")
+    assert "`size`" not in str(refusal.value)
 
 
 async def test_move_regions_can_resize_in_place_without_destination():

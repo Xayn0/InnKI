@@ -5,6 +5,7 @@ Only for apps that understand their proposals (see ``agent/profiles.py``).
 
 from pydantic import BaseModel, Field
 
+from app.agent.profiles import SIZE_VERSION
 from app.agent.protocol import (
     MAX_REGIONS,
     Anchor,
@@ -281,7 +282,10 @@ class MoveRegions(Tool[MoveInput]):
         in_place = not args.to_region and not args.box
         if in_place:
             if size is None:
-                raise ToolInputError("Give `to_region` (such as a drawn box), `box`, or `size`.")
+                # Older apps cannot resize, so offering `size` there would only repeat the call.
+                can_resize = context.protocol_version >= SIZE_VERSION
+                others = "`box`, or `size`" if can_resize else "or `box`"
+                raise ToolInputError(f"Give `to_region` (such as a drawn box), {others}.")
             anchor = Anchor()
             placement: Placement = "auto"
         else:
