@@ -11,7 +11,7 @@ import pytest
 from app.agent.protocol import ProposalEvent, RunCompleted
 from app.agent.runner import AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
-from app.llm.accounts import CLOUDFLARE_URL, ZAI_URL, Account, AccountKey
+from app.llm.accounts import CLOUDFLARE_URL, Account, AccountKey
 from app.llm.base import LLMError
 from app.llm.budget import DailyBudget
 from app.llm.chain import FallbackChain
@@ -274,7 +274,9 @@ def tool_fragment(index: int, arguments: str, **first: str) -> dict:
             CLOUDFLARE_URL.format(account_id="abc"),
             "https://api.cloudflare.com/client/v4/accounts/abc/ai/v1/chat/completions",
         ),
-        ("zai", ZAI_URL, "https://api.z.ai/api/paas/v4/chat/completions"),
+        ("requesty", None, "https://router.requesty.ai/v1/chat/completions"),
+        ("vercel", None, "https://ai-gateway.vercel.sh/v1/chat/completions"),
+        ("zai", None, "https://api.z.ai/api/paas/v4/chat/completions"),
     ],
 )
 async def test_the_servers_own_free_services_are_asked_at_their_address(account, address, url):

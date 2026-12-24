@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from app.api import run_upload
 from app.core.auth import TokenVerifier
-from app.core.errors import ServiceUnavailable
+from app.core.errors import ModelNotSetUp, ServiceUnavailable
 from app.core.logging import SafeFormatter
 from app.llm.accounts import AccountKey
 from app.llm.base import LLMError
@@ -453,14 +453,39 @@ async def test_models_say_whether_the_caller_can_choose_them(client, supabase):
     as_guest = (await client.get("/api/models")).json()
     as_user = (await client.get("/api/models", headers=user)).json()
 
-    assert {model["id"]: model["available"] for model in as_guest["models"]} == {
-        "claude-opus-5-6": False,
-        "claude-sonnet-5-6": False,
-        "claude-haiku-5-5": False,
-        "claude-fable-5-2": False,
-        "free": True,
-    }
+    available = {model["id"]: model["available"] for model in as_guest["models"]}
+    assert available["free"] is True
+    assert available["claude-opus-5-6"] is False
     assert all(model["available"] for model in as_user["models"])
+
+
+async def test_free_models_name_their_service_also_without_a_key(client):
+    models = {model["id"]: model for model in (await client.get("/api/models")).json()["models"]}
+
+    assert models["free-cloudflare-gemma-4-26b"] == {
+        "id": "free-cloudflare-gemma-4-26b",
+        "label": "Gemma 4 26B",
+        "tier": "fast",
+        "available": False,
+        "isFree": True,
+        "service": "Cloudflare",
+        "allowance": "about 50 answers a day",
+    }
+    assert models["free"]["isFree"] is True
+    assert "service" not in models["free"]
+    assert models["claude-opus-5-6"]["isFree"] is False
+
+
+async def test_a_question_to_a_model_without_its_key_is_answered_with_the_reason(client, gateway):
+    gateway.open_error = ModelNotSetUp("Gemma 4 26B is not set up yet.")
+
+    response = await run(client, model="free-cloudflare-gemma-4-26b")
+
+    assert response.status_code == 503
+    assert response.json()["error"] == {
+        "code": "model_not_set_up",
+        "message": "Gemma 4 26B is not set up yet.",
+    }
 
 
 async def test_health(client):

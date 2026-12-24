@@ -49,6 +49,12 @@ class ProviderFailed(AppError):
     code = "provider_failed"
 
 
+class ModelNotSetUp(AppError):
+    """This server offers the model, but its owner has not added the key for it yet."""
+
+    code = "model_not_set_up"
+
+
 class ServiceUnavailable(AppError):
     """Something this server depends on is down or not configured."""
 

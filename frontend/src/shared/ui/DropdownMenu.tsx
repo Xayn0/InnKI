@@ -1,7 +1,7 @@
 /** Menu opened from a button. Same item API as `ContextMenu`, plus radio and checkbox items. */
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
 import { Check } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { MenuItemContent, type MenuItemContentProps } from './MenuItemContent';
 import {
@@ -21,7 +21,10 @@ export const DropdownMenu = RadixMenu.Root;
 export const DropdownMenuTrigger = RadixMenu.Trigger;
 export const DropdownMenuRadioGroup = RadixMenu.RadioGroup;
 
-export function DropdownMenuContent({ className, ...props }: RadixMenu.DropdownMenuContentProps) {
+export function DropdownMenuContent({
+  className,
+  ...props
+}: ComponentProps<typeof RadixMenu.Content>) {
   return (
     <RadixMenu.Portal>
       <RadixMenu.Content

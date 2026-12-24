@@ -57,7 +57,7 @@ Without an AI key everything but the assistant works, and without Supabase every
 
 - [PRODUCT.md](docs/PRODUCT.md): what InnKI should do, and for whom.
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works, and where to start reading for a change.
-- [CLAUDE.md](CLAUDE.md): coding conventions, for people and for AI agents.
+- [CONVENTIONS.md](docs/CONVENTIONS.md): how the code is written.
 - [CHANGELOG.md](CHANGELOG.md): what each version changed.
 
 ## Deploy

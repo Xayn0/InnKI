@@ -95,7 +95,7 @@
       <p>
         Only when you ask it something. Then your question, pictures of the part of the document
         that it looks at (all of it, if you choose that), the text on it, the title and the
-        conversation so far go through InnKI’s server to a company that runs an AI model. Other
+        conversation so far, with what the assistant put on the page, go through InnKI’s server to a company that runs an AI model. Other
         documents go along only if you add them to the question, or if you turn on “Look into my
         other notes when it helps”: then the titles and folders of your latest documents go along
         with each question, and the contents of up to three that the AI asks for. InnKI does
@@ -103,11 +103,13 @@
         InnKI’s server does not store the questions, and they are not in its logs.
       </p>
       <p>
-        With the model “Auto”, InnKI uses its own accounts at AI companies: at
+        With the model “Auto” or a free one, InnKI uses its own accounts at AI companies: at
         <a href="https://openrouter.ai/privacy">OpenRouter</a>, which passes the question on to a
         provider of the model, at <a href="https://groq.com/privacy-policy">Groq</a>, at
         <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, at
-        <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> or at
+        <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>, at
+        <a href="https://www.requesty.ai/privacy">Requesty</a>, at
+        <a href="https://vercel.com/legal/privacy-policy">Vercel</a> or at
         <a href="https://docs.z.ai/legal-agreement/privacy-policy">Z.ai</a>. Not all of them are in
         use at every time. When one does not answer, InnKI asks the next, so one question can reach
         several of them. When no other model is available, a free one answers.
@@ -191,12 +193,13 @@
         </tr>
         <tr>
           <td>
-            OpenRouter, Groq, Anthropic, Cloudflare, Z.ai and the providers behind OpenRouter
+            OpenRouter, Groq, Anthropic, Cloudflare, Requesty, Vercel, Z.ai and the providers behind
+            OpenRouter, Requesty and Vercel
           </td>
           <td>Answers of the assistant</td>
           <td>
-            Mostly USA. Z.ai is in Singapore, and Cloudflare works worldwide. The providers behind
-            OpenRouter can be in any country
+            Mostly USA. Requesty is in the United Kingdom, Z.ai is in Singapore, and Cloudflare works
+            worldwide. The providers behind OpenRouter, Requesty and Vercel can be in any country
           </td>
         </tr>
         <tr>
@@ -229,7 +232,7 @@
         can get at it more easily. Google and GitHub state that they take part in the EU-US Data
         Privacy Framework, which the EU has recognized. Supabase and OpenRouter state that they use
         the standard contractual clauses of the EU. For the others, and for the providers behind
-        OpenRouter, do not count on such a safeguard. Your question goes there because it cannot be
+        OpenRouter, Requesty and Vercel, do not count on such a safeguard. Your question goes there because it cannot be
         answered without them.
       </p>
 

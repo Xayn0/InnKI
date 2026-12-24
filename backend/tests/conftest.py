@@ -17,6 +17,7 @@ from app.agent.runner import AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
 from app.core.auth import TokenVerifier
 from app.core.config import Settings
+from app.core.errors import AppError
 from app.credentials.cipher import KeyCipher
 from app.credentials.store import CredentialStore
 from app.credentials.vault import CredentialVault
@@ -174,12 +175,15 @@ class FakeGateway:
         self.opened: list[tuple[str, dict[Account, AccountKey]]] = []
         self.listed: list[tuple[Account, AccountKey]] = []
         self.list_error: LLMError | None = None
+        self.open_error: AppError | None = None
 
     def is_available(self, model: CatalogModel, user_keys: dict[Account, AccountKey]) -> bool:
         return model.id == "free" or bool(user_keys)
 
     def open_chain(self, model_id: str, user_keys: dict[Account, AccountKey]) -> FallbackChain:
         self.opened.append((model_id, dict(user_keys)))
+        if self.open_error:
+            raise self.open_error
         return chain_of(self.provider)
 
     async def list_models(self, account: Account, key: AccountKey) -> list[ModelName]:

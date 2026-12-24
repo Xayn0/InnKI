@@ -1,4 +1,4 @@
-# Quality gate: the same checks CLAUDE.md asks for locally, on every push and pull request. On `main`,
+# Quality gate: the same checks docs/CONVENTIONS.md asks for locally, on every push and pull request. On `main`,
 # deploy-pages.yml runs them and publishes only what passed.
 name: CI
 

@@ -25,7 +25,7 @@ from app.core.rate_limit import RateLimiter
 from app.credentials.cipher import KeyCipher
 from app.credentials.store import CredentialStore
 from app.credentials.vault import CredentialVault
-from app.llm.accounts import CLOUDFLARE_URL, ZAI_URL, Account, AccountKey, ServerService
+from app.llm.accounts import CLOUDFLARE_URL, Account, AccountKey, ServerService
 from app.llm.budget import DailyBudget
 from app.llm.gateway import ModelGateway
 from app.sandbox import Sandbox
@@ -113,10 +113,11 @@ def server_keys(settings: Settings) -> dict[Account | ServerService, AccountKey]
         "anthropic": settings.anthropic_api_key,
         "openrouter": settings.openrouter_api_key,
         "groq": settings.groq_api_key,
+        "requesty": settings.requesty_api_key,
+        "vercel": settings.vercel_ai_gateway_api_key,
+        "zai": settings.zai_api_key,
     }
     keys = {a: AccountKey(secret.get_secret_value()) for a, secret in secrets.items() if secret}
-    if zai_key := settings.zai_api_key:
-        keys["zai"] = AccountKey(zai_key.get_secret_value(), ZAI_URL)
     account_id, token = settings.cloudflare_account_id, settings.cloudflare_api_token
     if account_id and token:
         url = CLOUDFLARE_URL.format(account_id=account_id)

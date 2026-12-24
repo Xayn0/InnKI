@@ -22,6 +22,7 @@ from app.agent.protocol import (
     ContextRegion,
     ContextSection,
     ListedNote,
+    PastChange,
     PixelRect,
     Snapshot,
 )
@@ -45,13 +46,19 @@ IMAGE_SIGNATURES = {
 MAX_REGION_TEXT_CHARS = 60_000
 # Every step of a run sends the conversation again, so a long one costs its length many times.
 MAX_HISTORY_CHARS = 60_000
+MAX_PAST_CHANGES = 20
+MAX_QUOTED_REQUEST_CHARS = 100
 
 # The short prompt goes to a service that refuses a request of more than 7,000 tokens. Image, system
-# prompt and tools take about 6,000 of them, and what the user has written gets the rest.
+# prompt and tools take about 5,700 of them, and what the user has written gets the rest.
+SHORT_TEXT_TOKENS = 1_100
 SHORT_HISTORY_CHARS = 800
+SHORT_PAST_CHANGES = 2
 SHORT_REGION_TEXT_CHARS = 1_200
 SHORT_PDF_TEXT_CHARS = 1_200
 SHORT_REGION_COUNT = 16
+# How much of the last three is used, until the text fits.
+SHORT_SHARES = (1, 0.7, 0.4, 0.2)
 
 # Instead of the images, for a model that cannot read them.
 BLIND = (
@@ -85,6 +92,21 @@ LIBRARY = (
     "these, or clearly needs one, call it first, without any text. Otherwise do not mention them."
 )
 
+PAST_CHANGES = (
+    "What you did on the canvas in this conversation, oldest first, and what became of it. Go by "
+    "this list and not by your memory: never say that you did or did not do something against it, "
+    "and do not offer to do what is there already. Asked why something went wrong, say only what "
+    'happened and how it is now, as in "I put it below the table instead of in it, which was '
+    'wrong. It is in the table now and waits for you to accept it." You have no memory of your '
+    "reasons, so never give one, such as how you read or understood something."
+)
+CHANGE_STATES: dict[str, str] = {
+    "pending": "It is on the canvas, visible to the user, who has not accepted it yet.",
+    "accepted": "The user accepted it, so it is a part of the page.",
+    "rejected": "The user rejected it, so it is gone.",
+    "replaced": "It is no longer there, because you moved, replaced or erased it afterwards.",
+}
+
 ANSWER_STYLES: dict[AnswerStyle, str] = {
     "handwriting": "Answer style: handwriting. What you put on the canvas is written by hand, in "
     "pen strokes.",
@@ -110,10 +132,23 @@ def check_request(request: AgentRunRequest) -> None:
 
 def build_messages(request: AgentRunRequest, prompt_form: PromptForm) -> tuple[Message, ...]:
     """The conversation up to the request. The short one shows the main image and nothing else."""
+    if prompt_form != "short":
+        return _messages(request, prompt_form)
+    for share in SHORT_SHARES:
+        messages = _messages(request, prompt_form, share)
+        if _rough_tokens(messages) <= SHORT_TEXT_TOKENS:
+            break
+    return messages
+
+
+def _messages(
+    request: AgentRunRequest, prompt_form: PromptForm, share: float = 1
+) -> tuple[Message, ...]:
+    """`share` is how much of the canvas a short prompt describes."""
     canvas = request.canvas
     is_short = prompt_form == "short"
     if is_short:
-        canvas = _shortened(canvas)
+        canvas = _shortened(canvas, share)
     parts: list[TextPart | ImagePart] = []
     if prompt_form in ("no-images", "text-only"):
         parts.append(TextPart(BLIND))
@@ -128,7 +163,7 @@ def build_messages(request: AgentRunRequest, prompt_form: PromptForm) -> tuple[M
         extent = CUT_OFF
     else:
         extent = _describe_extent(canvas)
-    region_text_chars = SHORT_REGION_TEXT_CHARS if is_short else MAX_REGION_TEXT_CHARS
+    region_text_chars = int(SHORT_REGION_TEXT_CHARS * share) if is_short else MAX_REGION_TEXT_CHARS
     parts.append(TextPart(_describe_canvas(canvas, extent, region_text_chars)))
     if canvas.pdf_text:
         parts.append(TextPart(_quoted("pdf_text", canvas.pdf_text)))
@@ -141,22 +176,45 @@ def build_messages(request: AgentRunRequest, prompt_form: PromptForm) -> tuple[M
     if request.mode == "agent":
         style = ONLY_TYPED if is_old_app else ANSWER_STYLES[request.answer_style]
         parts.append(TextPart(style))
+    max_changes = SHORT_PAST_CHANGES if is_short else MAX_PAST_CHANGES
+    if changes := _list_changes(request.history, max_changes):
+        parts.append(TextPart(changes))
     parts.append(TextPart(f"Request: {request.instruction}"))
     history = _history(request.history, SHORT_HISTORY_CHARS if is_short else MAX_HISTORY_CHARS)
     return (*history, UserMessage(tuple(parts)))
 
 
-def _shortened(canvas: CanvasContext) -> CanvasContext:
+def _rough_tokens(messages: Sequence[Message]) -> float:
+    """The length of the text. Models read numbers digit by digit, and places are full of them."""
+    texts: list[str] = []
+    for message in messages:
+        if isinstance(message, AssistantMessage):
+            texts.append(message.text)
+        elif isinstance(message, UserMessage):
+            texts += [part.text for part in message.parts if isinstance(part, TextPart)]
+    text = "".join(texts)
+    digits = sum(character.isdigit() for character in text)
+    return digits + (len(text) - digits) / 3.5
+
+
+def _shortened(canvas: CanvasContext, share: float) -> CanvasContext:
     """The main image and nothing else, with as much text as fits."""
-    # The app lists the selected ones first.
-    regions = [region for region in canvas.regions if region.image == 0][:SHORT_REGION_COUNT]
+    count = int(SHORT_REGION_COUNT * share)
+    # The app lists the most important ones first.
+    regions = [region for region in canvas.regions if region.image == 0][:count]
+    shown = {region.id for region in regions}
     return canvas.model_copy(
         update={
             "more_snapshots": [],
             "is_complete": canvas.is_complete and len(regions) == len(canvas.regions),
             "regions": regions,
-            "sections": [section for section in canvas.sections if section.image == 0],
-            "pdf_text": canvas.pdf_text and _cut(canvas.pdf_text, SHORT_PDF_TEXT_CHARS),
+            "sections": [
+                section
+                for section in canvas.sections
+                if section.image == 0 and shown.intersection(section.region_ids)
+            ],
+            "pdf_text": canvas.pdf_text
+            and _cut(canvas.pdf_text, int(SHORT_PDF_TEXT_CHARS * share)),
         }
     )
 
@@ -182,6 +240,24 @@ def _history(turns: Sequence[ChatTurn], max_chars: int) -> list[Message]:
             # request would look unanswered and the model would answer it again.
             messages.append(AssistantMessage(text or "(I answered on the canvas.)"))
     return messages
+
+
+def _list_changes(turns: Sequence[ChatTurn], max_count: int) -> str | None:
+    """What earlier answers did on the canvas, each with the question it was for."""
+    asked = ""
+    made: list[tuple[str, PastChange]] = []
+    for turn in turns:
+        if turn.role == "user":
+            asked = " ".join(turn.text.split())[:MAX_QUOTED_REQUEST_CHARS]
+        made += [(asked, change) for change in turn.changes]
+    if not made:
+        return None
+    lines = [
+        f'- Asked "{request}", you {change.what}. {CHANGE_STATES[change.state]}'
+        for request, change in made[-max_count:]
+    ]
+    entries = "\n".join(lines)
+    return f"{PAST_CHANGES}\n{_quoted('your_changes', entries)}"
 
 
 def _latest(turns: Sequence[ChatTurn], budget: int) -> Sequence[ChatTurn]:

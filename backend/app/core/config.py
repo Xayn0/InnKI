@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     # Free services. Cloudflare needs both of its values.
     cloudflare_account_id: str | None = None
     cloudflare_api_token: SecretStr | None = None
+    requesty_api_key: SecretStr | None = None
+    vercel_ai_gateway_api_key: SecretStr | None = None
     zai_api_key: SecretStr | None = None
     # What all callers together may spend on those accounts per day (UTC), at catalog prices. After
     # that, `auto` uses free models only. Counted in memory: a restart or deployment resets it, so

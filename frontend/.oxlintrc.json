@@ -19,7 +19,7 @@
               "!@/features/canvas/model/geometry",
               "!@/features/ai/protocol"
             ],
-            "message": "Import other features through their index.ts (see CLAUDE.md)."
+            "message": "Import other features through their index.ts (see docs/CONVENTIONS.md)."
           }
         ]
       }

@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ownModelId, type ModelInfo } from '../../protocol';
+import { ownModelId, type ModelInfo, type ModelsResponse } from '../../protocol';
 import { useConnectionStore } from '../../state/connectionStore';
 import { useModelStore } from '../../state/modelStore';
 import { AUTO_MODEL, useSettingsStore } from '../../state/settingsStore';
@@ -12,13 +12,40 @@ const FREE: ModelInfo = {
   label: 'Free model',
   tier: 'fast',
   available: true,
+  isFree: true,
 };
-const CLAUDE: ModelInfo = { ...FREE, id: 'claude-opus', label: 'Claude Opus', available: false };
+const GEMMA: ModelInfo = {
+  ...FREE,
+  id: 'free-gemma',
+  label: 'Gemma',
+  available: false,
+  service: 'Cloudflare',
+  allowance: 'about 50 answers a day',
+};
+const CLAUDE: ModelInfo = {
+  id: 'claude-opus',
+  label: 'Claude Opus',
+  tier: 'balanced',
+  available: false,
+  isFree: false,
+};
+
+const fetchModels = vi.hoisted(() => vi.fn<() => Promise<ModelsResponse>>());
+vi.mock('../../api/accountApi', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetchModels,
+}));
 
 const openMenu = () => userEvent.click(screen.getByRole('button', { name: /^Model/ }));
 const item = (name: RegExp) => screen.getByRole('menuitemradio', { name });
 
-beforeEach(() => useModelStore.setState({ models: [FREE, CLAUDE] }));
+beforeEach(() => {
+  // jsdom has no layout, so there is nothing to scroll.
+  Element.prototype.scrollIntoView = vi.fn();
+  const models = [CLAUDE, FREE, GEMMA];
+  useModelStore.setState({ models });
+  fetchModels.mockResolvedValue({ models });
+});
 
 afterEach(() => {
   useModelStore.setState({ models: [] });
@@ -32,6 +59,30 @@ describe('ModelPicker', () => {
     await openMenu();
     await userEvent.click(item(/Free model/));
     expect(useSettingsStore.getState().model).toBe('free');
+  });
+
+  it('shows free models that are not set up yet, and lets the user choose them', async () => {
+    render(<ModelPicker onConnect={vi.fn()} />);
+    await openMenu();
+    expect(item(/Gemma/)).toHaveTextContent('Cloudflare, not set up yet');
+    await userEvent.click(item(/Gemma/));
+    expect(useSettingsStore.getState().model).toBe('free-gemma');
+  });
+
+  it('notices on opening that the server has got a key', async () => {
+    fetchModels.mockResolvedValue({ models: [CLAUDE, FREE, { ...GEMMA, available: true }] });
+    render(<ModelPicker onConnect={vi.fn()} />);
+    await openMenu();
+    await waitFor(() =>
+      expect(item(/Gemma/)).toHaveTextContent('Cloudflare, about 50 answers a day'),
+    );
+  });
+
+  it('keeps the list when the server cannot be asked again', async () => {
+    fetchModels.mockRejectedValue(new Error('offline'));
+    render(<ModelPicker onConnect={vi.fn()} />);
+    await openMenu();
+    expect(item(/Gemma/)).toBeInTheDocument();
   });
 
   it('leads from a model that needs an account to connecting one', async () => {

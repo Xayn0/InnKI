@@ -1,11 +1,11 @@
 # InnKI: engineering conventions
 
 InnKI is an AI scratchpad: a pen-first infinite canvas plus an AI assistant that writes onto it.
-Read `docs/PRODUCT.md` (what) and `docs/ARCHITECTURE.md` (how, including module contracts) before
-changing anything structural.
+Read [PRODUCT.md](PRODUCT.md) (what) and [ARCHITECTURE.md](ARCHITECTURE.md) (how, including module
+contracts) before changing anything structural.
 
 The bar: code reads as if written by a careful senior engineer. A React or FastAPI developer should
-understand any file without a tour. No clever tricks, no dead code, no "vibe-coded" sprawl.
+understand any file without a tour. No clever tricks, no dead code.
 
 ## Repository
 - `frontend/`: React 19, TypeScript (strict), Vite, Tailwind v4, zustand. `npm run dev | build | typecheck | lint | format | test | e2e`.

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentEvent } from '../protocol';
+import type { AgentEvent, ChangeState } from '../protocol';
 import {
   applyEvent,
   finishAnswer,
   mergeThreads,
   newExchange,
+  noteChange,
   toHistory,
   toStoredThread,
   type AssistantMessage,
@@ -81,6 +82,33 @@ describe('saving a thread', () => {
       { role: 'assistant', text: '' },
       { role: 'user', text: 'four' },
       { role: 'assistant', text: 'well' },
+    ]);
+  });
+
+  it('tells the AI what an answer did on the canvas, and what became of it', () => {
+    const [q, a] = newExchange('In the box, please', { mode: 'agent', model: 'auto' });
+    const answer = ['one', 'two', 'gone'].reduce(
+      (current, id) => noteChange(current, { id, what: `wrote ${id}` }),
+      a,
+    );
+    const done = finishAnswer({ ...answer, changeCount: 2 }, { status: 'done' });
+    const states: Record<string, ChangeState> = { one: 'replaced', two: 'pending' };
+
+    expect(toHistory([q, done], (id) => states[id])).toEqual([
+      { role: 'user', text: 'In the box, please' },
+      {
+        role: 'assistant',
+        text: '',
+        changes: [
+          { what: 'wrote one', state: 'replaced' },
+          { what: 'wrote two', state: 'pending' },
+        ],
+      },
+    ]);
+    // Older servers refuse what they do not know.
+    expect(toHistory([q, done])).toEqual([
+      { role: 'user', text: 'In the box, please' },
+      { role: 'assistant', text: '' },
     ]);
   });
 

@@ -2,7 +2,7 @@
 
 This document explains how InnKI is put together: the moving parts, how data flows between them,
 and the contracts that keep the modules independent. Read [PRODUCT.md](./PRODUCT.md) for *what* the
-app does; this file is about *how*. Coding conventions live in [CLAUDE.md](../CLAUDE.md).
+app does; this file is about *how*. Coding conventions live in [CONVENTIONS.md](CONVENTIONS.md).
 
 > Living document: when you change a module boundary or contract, update this file in the same change.
 
@@ -31,7 +31,7 @@ app does; this file is about *how*. Coding conventions live in [CLAUDE.md](../CL
                          └────────────────────────┘   │        compute (SymPy sandbox)  │
                                     ▲  JWT (JWKS)     │ LLM providers + fallback chain  │
                                     └─────────────────│  Anthropic · OpenRouter · Groq  │
-                                                      │  Cloudflare · Z.ai              │
+                                                      │  Cloudflare · Requesty · Vercel │
                                                       └─────────────────────────────────┘
 ```
 
@@ -338,6 +338,9 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
 
 - **Page structure** (`page/`, pure): `readPage` works out how the user has organised a page. All
   distances are relative to the height of their capital letters, which `capitalHeight` measures.
+  - `findFrames` finds the boxes, circles and other outlines that the user has drawn to put something in,
+    also when their strokes do not meet at the corners. Each is one region, `frame-N`, that says whether
+    it is still empty. Tables, sketches, the edges of graphs and small boxes around a word are not frames.
   - `findDividers` finds the lines that divide the page: long and roughly straight, across or down, in one
     stroke or several. Underlines, fraction bars, tables, frames, axes and edges of graphs are not.
   - `divide` cuts the page along those lines, and then at gaps that are clearly wider than between two
@@ -831,7 +834,7 @@ A **profile** (`agent/profiles.py`) decides which prompt and tools a model gets:
 | `agent` | agent mode from protocol version 3 | all |
 | `agent-v2` | agent mode in protocol version 2 clients, which do not understand `move` or `inside` placement | all but `move_regions` |
 | `agent-basic` | agent mode in apps older than protocol version 2, which do not understand the newest proposals | all but `redo_results`, `replace_regions`, `create_canvas` and `move_regions` |
-| `agent-short` | agent mode on routes with a short prompt (4.4) | as `agent-basic`, without `compute` |
+| `agent-short` | agent mode on routes with a short prompt (4.4) | as `agent-basic`, without `compute` and `edit_block` |
 | `ask` | ask mode; the answer goes to the chat | `compute` |
 | `chat` | models that cannot use tools (4.4), in both modes | none |
 
@@ -904,10 +907,13 @@ sends them to a running API as a guest would.
     only the fields that every service knows, and an answer that does not follow the protocol is a failed
     call. Thoughts that a model writes into its answer (`<think>`) are left out.
 - **Services** (`llm/accounts.py`): the accounts users can bring, each with its address. `custom` is any other
-  service, at an address the user names (4.6). Cloudflare Workers AI and Z.ai are free services that only the
-  server has accounts at.
+  service, at an address the user names (4.6). Cloudflare Workers AI, Requesty, Vercel and Z.ai are services
+  that only the server has accounts at, for their free models.
 - **Model catalog** (`llm/catalog.py`): public model ids (e.g. `claude-opus-5-6`) map to an ordered
-  list of *routes* (provider + provider-specific model name). `auto` spans several models.
+  list of *routes* (provider + provider-specific model name). `auto` spans several models. Each of the
+  `FREE_MODELS` can be chosen by name, and `free` is a chain of the most useful ones. `GET /api/models` lists all
+  of them with their service, also without a key. A question to one without its key is refused with
+  `model_not_set_up` before a run begins.
 - **ModelGateway** (`llm/gateway.py`, Factory): builds the routes a caller may use, their own keys
   first, and hands them to a chain. One chain serves one run.
 - **Own models** (`llm/own_models.py`): `own:<account>:<name>` is a model of the user's account by any name.
@@ -915,9 +921,10 @@ sends them to a running API as a guest would.
   Anthropic SDK, and everything else through the OpenAI-compatible one.
 - **Prompt forms**: a run has its opening (system prompt, tools, messages) in several forms, and each route
   says which one it takes. The free Groq account reads at most 7,000 tokens per minute, 2,048 of them per
-  image, and refuses a larger request outright. So it gets the short one: the main image with its first 16
+  image, and refuses a larger request outright. So it gets the short one: the main image with up to 16
   regions, a little of the history and of longer texts, the `agent-short` profile, and the note that the
-  document is incomplete. Other notes are left out, and an activity row tells the user so. The text of
+  document is incomplete. On a crowded page, less of the canvas is described, until the text fits
+  (`SHORT_TEXT_TOKENS`). Other notes are left out, and an activity row tells the user so. The text of
   `agent-short` has to stay below about 4,000 tokens with its tools (14,500 characters, tested). A second
   request within the same minute would be refused as well, so the run ends after the first turn that
   proposes something.
@@ -927,7 +934,7 @@ sends them to a running API as a guest would.
 - **Prompt caching** (Claude): one breakpoint after the system prompt and tools, which all runs share,
   and one at the end of the conversation, so later steps read the images from the cache. A breakpoint
   per image would not help: the chat history comes before the images, so the next run differs there.
-- **Who pays**: the server's keys serve only `auto` and `free`. Every other model needs the caller's own
+- **Who pays**: the server's keys serve only `auto` and the free models. Every other model needs the caller's own
   key; without one, `GET /api/models` reports it as unavailable and a run says to connect an account.
 - **Daily budget** (`llm/budget.py`): what all callers together spend on the server's keys is limited
   per day (`DAILY_BUDGET_USD`, UTC), counted from the prices in the catalog and the tokens used. A
@@ -943,7 +950,8 @@ sends them to a running API as a guest would.
   tool call, and accepting the request does not count. All routes together have 30 seconds until one of them
   writes, pauses for busy ones included; then the run fails with what the user can do. Later silences end a
   turn after 20 seconds, or 60 for Claude, which thinks without sending anything and is not held to the 30
-  seconds once it has begun. A model of the user's own account with nothing to fall back on may think as long
+  seconds once it has begun. A pinned route has no replacement, so it is waited for up to 75 seconds, which is
+  enough for a limit per minute. A model of the user's own account with nothing to fall back on may think as long
   as it likes, and is left only after 75 silent seconds.
 - **CircuitBreaker** (`llm/breaker.py`): the gateway remembers for all runs which routes failed and leaves them
   out for a while, depending on the reason and on `Retry-After`, longer while they keep failing. When every
@@ -959,8 +967,8 @@ sends them to a running API as a guest would.
 
 Default routing (`auto`): on the caller's own keys, Claude Opus 5.6 (low effort, for scratchpad latency) →
 Claude Haiku 5.5 → free models. On the server's keys it starts at Haiku for everybody, because Opus costs
-about 40 times as much. The free models follow in the order that the catalog explains, from Cloudflare, Z.ai,
-OpenRouter `:free` and Groq, so the app keeps working without paid credits. The panel says so when a free
+about 40 times as much. The free models follow in the order that the catalog explains, from Cloudflare,
+Requesty, Vercel, OpenRouter `:free`, Z.ai and Groq, so the app keeps working without paid credits. The panel says so when a free
 model answered, because those misread handwriting more often. A model that the user picked by name is used or
 the run fails; it is never swapped for another one. Claude runs through the official `anthropic` SDK, either
 against the Anthropic API or against OpenRouter's Anthropic-compatible endpoint
@@ -1002,6 +1010,10 @@ Python/SymPy subset:
   within 45 seconds, and one with a huge number of JSON values is refused before parsing
   (`api/run_upload.py`). Snapshots are capped in number, pixels and bytes.
 - Of the chat history, the latest 60,000 characters are used. Older turns are dropped.
+- An answer in the history can list its `changes` on the canvas and what became of them (protocol version 5):
+  accepted, rejected, replaced or still waiting. `describeChange` puts them into words in the app, and
+  `context.py` lists the latest 20 before the request. Without it, the model made up what it had done.
+  The app knows them until it is reloaded; they are not saved with the document.
 - JWTs are verified against Supabase JWKS (asymmetric keys). An invalid token returns 401; no token
   means guest. While Supabase cannot be reached, tokens signed with a cached key are still accepted.
 - Text from the canvas, from PDFs, from other notes and all titles reach the model inside tags that the

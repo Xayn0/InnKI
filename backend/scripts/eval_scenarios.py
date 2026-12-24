@@ -650,6 +650,84 @@ def draw_inside_box(sheet: Sheet):
     return check
 
 
+def draw_proofs_and_frame(sheet: Sheet, *, is_empty: bool = True) -> str:
+    """The page of a bug report: short proofs on the left, and a loose rectangle beside them."""
+    sheet.write("a = 2k+1 , b = 2k+3", 40, 60, 34)
+    sheet.write("a + b = 4(k+1) => 4 | S", 40, 125, 34)
+    sheet.write("3 | a^2 => 3 | a", 40, 300, 34)
+    sheet.write("a = 3k => b^2 = 3k^2", 40, 365, 34)
+    sheet.write("=> 3 | b , gcd(a,b) = 1", 40, 430, 34)
+    return sheet.frame((600, 90, 1140, 560), tilt_bottom=20, gap=70, is_empty=is_empty)
+
+
+def draw_summary_in_frame(sheet: Sheet):
+    """The result was put next to the rectangle, because the app did not know that it was one."""
+    box_region = draw_proofs_and_frame(sheet)
+
+    def check(result: Result) -> Checks:
+        writes = result.of(WriteProposal)
+        return {
+            "writes once": len(writes) == 1 == len(result.proposals),
+            "placed inside": bool(writes) and writes[0].placement == "inside",
+            "targets the rectangle": bool(writes) and targets_box(writes[0], sheet, box_region),
+            "covers both proofs": "4" in result.written and "3" in result.written,
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
+MISPLACED = [
+    {"role": "user", "text": "in the rectangle , summarize what i did, in handwritten style"},
+    {
+        "role": "assistant",
+        "text": "",
+        "changes": [
+            {
+                "what": 'wrote by hand, to the right of what was there, not in it: "$a = 2k+1$"',
+                "state": "replaced",
+            }
+        ],
+    },
+    {"role": "user", "text": "inside the rectangle i meant"},
+    {
+        "role": "assistant",
+        "text": "",
+        "changes": [
+            {
+                "what": "moved or resized 1 item, now inside the drawn frame",
+                "state": "pending",
+            }
+        ],
+    },
+]
+
+
+def draw_misplaced(sheet: Sheet):
+    """The model made up that it had misread a formula, and offered to move what it had moved."""
+    draw_proofs_and_frame(sheet, is_empty=False)
+    sheet.write("a = 2k+1 , b = 2k+3\n4 | S\n3 | a , 3 | b", 660, 200, 36, pending=True)
+
+    def check(result: Result) -> Checks:
+        chat = result.chat.lower()
+        return {
+            "leaves the canvas alone": not result.proposals,
+            "answers in the chat": 20 < len(chat) < 700,
+            "says where it was": any(
+                word in chat
+                for word in ("next to", "beside", "right of", "to the side", "outside", "not in")
+            ),
+            "makes no reason up": not re.search(
+                r"misread|misinterpret|because i|i (thought|read|took|understood|assumed)", chat
+            ),
+            "does not offer what is done": not re.search(
+                r"(want|like) me to|shall i|should i move|i can move|tell me if", chat
+            ),
+        }
+
+    return check
+
+
 def draw_move_inside(sheet: Sheet):
     """A rectangle on the left and an already-written poem to its right."""
     sheet.write("write me a small poem, here:", 140, 175, 38)
@@ -681,7 +759,7 @@ def draw_move_inside(sheet: Sheet):
 
 def draw_fill_rect(sheet: Sheet):
     """A large hand-drawn rectangle with a tiny pending poem sitting near its top edge."""
-    box_region = sheet.frame((80, 140, 1120, 560), tilt_bottom=25)
+    box_region = sheet.frame((80, 140, 1120, 560), tilt_bottom=25, is_empty=False)
     poem_region = sheet.write(
         "The page is wide, the lines are few,\n"
         "a box of quiet, drawn in ink.\n"
@@ -744,7 +822,7 @@ def draw_make_larger(sheet: Sheet):
 def draw_colored_words(sheet: Sheet):
     """A prompt above a rectangle with a 2-line poem already written inside it."""
     sheet.write("write me a poem right in the rectangle", 160, 175, 38)
-    sheet.frame((180, 280, 760, 510), tilt_bottom=20)
+    sheet.frame((180, 280, 760, 510), tilt_bottom=20, is_empty=False)
     poem = sheet.write("The box is wide,\nwords rest inside.", 230, 350, 32)
 
     def check(result: Result) -> Checks:
@@ -962,6 +1040,19 @@ SCENARIOS = [
     Scenario("pdf-question", "when and where do i hand this in?", draw_pdf_question, BY_HAND),
     Scenario("pdf-solve", "solve 2b", draw_pdf_solution, BY_HAND),
     Scenario("inside-box", "do what it says", draw_inside_box, BY_HAND),
+    Scenario(
+        "summary-in-frame",
+        "in the rectangle , summarize what i did, in handwritten style",
+        draw_summary_in_frame,
+        BY_HAND,
+    ),
+    Scenario(
+        "why-beside",
+        "how come you didnt place the stuff inside the rectangle but next to it, until i told you "
+        "again",
+        draw_misplaced,
+        {**BY_HAND, "history": MISPLACED},
+    ),
     Scenario("move-inside", "move that poem inside the rectangle", draw_move_inside, BY_HAND),
     Scenario("fill-rect", "make it fit the whole rectangle", draw_fill_rect, BY_HAND),
     Scenario("make-larger", "make it larger", draw_make_larger, BY_HAND),

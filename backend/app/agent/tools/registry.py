@@ -2,7 +2,8 @@
 
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
+from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
@@ -15,10 +16,13 @@ from app.llm.types import ToolCall, ToolSpec
 
 
 class ToolRegistry:
-    def __init__(self, tools: Iterable[Tool]) -> None:
+    def __init__(self, tools: Iterable[Tool], *, leave_out: Collection[str] = ()) -> None:
+        """`leave_out`: optional fields that the model is not told about, for a short prompt."""
         self._tools = {tool.name: tool for tool in tools}
         self.specs = tuple(
-            ToolSpec(tool.name, tool.description, input_schema(tool.input_type))
+            ToolSpec(
+                tool.name, tool.description, _without(leave_out, input_schema(tool.input_type))
+            )
             for tool in self._tools.values()
         )
 
@@ -58,15 +62,27 @@ def create_registries(engine: MathEngine) -> dict[Profile, ToolRegistry]:
         EditBlock(),
         Erase(),
     ]
+    # Every token counts there, and a new version can also be written anew.
+    short = [tool for tool in basic if not isinstance(tool, EditBlock)]
     v2: list[Tool] = [*basic, compute, RedoResults(), ReplaceRegions(), CreateCanvas()]
     return {
         "agent": ToolRegistry([*v2, MoveRegions()]),
         "agent-v2": ToolRegistry(v2),
         "agent-basic": ToolRegistry([*basic, compute]),
-        "agent-short": ToolRegistry(basic),
+        "agent-short": ToolRegistry(short, leave_out=("size", "width", "style", "title")),
         "ask": ToolRegistry([compute]),
         "chat": ToolRegistry([]),
     }
+
+
+def _without(names: Collection[str], schema: dict[str, Any]) -> dict[str, Any]:
+    required = schema.get("required", [])
+    properties = {
+        name: field
+        for name, field in schema["properties"].items()
+        if name in required or name not in names
+    }
+    return {**schema, "properties": properties}
 
 
 # A backslash that starts no escape sequence of JSON, as in "\pi" or "\underline".

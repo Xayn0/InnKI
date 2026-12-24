@@ -1,8 +1,8 @@
 """The AI services a user can bring an account of, and the key to such an account.
 
 All but one are reached through the OpenAI-compatible API that they offer themselves. Claude goes
-through Anthropic's own API, at Anthropic as well as at OpenRouter. Cloudflare and Z.ai are free
-services that only this server has accounts at, so users cannot connect them.
+through Anthropic's own API, at Anthropic as well as at OpenRouter. Users cannot connect the
+services that only this server has accounts at, for their free models.
 """
 
 import re
@@ -26,16 +26,15 @@ Account = Literal[
     "custom",
 ]
 
-ServerService = Literal["cloudflare", "zai"]
+ServerService = Literal["cloudflare", "requesty", "vercel", "zai"]
 # Cloudflare's address names the account.
 CLOUDFLARE_URL = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
-ZAI_URL = "https://api.z.ai/api/paas/v4"
 
 
 @dataclass(frozen=True)
 class Service:
     label: str
-    # None: the user names it.
+    # None: it comes with the key.
     base_url: str | None
     # Most services allow the longest answer when no limit is named. OpenRouter then wants to see
     # credit for all of it, and NVIDIA may stop after 1,024 tokens.
@@ -55,6 +54,15 @@ SERVICES: Mapping[Account, Service] = {
     "custom": Service("Your AI service", None),
 }
 
+SERVER_SERVICES: Mapping[ServerService, Service] = {
+    "cloudflare": Service("Cloudflare", None),
+    "requesty": Service("Requesty", "https://router.requesty.ai/v1"),
+    "vercel": Service("Vercel", "https://ai-gateway.vercel.sh/v1"),
+    "zai": Service("Z.ai", "https://api.z.ai/api/paas/v4"),
+}
+
+ALL_SERVICES: Mapping[Account | ServerService, Service] = {**SERVICES, **SERVER_SERVICES}
+
 # It travels in an HTTP header.
 _VALID_KEY = re.compile(r"[\x21-\x7e]{1,512}")
 
@@ -62,7 +70,7 @@ _VALID_KEY = re.compile(r"[\x21-\x7e]{1,512}")
 @dataclass(frozen=True)
 class AccountKey:
     api_key: str = field(repr=False)
-    # Only where SERVICES has no address: `custom` and the server's own services.
+    # Only where the service has no address of its own: `custom` and Cloudflare.
     base_url: str | None = None
 
 

@@ -38,6 +38,7 @@ class Sheet:
         self._selected: set[str] = set()
         self._sections: list[dict] = []
         self._region_numbers = itertools.count(1)
+        self._frame_numbers = itertools.count(1)
         self._other_parts: list[Sheet] = []
         self._notes: list[tuple[str, Sheet]] = []
         self.scope = "document"
@@ -121,16 +122,20 @@ class Sheet:
         box = (min(xs) - radius, min(ys) - radius, max(xs) + radius, max(ys) + radius)
         return self.region([box], selected=selected)
 
-    def frame(self, box: Box, *, selected: bool = False, tilt_bottom: int = 0) -> str:
-        """A shaky hand-drawn rectangle, with an optional downward slope along its bottom edge."""
+    def frame(self, box: Box, *, tilt_bottom: int = 0, gap: int = 0, is_empty: bool = True) -> str:
+        """A shaky hand-drawn rectangle, with an optional downward slope along its bottom edge, and
+        with gaps at two corners.
+        """
         left, top, right, bottom = box
-        self._shaky_line(left, top, right, top)
+        self._shaky_line(left + gap, top, right, top)
         self._shaky_line(right, top, right, bottom + tilt_bottom)
-        self._shaky_line(right, bottom + tilt_bottom, left, bottom)
+        self._shaky_line(right, bottom + tilt_bottom, left + gap, bottom)
         self._shaky_line(left, bottom, left, top)
-        return self.region(
-            [(left, top, right, max(bottom, bottom + tilt_bottom))], selected=selected
-        )
+        region_id = f"frame-{next(self._frame_numbers)}"
+        self.boxes[region_id] = (left, top, right, max(bottom, bottom + tilt_bottom))
+        content = "It is still empty." if is_empty else "It has been drawn around what is in it."
+        self._details[region_id] = {"content": f"A frame that the user has drawn. {content}"}
+        return region_id
 
     def divider(self, y: int) -> str:
         """A line across the page, a little crooked, that the user drew to divide it."""

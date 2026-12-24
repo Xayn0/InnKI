@@ -5,12 +5,12 @@ import asyncio
 import pytest
 
 from app.core.config import Settings
-from app.core.errors import InvalidRequest
+from app.core.errors import InvalidRequest, ModelNotSetUp
 from app.llm.accounts import AccountKey
 from app.llm.base import LLMError
 from app.llm.breaker import CircuitBreaker
 from app.llm.budget import DailyBudget
-from app.llm.catalog import MODELS
+from app.llm.catalog import FREE_MODELS, MODELS
 from app.llm.chain import FallbackChain, NoRouteAvailable
 from app.llm.gateway import ModelGateway
 from app.llm.types import StreamProgress, TextDelta, TurnStarted, Waiting
@@ -173,6 +173,20 @@ async def test_a_pinned_route_is_retried_through_a_short_rate_limit():
     assert [await answer(chain), await answer(chain)] == ["one", "two"]
 
 
+async def test_an_answer_that_has_begun_waits_for_a_limit_per_minute(monkeypatch):
+    pauses = []
+
+    async def sleep(seconds):
+        pauses.append(seconds)
+
+    monkeypatch.setattr("app.llm.chain.asyncio.sleep", sleep)
+    limited = LLMError("rate_limited", 429, retry_after_s=59)
+    chain = chain_of(ScriptedProvider(turn("one"), [limited], turn("two")))
+
+    assert [await answer(chain), await answer(chain)] == ["one", "two"]
+    assert pauses == [59]
+
+
 @pytest.mark.parametrize(
     "error", [LLMError("no_credit", 402), LLMError("rate_limited", 429, retry_after_s=3600)]
 )
@@ -277,6 +291,8 @@ def test_auto_starts_at_haiku_on_the_servers_keys():
             anthropic_api_key="a",
             openrouter_api_key="o",
             groq_api_key="g",
+            requesty_api_key="r",
+            vercel_ai_gateway_api_key="v",
             zai_api_key="z",
             cloudflare_account_id="id",
             cloudflare_api_token="c",
@@ -289,10 +305,12 @@ def test_auto_starts_at_haiku_on_the_servers_keys():
     assert [route.model.id for route in routes] == [
         "claude-haiku-5-5",
         "claude-haiku-5-5",
-        *["free"] * 7,
+        *["free"] * 9,
     ]
     assert [route.spec.account for route in routes[2:]] == [
         "cloudflare",
+        "requesty",
+        "vercel",
         *["openrouter"] * 4,
         "zai",
         "groq",
@@ -334,14 +352,40 @@ def test_a_chosen_model_runs_on_the_callers_own_key_only():
     assert routes_of(gateway.open_chain("claude-opus-5-6", {})) == []
 
 
-def test_only_the_free_model_can_be_chosen_without_an_own_key():
+def test_only_free_models_can_be_chosen_without_an_own_key():
     gateway = gateway_with(anthropic="server", openrouter="server")
 
     def available(user_keys: dict[str, AccountKey]) -> list[str]:
         return [m.id for m in MODELS if gateway.is_available(m, user_keys)]
 
-    assert available({}) == ["free"]
-    assert available({"anthropic": MINE}) == [model.id for model in MODELS]
+    openrouter = [m.id for m in FREE_MODELS if m.routes[0].endpoint == "openrouter"]
+    assert available({}) == ["free", *openrouter]
+    assert available({"anthropic": MINE}) == [
+        *(model.id for model in MODELS if model.price),
+        "free",
+        *openrouter,
+    ]
+
+
+def test_every_free_model_can_be_chosen_by_name_and_runs_nowhere_else():
+    services = {model.routes[0].account for model in FREE_MODELS}
+    gateway = gateway_with(**dict.fromkeys(services, "server"))
+
+    for model in FREE_MODELS:
+        [route] = gateway.open_chain(model.id, {}).routes
+        assert (route.model, route.uses_own_key) == (model, False)
+    assert len({model.id for model in MODELS}) == len(MODELS)
+
+
+def test_a_free_model_whose_key_is_missing_says_so():
+    gateway = gateway_with(groq="server")
+
+    with pytest.raises(ModelNotSetUp) as caught:
+        gateway.open_chain("free-cloudflare-gemma-4-26b", {})
+
+    assert caught.value.message.startswith("Gemma 4 26B is not set up yet")
+    assert "no key for Cloudflare" in caught.value.message
+    assert gateway.open_chain("free-groq-qwen-3.8-27b", {}).routes
 
 
 async def test_once_the_budget_is_spent_auto_goes_straight_to_free_models(monkeypatch):
