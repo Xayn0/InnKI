@@ -112,7 +112,7 @@ async function withOffscreenBlock<T>(data: BlockData, run: (measure: Measure) =>
     await loadRichText();
     // The first render makes the browser load the fonts the block needs. Measure after that.
     measure(BLOCK_WIDTHS.medium);
-    await document.fonts.ready;
+    await document.fonts?.ready;
     return run(measure);
   } finally {
     root.unmount();

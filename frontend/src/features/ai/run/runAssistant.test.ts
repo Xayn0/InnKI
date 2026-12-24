@@ -28,6 +28,7 @@ vi.mock('@/features/auth', () => ({ getAccessToken: async () => null }));
 vi.mock('@/features/blocks', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   sizeBlock: async () => ({ width: 200, height: 100 }),
+  sizeBlockAt: async () => [{ width: 200, height: 100 }],
 }));
 
 const DOC = 'doc';
@@ -235,6 +236,112 @@ describe('runAssistant', () => {
     expect(getSession(DOC).pending).toMatchObject([
       { id: 'p2', kind: 'add', data: { markdown: '$y$' } },
     ]);
+  });
+
+  it('coalesces erase of a pending result plus a new write in the same run into one change', async () => {
+    const first = runAssistant(question);
+    await requestArrives();
+    send(write);
+    send({ type: 'run.completed' });
+    await first;
+
+    const second = runAssistant({ ...question, instruction: 'Make it larger' });
+    await requestArrives(2);
+    const pending = requests[1]?.canvas.regions.find((region) => region.pending);
+    send({
+      type: 'proposal',
+      proposal: { id: 'e1', kind: 'erase', regionIds: [pending?.id ?? ''] },
+    });
+    send({
+      type: 'proposal',
+      proposal: {
+        id: 'w2',
+        kind: 'write',
+        style: 'typed',
+        markdown: '$x$',
+        anchor: { regionId: 'ink-1' },
+        placement: 'auto',
+        width: 'medium',
+        size: 'larger',
+      },
+    });
+    send({ type: 'run.completed' });
+    await second;
+
+    expect(getSession(DOC).pending).toHaveLength(1);
+    expect(getSession(DOC).pending[0]).toMatchObject({ id: 'w2', kind: 'add' });
+    expect(lastAnswer()).toMatchObject({ status: 'done', changeCount: 1 });
+  });
+
+  it('coalesces erase of an accepted region plus write inside the same frame into one replace', async () => {
+    canvas.close();
+    const frame = stroke('frame', rect(100, 100, 500, 300));
+    const oldPoem = { ...stroke('old-poem', rect(220, 180, 160, 60)), groupId: 'poem-g' };
+    canvas = openScene(DOC, sceneOf(frame, oldPoem));
+    useSettingsStore.setState({ autoAccept: true });
+
+    const run = runAssistant({ ...question, instruction: 'Fill the rectangle with a better poem' });
+    await requestArrives();
+    const regions = requests[0]?.canvas.regions ?? [];
+    const frameRegion = regions.find((r) => r.rect.width > 300)?.id ?? 'ink-1';
+    const poemRegion = regions.find((r) => r.id !== frameRegion)?.id ?? 'ink-2';
+
+    send({ type: 'proposal', proposal: { id: 'e1', kind: 'erase', regionIds: [poemRegion] } });
+    send({
+      type: 'proposal',
+      proposal: {
+        id: 'w1',
+        kind: 'write',
+        style: 'typed',
+        markdown: 'New poem',
+        anchor: { regionId: frameRegion },
+        placement: 'inside',
+        width: 'medium',
+        size: 'fill',
+      },
+    });
+    send({ type: 'run.completed' });
+    await run;
+
+    // Must become one pending replace (not auto-accepted, and not separate Erase + Accept).
+    expect(getSession(DOC).pending).toHaveLength(1);
+    expect(getSession(DOC).pending[0]).toMatchObject({ id: 'w1', kind: 'replace' });
+    expect(lastAnswer()).toMatchObject({ status: 'done', changeCount: 1 });
+  });
+
+  it('keeps an unrelated erase and write in the same run as two separate changes', async () => {
+    canvas.close();
+    const topLeft = stroke('s1', rect(50, 50, 120, 30));
+    const bottomRight = stroke('s2', rect(700, 600, 120, 30));
+    canvas = openScene(DOC, sceneOf(topLeft, bottomRight));
+
+    const run = runAssistant({
+      ...question,
+      instruction: 'Erase top-left and answer bottom-right',
+    });
+    await requestArrives();
+    const [r1, r2] = requests[0]?.canvas.regions ?? [];
+    send({
+      type: 'proposal',
+      proposal: { id: 'e1', kind: 'erase', regionIds: [r1?.id ?? 'ink-1'] },
+    });
+    send({
+      type: 'proposal',
+      proposal: {
+        id: 'w1',
+        kind: 'write',
+        style: 'typed',
+        markdown: 'Answer',
+        anchor: { regionId: r2?.id ?? 'ink-2' },
+        placement: 'below',
+        width: 'medium',
+      },
+    });
+    send({ type: 'run.completed' });
+    await run;
+
+    expect(getSession(DOC).pending.map((p) => p.kind)).toEqual(['erase', 'add']);
+    expect(lastAnswer()).toMatchObject({ status: 'done', changeCount: 2 });
   });
 
   it('asks again in place of a failed answer', async () => {

@@ -146,7 +146,8 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
       const existing = proposal.elements.filter(({ id }) => id in scene.elements);
       if (existing.length === 0) return { kind: 'obsolete' };
       const elements = existing.map((moved) => {
-        const current = scene.elements[moved.id]!;
+        const current = scene.elements[moved.id];
+        if (!current) return moved;
         if (current.type === 'stroke' && moved.type === 'stroke') {
           return {
             ...current,
@@ -156,6 +157,26 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
             height: moved.height,
             size: moved.size,
             points: moved.points,
+          };
+        }
+        if (current.type === 'block' && moved.type === 'block') {
+          return {
+            ...current,
+            x: moved.x,
+            y: moved.y,
+            width: moved.width,
+            height: moved.height,
+            scale: moved.scale,
+          };
+        }
+        if (current.type === 'text' && moved.type === 'text') {
+          return {
+            ...current,
+            x: moved.x,
+            y: moved.y,
+            width: moved.width,
+            height: moved.height,
+            fontSize: moved.fontSize,
           };
         }
         return { ...current, x: moved.x, y: moved.y };

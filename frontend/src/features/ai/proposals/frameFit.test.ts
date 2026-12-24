@@ -4,21 +4,25 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  capitalHeight,
   distanceToSegment,
   rectBottom,
   rectContainsRect,
   rectRight,
   rectUnion,
+  type BlockElement,
   type Point,
   type Rect,
   type StrokeElement,
 } from '@/features/canvas';
 import { measureByHand, writeByHand } from '@/features/handwriting';
 import type { CanvasProposal } from '../protocol';
-import { contextWith, rect, sceneOf } from '../testing/fixtures';
+import { block, contextWith, rect, sceneOf, typedResult } from '../testing/fixtures';
 import { WrittenPage } from '../testing/WrittenPage';
 import { innerBoxOf } from './innerBox';
 import { materializeProposal } from './materializeProposal';
+import type { PendingProposal } from './PendingProposal';
+import { toAcceptCommand } from './resolveProposal';
 import type { Writers } from './composeResult';
 
 const POEM = [
@@ -429,5 +433,391 @@ describe('frame interior and default filling', () => {
     const placed = rectUnion(made.proposal.elements)!;
     expectClearsBorders(placed, frame);
     expect(Math.max(placed.width / inner.width, placed.height / inner.height)).toBeGreaterThan(0.7);
+  });
+
+  it('fills a frame with a plot by hand and typed without crossing borders', async () => {
+    const frame = ownersRectangle();
+    const bounds = rectUnion(frame)!;
+    const scene = sceneOf(...frame);
+    const inner = innerBoxOf(bounds, scene);
+    const context = contextWith([{ id: 'ink-1', bounds, elementIds: frame.map((s) => s.id) }]);
+    const plot = {
+      xLabel: 'x',
+      xRange: [-2, 2] as [number, number],
+      series: [
+        {
+          label: 'x^2',
+          points: Array.from({ length: 41 }, (_, i): [number, number] => {
+            const x = -2 + i * 0.1;
+            return [x, x * x];
+          }),
+        },
+      ],
+    };
+
+    const handPlot = await materializeProposal(
+      {
+        id: 'p-plot-hand',
+        kind: 'plot',
+        plot,
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+      },
+      { ...context, answerStyle: 'handwriting' },
+      () => ({ scene, viewport: rect(0, 0, 1450, 820), zoom: 1, pending: [] }),
+    );
+    if (handPlot?.proposal?.kind !== 'add') throw new Error('Expected handwritten plot');
+    const handBounds = rectUnion(handPlot.proposal.elements)!;
+    expectClearsBorders(handBounds, frame);
+    expect(
+      Math.max(handBounds.width / inner.width, handBounds.height / inner.height),
+    ).toBeGreaterThan(0.7);
+
+    const typedPlot = await materializeProposal(
+      {
+        id: 'p-plot-typed',
+        kind: 'plot',
+        plot,
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+      },
+      { ...context, answerStyle: 'typed' },
+      () => ({ scene, viewport: rect(0, 0, 1450, 820), zoom: 1, pending: [] }),
+      realisticTypedWriters(),
+    );
+    if (typedPlot?.proposal?.kind !== 'add') throw new Error('Expected typed plot');
+    const typedEl = typedPlot.proposal.elements[0]!;
+    expectClearsBorders(typedEl, frame);
+    expect(Math.max(typedEl.width / inner.width, typedEl.height / inner.height)).toBeGreaterThan(
+      0.8,
+    );
+  });
+
+  it('handles tiny frames without overflowing and huge frames with explicit fill lifting the cap', async () => {
+    const tiny = polyStroke('tiny', [
+      ...linePoints(100, 100, 220, 100),
+      ...linePoints(220, 100, 220, 170),
+      ...linePoints(220, 170, 100, 170),
+      ...linePoints(100, 170, 100, 100),
+    ]);
+    const tinyScene = sceneOf(tiny);
+    const tinyCtx = contextWith([{ id: 'ink-1', bounds: tiny, elementIds: ['tiny'] }]);
+    const tinyMade = await materializeProposal(
+      {
+        id: 'p-tiny',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: 'a + b = c',
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+        width: 'medium',
+      },
+      tinyCtx,
+      () => ({ scene: tinyScene, viewport: rect(0, 0, 1200, 800), zoom: 1, pending: [] }),
+    );
+    if (tinyMade?.proposal?.kind !== 'add') throw new Error('Expected tiny add');
+    expectClearsBorders(rectUnion(tinyMade.proposal.elements)!, [tiny]);
+
+    // Huge frame next to normal-sized user writing: default caps "Hi", explicit "fill" fills it.
+    const page = new WrittenPage();
+    const notes = await page.write(['Notes on the side', 'small text here'], { x: 40, y: 40 }, 22);
+    const huge = polyStroke('huge', [
+      ...linePoints(100, 200, 1700, 200),
+      ...linePoints(1700, 200, 1700, 900),
+      ...linePoints(1700, 900, 100, 900),
+      ...linePoints(100, 900, 100, 200),
+    ]);
+    const hugeScene = sceneOf(...notes, huge);
+    const hugeInner = innerBoxOf(huge, hugeScene);
+    const hugeCtx = contextWith([{ id: 'ink-1', bounds: huge, elementIds: ['huge'] }]);
+
+    const defaultLabel = await materializeProposal(
+      {
+        id: 'p-def',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: 'Hi',
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+        width: 'medium',
+      },
+      hugeCtx,
+      () => ({ scene: hugeScene, viewport: rect(0, 0, 2000, 1200), zoom: 1, pending: [] }),
+    );
+    const filledLabel = await materializeProposal(
+      {
+        id: 'p-fill',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: 'Hi',
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+        width: 'medium',
+        size: 'fill',
+      },
+      hugeCtx,
+      () => ({ scene: hugeScene, viewport: rect(0, 0, 2000, 1200), zoom: 1, pending: [] }),
+    );
+    if (defaultLabel?.proposal?.kind !== 'add' || filledLabel?.proposal?.kind !== 'add') {
+      throw new Error('Expected adds');
+    }
+    const defaultBounds = rectUnion(defaultLabel.proposal.elements)!;
+    const filledBounds = rectUnion(filledLabel.proposal.elements)!;
+    expect(defaultBounds.height).toBeLessThan(120);
+    expect(filledBounds.height / hugeInner.height).toBeGreaterThan(0.75);
+    expectClearsBorders(filledBounds, [huge]);
+  });
+
+  it('expands a rough sub-box passed inside an empty frame to the full drawn interior', async () => {
+    const frame = ownersRectangle();
+    const bounds = rectUnion(frame)!;
+    const scene = sceneOf(...frame);
+    const inner = innerBoxOf(bounds, scene);
+    const context = contextWith([{ id: 'ink-1', bounds, elementIds: frame.map((s) => s.id) }]);
+
+    const made = await materializeProposal(
+      {
+        id: 'p-sub',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: POEM,
+        // Model mistakenly supplies a tiny sub-box near the top of the empty rectangle.
+        anchor: { regionId: 'ink-1', rect: rect(520, 210, 220, 90) },
+        placement: 'inside',
+        width: 'medium',
+      },
+      context,
+      () => ({ scene, viewport: rect(0, 0, 1450, 820), zoom: 1, pending: [] }),
+    );
+    if (made?.proposal?.kind !== 'add') throw new Error('Expected add');
+    const placed = rectUnion(made.proposal.elements)!;
+    expectClearsBorders(placed, frame);
+    expect(Math.max(placed.width / inner.width, placed.height / inner.height)).toBeGreaterThan(
+      0.75,
+    );
+  });
+});
+
+describe('relative sizing: larger twice, smaller, and fill', () => {
+  it('grows a pending handwritten result with larger twice and shrinks back with smaller, keeping text verbatim', async () => {
+    const scene = sceneOf();
+    const viewport = rect(0, 0, 1600, 1000);
+    const initial = await materializeProposal(
+      {
+        id: 'p0',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: POEM,
+        anchor: {},
+        placement: 'auto',
+        width: 'medium',
+      },
+      contextWith([]),
+      () => ({ scene, viewport, zoom: 1, pending: [] }),
+    );
+    if (initial?.proposal?.kind !== 'add') throw new Error('Expected initial add');
+    const h0 = initial.proposal.letterHeight!;
+
+    const resize = async (
+      current: PendingProposal,
+      size: 'larger' | 'smaller' | 'fill',
+      id: string,
+    ) => {
+      if (current.kind !== 'add') throw new Error('Expected add');
+      const bounds = rectUnion(current.elements)!;
+      const ctx = contextWith([
+        {
+          id: 'poem-pending',
+          kind: 'ink',
+          bounds,
+          elementIds: current.elements.map((e) => e.id),
+          proposalId: current.id,
+        },
+      ]);
+      const made = await materializeProposal(
+        { id, kind: 'move', regionIds: ['poem-pending'], anchor: {}, placement: 'auto', size },
+        ctx,
+        () => ({ scene, viewport, zoom: 1, pending: [current] }),
+      );
+      if (made?.proposal?.kind !== 'add') throw new Error('Expected resized add');
+      expect(made.takesBack).toEqual([current.id]);
+      expect(made.proposal.data).toEqual(current.data);
+      return made.proposal;
+    };
+
+    const p1 = await resize(initial.proposal, 'larger', 'p1');
+    const p2 = await resize(p1, 'larger', 'p2');
+    const p3 = await resize(p2, 'smaller', 'p3');
+
+    expect(p1.letterHeight! / h0).toBeCloseTo(1.5, 1);
+    expect(p2.letterHeight! / p1.letterHeight!).toBeCloseTo(1.5, 1);
+    expect(p3.letterHeight! / p2.letterHeight!).toBeCloseTo(1 / 1.5, 1);
+
+    // Fill on free paper grows to fill the visible screen area.
+    const filled = await resize(initial.proposal, 'fill', 'p-fill');
+    const filledBounds = rectUnion(filled.elements)!;
+    expect(filledBounds.width / viewport.width).toBeGreaterThan(0.65);
+  });
+
+  it('compounds larger twice on accepted strokes and scales an accepted poem inside a frame to fill it', async () => {
+    const frame = ownersRectangle();
+    const frameBounds = rectUnion(frame)!;
+    const tinyPoem = await writeByHand(
+      { kind: 'markdown', markdown: POEM },
+      { color: 'ink.default', size: 2, letterHeight: 11 },
+      400,
+    );
+    const poemStrokes: StrokeElement[] = tinyPoem.strokes.map((s, i) => ({
+      ...s,
+      id: `poem-${i}`,
+      x: s.x + 500,
+      y: s.y + 220,
+      groupId: 'poem-g',
+    }));
+    const scene = sceneOf(...frame, ...poemStrokes);
+    const inner = innerBoxOf(
+      frameBounds,
+      scene,
+      poemStrokes.map((s) => s.id),
+    );
+    const poemBounds = rectUnion(poemStrokes)!;
+    const ctx = contextWith([
+      { id: 'ink-1', bounds: frameBounds, elementIds: frame.map((s) => s.id) },
+      { id: 'ink-2', bounds: poemBounds, elementIds: poemStrokes.map((s) => s.id) },
+    ]);
+    const viewport = rect(0, 0, 1450, 820);
+
+    // First "larger" on accepted strokes inside the frame grows by ~1.5x.
+    const m1 = await materializeProposal(
+      {
+        id: 'm1',
+        kind: 'move',
+        regionIds: ['ink-2'],
+        anchor: {},
+        placement: 'auto',
+        size: 'larger',
+      },
+      ctx,
+      () => ({ scene, viewport, zoom: 1, pending: [] }),
+    );
+    if (m1?.proposal?.kind !== 'move') throw new Error('Expected move 1');
+    const b1 = rectUnion(m1.proposal.elements)!;
+    expect(b1.height / poemBounds.height).toBeCloseTo(1.5, 1);
+    expectClearsBorders(b1, frame);
+
+    // Second "larger" referencing the pending move compounds from 1.5x to ~2.25x.
+    const ctx2 = contextWith([
+      { id: 'ink-1', bounds: frameBounds, elementIds: frame.map((s) => s.id) },
+      {
+        id: 'm1',
+        bounds: b1,
+        elementIds: m1.proposal.elements.map((e) => `${e.id}#move`),
+        proposalId: 'm1',
+      },
+    ]);
+    const m2 = await materializeProposal(
+      { id: 'm2', kind: 'move', regionIds: ['m1'], anchor: {}, placement: 'auto', size: 'larger' },
+      ctx2,
+      () => ({ scene, viewport, zoom: 1, pending: [m1.proposal!] }),
+    );
+    if (m2?.proposal?.kind !== 'move') throw new Error('Expected move 2');
+    expect(m2.takesBack).toEqual(['m1']);
+    const b2 = rectUnion(m2.proposal.elements)!;
+    expect(b2.height / b1.height).toBeCloseTo(1.5, 1);
+    expectClearsBorders(b2, frame);
+
+    // "fill" scales the accepted poem to fill the full frame interior (excluding itself as obstacle).
+    const mFill = await materializeProposal(
+      {
+        id: 'm-fill',
+        kind: 'move',
+        regionIds: ['ink-2'],
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+        size: 'fill',
+      },
+      ctx,
+      () => ({ scene, viewport, zoom: 1, pending: [] }),
+    );
+    if (mFill?.proposal?.kind !== 'move') throw new Error('Expected fill move');
+    const bFill = rectUnion(mFill.proposal.elements)!;
+    expectClearsBorders(bFill, frame);
+    expect(Math.max(bFill.width / inner.width, bFill.height / inner.height)).toBeGreaterThan(0.85);
+    expect(capitalHeight(mFill.proposal.elements as StrokeElement[])!).toBeGreaterThan(28);
+  });
+
+  it('resizes an accepted typed block via move_regions and applies scale on accept', async () => {
+    const existing: BlockElement = {
+      ...block('b1', rect(100, 100, 300, 120), POEM),
+      scale: 1,
+    };
+    const scene = sceneOf(existing);
+    const ctx = contextWith([{ id: 'b1', kind: 'block', bounds: existing, elementIds: ['b1'] }]);
+    const made = await materializeProposal(
+      {
+        id: 'm-blk',
+        kind: 'move',
+        regionIds: ['b1'],
+        anchor: {},
+        placement: 'auto',
+        size: 'larger',
+      },
+      ctx,
+      () => ({ scene, viewport: rect(0, 0, 1400, 900), zoom: 1, pending: [] }),
+      realisticTypedWriters(),
+    );
+    if (made?.proposal?.kind !== 'move') throw new Error('Expected block move');
+    const movedBlock = made.proposal.elements[0];
+    expect(movedBlock?.type).toBe('block');
+    if (movedBlock?.type !== 'block') return;
+    expect(movedBlock.scale).toBeCloseTo(1.5, 1);
+
+    const command = toAcceptCommand([made.proposal], scene);
+    const next = command?.apply(scene);
+    const applied = next?.elements['b1'];
+    expect(applied?.type).toBe('block');
+    if (applied?.type === 'block') {
+      expect(applied.scale).toBeCloseTo(1.5, 1);
+      expect(applied.width).toBeCloseTo(movedBlock.width);
+    }
+    expect(command?.revert(next!)).toEqual(scene);
+  });
+
+  it('enlarges a pending result when moved into a drawn frame even without an explicit size hint', async () => {
+    const frame = ownersRectangle();
+    const frameBounds = rectUnion(frame)!;
+    const scene = sceneOf(...frame);
+    const inner = innerBoxOf(frameBounds, scene);
+    const smallPending: PendingProposal = {
+      id: 'p-small',
+      kind: 'add',
+      ...typedResult('draft', rect(500, 220, 160, 80), POEM),
+    };
+    const ctx = contextWith([
+      { id: 'ink-1', bounds: frameBounds, elementIds: frame.map((s) => s.id) },
+      {
+        id: 'draft',
+        kind: 'block',
+        bounds: rect(500, 220, 160, 80),
+        elementIds: ['draft'],
+        proposalId: 'p-small',
+      },
+    ]);
+    const moved = await materializeProposal(
+      {
+        id: 'm-in',
+        kind: 'move',
+        regionIds: ['draft'],
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+      },
+      ctx,
+      () => ({ scene, viewport: rect(0, 0, 1450, 820), zoom: 1, pending: [smallPending] }),
+      realisticTypedWriters(),
+    );
+    if (moved?.proposal?.kind !== 'add') throw new Error('Expected add');
+    const el = moved.proposal.elements[0]!;
+    expectClearsBorders(el, frame);
+    expect(Math.max(el.width / inner.width, el.height / inner.height)).toBeGreaterThan(0.75);
   });
 });
