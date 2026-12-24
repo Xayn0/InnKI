@@ -3,12 +3,11 @@
 import base64
 import json
 from collections.abc import AsyncGenerator, Sequence
-from dataclasses import replace
 from typing import Any
 
 from app.agent.protocol import AgentRunRequest
 from app.llm.base import LLMError
-from app.llm.catalog import FREE, CatalogModel
+from app.llm.catalog import CatalogModel, RouteSpec
 from app.llm.chain import FallbackChain, Route
 from app.llm.types import (
     AssistantMessage,
@@ -86,7 +85,7 @@ def chain_of(
     """A chain with one route per provider, on models named model-0, model-1, ..."""
     routes = []
     for i, provider in enumerate(providers):
-        spec = replace(FREE.routes[0], prompt_form=prompt_form)
+        spec = RouteSpec("openrouter", f"free-model-{i}", prompt_form=prompt_form)
         model = CatalogModel(f"model-{i}", f"Model {i}", "fast", (spec,))
         routes.append(Route(model, spec, provider, uses_own_key=own_key and i == 0))
     return FallbackChain(routes)
@@ -177,6 +176,27 @@ def document_canvas() -> dict[str, Any]:
             region("ink-1", image=0, x=100),
             region("block-2", image=1, x=500, kind="block", content="$y = 1$"),
             region("ink-3", image=1, x=20),
+        ],
+    }
+
+
+def attached_note(**fields: Any) -> dict[str, Any]:
+    """Another document of the user that goes along with the question."""
+    return {"title": "Lecture 4", "kind": "draft", "snapshots": [{**SNAPSHOT}], **fields}
+
+
+def divided_canvas() -> dict[str, Any]:
+    """A page in two sections, with two regions in the first one."""
+    rect = {"x": 100, "y": 100, "width": 200, "height": 150}
+    return {
+        "regions": [
+            region("ink-1", image=0, x=100),
+            region("ink-2", image=0, x=400),
+            region("ink-3", image=0, x=900),
+        ],
+        "sections": [
+            {"id": "section-1", "rect": rect, "regionIds": ["ink-1", "ink-2"], "freeRight": 80},
+            {"id": "section-2", "rect": rect, "regionIds": ["ink-3"], "freeBelow": 0},
         ],
     }
 

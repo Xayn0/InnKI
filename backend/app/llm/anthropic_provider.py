@@ -32,6 +32,7 @@ from app.llm.types import (
     ModelRequest,
     StopReason,
     StreamEvent,
+    StreamProgress,
     TextDelta,
     TextPart,
     TokenUsage,
@@ -94,11 +95,14 @@ class AnthropicProvider:
                         yield TurnStarted()
                     elif event.type == "text":
                         yield TextDelta(event.text)
-                    elif (
-                        event.type == "content_block_start"
-                        and event.content_block.type == "tool_use"
-                    ):
-                        yield ToolCallStarted(event.content_block.id, event.content_block.name)
+                    elif event.type == "content_block_start":
+                        block = event.content_block
+                        if block.type == "tool_use":
+                            yield ToolCallStarted(block.id, block.name)
+                        else:
+                            yield StreamProgress()
+                    elif event.type in ("thinking", "input_json"):
+                        yield StreamProgress()
                     elif event.type == "message_stop":
                         is_complete = True
                 if not is_complete:

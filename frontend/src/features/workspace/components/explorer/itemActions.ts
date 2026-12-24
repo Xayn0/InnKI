@@ -2,15 +2,21 @@
 import {
   CircleCheck,
   Columns2,
+  FileInput,
   FilePlus2,
   FileUp,
   FolderInput,
   FolderPlus,
+  History,
+  NotebookPen,
   PencilLine,
+  Share,
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
+import { exportEntries } from '../../actions/exportActions';
 import { createDraft, createFolder, uploadPdfs } from '../../actions/libraryActions';
+import { openFiles, pickArchiveFiles, shareItems } from '../../actions/shareActions';
 import { pickPdfFiles } from '../../lib/pickPdfFiles';
 import type { LibraryItem } from '../../model/library';
 import { useEditorStore } from '../../state/editorStore';
@@ -36,6 +42,11 @@ export function itemActions(items: LibraryItem[]): ItemAction[] {
   const isSingle = items.length === 1;
   return [
     ...(isSingle ? singleItemActions(item) : []),
+    {
+      label: 'Share as file',
+      icon: Share,
+      run: () => void shareItems(items),
+    },
     {
       label: isSingle ? 'Move to…' : `Move ${items.length} items to…`,
       icon: FolderInput,
@@ -72,7 +83,7 @@ function singleItemActions(item: LibraryItem): ItemAction[] {
       label: 'Rename',
       icon: PencilLine,
       shortcut: 'F2',
-      startsGroup: item.type === 'folder' || !isCompactScreen(),
+      startsGroup: true,
       run: () => useUiStore.getState().startRenaming({ itemId: item.id, place: 'explorer' }),
     },
   ];
@@ -87,17 +98,31 @@ function folderActions(folderId: string): ItemAction[] {
       icon: FileUp,
       run: () => pickPdfFiles((files) => void uploadPdfs(files, folderId)),
     },
+    {
+      label: 'Import from OneNote here',
+      icon: NotebookPen,
+      run: () => useUiStore.getState().openDialog({ type: 'import-onenote', folderId }),
+    },
+    {
+      label: 'Open file here',
+      icon: FileInput,
+      run: () => pickArchiveFiles((files) => void openFiles(files, folderId)),
+    },
   ];
 }
 
 function documentActions(documentId: string): ItemAction[] {
+  const openToTheSide = {
+    label: 'Open to the side',
+    icon: Columns2,
+    run: () => useEditorStore.getState().splitRight(documentId),
+  };
+  const showHistory = {
+    label: 'Version history',
+    icon: History,
+    run: () => useUiStore.getState().openDialog({ type: 'version-history', documentId }),
+  };
   // Narrow screens show one editor group, so there is no side to open it on.
-  if (isCompactScreen()) return [];
-  return [
-    {
-      label: 'Open to the side',
-      icon: Columns2,
-      run: () => useEditorStore.getState().splitRight(documentId),
-    },
-  ];
+  const side = isCompactScreen() ? [] : [openToTheSide];
+  return [...side, ...exportEntries(documentId), showHistory];
 }

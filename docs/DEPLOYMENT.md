@@ -45,6 +45,8 @@ They need no secrets. Actions are pinned to a commit; update them by hand now an
 | `OPENROUTER_API_KEY` | <https://openrouter.ai/settings/keys> | **yes** |
 | `GROQ_API_KEY` | <https://console.groq.com/keys> | **yes** |
 | `ANTHROPIC_API_KEY` | <https://platform.claude.com/settings/keys>. Optional, not set in production yet | **yes** |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | <https://dash.cloudflare.com/?to=/:account/ai/workers-ai> → Use REST API. Free, both are needed. Not set in production yet | **yes** (the token) |
+| `ZAI_API_KEY` | <https://z.ai/manage-apikey/apikey-list>. Free model. Optional, not set in production yet | **yes** |
 | `DAILY_BUDGET_USD` | Not set, so the default applies: `1.00`. See section 5 | no |
 
 Railway supplies `PORT`; do not set it. The `Dockerfile` sets `CLIENT_IP_HEADER=X-Real-IP`, the
@@ -222,8 +224,14 @@ falls back to free ones, so running out of credit lowers answer quality instead 
 How many runs a user has per month is part of their plan, see
 [supabase/README.md](../supabase/README.md). Guests have no monthly limit, only the rate limit per address.
 
-These keys only serve "Auto" and the free model. Auto starts at Claude Opus for signed-in users and at
-the much cheaper Claude Haiku for guests. For any other model, users connect their own account.
+These keys only serve "Auto" and the free model. Auto starts at Claude Haiku, which costs about a fortieth
+of Opus, and goes on to the free models. For any other model, users connect their own account.
+
+A model that is full, down, silent or out of credit is left out for a while, so only the first run that
+meets the trouble waits for it, and no run waits more than about 30 seconds for an answer to begin. After
+adding or changing a key, check it in `backend/` with `python -m scripts.check_keys` (see the script for
+what it costs). The more free services have a key, the less often all of them are busy at once:
+Cloudflare is the next one worth setting up.
 
 `DAILY_BUDGET_USD` limits what all users together spend on these keys per day (UTC). After that, Auto
 uses free models only. The API counts it in memory, so every restart and deployment starts it again,
@@ -287,7 +295,7 @@ drafts in the browser. With them it uses the **production** Supabase project, be
 separate development project.
 
 Before pushing, run the checks CI runs. `npm run e2e` makes a production build and tests it in
-Chromium, which `npx playwright install chromium` downloads once:
+Chromium and WebKit, which `npx playwright install chromium webkit` downloads once:
 
 ```sh
 (cd frontend && npm run typecheck && npm run lint && npm run format:check && npm test && npm run e2e)

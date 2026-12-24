@@ -1,3 +1,5 @@
+import { isIos } from './platform';
+
 interface FilePickerOptions {
   /** File types and extensions, as in the `accept` attribute. */
   accept: string;
@@ -22,4 +24,13 @@ export function pickFiles(
   input.hidden = true;
   document.body.append(input);
   input.click();
+}
+
+/**
+ * The `accept` list for extensions such as `.innki` and `.one`, which iOS does not know: it greys
+ * those files out (WebKit bug 279606). There the picker offers every file, and what is picked is
+ * checked anyway.
+ */
+export function acceptUnknownExtensions(accept: string): string {
+  return isIos() ? '' : accept;
 }

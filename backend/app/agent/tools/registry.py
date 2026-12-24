@@ -1,8 +1,10 @@
 """Looks up tools by name (Registry), validates their input and runs them."""
 
+import json
+import re
 from collections.abc import Iterable
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.agent.profiles import Profile
 from app.agent.tools.base import Tool, ToolContext, ToolInputError, ToolOutcome, input_schema
@@ -20,6 +22,9 @@ class ToolRegistry:
             for tool in self._tools.values()
         )
 
+    def extended_by(self, tool: Tool) -> "ToolRegistry":
+        return ToolRegistry([*self._tools.values(), tool])
+
     def running_label(self, name: str) -> str:
         tool = self._tools.get(name)
         return tool.running_label if tool else "Working"
@@ -36,7 +41,7 @@ class ToolRegistry:
                 f"There is no tool '{call.name}'. Available: {', '.join(self._tools)}."
             )
         try:
-            args = tool.input_type.model_validate_json(call.arguments_json)
+            args = _read_arguments(tool.input_type, call.arguments_json)
         except ValidationError as error:
             raise ToolInputError(_explain(error)) from error
         return await tool.run(args, context)
@@ -52,16 +57,36 @@ def create_registries(engine: MathEngine) -> dict[Profile, ToolRegistry]:
         Annotate(),
         EditBlock(),
         Erase(),
-        compute,
     ]
-    v2: list[Tool] = [*basic, RedoResults(), ReplaceRegions(), CreateCanvas()]
+    v2: list[Tool] = [*basic, compute, RedoResults(), ReplaceRegions(), CreateCanvas()]
     return {
         "agent": ToolRegistry([*v2, MoveRegions()]),
         "agent-v2": ToolRegistry(v2),
-        "agent-basic": ToolRegistry(basic),
+        "agent-basic": ToolRegistry([*basic, compute]),
+        "agent-short": ToolRegistry(basic),
         "ask": ToolRegistry([compute]),
         "chat": ToolRegistry([]),
     }
+
+
+# A backslash that starts no escape sequence of JSON, as in "\pi" or "\underline".
+_LONE_BACKSLASH = re.compile(r'(\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})|\\')
+
+
+def _read_arguments[InputT: BaseModel](input_type: type[InputT], source: str) -> InputT:
+    """Models that write LaTeX sometimes forget that JSON needs every backslash twice."""
+    try:
+        return input_type.model_validate_json(source)
+    except ValidationError as error:
+        if error.errors()[0]["type"] != "json_invalid":
+            raise
+        repaired = _LONE_BACKSLASH.sub(lambda match: match[1] or r"\\", source)
+        try:
+            # Not strict, so that line breaks may stand in a text as they are.
+            arguments = json.loads(repaired, strict=False)
+        except ValueError:
+            raise error from None
+        return input_type.model_validate(arguments)
 
 
 MAX_LISTED_PROBLEMS = 20

@@ -8,7 +8,13 @@ import { trackWork } from '@/services/persistence';
 import { AssistantError, toFailure } from '../api/AssistantError';
 import { streamAgentRun } from '../api/streamAgentRun';
 import { buildRunContext } from '../context/buildRunContext';
-import { PROTOCOL_VERSION, type AgentMode, type AgentRunRequest } from '../protocol';
+import {
+  PROTOCOL_VERSION,
+  SECTIONS_VERSION,
+  type AgentMode,
+  type AgentRunRequest,
+  type CanvasContext,
+} from '../protocol';
 import {
   allThreads,
   dropSession,
@@ -18,7 +24,9 @@ import {
   setMessages,
   updateSession,
 } from '../state/assistantStore';
+import { chosenNotes, forgetChosenNote } from '../state/chosenNotes';
 import { tabKeyFor } from '../state/connectionStore';
+import { serverVersion } from '../state/modelStore';
 import { useSettingsStore } from '../state/settingsStore';
 import {
   applyEvent,
@@ -27,10 +35,12 @@ import {
   newExchange,
   toHistory,
   updateAnswer,
+  type Activity,
   type AssistantMessage,
 } from '../state/thread';
 import { openThread } from '../state/threads';
 import { endRun, startRun, stopRun } from './activeRuns';
+import { askWithNotes } from './askWithNotes';
 import { InputWatch } from './InputWatch';
 import { rejectPending } from './pendingChanges';
 import { ProposalPlacer } from './ProposalPlacer';
@@ -59,6 +69,7 @@ async function answerQuestion(question: Question): Promise<void> {
   const { mode: chosenMode, model, scope, answerStyle } = useSettingsStore.getState();
   const asked = { mode: question.mode ?? chosenMode, model };
   const { threadId, thread, pending } = getSession(documentId);
+  const chosen = chosenNotes(documentId);
   const [userMessage, answer] = newExchange(instruction, asked);
   setMessages(documentId, threadId, [...thread, userMessage, answer]);
   /** The answer as it is now. Null once the user has deleted the conversation or the document. */
@@ -78,29 +89,41 @@ async function answerQuestion(question: Question): Promise<void> {
   try {
     const canvas = getCanvas(documentId);
     if (!canvas) throw new AssistantError('no_canvas', 'Open the document and ask again.');
+    const loadedVersion = serverVersion();
     const settings = { scope, answerStyle, pending };
     const context = await buildRunContext(canvas, documentTitle, settings, signal);
     signal.throwIfAborted();
 
-    placer = new ProposalPlacer(canvas, context, input);
+    const version = await loadedVersion;
+    const results = new ProposalPlacer(canvas, context, input);
+    placer = results;
     const request: AgentRunRequest = {
       ...asked,
       version: PROTOCOL_VERSION,
       instruction,
       answerStyle,
       history: toHistory(thread),
-      canvas: context.canvas,
+      canvas: canvasFor(version, context.canvas),
     };
     const ownKey = tabKeyFor(model);
-    for await (const event of streamAgentRun(request, { signal, ownKey })) {
-      if (event.type === 'proposal') {
-        const placed = await placer.place(event.proposal, signal);
-        if (placed) change((current) => countProposal(current, placed));
-      } else {
-        change((current) => applyEvent(current, event));
+    const send = async (attachments: Pick<AgentRunRequest, 'notes' | 'library'>) => {
+      let requested: string[] = [];
+      const complete = { ...request, ...attachments };
+      for await (const event of streamAgentRun(complete, { signal, ownKey })) {
+        if (event.type === 'proposal') {
+          const placed = await results.place(event.proposal, signal);
+          if (placed) change((current) => countProposal(current, placed));
+        } else {
+          if (event.type === 'notes.requested') requested = event.noteIds;
+          change((current) => applyEvent(current, event));
+        }
+        signal.throwIfAborted();
       }
-      signal.throwIfAborted();
-    }
+      return requested;
+    };
+    const onActivity = (activity: Activity) =>
+      change((current) => applyEvent(current, { type: 'activity', ...activity }));
+    await askWithNotes({ documentId, chosen, version, signal, send, onActivity });
   } catch (error) {
     change((current) =>
       signal.aborted
@@ -118,6 +141,11 @@ async function answerQuestion(question: Question): Promise<void> {
   announceAnswer({ documentId, documentTitle, threadId, answer: finished });
 }
 
+/** What a server of some version understands. It would refuse a request with anything else. */
+function canvasFor(version: number, canvas: CanvasContext): CanvasContext {
+  return version >= SECTIONS_VERSION ? canvas : { ...canvas, sections: undefined };
+}
+
 /** Stops the answer that is being written in the open conversation. */
 export function stopAssistant(documentId: string): void {
   stopRun(documentId, getSession(documentId).threadId);
@@ -129,6 +157,7 @@ export function forgetDocument(documentId: string): void {
     stopRun(documentId, threadId);
   }
   rejectPending(documentId);
+  forgetChosenNote(documentId);
   dropSession(documentId);
 }
 

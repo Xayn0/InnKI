@@ -2,22 +2,31 @@
 import { createEmptyScene } from '@/features/canvas/model/types';
 import {
   PersistenceError,
+  type DeletedItems,
   type DocumentContent,
   type DocumentMeta,
   type FolderRecord,
+  type NewVersion,
   type Repositories,
 } from '@/services/persistence';
 
 export interface MemoryRepositories extends Repositories {
   contents: Map<string, DocumentContent>;
+  /** Everything that was sent to the version history, oldest first. */
+  versions: NewVersion[];
+  deleted: DeletedItems;
   /** While true, every save and every load of the lists is rejected. */
   isOffline: boolean;
+  /** While true, the version history and Recently deleted take nothing. */
+  isHistoryUnavailable: boolean;
   /** Adds a document without going through the app. */
   seed(id: string, content?: Partial<DocumentContent>): void;
 }
 
 export function createMemoryRepositories(mode: Repositories['mode']): MemoryRepositories {
   const contents = new Map<string, DocumentContent>();
+  const versions: NewVersion[] = [];
+  const deleted: DeletedItems = { folders: [], documents: [] };
   let documents: DocumentMeta[] = [];
   let folders: FolderRecord[] = [];
   const now = () => new Date().toISOString();
@@ -25,11 +34,18 @@ export function createMemoryRepositories(mode: Repositories['mode']): MemoryRepo
   const requireConnection = () => {
     if (repositories.isOffline) throw new PersistenceError('network', 'You are offline.');
   };
+  const requireHistory = () => {
+    requireConnection();
+    if (repositories.isHistoryUnavailable) throw new PersistenceError('unavailable', 'No room.');
+  };
 
   const repositories: MemoryRepositories = {
     mode,
     contents,
+    versions,
+    deleted,
     isOffline: false,
+    isHistoryUnavailable: false,
 
     seed(id, content) {
       const timestamps = { createdAt: now(), updatedAt: now() };
@@ -92,10 +108,47 @@ export function createMemoryRepositories(mode: Repositories['mode']): MemoryRepo
       get: async () => new Blob(),
       delete: async () => {},
     },
+
+    history: {
+      async saveVersion(version) {
+        requireHistory();
+        versions.push(version);
+      },
+      async listDeleted() {
+        requireHistory();
+        return deleted;
+      },
+      async trashDocument(id) {
+        requireHistory();
+        const document = documents.find((candidate) => candidate.id === id);
+        if (!document) throw documentNotFound();
+        deleted.documents.push({ ...document, rootFolderId: null, deletedAt: now() });
+        await repositories.workspace.deleteDocument(id);
+      },
+      async trashFolder(id) {
+        requireHistory();
+        const folder = folders.find((candidate) => candidate.id === id);
+        if (!folder) throw documentNotFound();
+        deleted.folders.push({ ...folder, rootFolderId: id, deletedAt: now() });
+        await repositories.workspace.deleteFolder(id);
+      },
+      async purgeExpired() {},
+      listVersions: notNeeded,
+      loadVersion: notNeeded,
+      deleteVersion: notNeeded,
+      deleteDocumentVersions: notNeeded,
+      restoreDeleted: notNeeded,
+      purgeDeleted: notNeeded,
+      emptyDeleted: notNeeded,
+    },
   };
   return repositories;
 }
 
 function documentNotFound(): PersistenceError {
   return new PersistenceError('not-found', 'This document no longer exists.');
+}
+
+async function notNeeded(): Promise<never> {
+  throw new Error('No test has needed this so far.');
 }

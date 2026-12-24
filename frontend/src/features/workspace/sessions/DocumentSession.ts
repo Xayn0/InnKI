@@ -13,10 +13,12 @@ import {
   type SceneData,
   type SceneStore,
 } from '@/features/canvas';
+import { ReplaceSceneCommand } from '@/features/history';
 import {
   canBelongTo,
   forgetNote,
-  listNotes,
+  getRepositories,
+  listLeftNotes,
   nextSaveMark,
   unfinishedWork,
   writeNote,
@@ -35,6 +37,7 @@ import {
   type SentState,
   type UnsavedChanges,
 } from './unsavedChanges';
+import { VersionRecorder } from './VersionRecorder';
 
 /**
  * How long to wait for a pause in the writing. In this browser it is short, because it costs little.
@@ -59,6 +62,7 @@ export class DocumentSession {
   private sent: SentState[] = [];
   /** Notes in this browser about changes that this session is going to save. */
   private notes: DeviceNote[];
+  private readonly versions: VersionRecorder;
   private readonly autosave: Autosave;
   private readonly unsubscribe: Array<() => void>;
 
@@ -68,7 +72,8 @@ export class DocumentSession {
     onStatusChange: AutosaveOptions['onStatusChange'],
   ): Promise<DocumentSession> {
     const content = await repositories.workspace.loadContent(documentId);
-    const session = new DocumentSession(documentId, content, repositories, onStatusChange);
+    const notes = await notesAbout(documentId, repositories);
+    const session = new DocumentSession(documentId, content, notes, repositories, onStatusChange);
     // Otherwise the source of blocks and formulas would flash up first.
     if (hasRichText(session.scene.getState().scene)) await loadRichText();
     return session;
@@ -77,6 +82,7 @@ export class DocumentSession {
   private constructor(
     documentId: string,
     content: DocumentContent,
+    notes: DeviceNote[],
     repositories: Repositories,
     onStatusChange: AutosaveOptions['onStatusChange'],
   ) {
@@ -87,8 +93,8 @@ export class DocumentSession {
     this.loaded = { stored: content.scene, shown };
     this.damagedCount = countElements(content.scene) - countElements(shown);
 
-    this.notes = notesAbout(documentId, repositories);
-    const changes = this.notes.flatMap(({ value }) => readChanges(value) ?? []);
+    this.notes = notes;
+    const changes = notes.flatMap(({ value }) => readChanges(value) ?? []);
     const current = changes.reduce<AppliedChanges>(
       (state, change) => {
         const applied = applyChanges({ ...content, ...state }, change);
@@ -102,6 +108,7 @@ export class DocumentSession {
 
     hydrateThread(documentId, current.thread);
     this.saved = { scene: shown, thread: this.readableThread(content, current) };
+    this.versions = new VersionRecorder(documentId, shown, repositories.history);
     this.autosave = new Autosave({
       pauseMs: SAVE_PAUSE_MS[repositories.mode],
       save: () => this.save(),
@@ -117,7 +124,8 @@ export class DocumentSession {
     ];
     // From a note, or an answer that arrived while the document was closed.
     if (this.hasUnsavedWork()) this.autosave.contentChanged();
-    else this.updateNotes();
+    // Takes the notes over, so that no other window applies them as well.
+    this.updateNotes();
   }
 
   getContent(): DocumentContent {
@@ -167,11 +175,30 @@ export class DocumentSession {
   noteUnsaved(): void {
     if (!this.hasUnsavedWork()) return;
     const owner = this.repositories.accountId ?? null;
+    // Once an account is signed out, nothing of it may be left in this browser.
+    if (owner !== (getRepositories().accountId ?? null)) return;
     const note = writeNote('unsaved', this.documentId, owner, this.describeUnsaved());
     // Without room for the new note, the ones that it replaces are better than nothing.
     if (!note) return;
     this.notes.filter(({ key }) => key !== note.key).forEach(forgetNote);
     this.notes = [note];
+  }
+
+  /** Awaited before the version history is shown, so that it has everything it should have. */
+  prepareHistory(): Promise<void> {
+    return this.versions.prepareForHistory(this.scene.getState().scene);
+  }
+
+  /**
+   * Puts an earlier state onto the canvas, in one step that can be undone. The current one goes into the
+   * version history first. The conversations stay as they are.
+   */
+  async restoreScene(earlier: SceneData): Promise<void> {
+    const currentScene = this.scene.getState().scene;
+    const nextScene = readScene(earlier);
+    if (hasRichText(nextScene)) await loadRichText();
+    await this.versions.recordBeforeRestore(currentScene);
+    this.scene.getState().execute(new ReplaceSceneCommand(currentScene, nextScene));
   }
 
   /** Ends the session. Anything not saved yet is lost, so flush first. */
@@ -184,12 +211,18 @@ export class DocumentSession {
     const content = this.getContent();
     const mark = nextSaveMark();
     const state = { ...this.currentState(), mark };
+    const isRetry = this.sent.length > 0;
     // Trying again with the same content makes no difference to what can have arrived.
     if (!isSameState(this.sent.at(-1) ?? this.saved, state)) this.sent.push(state);
+    // A note has to know of every save that may arrive. While saving fails, there is one in any case,
+    // because the page may crash.
+    if (isRetry || this.notes.length > 0) this.noteUnsaved();
     await this.repositories.workspace.saveContent(this.documentId, { ...content, saves: [mark] });
     this.saved = state;
     this.sent = [];
     this.updateNotes();
+    // Never awaited: history must not delay, block or fail saving the document.
+    this.versions.onSaved(state.scene);
   }
 
   /** What was noted is saved now, except for what has changed since the save began. */
@@ -213,8 +246,8 @@ export class DocumentSession {
 }
 
 /** What closed pages have left for this document. */
-function notesAbout(documentId: string, { accountId }: Repositories): DeviceNote[] {
-  return listNotes('unsaved').filter(
+async function notesAbout(documentId: string, { accountId }: Repositories): Promise<DeviceNote[]> {
+  return (await listLeftNotes()).filter(
     (note) => note.documentId === documentId && canBelongTo(note, accountId ?? null),
   );
 }

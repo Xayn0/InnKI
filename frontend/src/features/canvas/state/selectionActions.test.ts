@@ -31,4 +31,19 @@ describe('nudgeSelection', () => {
     expect(store.getState().scene.elements.b).toEqual(b);
     expect(store.getState().scene.elements.a?.x).toBe(a.x + 10);
   });
+
+  it('stops at the edge of the paper, keeps the arrangement and stays one step', () => {
+    const c = textOf('c', 'left', { x: 30, y: 200 });
+    const store = createSceneStore(sceneOf(b, c));
+    store.getState().setSelection(['b', 'c']);
+    const first = nudgeSelection(store, { x: -50, y: 0 }, null);
+    nudgeSelection(store, { x: -50, y: 0 }, first);
+    const { elements } = store.getState().scene;
+    expect(elements.c).toMatchObject({ x: 0, y: 200 });
+    expect(elements.b).toMatchObject({ x: 70, y: 100 });
+
+    store.getState().undo();
+    expect(store.getState().scene).toEqual(sceneOf(b, c));
+    expect(store.getState().canUndo).toBe(false);
+  });
 });

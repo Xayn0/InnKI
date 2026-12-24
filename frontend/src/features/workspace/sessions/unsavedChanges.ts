@@ -12,8 +12,6 @@
  */
 import {
   isCanvasElement,
-  moveElement,
-  rectUnion,
   type Camera,
   type CanvasElement,
   type ElementId,
@@ -21,12 +19,14 @@ import {
   type SceneData,
 } from '@/features/canvas';
 import {
+  fingerprint,
   includesSave,
+  isSameButMoved,
+  placeBelow,
   type DocumentContent,
   type SaveMark,
   type StoredChatMessage,
 } from '@/services/persistence';
-import { fingerprint } from './fingerprint';
 
 /** The part of a document that is worth saving on its own. */
 export interface DocumentState {
@@ -71,8 +71,6 @@ interface LegacyNote {
 
 /** Matches no element, so whatever is there now counts as changed by somebody else. */
 const UNKNOWN = 'unknown';
-/** Between an element and its other version below. */
-const COPY_GAP = 24;
 
 export function isSameState(a: DocumentState, b: DocumentState): boolean {
   // Elements are never modified in place, so another object means another content.
@@ -232,23 +230,6 @@ function combine(steps: ChangeStep[]): ElementChange[] {
     }
   }
   return [...changes.values()];
-}
-
-/** Where something is matters less than what it is: the newer place is taken, without a copy. */
-function isSameButMoved(a: CanvasElement, b: CanvasElement): boolean {
-  return fingerprint({ ...a, x: 0, y: 0 }) === fingerprint({ ...b, x: 0, y: 0 });
-}
-
-/** Moves the elements as one, so that writing stays together. Applied twice, their ids are the same. */
-function placeBelow(elements: CanvasElement[]): CanvasElement[] {
-  const bounds = rectUnion(elements);
-  if (!bounds) return [];
-  const offset = { x: 0, y: bounds.height + COPY_GAP };
-  return elements.map((element) => ({
-    ...moveElement(element, offset),
-    id: `${element.id}~${fingerprint(element)}`,
-    groupId: element.groupId && `${element.groupId}~copy`,
-  }));
 }
 
 function mergeMessages(stored: StoredChatMessage[], steps: ChangeStep[]): StoredChatMessage[] {

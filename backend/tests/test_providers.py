@@ -11,7 +11,7 @@ import pytest
 from app.agent.protocol import ProposalEvent, RunCompleted
 from app.agent.runner import AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
-from app.llm.accounts import Account, AccountKey
+from app.llm.accounts import CLOUDFLARE_URL, ZAI_URL, Account, AccountKey
 from app.llm.base import LLMError
 from app.llm.budget import DailyBudget
 from app.llm.chain import FallbackChain
@@ -21,6 +21,7 @@ from app.llm.types import (
     Message,
     ModelRequest,
     StreamEvent,
+    StreamProgress,
     TextDelta,
     TextPart,
     TokenUsage,
@@ -49,7 +50,7 @@ class Upstream:
         transport = httpx2.MockTransport(self._answer)
         http = anthropic.DefaultAsyncHttpxClient(transport=transport)
         gateway = ModelGateway({}, DailyBudget(0), http)
-        return gateway.open_chain(model_id, {account: AccountKey("secret-key")}, is_guest=False)
+        return gateway.open_chain(model_id, {account: AccountKey("secret-key")})
 
     def body(self, index: int) -> dict:
         return json.loads(self.requests[index].content)
@@ -263,6 +264,45 @@ def tool_fragment(index: int, arguments: str, **first: str) -> dict:
         call |= {"id": first["id"], "type": "function"}
         function["name"] = first["name"]
     return choice({"tool_calls": [call]})
+
+
+@pytest.mark.parametrize(
+    ("account", "address", "url"),
+    [
+        (
+            "cloudflare",
+            CLOUDFLARE_URL.format(account_id="abc"),
+            "https://api.cloudflare.com/client/v4/accounts/abc/ai/v1/chat/completions",
+        ),
+        ("zai", ZAI_URL, "https://api.z.ai/api/paas/v4/chat/completions"),
+    ],
+)
+async def test_the_servers_own_free_services_are_asked_at_their_address(account, address, url):
+    upstream = Upstream(chat_stream(choice({"content": "Hi"}, finish_reason="stop")))
+    http = anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(upstream._answer))
+    gateway = ModelGateway({account: AccountKey("secret-key", address)}, DailyBudget(0), http)
+
+    await collect(gateway.open_chain("free", {}), [QUESTION])
+
+    assert str(upstream.requests[0].url) == url
+    assert upstream.requests[0].headers["Authorization"] == "Bearer secret-key"
+
+
+@pytest.mark.parametrize("field", ["reasoning", "reasoning_content"])
+async def test_thoughts_count_as_work_and_stay_out_of_the_answer(field):
+    stream = chat_stream(
+        choice({"role": "assistant", "content": ""}),
+        choice({field: "Let me see."}),
+        choice({"content": "Two."}, finish_reason="stop"),
+    )
+    chain = Upstream(stream).chain("free", "openrouter")
+    route = chain.routes[0]
+    request = ModelRequest(route.spec.model, 100, None, "Be exact.", (QUESTION,), ())
+
+    events = [event async for event in route.provider.stream(request)]
+
+    # The empty delta of a service that only accepted the request is no work.
+    assert events[:-1] == [TurnStarted(), StreamProgress(), TextDelta("Two."), StreamProgress()]
 
 
 async def test_fragmented_tool_calls_are_put_back_together():

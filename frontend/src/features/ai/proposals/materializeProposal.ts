@@ -7,32 +7,43 @@
  * are not the user's yet, and the canvas should never show two versions of the same answer.
  */
 import { BLOCK_WIDTHS } from '@/features/blocks';
-import {
-  moveElement,
-  rectUnion,
-  type BlockData,
-  type CanvasElement,
-  type ElementId,
-  type Rect,
-  type StrokeElement,
-} from '@/features/canvas';
+import type { BlockData, ElementId, Rect } from '@/features/canvas';
 import { assertNever } from '@/shared/lib/assert';
 import type { RunContext } from '../context/buildRunContext';
-import type { Anchor, AnswerStyle, CanvasProposal, Placement, WidthHint } from '../protocol';
+import { readLines } from '../page/textLines';
+import type {
+  Anchor,
+  AnswerStyle,
+  CanvasProposal,
+  Placement,
+  SizeHint,
+  WidthHint,
+} from '../protocol';
 import {
   findPosition,
   findRoomInPlaceOf,
+  freeRoomFor,
   insideArea,
   placeInside,
-  startOfPaper,
+  letterAt,
+  widthInSection,
   type Surroundings,
 } from './blockPlacement';
-import { composeResult, newBlock, WRITERS, type Writers } from './composeResult';
+import {
+  composeResult,
+  newBlock,
+  roomFor,
+  sizeTyped,
+  WRITERS,
+  type Writers,
+} from './composeResult';
+import { scaleFor, surroundingWritingHeight } from './handwritingNear';
 import { enclosingInterior } from './innerBox';
+import { letterOf, materializeMove } from './moveProposal';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
-import { changesAnyOf, type PendingProposal, type Result } from './PendingProposal';
+import { findPagePlace, strokesOf } from './pagePlace';
+import { changesAnyOf, type PendingProposal, type TargetElement } from './PendingProposal';
 import { placeMark } from './placeMark';
-import { resolveNeighbor } from './resolveAnchor';
 
 /** The user keeps writing during a run, so this is read right before something is placed. */
 type LookAround = () => Surroundings;
@@ -46,11 +57,24 @@ export interface Materialized {
   takesBack: string[];
 }
 
+/** What new content replaces, because the AI has erased it in the same run. */
+export interface ReplaceHint {
+  /** Accepted canvas elements to replace (empty when only replacing a taken-back pending result). */
+  target: TargetElement[];
+  /** The pending proposals that become a part of the replacement. */
+  takesBack: readonly string[];
+  /** Bounding area of the erased content, used as fallback location when no frame is targeted. */
+  area: Rect | null;
+  /** Capital height of the erased content, for relative "larger" / "smaller" sizing. */
+  letterHeight?: number;
+}
+
 /** What a step of this module works with. */
 interface Workplace {
   context: RunContext;
   lookAround: LookAround;
   writers: Writers;
+  replacing?: ReplaceHint;
 }
 
 /** Resolves to null when there is nothing to propose, e.g. everything to erase is gone. */
@@ -59,8 +83,9 @@ export async function materializeProposal(
   context: RunContext,
   lookAround: LookAround,
   writers: Writers = WRITERS,
+  replacing?: ReplaceHint,
 ): Promise<Materialized | null> {
-  const workplace: Workplace = { context, lookAround, writers };
+  const workplace: Workplace = { context, lookAround, writers, replacing };
   const { id } = proposal;
   switch (proposal.kind) {
     case 'write': {
@@ -82,11 +107,11 @@ export async function materializeProposal(
     case 'edit':
       return edit(proposal, workplace);
     case 'replace': {
-      const { regionIds, style, markdown, title } = proposal;
-      return replace(id, regionIds, style, { kind: 'markdown', markdown, title }, workplace);
+      const { regionIds, style, markdown, title, size } = proposal;
+      return replace(id, regionIds, style, { kind: 'markdown', markdown, title }, size, workplace);
     }
     case 'move':
-      return move(proposal, workplace);
+      return materializeMove(proposal, workplace);
     case 'erase':
       return erase(proposal, context, lookAround());
     case 'document': {
@@ -110,36 +135,68 @@ interface NewContent {
   anchor: Anchor;
   placement: Placement;
   width?: WidthHint;
+  size?: SizeHint;
 }
 
 async function addNew(
-  { id, style, anchor, placement, width }: NewContent,
+  { id, style, anchor, placement, width, size }: NewContent,
   data: BlockData,
-  { context, lookAround, writers }: Workplace,
+  { context, lookAround, writers, replacing }: Workplace,
 ): Promise<Materialized> {
   const before = lookAround();
-  const fitInside =
-    placement === 'inside' ? (insideArea(anchor, context, before.scene) ?? undefined) : undefined;
-  const near =
-    fitInside ??
-    resolveNeighbor(anchor, context, before.scene)?.rect ??
-    startOfPaper(before.viewport);
+  const exceptIds: ElementId[] = replacing?.target.map((t) => t.id) ?? [];
+  const frameInside =
+    placement === 'inside'
+      ? (insideArea(anchor, context, before.scene, exceptIds) ?? undefined)
+      : placement === 'auto' && replacing?.area
+        ? (enclosingInterior(replacing.area, exceptIds, before.scene) ?? undefined)
+        : undefined;
+  const fillFree =
+    !frameInside && size === 'fill' ? freeRoomFor(anchor, context, before, exceptIds) : undefined;
+  const fitInside = frameInside ?? fillFree;
+  const surroundingLetter = frameInside
+    ? surroundingWritingHeight(frameInside, before.scene, before.zoom)
+    : null;
+  const place = fitInside
+    ? { anchor: fitInside, strokes: strokesOf(before.scene), lines: null }
+    : findPagePlace(anchor, context, before.scene);
+  const maxWidth = fitInside ? undefined : widthInSection(anchor, placement, context, before);
   const result = await composeResult(
     data,
-    { style, width, near, fitInside, surroundings: before },
+    {
+      style,
+      width,
+      size,
+      currentLetter: replacing?.letterHeight,
+      place,
+      maxWidth,
+      fitInside,
+      surroundingLetter,
+      surroundings: before,
+    },
     writers,
   );
 
   const surroundings = lookAround();
-  const takesBack = earlierVersions(data.title, context, surroundings.pending);
-  const position = findPosition(
-    result.size,
-    anchor,
-    placement,
-    context,
-    without(surroundings, takesBack),
-  );
-  return { proposal: { id, kind: 'add', ...result.placeAt(position) }, takesBack };
+  const takesBack = [
+    ...earlierVersions(data.title, context, surroundings.pending),
+    ...(replacing?.takesBack ?? []),
+  ];
+  const cleared = without(surroundings, takesBack);
+  const position = fitInside
+    ? placeInside(result.size, fitInside, cleared.pending, surroundings.scene)
+    : replacing?.area && placement === 'auto'
+      ? findRoomInPlaceOf(replacing.area, exceptIds, result.size, cleared)
+      : findPosition(result.size, anchor, placement, context, cleared, exceptIds);
+
+  const content = result.placeAt(position);
+  if (replacing && replacing.target.length > 0) {
+    return {
+      proposal: { id, kind: 'replace', ...content, target: replacing.target, showsOriginal: false },
+      takesBack,
+    };
+  }
+  return { proposal: { id, kind: 'add', ...content }, takesBack };
 }
 
 /**
@@ -174,7 +231,7 @@ async function edit(
   const [earlier] = pendingAmong([blockId], context, pending);
   if (earlier && 'data' in earlier && earlier.kind !== 'edit') {
     const data: BlockData = { kind: 'markdown', markdown, title: title ?? earlier.data.title };
-    return replace(id, [blockId], 'typed', data, workplace);
+    return replace(id, [blockId], 'typed', data, undefined, workplace);
   }
   const block = scene.elements[blockId];
   if (block?.type !== 'block') {
@@ -185,8 +242,11 @@ async function edit(
   }
 
   const data: BlockData = { kind: 'markdown', markdown, title: title ?? block.data.title };
-  const hint = block.width > BLOCK_WIDTHS.medium ? 'wide' : 'medium';
-  const size = await writers.size(data, hint);
+  const hint = block.width / (block.scale ?? 1) > BLOCK_WIDTHS.medium ? 'wide' : 'medium';
+  const before = lookAround();
+  const letter = letterAt({ anchor: block, strokes: strokesOf(scene) }, before);
+  const room = roomFor(before);
+  const { size, scale } = await sizeTyped(data, hint, scaleFor(letter), room, writers);
   // The user may have moved or deleted the block while its new version was measured.
   const surroundings = lookAround();
   const current = surroundings.scene.elements[blockId];
@@ -199,8 +259,9 @@ async function edit(
       blockId,
       data,
       size,
+      scale,
       offset: { x: position.x - x, y: position.y - y },
-      replacement: newBlock(data, size, position),
+      replacement: newBlock(data, size, scale, position),
     },
     takesBack: [],
   };
@@ -211,6 +272,7 @@ async function replace(
   regionIds: readonly string[],
   style: AnswerStyle,
   data: BlockData,
+  size: SizeHint | undefined,
   workplace: Workplace,
 ): Promise<Materialized> {
   const { context, lookAround, writers } = workplace;
@@ -220,19 +282,30 @@ async function replace(
   if (!area) {
     // The user erased the original during the run. The clean version is still what they asked for.
     const anchor = { regionId: regionIds[0] };
-    return addNew({ id, style, anchor, placement: 'auto' }, data, workplace);
+    return addNew({ id, style, anchor, placement: 'auto', size }, data, workplace);
   }
-  const beforeEnclosing = enclosingInterior(
-    area,
-    beforeOriginal.elements.map((element) => element.id),
-    before.scene,
-  );
+  const beforeIds = beforeOriginal.elements.map((element) => element.id);
+  const beforeEnclosing = enclosingInterior(area, beforeIds, before.scene);
+  const fillFree =
+    !beforeEnclosing && size === 'fill'
+      ? freeRoomFor({ regionId: regionIds[0] }, context, before, beforeIds)
+      : undefined;
+  const fitInside = beforeEnclosing ?? fillFree;
+  const surroundingLetter = beforeEnclosing
+    ? surroundingWritingHeight(beforeEnclosing, before.scene, before.zoom)
+    : null;
   const options = {
     style,
-    width: widthWithin(area.width),
-    near: area,
-    originalWidth: area.width,
-    fitInside: beforeEnclosing ?? undefined,
+    size,
+    currentLetter: letterOf(beforeOriginal),
+    place: {
+      anchor: fitInside ?? area,
+      strokes: strokesOf(before.scene),
+      lines: readLines(beforeOriginal.elements.filter((element) => element.type === 'stroke')),
+    },
+    originalWidth: fitInside || size ? undefined : area.width,
+    fitInside,
+    surroundingLetter,
   };
   const result = await composeResult(data, { ...options, surroundings: before }, writers);
 
@@ -241,10 +314,11 @@ async function replace(
   const takesBack = pending.map((earlier) => earlier.id);
   const elementIds = elements.map((element) => element.id);
   const enclosing = enclosingInterior(currentArea ?? area, elementIds, surroundings.scene);
-  const position = enclosing
+  const targetBox = enclosing ?? fillFree;
+  const position = targetBox
     ? placeInside(
         result.size,
-        enclosing,
+        targetBox,
         without(surroundings, takesBack).pending.filter(
           (proposal) => !changesAnyOf(proposal, elementIds),
         ),
@@ -264,222 +338,6 @@ async function replace(
         ? { id, kind: 'replace', ...content, target, showsOriginal: false }
         : { id, kind: 'add', ...content },
     takesBack,
-  };
-}
-
-/** The widest block that takes no more room than the original did. */
-function widthWithin(available: number): WidthHint {
-  if (available >= BLOCK_WIDTHS.wide) return 'wide';
-  return available >= BLOCK_WIDTHS.medium ? 'medium' : 'narrow';
-}
-
-/* ------------------------------------------- Moving ------------------------------------------- */
-
-const SMALLEST_MOVE_SCALE = 0.2;
-const MIN_MOVED_STROKE_SIZE = 1.2;
-
-async function move(
-  { id, regionIds, anchor, placement }: ProposalOf<'move'>,
-  { context, lookAround, writers }: Workplace,
-): Promise<Materialized | null> {
-  const before = lookAround();
-  const { elements, pending: earlier } = findOriginal(regionIds, context, before);
-  const elementIds = elements.map((element) => element.id);
-  const superseded = before.pending.filter(
-    (other) => other.kind === 'move' && !earlier.includes(other) && changesAnyOf(other, elementIds),
-  );
-  const takesBack = [...earlier, ...superseded].map((other) => other.id);
-  const fitInside =
-    placement === 'inside' ? (insideArea(anchor, context, before.scene) ?? undefined) : undefined;
-
-  const [onlyPending] = earlier;
-  if (earlier.length === 1 && onlyPending?.kind === 'add' && elements.length === 0) {
-    const moved = await movePendingResult(onlyPending, {
-      anchor,
-      placement,
-      fitInside,
-      context,
-      before,
-      lookAround,
-      takesBack,
-      elementIds: [],
-      writers,
-    });
-    return moved ? { proposal: { id, kind: 'add', ...moved }, takesBack } : null;
-  }
-
-  if (
-    earlier.length === 1 &&
-    onlyPending?.kind === 'replace' &&
-    elementIds.every((elementId) => onlyPending.target.some((target) => target.id === elementId))
-  ) {
-    const moved = await movePendingResult(onlyPending, {
-      anchor,
-      placement,
-      fitInside,
-      context,
-      before,
-      lookAround,
-      takesBack,
-      elementIds,
-      writers,
-    });
-    return moved
-      ? {
-          proposal: {
-            id,
-            kind: 'replace',
-            ...moved,
-            target: onlyPending.target,
-            showsOriginal: false,
-          },
-          takesBack,
-        }
-      : null;
-  }
-
-  if (earlier.length === 1 && onlyPending?.kind === 'edit') {
-    const position = findPosition(
-      onlyPending.size,
-      anchor,
-      placement,
-      context,
-      without(before, takesBack),
-      elementIds,
-    );
-    const original = before.scene.elements[onlyPending.blockId];
-    const offset = original
-      ? { x: position.x - original.x, y: position.y - original.y }
-      : onlyPending.offset;
-    const replacement = { ...onlyPending.replacement, x: position.x, y: position.y };
-    return {
-      proposal: { ...onlyPending, id, offset, replacement },
-      takesBack,
-    };
-  }
-
-  if (elements.length === 0) return null;
-  const area = rectUnion(elements);
-  if (!area) return null;
-  const isAllStrokes = elements.every(
-    (element): element is StrokeElement => element.type === 'stroke',
-  );
-  let movedElements: CanvasElement[];
-  if (fitInside && isAllStrokes && exceeds(area, fitInside)) {
-    const scale = Math.max(
-      SMALLEST_MOVE_SCALE,
-      Math.min(fitInside.width / area.width, fitInside.height / area.height),
-    );
-    const movedSize = { width: area.width * scale, height: area.height * scale };
-    const position = findPosition(
-      movedSize,
-      anchor,
-      placement,
-      context,
-      without(before, takesBack),
-      elementIds,
-    );
-    movedElements = elements.map((stroke) => scaleStrokeInto(stroke, area, position, scale));
-  } else {
-    const position = findPosition(
-      { width: area.width, height: area.height },
-      anchor,
-      placement,
-      context,
-      without(before, takesBack),
-      elementIds,
-    );
-    const offset = { x: position.x - area.x, y: position.y - area.y };
-    movedElements = elements.map((element) => moveElement(element, offset));
-  }
-
-  return {
-    proposal: { id, kind: 'move', elements: movedElements, target: targetOf(elements) },
-    takesBack,
-  };
-}
-
-async function movePendingResult(
-  pending: Result,
-  options: {
-    anchor: ProposalOf<'move'>['anchor'];
-    placement: Placement;
-    fitInside: Rect | undefined;
-    context: RunContext;
-    before: Surroundings;
-    lookAround: () => Surroundings;
-    takesBack: string[];
-    elementIds: ElementId[];
-    writers: Writers;
-  },
-): Promise<Result | null> {
-  const {
-    anchor,
-    placement,
-    fitInside,
-    context,
-    before,
-    lookAround,
-    takesBack,
-    elementIds,
-    writers,
-  } = options;
-  const currentArea = rectUnion(pending.elements);
-  if (!currentArea) return null;
-  if (fitInside && exceeds(currentArea, fitInside)) {
-    const style: AnswerStyle = pending.elements.some((el) => el.type === 'stroke')
-      ? 'handwriting'
-      : 'typed';
-    const result = await composeResult(
-      pending.data,
-      { style, near: fitInside, fitInside, surroundings: before },
-      writers,
-    );
-    const position = findPosition(
-      result.size,
-      anchor,
-      placement,
-      context,
-      without(lookAround(), takesBack),
-      elementIds,
-    );
-    return result.placeAt(position);
-  }
-  const position = findPosition(
-    { width: currentArea.width, height: currentArea.height },
-    anchor,
-    placement,
-    context,
-    without(before, takesBack),
-    elementIds,
-  );
-  const offset = { x: position.x - currentArea.x, y: position.y - currentArea.y };
-  return {
-    data: pending.data,
-    elements: pending.elements.map((element) => moveElement(element, offset)),
-  };
-}
-
-function exceeds(area: Rect, box: Rect): boolean {
-  return area.width > box.width || area.height > box.height;
-}
-
-/** Scales a stroke uniformly around `origin` to `destination`, keeping pressure values untouched. */
-function scaleStrokeInto(
-  stroke: StrokeElement,
-  origin: Rect,
-  destination: { x: number; y: number },
-  scale: number,
-): StrokeElement {
-  return {
-    ...stroke,
-    x: destination.x + (stroke.x - origin.x) * scale,
-    y: destination.y + (stroke.y - origin.y) * scale,
-    width: stroke.width * scale,
-    height: stroke.height * scale,
-    size: Math.max(MIN_MOVED_STROKE_SIZE, stroke.size * scale),
-    // Points are flat [x0, y0, p0, x1, y1, p1, ...]; never scale pressure (index % 3 === 2).
-    points: stroke.points.map((value, index) => (index % 3 === 2 ? value : value * scale)),
   };
 }
 

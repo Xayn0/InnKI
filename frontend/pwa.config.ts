@@ -21,6 +21,12 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     theme_color: '#ffffff',
     background_color: '#ffffff',
     categories: ['education', 'productivity'],
+    file_handlers: [
+      {
+        action: './',
+        accept: { 'application/vnd.innki+zip': ['.innki'] },
+      },
+    ],
     icons: [
       { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
       { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -34,14 +40,23 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   },
   workbox: {
     globPatterns: ['**/*.{js,css,html,svg}'],
-    globIgnores: ['pdfjs/**', 'assets/pdf-*.js'],
+    // Large parts that many people never need. They are kept once they have been used.
+    globIgnores: [
+      'pdfjs/**',
+      'onenote/**',
+      'assets/pdf-*.js',
+      'assets/runExport-*.js',
+      'assets/onenoteWorker-*.js',
+      'assets/importOneNoteFiles-*.js',
+      'assets/OneNoteImportDialog-*.js',
+    ],
     cleanupOutdatedCaches: true,
     // Lets the very first visit already keep what it loads from here on.
     clientsClaim: true,
     runtimeCaching: [
       {
         // Their names contain a hash of the content, so a stored copy is never outdated.
-        urlPattern: /\/assets\/(pdf[-.].*\.m?js|KaTeX_.*\.woff2)$/,
+        urlPattern: /\/assets\/(pdf[-.].*\.m?js|runExport-.*\.js|KaTeX_.*\.woff2)$/,
         handler: 'CacheFirst',
         options: {
           cacheName: 'pdf-engine-and-fonts',

@@ -17,7 +17,7 @@ import { useLibraryStore } from '../state/libraryStore';
 import type { SaveStatus } from './Autosave';
 import { DocumentSession } from './DocumentSession';
 import { saveLeftNotes } from './leftNotes';
-import { offerDeletedDocument, type Leftover } from './leftovers';
+import { offerDeletedDocuments, type Leftover } from './leftovers';
 import { askOtherWindowsToSave } from './otherWindows';
 import {
   dismissSaveFailure,
@@ -85,17 +85,21 @@ function dropSession(documentId: string): void {
 }
 
 /**
- * Closes a document that was deleted in another window or on another device. Saving it would fail
- * forever, so what is on screen is offered as a new draft instead.
+ * Closes documents that were deleted in another window or on another device. Saving them would fail
+ * forever, so what is on screen is offered as new drafts instead.
  */
-export function closeDeletedDocument(document: DocumentMeta): void {
-  const session = getSession(document.id);
-  const leftover = session && { ...leftoverOf(session), document, changes: null };
-  discardSession(document.id);
-  useLibraryStore.getState().forget(document.id);
+export function closeDeletedDocuments(deleted: DocumentMeta[]): void {
+  const leftovers = deleted.flatMap((document) => {
+    const session = getSession(document.id);
+    return session ? { ...leftoverOf(session), document, changes: null } : [];
+  });
+  for (const { id } of deleted) {
+    discardSession(id);
+    useLibraryStore.getState().forget(id);
+  }
   const remaining = useLibraryStore.getState().documents.map(({ id }) => id);
   useEditorStore.getState().retain(new Set(remaining));
-  offerDeletedDocument(document, leftover);
+  offerDeletedDocuments(deleted, leftovers);
 }
 
 /**
@@ -197,7 +201,7 @@ function updateSaveStatus(documentId: string, saveStatus: SaveStatus, error: unk
   if (entry.session.repositories.workspace !== getRepositories().workspace) return;
   if (error instanceof PersistenceError && error.code === 'not-found') {
     const document = useLibraryStore.getState().documents.find(({ id }) => id === documentId);
-    if (document) closeDeletedDocument(document);
+    if (document) closeDeletedDocuments([document]);
     else discardSession(documentId);
     return;
   }
@@ -217,6 +221,35 @@ function readySessions(): DocumentSession[] {
   return Object.values(useSessionStore.getState().entries).flatMap((entry) =>
     entry.status === 'ready' ? [entry.session] : [],
   );
+}
+
+/** Returns the open session if it is already loaded. */
+export function getReadySession(documentId: string): DocumentSession | null {
+  return getSession(documentId);
+}
+
+/** Opens the document session if needed and resolves once it is ready, or rejects if loading fails. */
+export function ensureSession(documentId: string): Promise<DocumentSession> {
+  const ready = getSession(documentId);
+  if (ready) return Promise.resolve(ready);
+  openSession(documentId);
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      const entry = getEntry(documentId);
+      if (entry?.status === 'ready') {
+        unsubscribe();
+        resolve(entry.session);
+      } else if (entry?.status === 'failed') {
+        unsubscribe();
+        reject(entry.error);
+      } else if (entry === undefined) {
+        unsubscribe();
+        reject(new Error('The document could not be opened.'));
+      }
+    };
+    const unsubscribe = useSessionStore.subscribe(check);
+    check();
+  });
 }
 
 function getEntry(documentId: string): SessionEntry | undefined {

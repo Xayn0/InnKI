@@ -36,8 +36,10 @@ class Sheet:
         # What a region is besides ink: its kind, its text, whether it is pending.
         self._details: dict[str, dict] = {}
         self._selected: set[str] = set()
+        self._sections: list[dict] = []
         self._region_numbers = itertools.count(1)
         self._other_parts: list[Sheet] = []
+        self._notes: list[tuple[str, Sheet]] = []
         self.scope = "document"
         # Set to False for a document that holds more than is shown.
         self.is_complete = True
@@ -53,15 +55,33 @@ class Sheet:
         self._other_parts.append(part)
         return part
 
+    def add_note(self, title: str) -> "Sheet":
+        """Another document that the user adds to the question."""
+        note = Sheet(*self._image.size, seed=self._random.randrange(1000))
+        self._notes.append((title, note))
+        return note
+
     # ---------------------------------------- Drawing -------------------------------------------
 
-    def write(self, text: str, x: int, y: int, size: int = 52, *, selected: bool = False) -> str:
+    def write(
+        self,
+        text: str,
+        x: int,
+        y: int,
+        size: int = 52,
+        *,
+        selected: bool = False,
+        pending: bool = False,
+    ) -> str:
         """Write lines of text. `_n` and `^n` set the next character low or high."""
         boxes = [
             self.line(line, x, y + i * int(size * 1.6), size)[0]
             for i, line in enumerate(text.split("\n"))
         ]
-        return self.region(boxes, selected=selected)
+        region_id = self.region(boxes, selected=selected)
+        if pending:
+            self._details[region_id] = {"pending": True, "content": text}
+        return region_id
 
     def line(self, text: str, x: int, y: int, size: int = 52) -> tuple[Box, int]:
         """Write one line without making it a region. Returns its box and the x where it ends."""
@@ -112,6 +132,31 @@ class Sheet:
             [(left, top, right, max(bottom, bottom + tilt_bottom))], selected=selected
         )
 
+    def divider(self, y: int) -> str:
+        """A line across the page, a little crooked, that the user drew to divide it."""
+        width, _ = self._image.size
+        self._shaky_line(20, y, width - 20, y + 12)
+        region_id = self.region([(20, y - 2, width - 20, y + 14)])
+        self._details[region_id] = {"content": "A line that divides the page"}
+        return region_id
+
+    def section(
+        self, *region_ids: str, free_right: int | None = None, free_below: int | None = None
+    ) -> str:
+        """Tell the agent that these regions belong together, as the app does."""
+        left, top, right, bottom = _around([self.boxes[region_id] for region_id in region_ids])
+        section_id = f"section-{len(self._sections) + 1}"
+        self._sections.append(
+            {
+                "id": section_id,
+                "rect": {"x": left, "y": top, "width": right - left, "height": bottom - top},
+                "regionIds": list(region_ids),
+                "freeRight": free_right,
+                "freeBelow": free_below,
+            }
+        )
+        return section_id
+
     def block(self, content: str, box: Box, *, pending: bool = False) -> str:
         """A typeset result. Like in the app, the image only shows where it is."""
         region_id = f"block-{len(self._details) + 1}"
@@ -139,12 +184,7 @@ class Sheet:
     def region(self, boxes: list[Box], *, selected: bool = False) -> str:
         """Group what was drawn in these boxes into one ink region."""
         region_id = f"ink-{next(self._region_numbers)}"
-        self.boxes[region_id] = (
-            min(box[0] for box in boxes),
-            min(box[1] for box in boxes),
-            max(box[2] for box in boxes),
-            max(box[3] for box in boxes),
-        )
+        self.boxes[region_id] = _around(boxes)
         if selected:
             self._selected.add(region_id)
         return region_id
@@ -185,7 +225,8 @@ class Sheet:
 
     def pngs(self) -> list[bytes]:
         """The images in the order of the request."""
-        return [sheet._png() for sheet in (self, *self._other_parts)]
+        notes = [note for _, note in self._notes]
+        return [sheet._png() for sheet in (self, *self._other_parts, *notes)]
 
     def canvas(self) -> dict:
         """The canvas part of a run request, as the client would send it."""
@@ -202,7 +243,15 @@ class Sheet:
             "regions": [
                 region for image, sheet in enumerate(sheets) for region in sheet._regions(image)
             ],
+            "sections": self._sections,
         }
+
+    def notes(self) -> list[dict]:
+        """The other notes of a run request."""
+        return [
+            {"title": title, "kind": "draft", "snapshots": [note._snapshot()]}
+            for title, note in self._notes
+        ]
 
     def _png(self) -> bytes:
         buffer = io.BytesIO()
@@ -230,3 +279,8 @@ class Sheet:
             }
             for region_id, (x1, y1, x2, y2) in self.boxes.items()
         ]
+
+
+def _around(boxes: list[Box]) -> Box:
+    lefts, tops, rights, bottoms = zip(*boxes, strict=True)
+    return (min(lefts), min(tops), max(rights), max(bottoms))

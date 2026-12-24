@@ -21,6 +21,7 @@ _LOST_RETURN = re.compile(r"\r(?=[a-z])")  # \rightarrow, \rho, \rangle
 _DISPLAY_MATH = re.compile(r"(?<!\\)\\\[((?:(?!(?<!\\)\\\[).)+?)\\\]", re.DOTALL)
 _INLINE_MATH = re.compile(r"(?<!\\)\\\(((?:(?!(?<!\\)\\\().)+?)\\\)", re.DOTALL)
 
+_CODE_BLOCK = re.compile(r"```.*?```", re.DOTALL)
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 _CODE_OR_MATH = re.compile(r"```.*?```|`[^`\n]*`|\$\$.*?\$\$|(?<!\\)\$[^$\n]+\$", re.DOTALL)
 _HTML_COLOR = re.compile(
@@ -28,6 +29,10 @@ _HTML_COLOR = re.compile(
 )
 _STRAY_COLOR_SPACE = re.compile(r"(\\textcolor\{[^{}]+\}\{[^{}]+\})\\(?=[ \t])")
 _DOLLAR = re.compile(r"(?<!\\)\$")
+_DISPLAY_DOLLARS = re.compile(r"(?<!\\)\$\$")
+# A number and then words, without anything that belongs in a formula.
+_PRICE = re.compile(r"\d[\d.,]*(?:\s+[^\W\d_]{2,}[^\\=^_]*)?$")
+_LINE_START = re.compile(r"\s*(?:[-*+] |\d+[.)] )?")
 _TABLE_ROW = re.compile(r"^[ ]*\|.*\|[ ]*$", re.MULTILINE)
 _MATH_SPAN = re.compile(r"(?<!\\)\$[^$\n]+\$")
 # A line that starts something other than a paragraph.
@@ -49,12 +54,50 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
 
     if not text:
         raise ToolInputError("`markdown` is empty.")
-    if len(_DOLLAR.findall(_CODE.sub("", text))) % 2:
-        raise ToolInputError(
-            "`markdown` has an unclosed $. Close every $...$ and $$...$$, and write a literal "
-            r"dollar sign as \$."
-        )
-    return _keep_line_breaks(text) if style == "handwriting" else text
+    if _has_open_math(text):
+        text = _map_outside(_CODE, text, _close_math)
+    if style == "handwriting":
+        text = _map_outside(_CODE_BLOCK, text, _fence_programs)
+        text = _map_outside(_CODE_BLOCK, text, _keep_line_breaks)
+    return text
+
+
+def _has_open_math(text: str) -> bool:
+    without_code = _CODE.sub("", text)
+    is_open = [len(marks.findall(without_code)) % 2 for marks in (_DOLLAR, _DISPLAY_DOLLARS)]
+    return any(is_open)
+
+
+def _close_math(text: str) -> str:
+    """Close a formula where it can only have ended: $$ before the next blank line, $ in its line.
+
+    Refusing the text instead would make the model write all of it again.
+    """
+    parts = _DISPLAY_DOLLARS.split(text)
+    if len(parts) % 2 == 0:
+        formula, blank_line, rest = parts[-1].partition("\n\n")
+        parts[-1:] = [f"{formula.rstrip()}\n", f"{blank_line}{rest}"]
+    # Every other part is a formula between two $$.
+    outside = [
+        "\n".join(map(_close_in_line, part.split("\n"))) if i % 2 == 0 else part
+        for i, part in enumerate(parts)
+    ]
+    return "$$".join(outside)
+
+
+def _close_in_line(line: str) -> str:
+    dollars = list(_DOLLAR.finditer(line))
+    if len(dollars) % 2 == 0:
+        return line
+    before, after = line[: dollars[-1].start()], line[dollars[-1].end() :]
+    if _PRICE.match(after):
+        return rf"{before}\${after}"
+    if after.strip(" .,;:"):
+        return f"{line.rstrip()}$"
+    # The last one closes a formula, so the first one is missing.
+    start = _LINE_START.match(line)
+    position = start.end() if start else 0
+    return f"{line[:position]}${line[position:]}"
 
 
 def _map_outside(pattern: re.Pattern[str], text: str, transform: Callable[[str], str]) -> str:
@@ -81,6 +124,20 @@ def _strip_hard_break(line: str) -> str:
     if stripped.endswith("\\") and not stripped.endswith("\\\\"):
         return stripped[:-1].rstrip()
     return line
+
+
+def _fence_programs(text: str) -> str:
+    """Plain lines with indented ones among them are a program. Markdown keeps the indentation only
+    in a code block, which looks no different when it is written by hand.
+    """
+    paragraphs = text.split("\n\n")
+    return "\n\n".join(f"```\n{p}\n```" if _is_program(p) else p for p in paragraphs)
+
+
+def _is_program(paragraph: str) -> bool:
+    lines = paragraph.split("\n")
+    is_indented = any(line.startswith("  ") for line in lines[1:])
+    return is_indented and "$" not in paragraph and all(map(_is_paragraph, lines))
 
 
 def _keep_line_breaks(text: str) -> str:

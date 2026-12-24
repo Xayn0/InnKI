@@ -73,6 +73,8 @@ export interface CreateDocumentInput {
    * ever offered the document. Accounts themselves do not store it.
    */
   accountId?: string;
+  /** The document that this one is a copy of. It then belongs to the same account, see `accountId`. */
+  copyOf?: string;
 }
 
 export interface WorkspaceRepository {
@@ -104,9 +106,95 @@ export interface AssetStore {
   delete(assetId: string): Promise<void>;
 }
 
+/** Why an earlier state of a canvas was kept. */
+export type VersionReason = 'open' | 'auto' | 'before-restore';
+
+export interface NewVersion {
+  documentId: string;
+  reason: VersionReason;
+  scene: SceneData;
+}
+
+/** Everything needed to list an earlier version, without loading its scene. */
+export interface DocumentVersionMeta {
+  id: string;
+  documentId: string;
+  reason: VersionReason;
+  /** The same for equal canvas states. See lib/sceneHash.ts. */
+  sceneHash: string;
+  savedAt: string;
+}
+
+export interface DocumentVersion extends DocumentVersionMeta {
+  scene: SceneData;
+}
+
+/** A folder in Recently deleted. */
+export interface DeletedFolder {
+  id: string;
+  /** The folder that the user deleted: this one, or one that it was in. */
+  rootFolderId: string;
+  name: string;
+  deletedAt: string;
+}
+
+/** A document in Recently deleted, without its content. */
+export interface DeletedDocument {
+  id: string;
+  folderId: string | null;
+  /** The folder that the user deleted. Null if it was the document itself. */
+  rootFolderId: string | null;
+  kind: DocumentKind;
+  title: string;
+  deletedAt: string;
+}
+
+export interface DeletedItems {
+  folders: DeletedFolder[];
+  documents: DeletedDocument[];
+}
+
+/** Earlier states of documents, kept for 30 days along with the files they need. */
+export interface VersionRepository {
+  /** Newest first. */
+  listVersions(documentId: string): Promise<DocumentVersionMeta[]>;
+  loadVersion(versionId: string): Promise<DocumentVersion>;
+  /**
+   * Keeps a state of the canvas if it is worth it, and thins out older ones (lib/versionRules.ts).
+   * Reading a large scene takes a while. `pause` is awaited between short pieces of that work, and once
+   * more before the scene is stored.
+   */
+  saveVersion(version: NewVersion, pause?: () => Promise<void>): Promise<void>;
+  deleteVersion(versionId: string): Promise<void>;
+  deleteDocumentVersions(documentId: string): Promise<void>;
+}
+
+/** Recently deleted: documents and folders, kept for 30 days along with the files they need. */
+export interface TrashRepository {
+  listDeleted(): Promise<DeletedItems>;
+  /** Moves a document to Recently deleted. If there is no room for it, nothing changes. */
+  trashDocument(id: string): Promise<void>;
+  /** The same for a folder with everything in it. */
+  trashFolder(id: string): Promise<void>;
+  /**
+   * Puts a document or a deleted folder back, on the top level if the folder it was in is gone. Returns
+   * the ids of the documents. If one is taken again, its document gets a new one.
+   */
+  restoreDeleted(id: string): Promise<string[]>;
+  /** Deletes a document or a deleted folder for good, along with the versions. */
+  purgeDeleted(id: string): Promise<void>;
+  emptyDeleted(): Promise<void>;
+  /** Clears away what is older than 30 days, versions included. Call it when the app starts. */
+  purgeExpired(): Promise<void>;
+}
+
+/** Where these cannot be stored, all methods reject with `unavailable`. */
+export type HistoryRepository = VersionRepository & TrashRepository;
+
 export interface Repositories {
   workspace: WorkspaceRepository;
   assets: AssetStore;
+  history: HistoryRepository;
   /** "local" for guests (IndexedDB), "cloud" for signed-in users (Supabase). */
   mode: 'local' | 'cloud';
   /** The user whose account it is. Missing for guests. */

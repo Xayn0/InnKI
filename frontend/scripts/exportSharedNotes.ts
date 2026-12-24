@@ -26,7 +26,7 @@ give it to an AI service.
 `;
 
 type Row = Record<string, unknown>;
-/** `sharedNotesPages` in src/features/account/archive/sharedNotes.ts. */
+/** `sharedNotesPages` in src/features/archive/sharedNotes.ts. */
 type ToPages = (notes: Row[]) => Array<{ path: string; html: string }>;
 
 /** `sql` is wrapped in double quotes for the shell, so it must not contain any. */
@@ -59,7 +59,7 @@ async function loadToPages(): Promise<ToPages> {
     server: { middlewareMode: true },
   });
   try {
-    const module = await server.ssrLoadModule('/src/features/account/archive/sharedNotes.ts');
+    const module = await server.ssrLoadModule('/src/features/archive/sharedNotes.ts');
     return module.sharedNotesPages as ToPages;
   } finally {
     await server.close();

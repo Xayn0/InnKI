@@ -21,6 +21,11 @@ middle: drafts, attempts, erasing, trying again.
    the answer (with a real math engine when exact computation matters), and **writes the result on
    the canvas** by hand, as you would, or typed if you prefer, right next to your work. It never covers
    your work and never lands far away.
+   It fits into the page: the size of your letters, the thickness of your lines, the same left edge and
+   line spacing, and in the section it belongs to. Inside a hand-drawn box or circle, results fill the
+   interior with a comfortable margin, and you can ask to make them larger, smaller, or fill the space. If
+   you divide the page with lines or gaps, matrices go to the matrices and not to the code, nothing crosses
+   a line, and a new topic starts below the last one.
 4. The result appears as a **pending change** (a dashed ghost with ✓ / ✗), like the inline diffs a
    coding agent proposes. Accept it, reject it, or turn on
    auto-accept for new content.
@@ -52,11 +57,19 @@ More examples the AI must handle well:
 ## Functional scope (MVP)
 
 ### Ink canvas
-- Infinite canvas. Pan with a finger, two fingers, middle mouse, space+drag or the hand tool.
+- **Paper without an end**: a draft has a fixed corner at the top left, like a sheet in OneNote, and grows
+  to the right and downwards with what is on it. A new draft is one screen, and there is always about one
+  more screen of free paper after the last line. Ink ends at the top and left edge, and whatever is moved,
+  pasted or typed stops there. Drafts from before keep everything where it was.
+- Pan with a finger, two fingers, middle mouse, space+drag or the hand tool.
   Zoom with pinch, ctrl/⌘ + wheel, trackpad pinch or +/−. Zoom range 10%–800%.
 - **Pen**: pressure-sensitive, smoothed, low latency (coalesced pointer events).
   Theme-aware colors (black ink turns light on dark paper), 3 sizes.
 - **Highlighter**: translucent, drawn under the ink.
+- **Draw and hold**: draw a rough line, arrow, rectangle, triangle or ellipse with the pen or
+  highlighter and hold at the end to straighten it into ordinary ink; drag before lifting to adjust
+  its size or angle, and undo once to return to the rough drawing. Can be turned off in Settings →
+  Pen and touch.
 - **Eraser**: stroke eraser. The pen's eraser button (while held) and its eraser end switch to it.
 - **Pen buttons work as in OneNote**: one erases, the other one draws a lasso. The selection can
   then be dragged with the tip alone.
@@ -86,19 +99,40 @@ More examples the AI must handle well:
   assistant on the right (Ctrl+Alt+B). The buttons stay where they are whether a panel is open or not.
   A dot on the right one says that an answer is on its way or changes are waiting.
 - **Little moves** when a panel opens or closes: it slides over the canvas, what you wrote stays in its
-  place on the screen, and only tabs and toolbar glide along. A PDF page stays in the middle.
-- **Explorer sidebar**: folders, drafts and PDFs. New draft, new folder, upload PDF, rename,
-  delete, move to folder. Collapsible; on tablets it becomes a drawer.
+  place on the screen, and only tabs and toolbar glide along. At the left edge of a draft, the page glides
+  along, too, and stays next to the panel. A PDF page stays in the middle.
+- **Explorer sidebar**: folders, drafts and PDFs. New draft, new folder, upload PDF, open file, rename,
+  share as file, delete, move to folder. Collapsible; on tablets it becomes a drawer.
 - **Several items at once**, as in any file manager: Ctrl or Shift and a click, Ctrl+A, Shift and the arrow
-  keys, or a rectangle drawn from an empty place. Drag them into a folder, or use the menu to move or
+  keys, or a rectangle drawn from an empty place. Drag them into a folder, or use the menu to share, move or
   delete them together. Several selected rows can be grabbed anywhere, a single one by its icon or name.
   A closed folder stays closed when something is dropped on it. A moved selection can be put back with
   Undo or Ctrl+Z. With a finger, hold an item and move
   on to drag it, or choose "Select" in its menu and tap the others. PDFs from the desktop can be dropped
-  on a folder.
+  on a folder, and `.innki` files (or downloaded `.zip` backups) can be dropped anywhere on the app or
+  onto a folder.
+- **Sharing as a file** (`.innki`): share any document, folder or multi-selection from the explorer menu
+  (or the open document from the command palette). On devices that support sharing files, InnKI opens the
+  system share sheet; otherwise it downloads `<name>.innki`. Shared files hold the chosen documents,
+  folders, PDFs, pictures, ink, typed text, blocks and AI conversations — never any account data or
+  unselected titles — plus plain Markdown, HTML and PNG pictures (with AI content tinted separately) so
+  people and AI agents can read them without InnKI. Installed PWAs register for `.innki` files.
+- **Export to hand in**: "Export as PDF" and "Export as picture" in the menu of a document (explorer,
+  tab, canvas menu, command palette). A draft becomes A4 pages that break between lines; an annotated PDF
+  keeps its pages, with selectable text, and gets the notes on top. A picture is a PNG on white of the
+  draft or the selection, split if it is too long, and a selection can also be copied as a picture.
+  Always dark ink on white, without the paper pattern. Long exports show progress and can be cancelled.
 - **Tabs**: every opened document is a tab. Switch without closing anything.
 - **Split view**: open two documents side by side, e.g. a PDF on the left and a draft on the right.
 - **Quick open** (Ctrl+P) and a command palette (Ctrl+K).
+- **Version history**: earlier states of a canvas or annotated PDF are kept automatically while you
+  work (for up to 30 days). Open it from the document menu, tab menu or command palette to preview
+  earlier states, restore one as a single undo step (keeping the AI conversation as it is), or open
+  it as a new draft.
+- **Recently deleted**: deleted documents and folders wait at the bottom of the explorer for 30 days,
+  from where they can be restored completely (to their original folder, or to the top level if that
+  folder is gone) or deleted permanently. Nothing has to leave earlier to make room. When something does not
+  fit, InnKI says so and asks before it deletes that for good.
 - Light and dark theme.
 
 ### PDFs
@@ -107,23 +141,39 @@ More examples the AI must handle well:
   both as an image and as extracted text.
 - Ask about a PDF exactly like about a canvas. The suggestions and the wording are about its pages.
 
+### Import from OneNote
+- Import `.one` sections, `.onepkg` notebooks (Windows export), or `.zip` notebook exports (OneNote
+  for the web, personal accounts) from the explorer menu, the command palette, or by dropping them
+  onto the app. Everything runs locally in the browser; nothing is sent to a server.
+- Sections become folders and pages become editable drafts with real pressure-sensitive handwriting,
+  highlighters, typed text, Markdown tables, and pictures. Unsupported items (such as audio
+  recordings or password-protected sections) are left out and named in a summary at the end.
+
 ### AI assistant
 - Right-side panel (a sheet on tablets) built around **conversations**. It shows the open one as a quiet
   transcript, with an activity log ("Reading your handwriting…", "Computing 2⁴ subsets…") and
   pending-change controls (Accept all / Reject all). Its title leads to the earlier conversations about
   the document, to continue or delete them.
 - **Write** (default): may write on the canvas. **Ask**: chat only.
-- **What the AI looks at**: "Visible area" (default) or "Whole canvas", and always the selection when
-  something is lassoed. Of a document that is too long to show completely, it gets the part around what
+- **What the AI looks at**: "Visible area" (default), which is everything on the screen at any zoom, or
+  "Whole canvas", and always the selection when something is lassoed. Of a document that is too long to show completely, it gets the part around what
   is on screen.
+- **Other notes**: a question about one document can use others, as in "solve this with the method from my
+  lecture notes". The @ button next to "Visible area", or typing @, opens a list to search. Up to three notes
+  stay with the conversation until they are removed. With "Look into my other notes when it helps" (off at
+  first), the AI sees the titles of the latest documents and opens up to three by itself. It only reads them,
+  and names the note where that helps. Nothing is sent before the user asks something. There is no search for a
+  topic in handwriting yet, because handwriting has no text.
 - **How results look**: "Handwriting" (default) or "Typed".
 - Quick actions: *Summarize*, *Clean up*, *Compute*, *Check my work*, *Next step*, *Explain*.
 - **New drafts** by the AI appear in the thread as a card to read, with Create and Discard. With
   auto-accept they are created right away, and a notice says where. Cleaning up never happens without
   asking, because it removes handwriting.
 - Inline ask: lasso, then ✨, then a small prompt next to the selection.
-- Model picker: **Auto** (the best model available), plus specific models. Auto goes on to free models when
-  nothing else is available, because there is no money for AI.
+- Model picker: **Auto**, plus specific models. With the user's own account, Auto starts at the best Claude;
+  otherwise InnKI pays for Claude Haiku and goes on to free models when that is not available, because there
+  is no money for AI. Waiting is bad: a model that does not answer is left for the next, and after about 30
+  seconds the app says what the user can do.
 - **Before the very first question** in a browser, a short notice says that questions go to AI companies, that
   providers of free models may keep them, and to leave out what is confidential. It is not shown when only the
   user's own AI account can answer.
@@ -149,8 +199,8 @@ More examples the AI must handle well:
   promise nothing that InnKI cannot ensure: it is an early test version without backups, for people from 16.
 
 ## Non-goals for the MVP
-Real-time collaboration, automatic handwriting recognition while writing, shape recognition,
-an AI that sees other documents, native apps.
+Real-time collaboration, automatic handwriting recognition while writing,
+native apps.
 
 ## Quality bar
 - Ink must feel as good as a native notes app: no lag, smooth curves, pressure visible.

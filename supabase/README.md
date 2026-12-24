@@ -132,6 +132,11 @@ npm --prefix frontend run format
 - Limits for everything drawn: 2000 documents, 2000 folders and 100 MB of content per account, compressed
   as on disk (`private.check_documents_limit`). They only keep one account from filling the database and
   do not depend on the plan.
+- Limits for what is kept for 30 days: 500 earlier versions and 25 MB per account, where the oldest make room
+  (`private.thin_document_versions`), and 2000 documents, 2000 folders and 50 MB in Recently deleted, where
+  nothing does (`private.check_trash_limit`). What does not fit there is refused, and the app asks whether to
+  delete it for good. A completely full account takes 175 MB of the 500 MB that the free Supabase plan has for
+  everyone together. When the database fills up, lower these limits or move to a larger plan.
 - `provider_credentials.ciphertext` is encrypted by the InnKI API. Its owner can read the
   ciphertext, but only the API holds the key. `base_url` is set for the provider `custom` only. Users
   can change it here without the API, so the API checks it whenever it connects.

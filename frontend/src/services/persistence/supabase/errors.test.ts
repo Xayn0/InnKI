@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toAssetError, unwrap } from './errors';
+import { throwIfFailed, toAssetError, unwrap } from './errors';
 
 /** The answers were recorded from the hosted project. */
 describe('the limits of an account', () => {
@@ -26,5 +26,21 @@ describe('the limits of an account', () => {
       code: 'file-rejected',
       message: expect.stringContaining('storage of your account is full'),
     });
+  });
+});
+
+describe('Recently deleted', () => {
+  it('says so when something does not fit', () => {
+    const error = { code: '23514', message: 'trash_limit' };
+    expect(() => throwIfFailed({ data: null, error, status: 400 })).toThrow(
+      expect.objectContaining({ code: 'unavailable', message: expect.stringMatching(/room/) }),
+    );
+  });
+
+  it('is unavailable until the database has its tables and functions', () => {
+    const error = { code: 'PGRST202', message: 'Could not find the function' };
+    expect(() => throwIfFailed({ data: null, error, status: 404 })).toThrow(
+      expect.objectContaining({ code: 'unavailable' }),
+    );
   });
 });

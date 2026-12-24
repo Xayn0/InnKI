@@ -54,7 +54,7 @@ async def test_a_run_of_a_user_is_recorded_without_its_content(client, supabase,
         "status": "completed",
         "error_code": None,
         "service": "openrouter",
-        "model": "google/gemma-4-31b-it:free",
+        "model": "free-model-0",
         "paid_by": "innki",
         "counts_toward_plan": True,
         "input_tokens": 100,
@@ -100,6 +100,21 @@ async def test_a_run_that_the_user_stops_counts(supabase):
 
     [row] = supabase.runs.values()
     assert (row["status"], row["counts_toward_plan"]) == ("cancelled", True)
+
+
+@pytest.mark.parametrize(("text", "counts"), [("", False), ("An answer all the same.", True)])
+async def test_a_question_that_comes_again_with_other_notes_counts_once(
+    client, supabase, gateway, text, counts
+):
+    call = ("open_notes", {"notes": ["note-1"]})
+    gateway.provider = ScriptedProvider(turn(text, calls=[call]))
+
+    library = [{"id": "note-1", "title": "Lecture 4"}]
+    response = await run(client, signed_in(supabase), version=4, library=library)
+
+    assert "event: notes.requested" in response.text
+    [record] = supabase.runs.values()
+    assert (record["status"], record["counts_toward_plan"]) == ("completed", counts)
 
 
 async def test_the_record_has_what_a_run_cost_us(supabase):

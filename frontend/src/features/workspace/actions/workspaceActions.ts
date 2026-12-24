@@ -5,18 +5,25 @@
 import {
   ArrowLeftRight,
   Columns2,
+  FileDown,
+  FileInput,
   FilePlus2,
   FileUp,
   FolderPlus,
+  History,
+  ImageDown,
   Moon,
+  NotebookPen,
   PanelLeft,
   PanelRight,
   PencilLine,
   Search,
   Settings,
+  Share,
   Sun,
   SunMoon,
   TerminalSquare,
+  Trash2,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -26,7 +33,9 @@ import { useEditorStore } from '../state/editorStore';
 import { isCompactScreen, usePanelStore } from '../state/panelStore';
 import { useThemeStore } from '../state/themeStore';
 import { useUiStore } from '../state/uiStore';
+import { exportDocumentAsPdf, exportDocumentAsPicture, isDraft } from './exportActions';
 import { createDraft, createFolder, uploadPdfs } from './libraryActions';
+import { openFiles, pickArchiveFiles, shareDocument } from './shareActions';
 
 export interface WorkspaceAction {
   id: string;
@@ -68,6 +77,39 @@ const ACTIONS = [
     label: 'Upload PDF',
     icon: FileUp,
     run: () => pickPdfFiles((files) => void uploadPdfs(files)),
+  },
+  {
+    id: 'import-onenote',
+    label: 'Import from OneNote',
+    icon: NotebookPen,
+    run: () => useUiStore.getState().openDialog({ type: 'import-onenote', folderId: null }),
+  },
+  {
+    id: 'open-file',
+    label: 'Open file',
+    icon: FileInput,
+    run: () => pickArchiveFiles((files) => void openFiles(files)),
+  },
+  {
+    id: 'share-file',
+    label: 'Share as file',
+    icon: Share,
+    isAvailable: hasOpenDocument,
+    run: () => withFocusedTab(({ documentId }) => void shareDocument(documentId)),
+  },
+  {
+    id: 'export-pdf',
+    label: 'Export as PDF',
+    icon: FileDown,
+    isAvailable: hasOpenDocument,
+    run: () => withFocusedTab(({ documentId }) => void exportDocumentAsPdf(documentId)),
+  },
+  {
+    id: 'export-picture',
+    label: 'Export as picture',
+    icon: ImageDown,
+    isAvailable: hasOpenDraft,
+    run: () => withFocusedTab(({ documentId }) => void exportDocumentAsPicture(documentId)),
   },
   {
     id: 'toggle-sidebar',
@@ -117,6 +159,22 @@ const ACTIONS = [
       withFocusedTab(({ documentId }) =>
         useUiStore.getState().startRenaming({ itemId: documentId, place: 'tab' }),
       ),
+  },
+  {
+    id: 'version-history',
+    label: 'Version history',
+    icon: History,
+    isAvailable: hasOpenDocument,
+    run: () =>
+      withFocusedTab(({ documentId }) =>
+        useUiStore.getState().openDialog({ type: 'version-history', documentId }),
+      ),
+  },
+  {
+    id: 'recently-deleted',
+    label: 'Recently deleted',
+    icon: Trash2,
+    run: () => useUiStore.getState().openDialog({ type: 'recently-deleted' }),
   },
   {
     id: 'split-right',
@@ -171,6 +229,11 @@ export function isActionAvailable({ isAvailable }: WorkspaceAction): boolean {
 
 function hasOpenDocument(): boolean {
   return focusedGroup(useEditorStore.getState().layout).activeTab !== null;
+}
+
+function hasOpenDraft(): boolean {
+  const documentId = focusedGroup(useEditorStore.getState().layout).activeTab;
+  return documentId !== null && isDraft(documentId);
 }
 
 function hasSeveralTabs(): boolean {

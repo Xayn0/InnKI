@@ -22,7 +22,7 @@
     </nav>
     <main>
       <h1>Privacy</h1>
-      <p>Last changed on 23 December 2026</p>
+      <p>Last changed on 24 December 2026</p>
       <p>
         InnKI is a scratchpad for handwriting with an AI assistant. It is a free student project in
         an early test version. This page says what InnKI stores, who can see it, and how you get it
@@ -71,8 +71,8 @@
           for what this page says about your name and email address.
         </li>
         <li>
-          <b>Your work:</b> folders, documents with everything on them, conversations with the
-          assistant, PDFs and pictures.
+          <b>Your work:</b> folders, documents with everything on them, earlier versions, recently
+          deleted items, conversations with the assistant, PDFs and pictures.
         </li>
         <li><b>Your plan,</b> and how much of it you have used.</li>
         <li>
@@ -95,16 +95,22 @@
       <p>
         Only when you ask it something. Then your question, pictures of the part of the document
         that it looks at (all of it, if you choose that), the text on it, the title and the
-        conversation so far go through InnKI’s server to a company that runs an AI model. InnKI does
+        conversation so far go through InnKI’s server to a company that runs an AI model. Other
+        documents go along only if you add them to the question, or if you turn on “Look into my
+        other notes when it helps”: then the titles and folders of your latest documents go along
+        with each question, and the contents of up to three that the AI asks for. InnKI does
         not send your name, email or IP address along, but what you write can show who you are.
         InnKI’s server does not store the questions, and they are not in its logs.
       </p>
       <p>
-        With the model “Auto”, InnKI uses its own accounts at
+        With the model “Auto”, InnKI uses its own accounts at AI companies: at
         <a href="https://openrouter.ai/privacy">OpenRouter</a>, which passes the question on to a
-        provider of the model, at <a href="https://groq.com/privacy-policy">Groq</a>, or at
-        <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>. When no other model is
-        available, a free one answers.
+        provider of the model, at <a href="https://groq.com/privacy-policy">Groq</a>, at
+        <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, at
+        <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> or at
+        <a href="https://docs.z.ai/legal-agreement/privacy-policy">Z.ai</a>. Not all of them are in
+        use at every time. When one does not answer, InnKI asks the next, so one question can reach
+        several of them. When no other model is available, a free one answers.
         <b>Providers of free models may keep what is sent and use it,</b>
         for example to train their models. InnKI uses them all the same, because it has no money for
         more of the others, and it cannot have anything deleted there. So do not send anything
@@ -184,9 +190,14 @@
           <td>Amsterdam, Netherlands. The company is in the USA</td>
         </tr>
         <tr>
-          <td>OpenRouter, Groq, Anthropic and the providers behind OpenRouter</td>
+          <td>
+            OpenRouter, Groq, Anthropic, Cloudflare, Z.ai and the providers behind OpenRouter
+          </td>
           <td>Answers of the assistant</td>
-          <td>Mostly USA. The providers can be in any country</td>
+          <td>
+            Mostly USA. Z.ai is in Singapore, and Cloudflare works worldwide. The providers behind
+            OpenRouter can be in any country
+          </td>
         </tr>
         <tr>
           <td>
@@ -229,6 +240,14 @@
           whose email address is never confirmed is deleted within about two days.
         </li>
         <li>
+          <b>Earlier versions and deleted documents:</b> kept for 30 days and then removed
+          automatically. For accounts, the database removes them on its own after 30 days, and
+          uploaded PDFs or pictures that only they used are removed from storage the next time you
+          open InnKI; without an account, expired items and their files are removed the next time
+          you open InnKI. You can remove them sooner in Version history, in Recently deleted, or by
+          deleting your account (or clearing browser data without an account).
+        </li>
+        <li>
           <b>Your place on the waitlist:</b> until you leave it, delete your account, or have got
           the one email.
         </li>
@@ -257,24 +276,27 @@
           can read it without InnKI and open it here again.
         </li>
         <li>
-          <b>Delete a document:</b> it is removed from the database at once. The app then deletes
-          the files that no other document uses. If the connection breaks at that moment, a file can
-          stay until you delete your account.
+          <b>Delete a document:</b> it moves to Recently deleted for 30 days, from where you can
+          restore it or delete it permanently. Once you delete it permanently (or empty Recently
+          deleted), it and its earlier versions are removed from the database at once, and the app
+          deletes the files that no other document or version uses. If the connection breaks at that
+          moment, a file can stay until you next open InnKI or delete your account.
         </li>
         <li>
           <b>Delete your account:</b> under Settings, Account. This removes your sign-in, documents,
-          files, keys, plan, your answers and your place on the waitlist at once. The records of
-          activity stay until their year is over, but without your name, email address or account
-          number.
+          earlier versions, recently deleted items, files, keys, plan, your answers and your place
+          on the waitlist at once. The records of activity stay until their year is over, but
+          without your name, email address or account number.
         </li>
         <li>
-          <b>Without an account:</b> delete the documents in the app, or clear the browser’s data
-          for this site.
+          <b>Without an account:</b> delete the documents in the app and empty Recently deleted, or
+          clear the browser’s data for this site.
         </li>
       </ul>
       <p>
-        InnKI makes no backups, so what is deleted cannot be brought back. Deleting does not reach
-        the technical logs, the emails and what went to AI companies, see above.
+        InnKI makes no backups, so once something is removed permanently or the 30 days have passed,
+        it cannot be brought back. Deleting does not reach the technical logs, the emails and what
+        went to AI companies, see above.
       </p>
 
       <h2>Why InnKI may do this</h2>

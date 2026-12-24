@@ -11,6 +11,8 @@ import {
 } from '@/features/canvas/model/types';
 import { assertNever } from '@/shared/lib/assert';
 
+/** Between the first section and the corner of the paper. */
+const MARGIN = 48;
 /** Enough room to add a line by hand between two sections. */
 const SECTION_GAP = 48;
 
@@ -20,7 +22,7 @@ export type MeasuredSection =
 
 export function layoutSections(sections: readonly MeasuredSection[]): SceneData {
   const createdAt = Date.now();
-  let y = 0;
+  let y = MARGIN;
   const elements: CanvasElement[] = [];
 
   for (const section of sections) {
@@ -31,7 +33,7 @@ export function layoutSections(sections: readonly MeasuredSection[]): SceneData 
           type: 'block',
           author: 'ai',
           createdAt,
-          x: 0,
+          x: MARGIN,
           y,
           ...section.size,
           data: section.data,
@@ -42,7 +44,13 @@ export function layoutSections(sections: readonly MeasuredSection[]): SceneData 
       case 'strokes': {
         const groupId = nanoid();
         for (const stroke of section.strokes) {
-          elements.push({ ...stroke, y: stroke.y + y, author: 'ai', groupId });
+          elements.push({
+            ...stroke,
+            x: stroke.x + MARGIN,
+            y: stroke.y + y,
+            author: 'ai',
+            groupId,
+          });
         }
         break;
       }

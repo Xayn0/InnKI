@@ -27,8 +27,11 @@ interface LibraryState {
   createFolder(name: string, parentId: string | null): Promise<FolderRecord>;
   rename(item: LibraryItem, name: string): Promise<void>;
   move(item: LibraryItem, folderId: string | null): Promise<void>;
-  /** Returns the ids of all deleted documents: a folder takes its content with it. */
-  remove(item: LibraryItem): Promise<string[]>;
+  /**
+   * Moves an item to Recently deleted, or deletes it for good. Returns the ids of all documents that went
+   * with it.
+   */
+  remove(item: LibraryItem, how: 'can-be-restored' | 'for-good'): Promise<string[]>;
   /** Takes a document off the list that is already gone from the repository. */
   forget(documentId: string): void;
   /** Moves the document to the top of "recently edited" lists. */
@@ -130,27 +133,26 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
         : updateDocument(id, { folderId }, { folderId: oldFolderId });
     },
 
-    async remove({ type, id }) {
-      if (type === 'document') {
-        await whenDone(
-          ({ workspace }) => workspace.deleteDocument(id),
-          () => ({ documents: get().documents.filter((document) => document.id !== id) }),
-        );
-        return [id];
-      }
-
-      const removedFolders = subtreeIds(get().folders, id);
-      const isRemoved = ({ folderId }: DocumentMeta) =>
-        folderId !== null && removedFolders.has(folderId);
-      const removedDocuments = get().documents.filter(isRemoved);
+    async remove({ type, id }, how) {
+      const folderIds = type === 'folder' ? subtreeIds(get().folders, id) : new Set<string>();
+      const isRemoved = (document: DocumentMeta) =>
+        document.id === id || (document.folderId !== null && folderIds.has(document.folderId));
+      const removedIds = get()
+        .documents.filter(isRemoved)
+        .map((document) => document.id);
       await whenDone(
-        ({ workspace }) => workspace.deleteFolder(id),
+        ({ history, workspace }) => {
+          if (how === 'for-good') {
+            return type === 'folder' ? workspace.deleteFolder(id) : workspace.deleteDocument(id);
+          }
+          return type === 'folder' ? history.trashFolder(id) : history.trashDocument(id);
+        },
         () => ({
-          folders: get().folders.filter((folder) => !removedFolders.has(folder.id)),
+          folders: get().folders.filter((folder) => !folderIds.has(folder.id)),
           documents: get().documents.filter((document) => !isRemoved(document)),
         }),
       );
-      return removedDocuments.map((document) => document.id);
+      return removedIds;
     },
 
     forget(documentId) {

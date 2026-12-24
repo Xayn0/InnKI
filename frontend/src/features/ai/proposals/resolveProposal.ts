@@ -130,9 +130,9 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
       const block = scene.elements[proposal.blockId];
       // The user still sees the new version as a ghost, so accepting it must bring it back.
       if (block?.type !== 'block') return { kind: 'add', elements: [proposal.replacement] };
-      const { data, size, offset } = proposal;
+      const { data, size, scale, offset } = proposal;
       const position = { x: block.x + offset.x, y: block.y + offset.y };
-      return { kind: 'update', element: { ...block, ...position, ...size, data } };
+      return { kind: 'update', element: { ...block, ...position, ...size, scale, data } };
     }
     case 'replace': {
       const { target } = proposal;
@@ -146,7 +146,8 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
       const existing = proposal.elements.filter(({ id }) => id in scene.elements);
       if (existing.length === 0) return { kind: 'obsolete' };
       const elements = existing.map((moved) => {
-        const current = scene.elements[moved.id]!;
+        const current = scene.elements[moved.id];
+        if (!current) return moved;
         if (current.type === 'stroke' && moved.type === 'stroke') {
           return {
             ...current,
@@ -156,6 +157,28 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
             height: moved.height,
             size: moved.size,
             points: moved.points,
+          };
+        }
+        if (current.type === 'block' && moved.type === 'block') {
+          return {
+            ...current,
+            x: moved.x,
+            y: moved.y,
+            width: moved.width,
+            height: moved.height,
+            // Only its line breaks may differ. The size was measured with them.
+            data: moved.data,
+            scale: moved.scale,
+          };
+        }
+        if (current.type === 'text' && moved.type === 'text') {
+          return {
+            ...current,
+            x: moved.x,
+            y: moved.y,
+            width: moved.width,
+            height: moved.height,
+            fontSize: moved.fontSize,
           };
         }
         return { ...current, x: moved.x, y: moved.y };

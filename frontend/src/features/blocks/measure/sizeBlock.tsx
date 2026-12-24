@@ -32,6 +32,29 @@ export async function sizeBlock(data: BlockData, hint: WidthHint = 'medium'): Pr
   });
 }
 
+/**
+ * The different sizes that a block can have, given how wide it may get at most. Leaves out widths at
+ * which its content would shrink a lot, unless there are no others. Mounts the block only once, so
+ * frame-fitting can compare many wrappings.
+ */
+export async function sizeBlockAt(data: BlockData, maxWidths: readonly number[]): Promise<Size[]> {
+  return withOffscreenBlock(data, (measure) => {
+    if (data.kind !== 'markdown') {
+      const width = chooseWidth(data, 'medium', measure);
+      return [{ width, height: measure(width).height }];
+    }
+    const comfortable = maxWidths.filter(
+      (maxWidth) => measure(maxWidth).scale >= COMFORTABLE_SCALE,
+    );
+    const widths = (comfortable.length > 0 ? comfortable : maxWidths).map((maxWidth) => {
+      const natural = measure(maxWidth, { width: 'max-content', maxWidth }).width;
+      return clamp(natural, Math.min(MIN_WIDTH, maxWidth), maxWidth);
+    });
+    // Content that needs less room than it may take is as wide at each of the larger widths.
+    return [...new Set(widths)].map((width) => ({ width, height: measure(width).height }));
+  });
+}
+
 function chooseWidth(data: BlockData, hint: WidthHint, measure: Measure): number {
   switch (data.kind) {
     case 'plot':
@@ -88,7 +111,7 @@ async function withOffscreenBlock<T>(data: BlockData, run: (measure: Measure) =>
     await loadRichText();
     // The first render makes the browser load the fonts the block needs. Measure after that.
     measure(BLOCK_WIDTHS.medium);
-    await document.fonts.ready;
+    await document.fonts?.ready;
     return run(measure);
   } finally {
     root.unmount();

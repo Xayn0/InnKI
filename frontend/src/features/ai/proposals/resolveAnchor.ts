@@ -38,7 +38,8 @@ export function resolveAnchor(
   context: RunContext,
   scene: SceneData,
 ): ResolvedAnchor | null {
-  const region = anchor.regionId === undefined ? undefined : context.regions.get(anchor.regionId);
+  const { regionId = '' } = anchor;
+  const region = context.regions.get(regionId) ?? context.sections.get(regionId);
   const whole = region && currentPlace(region, scene);
   // Pixels are those of the region's image. Without a region, they can only be about the first one.
   const image = context.images[region?.image ?? 0];
@@ -51,12 +52,12 @@ export function resolveAnchor(
   return whole ?? null;
 }
 
-/** The container that content goes inside. Trusts an explicit pixel box without snapping it. */
+/** The container that content goes inside, together with the whole region when both are given. */
 export function resolveContainer(
   anchor: Anchor,
   context: RunContext,
   scene: SceneData,
-): ResolvedAnchor | null {
+): (ResolvedAnchor & { whole?: Rect }) | null {
   const region = anchor.regionId === undefined ? undefined : context.regions.get(anchor.regionId);
   const whole = region && currentPlace(region, scene);
   const image = context.images[region?.image ?? 0];
@@ -64,7 +65,7 @@ export function resolveContainer(
 
   const isBoxUsable =
     box && (!whole || rectContainsPoint(inflateRect(whole.rect, TOLERANCE), rectCenter(box)));
-  if (isBoxUsable) return { rect: box, elementIds: whole?.elementIds ?? [] };
+  if (isBoxUsable) return { rect: box, elementIds: whole?.elementIds ?? [], whole: whole?.rect };
   return whole ?? null;
 }
 
@@ -88,7 +89,10 @@ function fallbackAnchor(context: RunContext, scene: SceneData): ResolvedAnchor |
 }
 
 /** A region where it is now, or where it was if the user has erased it since. */
-function currentPlace({ elementIds, bounds }: CanvasRegion, scene: SceneData): ResolvedAnchor {
+function currentPlace(
+  { elementIds, bounds }: Pick<CanvasRegion, 'elementIds' | 'bounds'>,
+  scene: SceneData,
+): ResolvedAnchor {
   const elements = pickElements(scene, elementIds);
   return { rect: rectUnion(elements) ?? bounds, elementIds: elements.map(({ id }) => id) };
 }

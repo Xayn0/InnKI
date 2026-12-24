@@ -1,5 +1,6 @@
 /** Short-lived UI state that several parts of the workspace need: the open dialog and renaming. */
 import { create } from 'zustand';
+import type { OtherNote } from '@/features/ai';
 import type { LibraryItem } from '../model/library';
 
 export type SettingsSection = 'appearance' | 'pen' | 'assistant' | 'account' | 'shortcuts';
@@ -11,8 +12,17 @@ export type WorkspaceDialog =
   | { type: 'settings'; section: SettingsSection }
   | { type: 'sign-in' }
   | { type: 'sign-out-unsaved'; place: 'here' | 'everywhere' }
-  | { type: 'delete'; items: LibraryItem[] }
-  | { type: 'move'; items: LibraryItem[] };
+  /** `whyForGood` says why the items cannot go to Recently deleted, if that is so. */
+  | { type: 'delete'; items: LibraryItem[]; whyForGood?: string }
+  | { type: 'move'; items: LibraryItem[] }
+  | { type: 'version-history'; documentId: string }
+  | { type: 'recently-deleted' }
+  | { type: 'import-onenote'; folderId: string | null }
+  | {
+      type: 'choose-note';
+      notes: readonly OtherNote[];
+      onChoose: (note: OtherNote | null) => void;
+    };
 
 /** Which name is being edited in place, and where its text field appears. */
 export interface Renaming {

@@ -31,6 +31,9 @@ PRIVATE_TABLES = (
     "ai_runs",
     "documents",
     "folders",
+    "document_versions",
+    "deleted_documents",
+    "deleted_folders",
     "provider_credentials",
     "reading_permissions",
     "pro_waitlist",
@@ -49,6 +52,9 @@ ADMIN_VIEWS = (
 CONTENT_TABLES = (
     "documents",
     "folders",
+    "document_versions",
+    "deleted_documents",
+    "deleted_folders",
     "provider_credentials",
     "reading_permissions",
     "pro_waitlist",
@@ -57,10 +63,12 @@ FILES = ("file", "folder/in/a/folder")
 FILE = b"%PDF-1.4"
 PDF = {"Content-Type": "application/pdf"}
 LONG_AGO = "2000-01-01T00:00:00Z"
+FAR_FUTURE = "2099-01-01T00:00:00Z"
 UPSERT = {"Prefer": "resolution=merge-duplicates"}
 AGREED = {"is_granted": True, "text_version": 1}
-# The limit from supabase/migrations.
+# The limits from supabase/migrations.
 MAX_FOLDERS = 2_000
+MAX_VERSIONS = 500
 
 
 @dataclass(frozen=True)
@@ -224,6 +232,55 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
                 "/rest/v1/documents",
                 json={"kind": "draft", "title": "x", "content": {}, "owner_id": victim.id},
             ),
+            "create a document version for others": rest.post(
+                "/rest/v1/document_versions",
+                json={
+                    "document_id": str(uuid4()),
+                    "reason": "open",
+                    "scene": {},
+                    "scene_hash": "h",
+                    "owner_id": victim.id,
+                },
+            ),
+            "put a future time on a document version": rest.post(
+                "/rest/v1/document_versions",
+                json={
+                    "document_id": str(uuid4()),
+                    "reason": "open",
+                    "scene": {},
+                    "scene_hash": "h",
+                    "saved_at": FAR_FUTURE,
+                },
+            ),
+            "put a deleted document in another account": rest.post(
+                "/rest/v1/deleted_documents",
+                json={
+                    "id": str(uuid4()),
+                    "owner_id": victim.id,
+                    "kind": "draft",
+                    "title": "x",
+                    "content": {},
+                },
+            ),
+            "put a future deletion time on a deleted document": rest.post(
+                "/rest/v1/deleted_documents",
+                json={
+                    "id": str(uuid4()),
+                    "kind": "draft",
+                    "title": "x",
+                    "content": {},
+                    "deleted_at": FAR_FUTURE,
+                },
+            ),
+            "put a future deletion time on a deleted folder": rest.post(
+                "/rest/v1/deleted_folders",
+                json={
+                    "id": str(uuid4()),
+                    "root_folder_id": str(uuid4()),
+                    "name": "x",
+                    "deleted_at": FAR_FUTURE,
+                },
+            ),
             "let the developer read the notes of others": rest.post(
                 "/rest/v1/reading_permissions",
                 json={**AGREED, "user_id": victim.id},
@@ -273,9 +330,19 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
             "delete the documents of others",
             rest.delete("/rest/v1/documents", params={"owner_id": f"eq.{victim.id}"}),
         )
+        for table in ("document_versions", "deleted_documents", "deleted_folders"):
+            report.no_rows(
+                f"delete the {table} of others",
+                rest.delete(f"/rest/v1/{table}", params={"owner_id": f"eq.{victim.id}"}),
+            )
+        emptied = rest.post("/rest/v1/rpc/delete_from_trash", json={"item": None})
+        report.check("empty only the own Recently deleted", emptied.json() == [], emptied)
         rest.put("/auth/v1/user", json={"data": {"plan": "pro"}, "app_metadata": {"plan": "pro"}})
         usage = rest.post("/rest/v1/rpc/account_usage", json={})
         report.check("still on the free plan after all this", usage.json()[0]["plan_id"] == "free")
+    with project.as_user(victim) as rest:
+        deleted = rest.get("/rest/v1/deleted_documents", params={"select": "id"})
+        report.check("others can still restore their documents", len(deleted.json()) == 1, deleted)
 
 
 def check_own_answers(project: Project, user: User, report: Report) -> None:
@@ -368,6 +435,74 @@ def check_tampering(project: Project, attacker: User, victim: User, report: Repo
         report.check("the file is unchanged after all this", file.content == FILE, file)
 
 
+def check_history_and_trash(project: Project, user: User, report: Report) -> None:
+    """Versions cannot be changed, make room for newer ones, and hold on to their files."""
+    doc_id = str(uuid4())
+    asset_id = f"version-asset-{uuid4().hex[:8]}"
+    asset_path = f"{user.id}/{asset_id}"
+    with project.as_user(user) as rest:
+        _upload(rest, user.id, asset_id).raise_for_status()
+        saved = rest.post(
+            "/rest/v1/document_versions",
+            json={
+                "document_id": doc_id,
+                "reason": "open",
+                "scene": {
+                    "version": 1,
+                    "paper": "dots",
+                    "elements": {"img": {"id": "img", "type": "image", "assetId": asset_id}},
+                    "order": ["img"],
+                },
+                "scene_hash": "asset-v0",
+            },
+        )
+        report.check("save a document version", saved.status_code == 201, saved)
+        version_id = saved.json()[0]["id"] if saved.status_code == 201 else None
+
+        report.refused(
+            "edit an existing document version",
+            rest.patch(
+                "/rest/v1/document_versions",
+                params={"id": f"eq.{version_id}"},
+                json={"reason": "auto"},
+            ),
+        )
+        # Version 1.0 may ask Storage to delete a file still referenced only by an older version.
+        rest.request("DELETE", "/storage/v1/object/assets", json={"prefixes": [asset_path]})
+        still_there = rest.get(f"/storage/v1/object/assets/{asset_path}")
+        report.check(
+            "keep a file that only a version still uses", still_there.content == FILE, still_there
+        )
+
+        extra = [
+            {
+                "document_id": doc_id,
+                "reason": "auto",
+                "scene": {"version": 1, "paper": "dots", "elements": {}, "order": []},
+                "scene_hash": f"h-{i}",
+            }
+            for i in range(MAX_VERSIONS + 5)
+        ]
+        bulk = rest.post("/rest/v1/document_versions", json=extra)
+        rows = rest.get(
+            "/rest/v1/document_versions",
+            params={"select": "id", "document_id": f"eq.{doc_id}"},
+        )
+        report.check(
+            f"keep at most {MAX_VERSIONS} versions",
+            bulk.is_success and len(rows.json()) == MAX_VERSIONS,
+            rows,
+        )
+
+        # Once all versions are removed, the file can be deleted.
+        rest.delete(
+            "/rest/v1/document_versions", params={"document_id": f"eq.{doc_id}"}
+        ).raise_for_status()
+        rest.request("DELETE", "/storage/v1/object/assets", json={"prefixes": [asset_path]})
+        gone = _real_status(rest.get(f"/storage/v1/object/assets/{asset_path}"))
+        report.refused("delete the file once no version uses it", gone)
+
+
 def check_deletion(
     project: Project, api: httpx.Client, attacker: User, victim: User, report: Report
 ) -> None:
@@ -418,7 +553,36 @@ def fill_account(project: Project, user: User) -> None:
         folder = rest.post("/rest/v1/folders", json={"name": "Private"}).raise_for_status()
         document = {"kind": "draft", "title": "Private", "content": {"scene": {}}}
         document["folder_id"] = folder.json()[0]["id"]
-        rest.post("/rest/v1/documents", json=document).raise_for_status()
+        created_doc = rest.post("/rest/v1/documents", json=document).raise_for_status().json()[0]
+        rest.post(
+            "/rest/v1/document_versions",
+            json={
+                "document_id": created_doc["id"],
+                "reason": "open",
+                "scene": {"version": 1, "paper": "dots", "elements": {}, "order": []},
+                "scene_hash": "initial",
+            },
+        ).raise_for_status()
+        trashed_folder_id = str(uuid4())
+        rest.post(
+            "/rest/v1/deleted_folders",
+            json={
+                "id": trashed_folder_id,
+                "root_folder_id": trashed_folder_id,
+                "name": "Trashed",
+            },
+        ).raise_for_status()
+        rest.post(
+            "/rest/v1/deleted_documents",
+            json={
+                "id": str(uuid4()),
+                "folder_id": trashed_folder_id,
+                "root_folder_id": trashed_folder_id,
+                "kind": "draft",
+                "title": "Trashed",
+                "content": {"scene": {}, "camera": None, "thread": []},
+            },
+        ).raise_for_status()
         credential = {"provider": "openai", "ciphertext": "x"}
         rest.post("/rest/v1/provider_credentials", json=credential).raise_for_status()
         rest.post("/rest/v1/reading_permissions", json=AGREED).raise_for_status()
@@ -458,6 +622,7 @@ def main() -> None:
         check_reading(project, attacker, victim, report)
         check_writing(project, attacker, victim, report)
         check_own_answers(project, attacker, report)
+        check_history_and_trash(project, attacker, report)
         check_allowance(project, attacker, report)
         check_tampering(project, attacker, victim, report)
         check_deletion(project, api, attacker, victim, report)

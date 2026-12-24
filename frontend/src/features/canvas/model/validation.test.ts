@@ -60,7 +60,10 @@ function block(data: BlockData): BlockElement {
   return { ...BASE, id: `block-${data.kind}`, type: 'block', data };
 }
 
-const ALL = [stroke, text, annotation, page, image, markdown, graph, plot];
+const large = { ...block({ kind: 'markdown', markdown: 'Large' }), id: 'large', scale: 6.5 };
+const largeMark: CanvasElement = { ...annotation, id: 'large-mark', scale: 6.5 };
+
+const ALL = [stroke, text, annotation, page, image, markdown, graph, plot, large, largeMark];
 
 describe('isCanvasElement', () => {
   it.each(ALL)('accepts $id', (element) => {
@@ -77,6 +80,8 @@ describe('isCanvasElement', () => {
     ['a position that is not a number', { ...text, x: null }],
     ['an infinite size', { ...text, width: Infinity }],
     ['a negative size', { ...text, height: -1 }],
+    ['a block without any scale', { ...large, scale: 0 }],
+    ['a mark with a scale that is not a number', { ...annotation, scale: '2' }],
     ['a position that would overflow', { ...text, x: 1e308 }],
     ['a stroke without points', { ...stroke, points: [] }],
     ['a stroke with half a point', { ...stroke, points: [0, 0, 0.5, 1] }],

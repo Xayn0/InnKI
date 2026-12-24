@@ -5,11 +5,10 @@
  */
 import type { IDBPTransaction, StoreNames } from 'idb';
 import { PersistenceError } from '../errors';
-import { collectSceneAssetIds, discardAssets, unusedAssetIds } from '../lib/assetReferences';
+import { collectSceneAssetIds, type AssetReferences } from '../lib/assetReferences';
 import { ContentSync, type ContentBackend, type ContentVersion } from '../lib/ContentSync';
 import { subtreeIds } from '../lib/folderTree';
 import type {
-  AssetStore,
   CreateDocumentInput,
   DocumentContent,
   DocumentMeta,
@@ -17,6 +16,7 @@ import type {
   WorkspaceRepository,
 } from '../types';
 import type { DatabaseProvider, LocalDocument, LocalSchema } from './database';
+import type { LocalAssetStore } from './LocalAssetStore';
 
 type WriteTransaction = IDBPTransaction<LocalSchema, StoreNames<LocalSchema>[], 'readwrite'>;
 
@@ -27,10 +27,10 @@ const UNSAVED_COPY_TITLE = / \(unsaved copy\)$/;
 
 export class LocalWorkspaceRepository implements WorkspaceRepository {
   private readonly database: DatabaseProvider;
-  private readonly assets: AssetStore;
+  private readonly assets: LocalAssetStore;
   private readonly contentSync: ContentSync;
 
-  constructor(database: DatabaseProvider, assets: AssetStore) {
+  constructor(database: DatabaseProvider, assets: LocalAssetStore) {
     this.database = database;
     this.assets = assets;
     this.contentSync = new ContentSync(createContentBackend(database));
@@ -79,12 +79,12 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
   }
 
   async deleteFolder(id: string): Promise<void> {
-    const unusedAssets = await this.transact(async (tx) => {
+    const deleted = await this.transact(async (tx) => {
       const folderIds = subtreeIds(await tx.objectStore('folders').getAll(), id);
       for (const folderId of folderIds) await tx.objectStore('folders').delete(folderId);
       return deleteDocuments(tx, ({ folderId }) => folderId !== null && folderIds.has(folderId));
     });
-    await discardAssets(this.assets, unusedAssets);
+    await this.assets.deleteUnused(deleted);
   }
 
   async listDocuments(): Promise<DocumentMeta[]> {
@@ -93,7 +93,7 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
   }
 
   async createDocument(input: CreateDocumentInput): Promise<DocumentMeta> {
-    const { content, ...fields } = input;
+    const { content, copyOf, ...fields } = input;
     const createdAt = now();
     const document: LocalDocument = {
       ...fields,
@@ -104,6 +104,8 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
     };
     await this.transact(async (tx) => {
       await requireFolder(tx, document.folderId);
+      const original = copyOf && (await tx.objectStore('documents').get(copyOf));
+      if (original) document.accountId ??= original.accountId;
       await tx.objectStore('documents').add(document);
       await tx.objectStore('contents').add({ id: document.id, version: INITIAL_VERSION, content });
     });
@@ -133,10 +135,10 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
 
   async deleteDocument(id: string): Promise<void> {
     await this.contentSync.remove(id, async () => {
-      const unusedAssets = await this.transact((tx) =>
+      const deleted = await this.transact((tx) =>
         deleteDocuments(tx, (document) => document.id === id),
       );
-      await discardAssets(this.assets, unusedAssets);
+      await this.assets.deleteUnused(deleted);
     });
   }
 
@@ -158,16 +160,14 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
 
   /** Deletes a document unless it changed after `updatedAt`. Returns whether it was deleted. */
   async deleteDocumentIfUnchanged(id: string, updatedAt: string): Promise<boolean> {
-    let deleted = false;
+    let deleted: AssetReferences[] = [];
     await this.contentSync.remove(id, async () => {
-      const unusedAssets = await this.transact(async (tx) => {
-        const document = await tx.objectStore('documents').get(id);
-        deleted = document?.updatedAt === updatedAt;
-        return deleted ? deleteDocuments(tx, (candidate) => candidate.id === id) : [];
-      });
-      await discardAssets(this.assets, unusedAssets);
+      deleted = await this.transact((tx) =>
+        deleteDocuments(tx, (document) => document.id === id && document.updatedAt === updatedAt),
+      );
+      await this.assets.deleteUnused(deleted);
     });
-    return deleted;
+    return deleted.length > 0;
   }
 
   /** Gives a document a new id and title, so it can live next to another version of itself. */
@@ -246,21 +246,17 @@ function createContentBackend(database: DatabaseProvider): ContentBackend {
   };
 }
 
-/** Deletes matching documents and returns the files that nothing uses any more. */
+/** Deletes matching documents and returns what they were, for the sake of their files. */
 async function deleteDocuments(
   tx: WriteTransaction,
   matches: (document: LocalDocument) => boolean,
-): Promise<string[]> {
-  const documents = await tx.objectStore('documents').getAll();
-  const deleted = documents.filter(matches);
+): Promise<LocalDocument[]> {
+  const deleted = (await tx.objectStore('documents').getAll()).filter(matches);
   for (const { id } of deleted) {
     await tx.objectStore('documents').delete(id);
     await tx.objectStore('contents').delete(id);
   }
-  return unusedAssetIds(
-    deleted,
-    documents.filter((document) => !matches(document)),
-  );
+  return deleted;
 }
 
 /** Null is the top level, which always exists. */

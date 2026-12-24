@@ -24,10 +24,12 @@ import httpx
 from pydantic import TypeAdapter
 
 from app.agent.protocol import (
+    PROTOCOL_VERSION,
     Activity,
     AgentEvent,
     AgentRunRequest,
     MessageDelta,
+    NotesRequested,
     ProposalEvent,
     RunCompleted,
     RunFailed,
@@ -42,8 +44,6 @@ from scripts.eval_sheet import Sheet
 Agent = Callable[[AgentRunRequest], AsyncIterator[AgentEvent]]
 
 EVENT = TypeAdapter(AgentEvent)
-# As sent by the current app, which understands every kind of proposal.
-PROTOCOL_VERSION = 3
 
 
 async def main() -> None:
@@ -92,7 +92,7 @@ async def _agent_in_process() -> AsyncIterator[Agent]:
     keys = server_keys(services.settings)
 
     async def run(request: AgentRunRequest) -> AsyncIterator[AgentEvent]:
-        chain = services.gateway.open_chain(request.model, keys, is_guest=False)
+        chain = services.gateway.open_chain(request.model, keys)
         async for event in services.runner.start(request, chain):
             yield event
         for failure in chain.failures:
@@ -131,6 +131,7 @@ async def _evaluate(
             "instruction": scenario.instruction,
             "model": options.model,
             "canvas": sheet.canvas(),
+            "notes": sheet.notes(),
             **scenario.settings,
         }
     )
@@ -148,8 +149,11 @@ async def _evaluate(
     result = Result(
         proposals=[event.proposal for event in events if isinstance(event, ProposalEvent)],
         chat="".join(event.text for event in events if isinstance(event, MessageDelta)).strip(),
+        requested_notes=[
+            id_ for event in events if isinstance(event, NotesRequested) for id_ in event.note_ids
+        ],
     )
-    checks = check(result) | {"run completed": isinstance(events[-1], RunCompleted)}
+    checks = check(result) | {"run completed": not isinstance(events[-1], RunFailed)}
     _print_report(scenario, events, checks, seconds)
     return sum(checks.values()), len(checks)
 

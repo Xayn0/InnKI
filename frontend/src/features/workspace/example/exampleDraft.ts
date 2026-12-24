@@ -19,8 +19,10 @@ import { EXAMPLE_STROKES } from './exampleInk';
 export const EXAMPLE_TITLE = 'Subsets of S';
 const ID_PREFIX = 'example-';
 const PEN_SIZE = 4;
+/** Where the handwriting starts on the paper. */
+const INK_POSITION: Point = { x: 48, y: 56 };
 /** Top-left corner of the answer, to the right of the handwriting. */
-const ANSWER_POSITION: Point = { x: 368, y: -16 };
+const ANSWER_POSITION: Point = { x: 416, y: 40 };
 
 const ANSWER = `| Size | Subsets |
 |:--|:--|
@@ -69,8 +71,8 @@ function strokeElement(id: ElementId, points: Point[]): StrokeElement {
     type: 'stroke',
     author: 'user',
     createdAt: Date.now(),
-    x: left,
-    y: top,
+    x: INK_POSITION.x + left,
+    y: INK_POSITION.y + top,
     width: Math.max(...xs) + PEN_SIZE / 2 - left,
     height: Math.max(...ys) + PEN_SIZE / 2 - top,
     tool: 'pen',

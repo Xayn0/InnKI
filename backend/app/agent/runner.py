@@ -15,8 +15,8 @@ from dataclasses import dataclass
 from typing import Literal, get_args
 
 from app.agent import failures
-from app.agent.context import build_messages, check_canvas
-from app.agent.profiles import Profile, profile_for
+from app.agent.context import build_messages, check_request
+from app.agent.profiles import Profile, can_open_notes, profile_for
 from app.agent.prompts import SYSTEM_PROMPTS
 from app.agent.protocol import (
     Activity,
@@ -25,6 +25,7 @@ from app.agent.protocol import (
     ErrorInfo,
     MessageDelta,
     ModelRef,
+    NotesRequested,
     ProposalEvent,
     RunCompleted,
     RunFailed,
@@ -33,6 +34,7 @@ from app.agent.protocol import (
 )
 from app.agent.regions import RegionIndex
 from app.agent.tools.base import ToolContext, ToolInputError
+from app.agent.tools.notes import OpenNotes
 from app.agent.tools.registry import ToolRegistry
 from app.core.durations import describe_seconds
 from app.llm.base import LLMError
@@ -56,9 +58,10 @@ logger = logging.getLogger(__name__)
 
 AgentEvents = AsyncGenerator[AgentEvent, None]
 
-# The app keeps this row in view when it folds the others: something about the user's own key or
-# model that they have to know.
+# The app keeps these rows in view when it folds the others, because the user has to know them: the
+# own key or model that did not work, and other notes that the answer does without.
 OWN_KEY_ACTIVITY = "own-key"
+MISSING_NOTES_ACTIVITY = "missing-notes"
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,8 @@ class RunReport:
     error_code: str | None
     usage: TokenUsage
     seconds: float
+    # It gave nothing but the wish for other notes. The app asks the same question again with them.
+    is_continued: bool = False
 
 
 OnRunEnd = Callable[[RunReport], None]
@@ -103,15 +108,16 @@ class AgentRunner:
     ) -> AgentEvents:
         """Check the request now (raises InvalidRequest) and return the run's event stream.
 
-        The stream starts with `run.started` and ends with `run.completed` or `run.failed`. While
-        no model has started yet, the only events are waiting notices and a final `run.failed`.
+        The stream starts with `run.started` and ends with `run.completed`, `run.failed` or, when
+        the model needs other notes of the user first, `notes.requested`. While no model has
+        started yet, the only events are waiting notices and a final `run.failed`.
         Closing it stops all work. `misses_own_keys`: the user has saved keys that `chain` may lack.
         `on_end` is called however the run ends. That can be in the middle of a cancellation, so it
         must neither wait nor fail.
         """
-        check_canvas(request.canvas)
+        check_request(request)
         run = _Run(
-            tools=self._registries[profile_for(request, "full")],
+            tools=self._tools_for(request, "full"),
             chain=chain,
             misses_own_keys=misses_own_keys,
             prompts={form: self._prompt(request, form) for form in get_args(PromptForm)},
@@ -119,7 +125,9 @@ class AgentRunner:
                 RegionIndex(request.canvas),
                 request.answer_style,
                 protocol_version=request.version,
+                library=tuple(note.id for note in request.library),
             ),
+            uses_other_notes=bool(request.notes or request.library),
             reading_label=_reading_label(request),
             limits=self._limits,
             on_end=on_end,
@@ -127,12 +135,15 @@ class AgentRunner:
         return run.events()
 
     def _prompt(self, request: AgentRunRequest, size: PromptForm) -> Prompt:
-        profile = profile_for(request, size)
         return Prompt(
-            system=SYSTEM_PROMPTS[profile],
-            tools=self._registries[profile].specs,
+            system=SYSTEM_PROMPTS[profile_for(request, size)],
+            tools=self._tools_for(request, size).specs,
             messages=build_messages(request, size),
         )
+
+    def _tools_for(self, request: AgentRunRequest, size: PromptForm) -> ToolRegistry:
+        tools = self._registries[profile_for(request, size)]
+        return tools.extended_by(OpenNotes()) if can_open_notes(request, size) else tools
 
 
 class _Run:
@@ -146,6 +157,7 @@ class _Run:
         misses_own_keys: bool,
         prompts: Mapping[PromptForm, Prompt],
         context: ToolContext,
+        uses_other_notes: bool,
         reading_label: str,
         limits: RunLimits,
         on_end: OnRunEnd | None,
@@ -158,6 +170,7 @@ class _Run:
         # What the model did so far, and the results it got.
         self._steps: list[Message] = []
         self._context = context
+        self._uses_other_notes = uses_other_notes
         self._reading_label = reading_label
         self._limits = limits
         self._on_end = on_end
@@ -168,6 +181,7 @@ class _Run:
         self._has_started = False
         self._has_spoken = False
         self._is_marked_done = False
+        self._requested_notes: tuple[str, ...] = ()
 
     async def events(self) -> AgentEvents:
         started_at = time.monotonic()
@@ -178,11 +192,7 @@ class _Run:
                 async for event in _until_deadline(events, self._limits.total_seconds):
                     yield event
             status = "completed"
-            yield RunCompleted(
-                usage=Usage(
-                    input_tokens=self._usage.input_tokens, output_tokens=self._usage.output_tokens
-                )
-            )
+            yield self._last_event()
         except _Stopped as stop:
             status, error_code = "failed", stop.error.code
             yield RunFailed(error=stop.error)
@@ -204,7 +214,18 @@ class _Run:
                 seconds,
             )
             if self._on_end:
-                self._on_end(RunReport(status, error_code, self._usage, seconds))
+                # An answer that was given all the same is not for free.
+                is_continued = bool(self._requested_notes) and not self._has_spoken
+                self._on_end(RunReport(status, error_code, self._usage, seconds, is_continued))
+
+    def _last_event(self) -> AgentEvent:
+        if self._requested_notes:
+            return NotesRequested(note_ids=list(self._requested_notes))
+        return RunCompleted(
+            usage=Usage(
+                input_tokens=self._usage.input_tokens, output_tokens=self._usage.output_tokens
+            )
+        )
 
     async def _loop(self) -> AgentEvents:
         for step in range(self._limits.steps):
@@ -232,15 +253,24 @@ class _Run:
                 # Tools may never await, so yield once per call for deadlines and other requests.
                 await asyncio.sleep(0)
                 tool_run = self._refuse(step, position, call) or await self._run_tool(step, call)
+                if tool_run.requested_notes:
+                    self._requested_notes = tool_run.requested_notes
+                    return
                 tool_runs.append(tool_run)
                 for event in tool_run.events:
                     yield event
             self._is_marked_done |= any(run.completes_request for run in tool_runs)
-            if self._is_marked_done and all(run.is_proposal for run in tool_runs):
+            is_last_turn = self._is_marked_done or self._has_single_turn()
+            if is_last_turn and all(run.is_proposal for run in tool_runs):
                 return
             results = ToolResultsMessage(tuple(run.result for run in tool_runs))
             self._steps += [turn.message, results]
         raise _Stopped(failures.STEP_LIMIT)
+
+    def _has_single_turn(self) -> bool:
+        """Whether the service would refuse a second request, or keep the user waiting for it."""
+        route = self._chain.pinned
+        return route is not None and route.spec.prompt_form == "short"
 
     async def _model_turn(self, step: int) -> AsyncGenerator[AgentEvent | TurnFinished, None]:
         """Stream one model call as agent events, then the finished turn.
@@ -302,6 +332,9 @@ class _Run:
                 notice = failures.OWN_KEYS_UNREADABLE
         if notice:
             events.append(Activity(id=OWN_KEY_ACTIVITY, status="error", label=notice))
+        if self._uses_other_notes and route.spec.prompt_form == "short":
+            label = failures.NOTES_LEFT_OUT
+            events.append(Activity(id=MISSING_NOTES_ACTIVITY, status="error", label=label))
         if route.spec.prompt_form in ("no-images", "text-only"):
             self._reading_label = "Reading the typed text"
         return [*events, self._reading("running")]
@@ -324,6 +357,10 @@ class _Run:
                 "have, and tell the user in one sentence what is missing."
             )
             return self._failed(step, call, reply, detail="The calculation time is used up")
+        if self._proposed and call.name == OpenNotes.name:
+            # The question starts anew with the notes, and everything would be there twice.
+            reply = "Too late: you already gave results. Finish with what you have."
+            return self._failed(step, call, reply, detail="The answer has already begun")
         return None
 
     async def _run_tool(self, step: int, call: ToolCall) -> "_ToolRun":
@@ -338,6 +375,8 @@ class _Run:
                 self._compute_seconds += time.monotonic() - started_at
 
         result = ToolResult(call.id, outcome.reply)
+        if outcome.requested_notes:
+            return _ToolRun(result, (), requested_notes=outcome.requested_notes)
         done = Activity(id=activity_id, status="done", label=outcome.label, detail=outcome.detail)
         if outcome.proposal is None:
             return _ToolRun(result, (done,))
@@ -381,6 +420,7 @@ class _ToolRun:
     events: tuple[AgentEvent, ...]
     is_proposal: bool = False
     completes_request: bool = False
+    requested_notes: tuple[str, ...] = ()
 
 
 class _Stopped(Exception):

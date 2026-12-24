@@ -39,8 +39,8 @@ describe('layoutSections', () => {
     expect(first).toMatchObject({
       type: 'block',
       author: 'ai',
-      x: 0,
-      y: 0,
+      x: 48,
+      y: 48,
       width: 300,
       height: 120,
       data: { kind: 'markdown', title: 'Rules', markdown: '$x^n$' },
@@ -48,8 +48,8 @@ describe('layoutSections', () => {
     expect(second).toMatchObject({
       type: 'block',
       author: 'ai',
-      x: 0,
-      y: 168,
+      x: 48,
+      y: 216,
       width: 280,
       height: 80,
       data: { kind: 'markdown', markdown: 'One example' },
@@ -77,9 +77,9 @@ describe('layoutSections', () => {
     if (s1?.type !== 'stroke' || s2?.type !== 'stroke' || s3?.type !== 'stroke') {
       throw new Error('Expected stroke elements.');
     }
-    expect(s1).toMatchObject({ y: 0, author: 'ai' });
-    expect(s2).toMatchObject({ y: 25, author: 'ai' });
-    expect(s3).toMatchObject({ y: 102, author: 'ai' });
+    expect(s1).toMatchObject({ x: 48, y: 48, author: 'ai' });
+    expect(s2).toMatchObject({ y: 73, author: 'ai' });
+    expect(s3).toMatchObject({ y: 150, author: 'ai' });
     expect(s1.groupId).toBeTruthy();
     expect(s1.groupId).toBe(s2.groupId);
     expect(s3.groupId).toBeTruthy();

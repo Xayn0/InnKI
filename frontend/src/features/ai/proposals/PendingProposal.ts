@@ -25,6 +25,8 @@ export interface TargetElement extends Point {
 export interface Result {
   data: BlockData;
   elements: Array<BlockElement | StrokeElement>;
+  /** Capital height used to compose handwritten strokes, so "larger"/"smaller" scales from it. */
+  letterHeight?: number;
 }
 
 /** A change of the canvas that the user asked about. */
@@ -43,6 +45,8 @@ export type PendingChange =
       blockId: ElementId;
       data: BlockData;
       size: Size;
+      /** Of the text in it, as in BlockElement. */
+      scale: number;
       /** Where the new version goes, relative to the block's position. */
       offset: Point;
       /** Takes the block's place if the user deletes it before accepting. */

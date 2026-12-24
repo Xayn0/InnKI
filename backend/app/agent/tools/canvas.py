@@ -1,13 +1,22 @@
 """Tools that propose changes to the canvas. The user accepts or rejects each one."""
 
 import uuid
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, Field
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    Field,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+)
 
-from app.agent.profiles import MOVE_AND_INSIDE_VERSION
+from app.agent.profiles import MOVE_AND_INSIDE_VERSION, SIZE_VERSION
 from app.agent.protocol import (
     MAX_REGIONS,
+    NEW_SECTION,
+    Anchor,
     AnnotateProposal,
     AnnotationStyle,
     AnswerStyle,
@@ -18,7 +27,9 @@ from app.agent.protocol import (
     GraphNode,
     GraphProposal,
     GraphSpec,
+    PixelRect,
     Placement,
+    SizeHint,
     WidthHint,
     WriteProposal,
 )
@@ -78,15 +89,89 @@ def shown_title(title: str | None, style: AnswerStyle) -> str | None:
     return title if style == "typed" else None
 
 
-class PlacedInput(RegionTarget):
-    """Input shared by every tool that adds a new block."""
+def _cut_title(title: Any) -> Any:
+    return title[:120] if isinstance(title, str) else title
 
-    side: Placement = Field(
+
+Title = Annotated[str | None, BeforeValidator(_cut_title)]
+
+
+def _known_side(side: Any) -> Any:
+    """Something like "bottom right" leaves the choice to the app."""
+    return side if side in get_args(Placement) else "auto"
+
+
+def _known_width(width: Any) -> Any:
+    return width if width in get_args(WidthHint) else "medium"
+
+
+def _known_size(size: Any) -> Any:
+    return size if size in get_args(SizeHint) else None
+
+
+def _drop_invalid(value: Any, validate: ValidatorFunctionWrapHandler) -> Any:
+    try:
+        return validate(value)
+    except ValidationError:
+        return None
+
+
+class SizedInput(BaseModel):
+    """Optional size preference relative to what is on the canvas now."""
+
+    size: Annotated[SizeHint | None, BeforeValidator(_known_size)] = Field(
+        default=None,
+        description="Only when asked: 'fill' the box or free room, 'larger' or 'smaller'.",
+    )
+
+    def resolve_size(self, context: ToolContext) -> SizeHint | None:
+        return self.size if context.protocol_version >= SIZE_VERSION else None
+
+
+class PlacedInput(SizedInput):
+    """Input shared by every tool that adds something new.
+
+    A result in a place that is a little off is worth more than an error, after which the model
+    writes all of it again while the user waits. So whatever is wrong with the place is repaired.
+    """
+
+    region: str | None = Field(
+        default=None,
+        description="Id of the region or section this belongs to, as listed, or 'new-section'.",
+    )
+    box: Annotated[PixelRect | None, WrapValidator(_drop_invalid)] = Field(
+        default=None,
+        description="Only if a part of that region is meant, such as one line: where this part is, "
+        "in pixels of its image. Not where the result goes.",
+    )
+    side: Annotated[Placement, BeforeValidator(_known_side)] = Field(
         default="auto",
         description="Where to put it relative to the region: 'inside' for a drawn box, circle or "
         "blank space; otherwise 'right', 'below', 'left', 'above' or 'auto'.",
     )
-    title: str | None = Field(default=None, max_length=120, description="Plain text, no LaTeX.")
+    title: Title = Field(default=None, description="Plain text, no LaTeX.")
+
+    def resolve_anchor(self, context: ToolContext) -> Anchor:
+        regions = context.regions
+        if section := regions.find_section(self.region or ""):
+            return Anchor(region_id=section)
+        region = regions.find(self.region or "")
+        if region and regions.is_gone(region):
+            # Most likely a result of its own that the model has just taken back.
+            region = regions.nearest(region.rect, region.image)
+        if region is None and self.box:
+            if self.resolve_placement(context) == "inside":
+                return Anchor(rect=self.box)
+            region = regions.nearest(self.box)
+        candidates = regions.candidates()
+        if region is None and len(candidates) == 1:
+            [region] = candidates
+        if region is None:
+            is_selected = any(candidate.selected for candidate in candidates)
+            # Without either, the app puts it next to what is selected or in view.
+            return Anchor(region_id=None if is_selected else regions.find_section(NEW_SECTION))
+        is_part = self.box is not None and regions.is_inside(self.box, region)
+        return Anchor(region_id=region.id, rect=self.box if is_part else None)
 
     def resolve_placement(self, context: ToolContext) -> Placement:
         if self.side == "inside" and context.protocol_version < MOVE_AND_INSIDE_VERSION:
@@ -102,7 +187,7 @@ class WriteInput(StyledInput, PlacedInput):
         max_length=20_000,
         description="The result only. Markdown with tables and $...$ or $$...$$ LaTeX.",
     )
-    width: WidthHint = "medium"
+    width: Annotated[WidthHint, BeforeValidator(_known_width)] = "medium"
     done: Done = False
 
 
@@ -123,9 +208,10 @@ class WriteOnCanvas(Tool[WriteInput]):
             style=style,
             markdown=clean_markdown(args.markdown, style),
             title=shown_title(args.title, style),
-            anchor=args.resolve(context.regions, allow_free_box=placement == "inside"),
+            anchor=args.resolve_anchor(context),
             placement=placement,
             width=args.width,
+            size=args.resolve_size(context),
         )
         return proposed(proposal, done=args.done, label="Wrote the result", detail=args.title)
 
@@ -185,8 +271,9 @@ class DrawGraph(Tool[GraphInput]):
             style=style,
             graph=graph,
             title=shown_title(args.title, style),
-            anchor=args.resolve(context.regions, allow_free_box=placement == "inside"),
+            anchor=args.resolve_anchor(context),
             placement=placement,
+            size=args.resolve_size(context),
         )
         return proposed(proposal, done=args.done, label="Drew a graph", detail=args.title)
 
@@ -241,10 +328,8 @@ class Annotate(Tool[AnnotateInput]):
 
 class EditInput(BaseModel):
     region: str = Field(description="Id of a region of kind 'block'.")
-    title: str | None = Field(
-        default=None,
-        max_length=120,
-        description="New title, plain text. Omit it if the old one still fits.",
+    title: Title = Field(
+        default=None, description="New title, plain text. Omit it if the old one still fits."
     )
     markdown: str = Field(max_length=20_000, description="The complete new content.")
     done: Done = False

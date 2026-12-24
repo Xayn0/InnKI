@@ -175,14 +175,10 @@ class FakeGateway:
         self.listed: list[tuple[Account, AccountKey]] = []
         self.list_error: LLMError | None = None
 
-    def is_available(
-        self, model: CatalogModel, user_keys: dict[Account, AccountKey], *, is_guest: bool
-    ) -> bool:
+    def is_available(self, model: CatalogModel, user_keys: dict[Account, AccountKey]) -> bool:
         return model.id == "free" or bool(user_keys)
 
-    def open_chain(
-        self, model_id: str, user_keys: dict[Account, AccountKey], *, is_guest: bool
-    ) -> FallbackChain:
+    def open_chain(self, model_id: str, user_keys: dict[Account, AccountKey]) -> FallbackChain:
         self.opened.append((model_id, dict(user_keys)))
         return chain_of(self.provider)
 

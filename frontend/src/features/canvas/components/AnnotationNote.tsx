@@ -20,11 +20,12 @@ interface AnnotationNoteProps {
 export function AnnotationNote({ annotation, onPage }: AnnotationNoteProps) {
   const richText = useRichText();
   const { x, y } = notePosition(annotation);
+  const scale = annotation.scale ?? 1;
   return (
     <div
       className={cn(
         // The backing keeps a note readable when it ends up on top of printed text.
-        'absolute w-max rounded-sm px-1 font-medium',
+        'absolute w-max origin-top-left rounded-sm px-1 font-medium',
         onPage ? 'bg-white/85' : 'bg-paper/85',
       )}
       style={{
@@ -34,6 +35,7 @@ export function AnnotationNote({ annotation, onPage }: AnnotationNoteProps) {
         fontSize: NOTE_FONT_SIZE,
         lineHeight: `${NOTE_LINE_HEIGHT}px`,
         color: inkCssColor(annotation.color, onPage),
+        transform: scale === 1 ? undefined : `scale(${scale})`,
       }}
       // Escaped by renderTextHtml; only KaTeX's own output is markup.
       dangerouslySetInnerHTML={{ __html: renderTextHtml(annotation.note ?? '', richText) }}

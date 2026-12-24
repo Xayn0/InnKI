@@ -1,8 +1,9 @@
 /** Drives the tools the way the PointerRouter does and checks what ends up in the scene. */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CameraController } from '../engine/CameraController';
 import { screenToWorld } from '../model/camera';
-import type { CanvasElement } from '../model/types';
+import { strokeOutline } from '../model/stroke';
+import type { CanvasElement, StrokeElement } from '../model/types';
 import { createSceneStore, type SceneStore } from '../state/sceneStore';
 import { useToolStore, type ToolName } from '../state/toolStore';
 import { createViewStore, type ViewStore } from '../state/viewStore';
@@ -33,9 +34,14 @@ let view: ViewStore;
 let time = 0;
 
 beforeEach(() => {
+  useToolStore.setState({ holdForShapes: true });
   store = createSceneStore(sceneOf(top, bottom));
   view = createViewStore({ x: 0, y: 0, zoom: 1 });
   view.setState({ viewport: { width: 1000, height: 800 } });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 function event([x, y]: XY, pointerType: ToolPointerEvent['pointerType'] = 'pen') {
@@ -48,7 +54,7 @@ function event([x, y]: XY, pointerType: ToolPointerEvent['pointerType'] = 'pen')
 
 /** Presses at the first point, moves through the rest, and returns the tool without releasing. */
 function press(name: ToolName, path: XY[]) {
-  const camera = new CameraController(view);
+  const camera = new CameraController(store, view);
   const tool = createTools({ store, view, camera, settings: useToolStore })[name];
   const [first = [0, 0], ...rest] = path;
   tool.onPointerDown(event(first));
@@ -163,11 +169,12 @@ describe('lasso', () => {
 
 describe('hand', () => {
   it('drags the paper with the pointer', () => {
+    view.setState({ camera: { x: 50, y: 0, zoom: 1 } });
     drag('hand', [
       [100, 100],
       [130, 90],
     ]);
-    expect(view.getState().camera).toEqual({ x: -30, y: 10, zoom: 1 });
+    expect(view.getState().camera).toEqual({ x: 20, y: 10, zoom: 1 });
   });
 });
 
@@ -201,5 +208,242 @@ describe('text', () => {
       [500, 400],
     ]);
     expect(view.getState().editing).toBeNull();
+  });
+});
+
+describe('at the edge of the paper', () => {
+  beforeEach(() => view.setState({ camera: { x: -24, y: -76, zoom: 1 } }));
+
+  it('ink ends there, and nothing is kept of a stroke beside the paper', () => {
+    drag('pen', [
+      [5, 200],
+      [15, 300],
+    ]);
+    expect(ids()).toEqual(['top', 'bottom']);
+    expect(store.getState().canUndo).toBe(false);
+
+    drag('pen', [
+      [60, 200],
+      [4, 230],
+      [60, 260],
+    ]);
+    const [, , stroke] = Object.values(store.getState().scene.elements);
+    expect(stroke).toMatchObject({ type: 'stroke', x: 0 });
+  });
+
+  it('a dragged selection stops there', () => {
+    store.getState().setSelection(['top', 'bottom']);
+    drag('lasso', [
+      [174, 176],
+      [-200, 176],
+    ]);
+    const { elements } = store.getState().scene;
+    expect(elements.top).toMatchObject({ x: 0, y: top.y });
+    expect(elements.bottom).toMatchObject({ x: 0, y: bottom.y });
+  });
+
+  it('a text starts on the paper, and not at all beside it', () => {
+    drag('text', [[10, 200]]);
+    expect(view.getState().editing).toBeNull();
+    drag('text', [[100, 78]]);
+    expect(view.getState().editing?.element).toMatchObject({ x: 76, y: 0 });
+  });
+});
+
+describe('draw and hold for clean shapes', () => {
+  const roughLine: XY[] = Array.from({ length: 16 }, (_, i) => [
+    100 + i * 16,
+    200 + Math.sin(i * 0.9) * 4 + i * 0.3,
+  ]);
+  const lineEnd: XY = roughLine.at(-1) ?? [340, 204];
+
+  function holdPath(
+    name: 'pen' | 'highlighter',
+    path: XY[],
+    pointerType: ToolPointerEvent['pointerType'] = 'pen',
+    holdMs = 650,
+  ) {
+    const camera = new CameraController(store, view);
+    const tool = createTools({ store, view, camera, settings: useToolStore })[name];
+    const [first = [0, 0], ...rest] = path;
+    tool.onPointerDown(event(first, pointerType));
+    for (const point of rest) {
+      vi.advanceTimersByTime(16);
+      tool.onPointerMove(event(point, pointerType));
+    }
+    vi.advanceTimersByTime(holdMs);
+    return tool;
+  }
+
+  it.each<[ToolName & ('pen' | 'highlighter'), ToolPointerEvent['pointerType']]>([
+    ['pen', 'pen'],
+    ['pen', 'touch'],
+    ['pen', 'mouse'],
+    ['highlighter', 'pen'],
+    ['highlighter', 'mouse'],
+  ])('snaps after holding 0.6 s with %s (%s) and supports two-step undo', (toolName, pointer) => {
+    vi.useFakeTimers();
+    const tool = holdPath(toolName, roughLine, pointer, 650);
+    expect(view.getState().interaction).toMatchObject({
+      kind: 'drawing',
+      style: { tool: toolName, simulatePressure: false },
+    });
+
+    tool.onPointerUp(event(lineEnd, pointer));
+    const clean = elements().at(-1) as StrokeElement;
+    expect(clean).toMatchObject({ type: 'stroke', tool: toolName, simulatePressure: false });
+    expect(clean.points[1]).toBeCloseTo(clean.points.at(-2) ?? 0, 2);
+
+    // First undo restores the rough drawing; second removes it completely.
+    store.getState().undo();
+    const rough = elements().at(-1) as StrokeElement;
+    expect(rough.id).toBe(clean.id);
+    expect(rough.simulatePressure).toBe(pointer !== 'pen');
+    expect(rough.points).not.toEqual(clean.points);
+
+    store.getState().undo();
+    expect(ids()).toEqual(['top', 'bottom']);
+
+    store.getState().redo();
+    expect((elements().at(-1) as StrokeElement).points).toEqual(rough.points);
+    store.getState().redo();
+    expect((elements().at(-1) as StrokeElement).points).toEqual(clean.points);
+  });
+
+  it.each<[string, { path: XY[]; holdMs: number; enabled?: boolean }]>([
+    ['released before 0.6 s', { path: roughLine, holdMs: 450 }],
+    ['setting is off', { path: roughLine, holdMs: 900, enabled: false }],
+    [
+      'drawing a small letter',
+      {
+        path: [
+          [100, 100],
+          [104, 114],
+          [112, 122],
+          [120, 112],
+          [118, 98],
+        ],
+        holdMs: 1200,
+      },
+    ],
+  ])('leaves rough ink untouched when %s', (_, { path, holdMs, enabled = true }) => {
+    vi.useFakeTimers();
+    useToolStore.getState().setHoldForShapes(enabled);
+    const tool = holdPath('pen', path, 'pen', holdMs);
+    tool.onPointerUp(event(path.at(-1) ?? [0, 0]));
+    const stroke = elements().at(-1) as StrokeElement;
+    expect(stroke.points.length).toBe(path.length * 3);
+    // One undo step removes it completely because no shape snap happened.
+    store.getState().undo();
+    expect(ids()).toEqual(['top', 'bottom']);
+  });
+
+  it('tolerates minor tip wobble during the hold, adjusts on drag, and cancels cleanly', () => {
+    vi.useFakeTimers();
+    const tool = holdPath('pen', roughLine, 'pen', 300);
+    // Small 2 px tremor must not reset the 0.6 s hold timer.
+    tool.onPointerMove(event([lineEnd[0] + 2, lineEnd[1] - 1]));
+    vi.advanceTimersByTime(350);
+    expect(view.getState().interaction).toMatchObject({
+      kind: 'drawing',
+      style: { simulatePressure: false },
+    });
+
+    // Moving on without lifting stretches the snapped line to the new end.
+    tool.onPointerMove(event([500, 204]));
+    tool.onPointerUp(event([500, 204]));
+    const stretched = elements().at(-1) as StrokeElement;
+    expect(stretched.x + stretched.width).toBeGreaterThan(495);
+
+    // Cancelling clears the pending timer so nothing snaps afterwards.
+    holdPath('pen', roughLine, 'pen', 300).onPointerCancel();
+    vi.advanceTimersByTime(500);
+    expect(view.getState().interaction.kind).toBe('idle');
+  });
+
+  it('produces identical stored points and outlines for normal strokes with holdForShapes on vs off', () => {
+    const strokes: Array<{
+      pointerType: ToolPointerEvent['pointerType'];
+      samples: Array<{ x: number; y: number; pressure: number }>;
+    }> = [
+      {
+        pointerType: 'pen',
+        samples: Array.from({ length: 30 }, (_, i) => ({
+          x: 60 + i * 7,
+          y: 120 + Math.sin(i * 0.4) * 14,
+          pressure: 0.25 + 0.55 * Math.sin((i / 29) * Math.PI),
+        })),
+      },
+      {
+        pointerType: 'touch',
+        samples: Array.from({ length: 24 }, (_, i) => ({
+          x: 200 + Math.cos(i * 0.25) * 30,
+          y: 260 + Math.sin(i * 0.25) * 18,
+          pressure: 0.5,
+        })),
+      },
+      {
+        pointerType: 'mouse',
+        samples: Array.from({ length: 18 }, (_, i) => ({
+          x: 400 + i * 10,
+          y: 350 - i * 3 + Math.sin(i) * 4,
+          pressure: 0.5,
+        })),
+      },
+    ];
+
+    const recordAll = (holdForShapes: boolean): StrokeElement[] => {
+      useToolStore.setState({ holdForShapes });
+      const localStore = createSceneStore(sceneOf());
+      const localView = createViewStore({ x: 0, y: 0, zoom: 1 });
+      localView.setState({ viewport: { width: 1000, height: 800 } });
+      const pen = createTools({
+        store: localStore,
+        view: localView,
+        camera: new CameraController(localStore, localView),
+        settings: useToolStore,
+      }).pen;
+      let t = 0;
+      const toEvent = (
+        pointerType: ToolPointerEvent['pointerType'],
+        x: number,
+        y: number,
+        pressure: number,
+      ): ToolPointerEvent => {
+        t += 8;
+        const sample: PointerSample = { screen: { x, y }, world: { x, y }, pressure, time: t };
+        return { pointerType, current: sample, samples: [sample] };
+      };
+      for (const { pointerType, samples } of strokes) {
+        samples.forEach(({ x, y, pressure }, index) => {
+          const ev = toEvent(pointerType, x, y, pressure);
+          if (index === 0) pen.onPointerDown(ev);
+          else pen.onPointerMove(ev);
+        });
+        const last = samples.at(-1);
+        if (last) pen.onPointerUp(toEvent(pointerType, last.x, last.y, 0));
+      }
+      return localStore
+        .getState()
+        .scene.order.map((id) => localStore.getState().scene.elements[id] as StrokeElement);
+    };
+
+    const withOff = recordAll(false);
+    const withOn = recordAll(true);
+    expect(withOn).toHaveLength(withOff.length);
+    withOff.forEach((a, i) => {
+      const b = withOn[i];
+      expect(b).toBeDefined();
+      if (!b) return;
+      expect(b.points).toEqual(a.points);
+      expect({ x: b.x, y: b.y, width: b.width, height: b.height, p: b.simulatePressure }).toEqual({
+        x: a.x,
+        y: a.y,
+        width: a.width,
+        height: a.height,
+        p: a.simulatePressure,
+      });
+      expect(strokeOutline(b.points, b)).toEqual(strokeOutline(a.points, a));
+    });
   });
 });

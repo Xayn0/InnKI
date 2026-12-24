@@ -23,7 +23,13 @@ import type { AnnotationStyle, GraphSpec, PlotSpec } from '@/features/canvas/mod
  * `replace`, `document`, `move` proposals and `inside` placement, only from the version that
  * introduced it.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
+
+/** The first version of the server that reads `CanvasContext.sections`. */
+export const SECTIONS_VERSION = 4;
+
+/** The first version of the server that reads `AgentRunRequest.notes` and `library`. */
+export const NOTES_VERSION = 4;
 
 /** The backend refuses a request beyond these. Texts are counted in characters. */
 export const LIMITS = {
@@ -34,6 +40,10 @@ export const LIMITS = {
   turnText: 20_000,
   pdfText: 60_000,
   moreSnapshots: 5,
+  /** The characters and the pictures of one attached note. */
+  noteText: 30_000,
+  notePictures: 3,
+  listedNotes: 100,
 } as const;
 
 /**
@@ -71,8 +81,27 @@ export interface ContextRegion {
    * replace it, for example when it is asked to do it differently. That needs no confirmation.
    */
   pending?: boolean;
-  /** Source text for blocks/text elements (Markdown/LaTeX). Absent for ink: read it from the image. */
+  /**
+   * Source text for blocks/text elements (Markdown/LaTeX), and what a line that divides the page is.
+   * Absent for other ink: read it from the image.
+   */
   content?: string;
+}
+
+/**
+ * A part of the page that the user has set apart, with a line or with a wide gap around it. The AI can
+ * name one instead of a region, to add something at its end.
+ */
+export interface ContextSection {
+  id: string;
+  /** The image that shows its regions. */
+  image: number;
+  /** What it holds, in pixels of that image. */
+  rect: PixelRect;
+  regionIds: string[];
+  /** Blank paper in pixels up to the next section or line. Missing where the page goes on. */
+  freeRight?: number;
+  freeBelow?: number;
 }
 
 export interface SnapshotImage {
@@ -97,8 +126,33 @@ export interface CanvasContext {
   /** False when the document holds more than what is shown. */
   isComplete: boolean;
   regions: ContextRegion[];
+  /**
+   * In reading order. Only for a server from protocol version 4 on, see `ModelsResponse`. Older ones
+   * refuse a request with fields that they do not know.
+   */
+  sections?: ContextSection[];
   /** Text of the PDF pages in view, when the document is an annotated PDF. */
   pdfText?: string;
+}
+
+/** Another document of the user, to read only: it has no regions to refer to. */
+export interface AttachedNote {
+  title: string;
+  kind: 'draft' | 'pdf';
+  /** What is typed on it, and the words of its PDF pages. */
+  text?: string;
+  /** Its handwriting and its PDF pages. */
+  snapshots: SnapshotImage[];
+  /** False when the note holds more than what is sent. */
+  isComplete: boolean;
+}
+
+/** A document of the user that the AI may ask for. Nothing but its name is sent. */
+export interface ListedNote {
+  /** Only valid for this request. */
+  id: string;
+  title: string;
+  folder?: string;
 }
 
 export interface ChatTurn {
@@ -119,6 +173,13 @@ export interface AgentRunRequest {
   /** Earlier turns of this document's thread, oldest first (text only). */
   history: ChatTurn[];
   canvas: CanvasContext;
+  /**
+   * Up to three notes that the user has added, and three that the AI has asked for. Like `library`, only
+   * for a server from protocol version 4 on.
+   */
+  notes?: AttachedNote[];
+  /** Only when the user lets the AI look into other notes by itself, latest first. */
+  library?: ListedNote[];
 }
 
 /* ---------------------------------- Proposals -------------------------------------------- */
@@ -126,13 +187,20 @@ export interface AgentRunRequest {
 /** Which side of the anchor to place new content. "inside" puts it inside a drawn box or blank space. */
 export type Placement = 'auto' | 'right' | 'below' | 'left' | 'above' | 'inside';
 
+/** As a region: a section of its own, below everything else on the page. */
+export const NEW_SECTION = 'new-section';
+
 /** What new content relates to. regionId is preferred; rect is a fallback in snapshot pixels. */
 export interface Anchor {
+  /** A region, or for new content also a section or `NEW_SECTION`. */
   regionId?: string;
   rect?: PixelRect;
 }
 
 export type WidthHint = 'narrow' | 'medium' | 'wide';
+
+/** Explicit size preference relative to what is there now (protocol version 4). */
+export type SizeHint = 'fill' | 'larger' | 'smaller';
 
 export type CanvasProposal =
   | {
@@ -145,6 +213,7 @@ export type CanvasProposal =
       anchor: Anchor;
       placement: Placement;
       width: WidthHint;
+      size?: SizeHint;
     }
   | {
       id: string;
@@ -154,6 +223,7 @@ export type CanvasProposal =
       title?: string;
       anchor: Anchor;
       placement: Placement;
+      size?: SizeHint;
     }
   | {
       id: string;
@@ -162,6 +232,7 @@ export type CanvasProposal =
       title?: string;
       anchor: Anchor;
       placement: Placement;
+      size?: SizeHint;
     }
   | { id: string; kind: 'annotate'; target: Anchor; style: AnnotationStyle; note?: string }
   | {
@@ -181,6 +252,7 @@ export type CanvasProposal =
       regionIds: string[];
       markdown: string;
       title?: string;
+      size?: SizeHint;
     }
   /** A new draft beside the current one, with its sections one below the other. */
   | {
@@ -190,13 +262,14 @@ export type CanvasProposal =
       title: string;
       sections: DocumentSection[];
     }
-  /** Moves existing or pending regions to a new spot on the canvas. One undo step. */
+  /** Moves or resizes existing or pending regions on the canvas. One undo step. */
   | {
       id: string;
       kind: 'move';
       regionIds: string[];
       anchor: Anchor;
       placement: Placement;
+      size?: SizeHint;
     };
 
 export interface DocumentSection {
@@ -228,8 +301,11 @@ export type RunErrorCode =
   | 'step_limit'
   | 'time_limit';
 
-/** The activity row that says that the user's own key did not work has this id. */
+/* Activity rows that the user has to see, also when the others are folded. */
+/** The user's own key or model did not work. */
 export const OWN_KEY_ACTIVITY = 'own-key';
+/** The answer was written without the other notes. */
+export const MISSING_NOTES_ACTIVITY = 'missing-notes';
 
 export type AgentEvent =
   | { type: 'run.started'; runId: string; model: ModelRef }
@@ -244,6 +320,11 @@ export type AgentEvent =
       detail?: string;
     }
   | { type: 'proposal'; proposal: CanvasProposal }
+  /**
+   * The AI needs notes from the `library` first. Documents are in the browser, so this ends the run, and
+   * the app asks the same question again with these notes.
+   */
+  | { type: 'notes.requested'; noteIds: string[] }
   | { type: 'run.completed'; usage?: { inputTokens: number; outputTokens: number } }
   | { type: 'run.failed'; error: { code: RunErrorCode; message: string } };
 
@@ -262,6 +343,8 @@ export interface ModelInfo {
 
 export interface ModelsResponse {
   models: ModelInfo[];
+  /** The newest version of this protocol that the server understands. Missing before 4. */
+  protocolVersion?: number;
 }
 
 /* ---------------------------------- User credentials ------------------------------------- */

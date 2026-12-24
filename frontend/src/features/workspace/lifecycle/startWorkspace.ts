@@ -1,11 +1,12 @@
 /**
  * Starts everything that runs for as long as the app is open: loading the workspace, following
- * sign-in and sign-out, ending unused sessions, creating the assistant's documents, making room for
- * its results and saving before the page goes away.
+ * sign-in and sign-out, ending unused sessions, what the assistant does with documents, making room
+ * for its results and saving before the page goes away.
  */
-import { onChangePlaced, setDocumentCreator } from '@/features/ai';
-import { subscribeToRepositories } from '@/services/persistence';
+import { onChangePlaced, setDocumentCreator, setNoteLibrary } from '@/features/ai';
+import { holdPageOpen, subscribeToRepositories } from '@/services/persistence';
 import { createProposedDraft } from '../actions/createProposedDraft';
+import { noteLibrary } from '../actions/noteLibrary';
 import { hasOpenOffers } from '../sessions/leftovers';
 import { answerOtherWindows } from '../sessions/otherWindows';
 import {
@@ -18,6 +19,7 @@ import {
 import { selectFocusedDocumentId, useEditorStore } from '../state/editorStore';
 import { uncoverCanvas } from '../state/panelStore';
 import { connectWorkspace, refreshLibrary, saveOpenTabs } from './connectWorkspace';
+import { watchLaunchedFiles } from './watchLaunchedFiles';
 
 let started = false;
 
@@ -29,7 +31,9 @@ export function startWorkspace(): void {
   if (started) return;
   started = true;
 
+  holdPageOpen();
   void connectWorkspace();
+  watchLaunchedFiles();
   subscribeToRepositories(() => void connectWorkspace());
   useEditorStore.subscribe(() => {
     saveOpenTabs();
@@ -37,6 +41,7 @@ export function startWorkspace(): void {
   });
 
   setDocumentCreator(createProposedDraft);
+  setNoteLibrary(noteLibrary);
   onChangePlaced((documentId) => {
     if (documentId === selectFocusedDocumentId(useEditorStore.getState())) uncoverCanvas();
   });

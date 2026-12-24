@@ -102,6 +102,8 @@ export type BlockData =
 export interface BlockElement extends ElementBase {
   type: 'block';
   data: BlockData;
+  /** How many times larger than usual it is shown, to fit the writing around it. 1 if missing. */
+  scale?: number;
 }
 
 export type AnnotationStyle = 'circle' | 'underline' | 'arrow' | 'highlight' | 'check' | 'cross';
@@ -117,6 +119,8 @@ export interface AnnotationElement extends ElementBase {
   color: InkColor;
   note?: string;
   noteOffset?: Point;
+  /** How many times larger than usual the mark and its note are, to fit the writing. 1 if missing. */
+  scale?: number;
 }
 
 /** One page of a PDF, laid out on the canvas so it can be inked over. Rendered lazily by pdf.js. */

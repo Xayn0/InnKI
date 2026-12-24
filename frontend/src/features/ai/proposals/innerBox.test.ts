@@ -194,4 +194,44 @@ describe('enclosingInterior', () => {
     const l3 = polyStroke('l3', linePoints(100, 180, 400, 180));
     expect(enclosingInterior(l2, ['l2'], sceneOf(l1, l2, l3))).toBeNull();
   });
+
+  it('does not mistake a gap in the next line for the place of a word in a paragraph', () => {
+    const words: Array<[string, number, number, number]> = [
+      ['a1', 100, 420, 100],
+      ['b1', 100, 160, 140],
+      ['b2', 180, 250, 140],
+      ['b3', 270, 420, 140],
+      ['c1', 100, 170, 180],
+      ['c2', 390, 420, 180],
+      ['d1', 100, 420, 220],
+    ];
+    const strokes = words.map(([id, from, to, y]) =>
+      polyStroke(
+        id,
+        Array.from({ length: 13 }, (_, i): [number, number] => [
+          from + ((to - from) * i) / 12,
+          y + (i % 2) * 20,
+        ]),
+      ),
+    );
+    const word = strokes.find(({ id }) => id === 'b2')!;
+    const inner = enclosingInterior(word, ['b2'], sceneOf(...strokes));
+    // The gap between c1 and c2 is larger, but it is not where the word was.
+    if (inner) expect(inner.y).toBeLessThan(160);
+  });
+
+  it('detects a clean draw-and-hold circle with overlap seam as an enclosing frame', () => {
+    const cx = 300;
+    const cy = 260;
+    const r = 110;
+    const coords: Array<[number, number]> = Array.from({ length: 75 }, (_, i) => {
+      const a = (2 * Math.PI * i) / 72;
+      return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+    });
+    const circle = polyStroke('clean-circle', coords, 2.5);
+    const label = polyStroke('label', linePoints(270, 260, 330, 260), 2.5);
+    const inner = enclosingInterior(label, ['label'], sceneOf(circle, label));
+    expect(inner).not.toBeNull();
+    expectStrictlyInside(inner!, circle);
+  });
 });

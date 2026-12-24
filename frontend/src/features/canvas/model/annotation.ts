@@ -3,6 +3,9 @@
  *
  * Marks are plain polylines so the painter, the eraser and the placement of AI output agree on where
  * a mark actually is. Coordinates are relative to the annotation's (x, y), except for the bounds.
+ *
+ * All sizes are made for writing of the usual size. For other writing, the annotation has a scale: its
+ * mark and its note are worked out in units of that scale (`inOwnUnits`) and enlarged at the end.
  */
 import { assertNever } from '@/shared/lib/assert';
 import { clamp } from '@/shared/lib/clamp';
@@ -17,8 +20,7 @@ import {
 } from './geometry';
 import type { AnnotationElement, Point, Rect, Size } from './types';
 
-/** Line width of annotation marks in world units. */
-export const ANNOTATION_LINE_WIDTH = 2.5;
+const LINE_WIDTH = 2.5;
 
 export const NOTE_FONT_SIZE = 15;
 export const NOTE_LINE_HEIGHT = 20;
@@ -28,8 +30,44 @@ const NOTE_CHARACTER_WIDTH = NOTE_FONT_SIZE * 0.53;
 /** A note farther away than this gets a line to its mark, or it would seem to belong elsewhere. */
 const LEADER_DISTANCE = 60;
 
+/** Opacity of an AI highlight whose color is not already a translucent highlighter color. */
+const HIGHLIGHT_OPACITY = 0.22;
+
+/** The box that a highlight fills, relative to the annotation, and how see-through it is. */
+export function highlightFill(annotation: AnnotationElement): { box: Rect; opacity: number } {
+  const { width, height, color } = annotation;
+  const scale = annotation.scale ?? 1;
+  return {
+    box: { x: -3 * scale, y: -2 * scale, width: width + 6 * scale, height: height + 4 * scale },
+    opacity: color.startsWith('ink.highlight') ? 1 : HIGHLIGHT_OPACITY,
+  };
+}
+
 /** The lines that make up an annotation's mark. A highlight is a filled box and has none. */
 export function annotationLines(annotation: AnnotationElement): Point[][] {
+  const scale = annotation.scale ?? 1;
+  return unitLines(inOwnUnits(annotation)).map((line) =>
+    line.map(({ x, y }) => ({ x: x * scale, y: y * scale })),
+  );
+}
+
+/** Line width of the mark. Nobody who writes twice as large takes a pen that is twice as thick. */
+export function annotationLineWidth({ scale }: AnnotationElement): number {
+  return LINE_WIDTH * Math.sqrt(scale ?? 1);
+}
+
+function inOwnUnits(annotation: AnnotationElement): AnnotationElement {
+  const { width, height, noteOffset } = annotation;
+  const scale = annotation.scale ?? 1;
+  return {
+    ...annotation,
+    width: width / scale,
+    height: height / scale,
+    noteOffset: noteOffset && { x: noteOffset.x / scale, y: noteOffset.y / scale },
+  };
+}
+
+function unitLines(annotation: AnnotationElement): Point[][] {
   const { width, height, style } = annotation;
   switch (style) {
     case 'circle':
@@ -62,20 +100,31 @@ export function markBounds(annotation: AnnotationElement): Rect {
 
 /** The paper an annotation's note covers, in world units. Null when it has none. */
 export function noteBounds(annotation: AnnotationElement): Rect | null {
-  return annotation.note ? translateRect(localNoteBox(annotation), annotation) : null;
+  if (!annotation.note) return null;
+  const size = noteSize(annotation.note, annotation.scale ?? 1);
+  return translateRect({ ...notePosition(annotation), ...size }, annotation);
 }
 
 /** Estimated size of a note. Math counts by what it shows, not by the length of its source. */
-export function noteSize(note: string): Size {
+export function noteSize(note: string, scale = 1): Size {
   const shown = note.replace(/\\[a-z]+/gi, 'x').replace(/[$\\{}^_]/g, '');
   const width = shown.length * NOTE_CHARACTER_WIDTH;
   // Wrapping at words wastes some of each line.
   const lines = width <= NOTE_MAX_WIDTH ? 1 : Math.ceil(width / (NOTE_MAX_WIDTH * 0.85));
-  return { width: Math.min(width, NOTE_MAX_WIDTH), height: lines * NOTE_LINE_HEIGHT };
+  return {
+    width: Math.min(width, NOTE_MAX_WIDTH) * scale,
+    height: lines * NOTE_LINE_HEIGHT * scale,
+  };
 }
 
 /** Where the note's text goes: the given offset, or a readable spot beside the target. */
 export function notePosition(annotation: AnnotationElement): Point {
+  const scale = annotation.scale ?? 1;
+  const { x, y } = unitNotePosition(inOwnUnits(annotation));
+  return { x: x * scale, y: y * scale };
+}
+
+function unitNotePosition(annotation: AnnotationElement): Point {
   if (annotation.noteOffset) return annotation.noteOffset;
   switch (annotation.style) {
     case 'arrow':
@@ -149,7 +198,7 @@ function shaft(note: Rect, target: Rect): [from: Point, tip: Point] {
 }
 
 function localNoteBox(annotation: AnnotationElement): Rect {
-  return { ...notePosition(annotation), ...noteSize(annotation.note ?? '') };
+  return { ...unitNotePosition(annotation), ...noteSize(annotation.note ?? '') };
 }
 
 function boundsOfPoints(points: readonly Point[]): Rect | null {

@@ -4,6 +4,7 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { quietStorage } from '@/shared/lib/storage';
 import type { InkColor } from '../model/types';
 
 export type ToolName = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'hand' | 'text';
@@ -53,6 +54,8 @@ export interface ToolState {
   styles: Record<StyledTool, ToolStyle>;
   /** Whether one finger draws. When off, fingers only pan and zoom. */
   fingerDrawing: boolean;
+  /** Whether holding the tip still at the end of a rough stroke turns it into a clean shape. */
+  holdForShapes: boolean;
   /** Whether this device has ever used a pen here. */
   penSeen: boolean;
   /** Whether a pen here has reported real pressure, which not every pen can. */
@@ -60,6 +63,7 @@ export interface ToolState {
   setTool(tool: ToolName): void;
   setStyle(tool: StyledTool, patch: Partial<ToolStyle>): void;
   setFingerDrawing(enabled: boolean): void;
+  setHoldForShapes(enabled: boolean): void;
   /**
    * Palm rejection: the first pen contact turns finger drawing off, so a resting hand never
    * leaves marks. The user can still turn it back on explicitly afterwards.
@@ -77,6 +81,7 @@ export const useToolStore = create<ToolState>()(
         text: { color: 'ink.default', size: 20 },
       },
       fingerDrawing: true,
+      holdForShapes: true,
       penSeen: false,
       penHasPressure: false,
 
@@ -84,6 +89,7 @@ export const useToolStore = create<ToolState>()(
       setStyle: (tool, patch) =>
         set(({ styles }) => ({ styles: { ...styles, [tool]: { ...styles[tool], ...patch } } })),
       setFingerDrawing: (fingerDrawing) => set({ fingerDrawing }),
+      setHoldForShapes: (holdForShapes) => set({ holdForShapes }),
       notePen: (pressure) => {
         const { penSeen, penHasPressure } = get();
         if (!penSeen) set({ penSeen: true, fingerDrawing: false });
@@ -94,9 +100,11 @@ export const useToolStore = create<ToolState>()(
     {
       name: 'innki.canvas-tools',
       version: 1,
-      partialize: ({ styles, fingerDrawing, penSeen, penHasPressure }) => ({
+      storage: quietStorage,
+      partialize: ({ styles, fingerDrawing, holdForShapes, penSeen, penHasPressure }) => ({
         styles,
         fingerDrawing,
+        holdForShapes,
         penSeen,
         penHasPressure,
       }),

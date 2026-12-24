@@ -1,6 +1,6 @@
 /**
- * Decides which pictures of a document the AI gets: first what the user looks at, then, if it is to
- * read all of it, everything else. Pure.
+ * Decides which pictures of a document the AI gets: first what the user looks at, in several pictures
+ * if one is too small, then, if it is to read all of it, everything else. Pure.
  *
  * The other pictures follow the content instead of dividing the paper into tiles. Empty paper is
  * left out, and a region is cut in two only when it is larger than a whole picture.
@@ -17,8 +17,9 @@ import {
   rectUnion,
   type Rect,
   type SceneData,
+  letterHeights,
+  median,
 } from '@/features/canvas';
-import { clamp } from '@/shared/lib/clamp';
 import { LIMITS, type CanvasContext } from '../protocol';
 import type { CanvasRegion } from './findRegions';
 
@@ -35,55 +36,55 @@ export interface ImagePlan {
   isComplete: boolean;
 }
 
+/* Margins in world units, or for large writing as a share of what fits into one picture. */
 /** Surroundings shown around a selection: the lines above usually define its symbols. */
-const SELECTION_MARGIN = 180;
+const SELECTION_MARGIN = { units: 180, share: 0.1 };
 /** Paper shown around the content of the viewport, so the AI can see which sides are free. */
-const CONTENT_MARGIN = 120;
+const CONTENT_MARGIN = { units: 120, share: 0.04 };
 /** Just enough that no stroke touches the edge of a picture. */
 const EDGE_MARGIN = 16;
 
 /** Letters lower than this many pixels are misread. */
 const MIN_LETTER_PX = 14;
-/** Heights of letters in world units: of print, and the range assumed for handwriting. */
+/** One picture of the whole screen is worth letters that are smaller by this factor. */
+const SCREEN_IN_ONE = 1.4;
+/** Heights of letters in world units: of print, and of handwriting when there is none to measure. */
 const PRINT_HEIGHT = 12;
-const WRITING_HEIGHTS = { min: 8, max: 28 };
+const USUAL_HEIGHT = 28;
 
 /** How much paper fits into one picture, in world units, with letters that can still be read. */
 export function legibleSide(scene: SceneData): number {
   const elements = Object.values(scene.elements);
-  const heights = elements
-    .filter(({ type }) => type === 'stroke')
-    .map(({ height }) => height)
-    .toSorted((a, b) => a - b);
-  const typical = heights[Math.floor(heights.length / 2)] ?? WRITING_HEIGHTS.max;
+  const strokes = elements.filter((element) => element.type === 'stroke');
+  const typical = median(letterHeights(strokes)) ?? USUAL_HEIGHT;
   const hasPrint = elements.some(({ type }) => type === 'pdf-page' || type === 'image');
-  const letterHeight = clamp(
-    hasPrint ? Math.min(typical, PRINT_HEIGHT) : typical,
-    WRITING_HEIGHTS.min,
-    WRITING_HEIGHTS.max,
-  );
+  const letterHeight = hasPrint ? Math.min(typical, PRINT_HEIGHT) : typical;
   return (IMAGE_SIDE / MIN_LETTER_PX) * letterHeight;
 }
 
 /**
  * `maxSide` is how much paper fits into one picture, see `legibleSide`. With the scope `visible`,
- * there is only the first one.
+ * there are only those of the screen or the selection. At most `maxMore` follow the first one.
  */
 export function planImages(
   regions: readonly CanvasRegion[],
   viewport: Rect,
   maxSide: number,
   scope: CanvasContext['scope'],
+  maxMore: number = LIMITS.moreSnapshots,
 ): ImagePlan {
-  const main = chooseMainImage(regions, viewport, maxSide);
+  const subject = chooseSubject(regions, viewport);
+  const main = chooseMainImage(subject, regions, viewport, maxSide);
   const isInMain = ({ bounds }: CanvasRegion) => rectContainsRect(main, bounds);
+  const missing = (scope === 'document' ? regions : subject).filter((region) => !isInMain(region));
   const sheets = coverWithSheets(
-    regions.filter((region) => !isInMain(region)),
+    // Most of a page that is partly on screen is not what the user looks at.
+    scope === 'document' ? missing : missing.filter((region) => !isPaper(region)),
     main,
     maxSide,
+    maxMore,
   );
-  const limit = scope === 'document' ? LIMITS.moreSnapshots : 0;
-  const others = inReadingOrder(sheets.slice(0, limit));
+  const others = inReadingOrder(sheets.slice(0, maxMore));
 
   const imageOf = new Map<CanvasRegion, number>();
   others.forEach((sheet, index) => {
@@ -100,27 +101,38 @@ export function planImages(
     focus: regions.some((region) => region.selected) ? 'selection' : 'viewport',
     images: [main, ...others.map(({ bounds }) => inflateRect(bounds, EDGE_MARGIN))],
     imageOf,
-    isComplete: sheets.length === others.length,
+    isComplete: regions.every(
+      (region) => isInMain(region) || others.some((sheet) => sheet.regions.includes(region)),
+    ),
   };
 }
 
 /* ------------------------------------ What the user looks at ---------------------------------- */
 
-function chooseMainImage(regions: readonly CanvasRegion[], viewport: Rect, maxSide: number): Rect {
+function chooseSubject(regions: readonly CanvasRegion[], viewport: Rect): readonly CanvasRegion[] {
   const selected = regions.filter((region) => region.selected);
   const visible = regions.filter(({ bounds }) => rectsIntersect(bounds, viewport));
   // Whoever looks at empty paper means the work somewhere else on it.
-  const subject = [selected, visible, regions].find((candidates) => candidates.length > 0) ?? [];
+  return [selected, visible, regions].find((candidates) => candidates.length > 0) ?? [];
+}
+
+function chooseMainImage(
+  subject: readonly CanvasRegion[],
+  regions: readonly CanvasRegion[],
+  viewport: Rect,
+  maxSide: number,
+): Rect {
   const content = boundsOf(subject);
   if (!content) return viewport;
 
-  const area =
-    subject === selected
-      ? inflateRect(content, SELECTION_MARGIN)
-      : // Cutting away empty paper gives the writing more pixels, above all when zoomed out.
-        intersection(viewport, inflateRect(content, CONTENT_MARGIN));
+  const around = ({ units, share }: typeof CONTENT_MARGIN) =>
+    inflateRect(content, Math.max(units, share * maxSide));
+  const area = subject.some((region) => region.selected)
+    ? around(SELECTION_MARGIN)
+    : // Cutting away empty paper gives the writing more pixels, above all when zoomed out.
+      intersection(viewport, around(CONTENT_MARGIN));
   // With a pixel per unit or more, the picture is at least as sharp as the screen at 100%.
-  const limit = Math.max(maxSide, IMAGE_SIDE);
+  const limit = Math.max(maxSide * SCREEN_IN_ONE, IMAGE_SIDE);
   if (area && longestSide(area) <= limit) return completeWriting(area, regions, limit);
 
   const [nearest] = coverWithSheets(subject, middleOf(viewport), maxSide);
@@ -157,7 +169,12 @@ interface Sheet {
 const REACHES = [1 / 8, 1 / 4, 1 / 2, 1];
 
 /** Groups regions into sheets that fit into one picture each, the nearest to `from` first. */
-function coverWithSheets(regions: readonly CanvasRegion[], from: Rect, maxSide: number): Sheet[] {
+function coverWithSheets(
+  regions: readonly CanvasRegion[],
+  from: Rect,
+  maxSide: number,
+  maxSheets: number = LIMITS.moreSnapshots,
+): Sheet[] {
   const distance = ({ bounds }: { bounds: Rect }) => rectDistance(bounds, from);
   const nearestFirst = regions.toSorted(
     // Pages and pasted images come before the rest, so that what is written on them joins them.
@@ -169,7 +186,7 @@ function coverWithSheets(regions: readonly CanvasRegion[], from: Rect, maxSide: 
     sheets = groupNearby(nearestFirst, maxSide, reach * maxSide);
     // Scattered notes make many small sheets. Then it is better to show the paper between them than
     // to leave some of them out.
-    if (sheets.length <= LIMITS.moreSnapshots) break;
+    if (sheets.length <= maxSheets) break;
   }
   return sheets.toSorted((a, b) => distance(a) - distance(b));
 }

@@ -8,7 +8,8 @@ import { useFollowView } from '../hooks/useFollowView';
 import { sceneElements } from '../model/elements';
 import { rectCenter } from '../model/geometry';
 import type { Camera, CanvasElement } from '../model/types';
-import { ContentItem, type ContentElement } from './ContentItem';
+import { ContentItem } from './ContentItem';
+import type { ContentElement } from './ElementContent';
 
 /** How long after the last zoom step the layer is redrawn sharply. */
 const SETTLE_MS = 150;

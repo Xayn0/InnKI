@@ -1,6 +1,7 @@
 import { useEffect, type RefObject } from 'react';
 import { getCanvas, registerCanvas, subscribeToCanvasRegistry, type CanvasHandle } from '../api';
 import { readableWorldRect, visibleWorldRect } from '../model/camera';
+import { clipToPaper } from '../model/paper';
 import { renderSnapshot } from '../snapshot/renderSnapshot';
 import type { CanvasContextValue } from './canvasContext';
 
@@ -21,8 +22,9 @@ export function useCanvasHandle(
       },
       getReadableWorldRect: () => {
         const { camera: current, viewport } = view.getState();
-        return readableWorldRect(current, viewport);
+        return clipToPaper(readableWorldRect(current, viewport), store.getState().paperCorner);
       },
+      getPaperCorner: () => store.getState().paperCorner,
       getZoom: () => view.getState().camera.zoom,
       resetZoom: () => camera.zoomTo(1),
       execute: (command) => store.getState().execute(command),

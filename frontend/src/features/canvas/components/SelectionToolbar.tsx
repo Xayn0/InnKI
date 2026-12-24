@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Copy, MessageCircle, Trash2 } from 'lucide-react';
 import { useStore } from 'zustand';
 import { Button, IconButton } from '@/shared/ui';
@@ -12,10 +12,12 @@ import { selectionScreenRect } from '../state/selectionBounds';
 interface SelectionToolbarProps {
   /** Receives the selection's box in client coordinates. */
   onAsk?: (anchor: DOMRect) => void;
+  /** Shown next to the button that duplicates. */
+  actions?: ReactNode;
 }
 
 /** Actions for the selected elements, floating next to them. Hidden while dragging. */
-export function SelectionToolbar({ onAsk }: SelectionToolbarProps) {
+export function SelectionToolbar({ onAsk, actions }: SelectionToolbarProps) {
   const { store, view } = useCanvas();
   const ref = useRef<HTMLDivElement>(null);
   const hasSelection = useStore(store, (state) => state.selection.length > 0);
@@ -58,6 +60,7 @@ export function SelectionToolbar({ onAsk }: SelectionToolbarProps) {
       <IconButton label="Duplicate" shortcut="Mod+D" onClick={() => duplicateSelection(store)}>
         <Copy />
       </IconButton>
+      {actions}
       <IconButton label="Delete" shortcut="Delete" onClick={() => deleteSelection(store)}>
         <Trash2 />
       </IconButton>

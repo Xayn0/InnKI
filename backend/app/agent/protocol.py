@@ -30,6 +30,10 @@ class WireModel(BaseModel):
         return self.model_dump(by_alias=True, exclude_none=True)
 
 
+# The newest version of this protocol that the server understands. Apps ask for it before they send
+# fields that older servers refuse.
+PROTOCOL_VERSION = 4
+
 # --------------------------------------------------------------------------------------------
 # Request
 # --------------------------------------------------------------------------------------------
@@ -40,6 +44,15 @@ AgentMode = Literal["agent", "ask"]
 AnswerStyle = Literal["handwriting", "typed"]
 ContextRegionKind = Literal["ink", "block", "text", "annotation", "pdf-page", "image"]
 ImageMediaType = Literal["image/png", "image/jpeg", "image/webp"]
+
+
+MAX_REGIONS = 500
+
+# Other notes that go along with a question: three that the user adds, and three that the assistant
+# opens.
+MAX_NOTES = 6
+MAX_OPENED_NOTES = 3
+MAX_LISTED_NOTES = 100
 
 
 class PixelRect(WireModel):
@@ -65,14 +78,25 @@ class ContextRegion(WireModel):
     content: str | None = Field(default=None, max_length=20_000)
 
 
+class ContextSection(WireModel):
+    """A part of the page that the user has set apart, with a line or with a wide gap around it."""
+
+    id: str = Field(min_length=1, max_length=64)
+    # The image that shows its regions.
+    image: int = Field(default=0, ge=0)
+    # What it holds, in pixels of that image.
+    rect: PixelRect
+    region_ids: list[str] = Field(max_length=MAX_REGIONS)
+    # Blank paper in pixels up to the next section or line. None where the page goes on.
+    free_right: float | None = Field(default=None, ge=0)
+    free_below: float | None = Field(default=None, ge=0)
+
+
 class Snapshot(WireModel):
     image_base64: str = Field(min_length=1, max_length=8_000_000)
     media_type: ImageMediaType
     width_px: int = Field(gt=0, le=4096)
     height_px: int = Field(gt=0, le=4096)
-
-
-MAX_REGIONS = 500
 
 
 class CanvasContext(WireModel):
@@ -86,7 +110,31 @@ class CanvasContext(WireModel):
     # False when the document holds more than what is shown.
     is_complete: bool = True
     regions: list[ContextRegion] = Field(default_factory=list, max_length=MAX_REGIONS)
+    # In reading order. Empty for apps older than protocol version 4.
+    sections: list[ContextSection] = Field(default_factory=list, max_length=MAX_REGIONS)
     pdf_text: str | None = Field(default=None, max_length=60_000)
+
+
+class AttachedNote(WireModel):
+    """Another document of the user, to read only: it has no regions to refer to."""
+
+    title: str = Field(max_length=200)
+    kind: Literal["draft", "pdf"]
+    # What is typed on it, and the words of its PDF pages.
+    text: str | None = Field(default=None, max_length=30_000)
+    # Its handwriting and its PDF pages.
+    snapshots: list[Snapshot] = Field(default_factory=list, max_length=3)
+    # False when the note holds more than what is sent.
+    is_complete: bool = True
+
+
+class ListedNote(WireModel):
+    """A document of the user that the model may ask for. Nothing but its name is sent."""
+
+    # Only valid for this request.
+    id: str = Field(min_length=1, max_length=64)
+    title: str = Field(max_length=200)
+    folder: str | None = Field(default=None, max_length=200)
 
 
 class ChatTurn(WireModel):
@@ -105,6 +153,10 @@ class AgentRunRequest(WireModel):
     answer_style: AnswerStyle = "typed"
     history: list[ChatTurn] = Field(default_factory=list, max_length=40)
     canvas: CanvasContext
+    # Both are empty for apps older than protocol version 4.
+    notes: list[AttachedNote] = Field(default_factory=list, max_length=MAX_NOTES)
+    # Only when the user lets the assistant look into other notes by itself, latest first.
+    library: list[ListedNote] = Field(default_factory=list, max_length=MAX_LISTED_NOTES)
 
 
 # --------------------------------------------------------------------------------------------
@@ -114,6 +166,8 @@ class AgentRunRequest(WireModel):
 AnnotationStyle = Literal["circle", "underline", "arrow", "highlight", "check", "cross"]
 Placement = Literal["auto", "right", "below", "left", "above", "inside"]
 WidthHint = Literal["narrow", "medium", "wide"]
+# Explicit size preference relative to what is there now (protocol version 4).
+SizeHint = Literal["fill", "larger", "smaller"]
 
 
 class GraphNode(WireModel):
@@ -148,9 +202,14 @@ class PlotSpec(WireModel):
     series: list[PlotSeries]
 
 
+# As the region of an anchor: a section of its own, below everything else on the page.
+NEW_SECTION = "new-section"
+
+
 class Anchor(WireModel):
     """What new content relates to. ``region_id`` is preferred; ``rect`` is a pixel fallback."""
 
+    # A region, or for new content also a section or ``NEW_SECTION``.
     region_id: str | None = None
     rect: PixelRect | None = None
 
@@ -169,6 +228,7 @@ class WriteProposal(WireModel):
     anchor: Anchor
     placement: Placement = "auto"
     width: WidthHint = "medium"
+    size: SizeHint | None = None
 
 
 class GraphProposal(WireModel):
@@ -179,6 +239,7 @@ class GraphProposal(WireModel):
     title: str | None = None
     anchor: Anchor
     placement: Placement = "auto"
+    size: SizeHint | None = None
 
 
 class PlotProposal(WireModel):
@@ -188,6 +249,7 @@ class PlotProposal(WireModel):
     title: str | None = None
     anchor: Anchor
     placement: Placement = "auto"
+    size: SizeHint | None = None
 
 
 class AnnotateProposal(WireModel):
@@ -222,6 +284,7 @@ class ReplaceProposal(WireModel):
     region_ids: list[str] = Field(min_length=1)
     markdown: str
     title: str | None = None
+    size: SizeHint | None = None
 
 
 class DocumentSection(WireModel):
@@ -240,13 +303,14 @@ class DocumentProposal(WireModel):
 
 
 class MoveProposal(WireModel):
-    """Moves existing or pending regions to a new spot on the canvas."""
+    """Moves or resizes existing or pending regions on the canvas."""
 
     id: str
     kind: Literal["move"] = "move"
     region_ids: list[str] = Field(min_length=1)
     anchor: Anchor
     placement: Placement = "inside"
+    size: SizeHint | None = None
 
 
 CanvasProposal = Annotated[
@@ -297,6 +361,15 @@ class ProposalEvent(WireModel):
     proposal: CanvasProposal
 
 
+class NotesRequested(WireModel):
+    """The model needs notes from the ``library`` first. Documents are in the browser, so this ends
+    the run, and the app asks the same question again with these notes.
+    """
+
+    type: Literal["notes.requested"] = "notes.requested"
+    note_ids: list[str]
+
+
 class Usage(WireModel):
     input_tokens: int
     output_tokens: int
@@ -318,7 +391,13 @@ class RunFailed(WireModel):
 
 
 AgentEvent = Annotated[
-    RunStarted | MessageDelta | Activity | ProposalEvent | RunCompleted | RunFailed,
+    RunStarted
+    | MessageDelta
+    | Activity
+    | ProposalEvent
+    | NotesRequested
+    | RunCompleted
+    | RunFailed,
     Field(discriminator="type"),
 ]
 
@@ -337,6 +416,7 @@ class ModelInfo(WireModel):
 
 class ModelsResponse(WireModel):
     models: list[ModelInfo]
+    protocol_version: int = PROTOCOL_VERSION
 
 
 # --------------------------------------------------------------------------------------------

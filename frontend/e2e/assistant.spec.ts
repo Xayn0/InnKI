@@ -13,6 +13,7 @@ import { circle, drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
 const DRAWING = { center: { x: 420, y: 300 }, radius: 60 };
+const SIDEBAR_WIDTH = 248;
 const TITLE = 'Subsets of S = {1, 2}';
 
 /** Answers with a table to the right of whatever the first region is. */
@@ -64,7 +65,7 @@ test.beforeEach(async ({ page }) => {
 test('a result appears next to the ink, and stays once it is accepted', async ({ page }) => {
   const requests = await stubAgent(page, answerWithTable);
   await page.getByRole('button', { name: 'Show assistant' }).click();
-  // The sidebar makes room for the assistant, but the drawing stays where it is.
+  // The sidebar makes room for the assistant, and the page goes along with it.
   await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeHidden();
   await ask(page, 'List all subsets');
 
@@ -80,7 +81,7 @@ test('a result appears next to the ink, and stays once it is accepted', async ({
   const box = await result.boundingBox();
   const { center, radius } = DRAWING;
   if (!box) throw new Error('The result is not on the canvas.');
-  const gapRight = box.x - (center.x + radius);
+  const gapRight = box.x - (center.x - SIDEBAR_WIDTH + radius);
   const gapBelow = box.y - (center.y + radius);
   expect(Math.max(gapRight, gapBelow)).toBeGreaterThan(0);
   expect(Math.max(gapRight, gapBelow)).toBeLessThan(120);
@@ -151,7 +152,8 @@ test('cleaning up replaces the handwriting, after comparing both', async ({ page
 test('one undo brings back handwriting that was replaced', async ({ page }) => {
   await stubAgent(page, proposeCleanVersion);
   await page.getByRole('button', { name: 'Show assistant' }).click();
-  const onDrawing = { x: DRAWING.center.x, y: DRAWING.center.y + DRAWING.radius };
+  const { center, radius } = DRAWING;
+  const onDrawing = { x: center.x - SIDEBAR_WIDTH, y: center.y + radius };
   await page.getByRole('button', { name: 'Clean up', exact: true }).click();
   await page.getByRole('button', { name: 'Replace', exact: true }).click();
   await expectInk(page, onDrawing, false);
@@ -197,6 +199,8 @@ test('the assistant can read the whole canvas, also what is off screen', async (
   await page.mouse.move(600, 500);
   await page.mouse.wheel(0, 2400);
   await drawWithPen(page, line({ x: 360, y: 450 }, { x: 480, y: 450 }));
+  // The paper ends a screen after the notes, so only the line has made room to leave the circle.
+  await page.mouse.wheel(0, 2400);
   await page.getByRole('button', { name: 'Show assistant' }).click();
   await page.getByRole('button', { name: 'Looks at: Visible area' }).click();
   await page.getByRole('menuitemradio', { name: 'Whole canvas' }).click();
@@ -490,8 +494,8 @@ test('moves accepted handwritten text inside a drawn rectangle as one undo step'
   let step = 0;
   await stubAgent(page, ({ canvas }) => {
     step += 1;
-    const rectRegion = canvas.regions.reduce((lowest, current) =>
-      current.rect.y > lowest.rect.y ? current : lowest,
+    const rectRegion = canvas.regions.reduce((tallest, current) =>
+      current.rect.height > tallest.rect.height ? current : tallest,
     );
     if (step === 1) {
       return run('', {
@@ -504,8 +508,9 @@ test('moves accepted handwritten text inside a drawn rectangle as one undo step'
         width: 'narrow',
       });
     }
-    const poemRegion = canvas.regions.reduce((rightmost, current) =>
-      current.rect.x > rightmost.rect.x ? current : rightmost,
+    // Next to the rectangle, there is not enough room for it on the screen.
+    const poemRegion = canvas.regions.reduce((lowest, current) =>
+      current.rect.y > lowest.rect.y ? current : lowest,
     );
     return run('', {
       id: 'move-1',

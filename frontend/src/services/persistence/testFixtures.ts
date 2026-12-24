@@ -1,9 +1,6 @@
 /** Builders shared by the persistence tests. */
 import { createEmptyScene, type CanvasElement } from '@/features/canvas/model/types';
-import type { LocalRepositories } from './importLocalDocuments';
-import { createDatabaseProvider } from './local/database';
-import { LocalAssetStore } from './local/LocalAssetStore';
-import { LocalWorkspaceRepository } from './local/LocalWorkspaceRepository';
+import { createLocalRepositories, type LocalRepositories } from './local/createLocalRepositories';
 import type { DocumentContent, StoredChatMessage } from './types';
 
 const BASE = { author: 'user', createdAt: 0, x: 0, y: 0, width: 10, height: 10 } as const;
@@ -36,8 +33,9 @@ export function contentWith(
 }
 
 /** Repositories on an in-memory database. Using a name again opens the same data. */
-export function createTestRepositories(name: string = crypto.randomUUID()): LocalRepositories {
-  const database = createDatabaseProvider(name);
-  const assets = new LocalAssetStore(database);
-  return { mode: 'local', assets, workspace: new LocalWorkspaceRepository(database, assets) };
+export function createTestRepositories(
+  name: string = crypto.randomUUID(),
+  now?: () => number,
+): LocalRepositories {
+  return createLocalRepositories(name, now);
 }

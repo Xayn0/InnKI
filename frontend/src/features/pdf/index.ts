@@ -5,4 +5,5 @@
 export { importPdf, type ImportedPdf } from './import/importPdf';
 export { PdfImportError, type PdfImportErrorCode } from './import/PdfImportError';
 export { installRasterProviders } from './raster/installRasterProviders';
+export { readPageTransforms } from './document/readPages';
 export { extractPdfText } from './text/extractPdfText';

@@ -5,23 +5,19 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useSyncExternalStore } from 'react';
-import {
-  importLocalDocuments,
-  type ImportResult,
-  type LocalRepositories,
-} from './importLocalDocuments';
-import { createDatabaseProvider } from './local/database';
-import { LocalAssetStore } from './local/LocalAssetStore';
-import { LocalWorkspaceRepository } from './local/LocalWorkspaceRepository';
+import { importLocalDocuments, type ImportResult } from './importLocalDocuments';
+import { createLocalRepositories } from './local/createLocalRepositories';
 import type { Database } from './supabase/database.types';
 import { SupabaseAssetStore } from './supabase/SupabaseAssetStore';
+import { createSupabaseTrash } from './supabase/supabaseTrash';
+import { createSupabaseVersions } from './supabase/supabaseVersions';
 import { SupabaseWorkspaceRepository } from './supabase/SupabaseWorkspaceRepository';
 import type { DocumentContent, DocumentMeta, Repositories } from './types';
 
 const local = createLocalRepositories();
 let active: Repositories = local;
 /** Opens the active repositories a second time. */
-let openAgain: () => Repositories = createLocalRepositories;
+let openAgain: () => Repositories = () => createLocalRepositories();
 const listeners = new Set<() => void>();
 
 /** The repositories for the current auth state. Look them up when needed instead of caching. */
@@ -47,8 +43,12 @@ export function useRepositories(): Repositories {
 export function connectAccount(client: SupabaseClient<Database>, userId: string): void {
   const open = (): Repositories => {
     const assets = new SupabaseAssetStore(client, userId);
-    const workspace = new SupabaseWorkspaceRepository(client, assets);
-    return { mode: 'cloud', accountId: userId, assets, workspace };
+    const workspace = new SupabaseWorkspaceRepository(client, userId, assets);
+    const history = {
+      ...createSupabaseVersions(client, userId, assets),
+      ...createSupabaseTrash(client, assets),
+    };
+    return { mode: 'cloud', accountId: userId, assets, workspace, history };
   };
   openAgain = open;
   activate(open());
@@ -56,7 +56,7 @@ export function connectAccount(client: SupabaseClient<Database>, userId: string)
 
 /** Switches back to the documents stored in this browser. */
 export function disconnectAccount(): void {
-  openAgain = createLocalRepositories;
+  openAgain = () => createLocalRepositories();
   if (active !== local) activate(local);
 }
 
@@ -104,10 +104,4 @@ export async function importDocumentsFromDevice(
 function activate(repositories: Repositories): void {
   active = repositories;
   for (const listener of listeners) listener();
-}
-
-function createLocalRepositories(): LocalRepositories {
-  const database = createDatabaseProvider();
-  const assets = new LocalAssetStore(database);
-  return { mode: 'local', assets, workspace: new LocalWorkspaceRepository(database, assets) };
 }

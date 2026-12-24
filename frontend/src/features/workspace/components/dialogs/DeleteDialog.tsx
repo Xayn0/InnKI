@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { subtreeIds } from '@/services/persistence';
 import { ConfirmDialog } from '@/shared/ui';
-import { deleteItems } from '../../actions/libraryActions';
+import { deleteForGood, deleteItems, dismissDeleteMessage } from '../../actions/deleteItems';
 import { dismissMoveMessage } from '../../actions/moveItems';
 import type { LibraryItem } from '../../model/library';
 import { describeItems } from '../../model/moving';
@@ -10,23 +10,41 @@ import { useLibraryStore } from '../../state/libraryStore';
 interface DeleteDialogProps {
   /** None of them is inside another one. */
   items: LibraryItem[];
+  /** Why the items cannot go to Recently deleted. Without it, they can be restored from there. */
+  whyForGood?: string;
   onClose: () => void;
 }
 
-export function DeleteDialog({ items, onClose }: DeleteDialogProps) {
+export function DeleteDialog({ items, whyForGood, onClose }: DeleteDialogProps) {
   const contentCount = useContentCount(items);
-  useEffect(dismissMoveMessage, []);
+  useEffect(() => {
+    dismissMoveMessage();
+    dismissDeleteMessage();
+  }, []);
 
+  const contents = contentCount === 1 ? 'document' : `${contentCount} documents`;
+  const alsoDeleted = contentCount > 0 ? `This also deletes the ${contents} inside. ` : '';
+  const [it, name] = [items.length === 1 ? 'it' : 'them', describeItems(items)];
+
+  if (whyForGood !== undefined) {
+    return (
+      <ConfirmDialog
+        open
+        onOpenChange={onClose}
+        title={`Delete ${name} permanently?`}
+        description={`${whyForGood} ${alsoDeleted}If you delete ${it} now, you cannot restore ${it}.`}
+        confirmLabel="Delete permanently"
+        tone="danger"
+        onConfirm={() => void deleteForGood(items)}
+      />
+    );
+  }
   return (
     <ConfirmDialog
       open
       onOpenChange={onClose}
-      title={`Delete ${describeItems(items)}?`}
-      description={
-        contentCount > 0
-          ? `This also deletes the ${contentCount === 1 ? 'document' : `${contentCount} documents`} inside. It cannot be undone.`
-          : 'This cannot be undone.'
-      }
+      title={`Delete ${name}?`}
+      description={`${alsoDeleted}You can restore ${it} from Recently deleted for 30 days.`}
       confirmLabel={`Delete ${describeKind(items)}`}
       tone="danger"
       onConfirm={() => void deleteItems(items)}

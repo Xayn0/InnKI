@@ -59,17 +59,20 @@ def explain_no_route(error: NoRouteAvailable) -> ErrorInfo:
         when = _when_to_retry([failure.error for failure in busy])
         return ErrorInfo(
             code="rate_limited",
-            message=f"{who} busy right now. {when}, or connect your own key in the settings.",
+            message=f"{who} busy right now. {when}, or connect your own AI account in the "
+            "settings.",
         )
     reasons = {failure.error.reason for failure in failures}
     if reasons <= {"no_credit", "bad_key"}:
         return ErrorInfo(
             code="no_credit",
-            message="The shared AI account is used up for now. Connect your own key in the "
+            message="The shared AI account is used up for now. Connect your own AI account in the "
             "settings to continue.",
         )
     return ErrorInfo(
-        code="model_unavailable", message="No AI model could be reached. Please try again."
+        code="model_unavailable",
+        message="No AI model answered. Try again in a moment, or connect your own AI account in "
+        "the settings.",
     )
 
 
@@ -94,6 +97,12 @@ def _when_to_retry(errors: Sequence[LLMError]) -> str:
 OWN_KEYS_UNREADABLE = (
     "Your saved AI keys could not all be read, so the shared AI of InnKI answers. If this happens "
     "again, connect your account anew in the settings."
+)
+
+
+NOTES_LEFT_OUT = (
+    "The AI model that was available reads too little at a time, so it answered without your other "
+    "notes."
 )
 
 

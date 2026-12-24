@@ -12,9 +12,10 @@ import httpx2
 import openai
 
 from app.core.errors import InvalidRequest
-from app.llm.accounts import SERVICES, Account, AccountKey
+from app.llm.accounts import SERVICES, Account, AccountKey, ServerService
 from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.base import LLMError, LLMProvider
+from app.llm.breaker import CircuitBreaker
 from app.llm.budget import DailyBudget, MeteredProvider
 from app.llm.catalog import (
     CatalogModel,
@@ -45,13 +46,15 @@ UserKeys = Mapping[Account, AccountKey]
 class ModelGateway:
     def __init__(
         self,
-        server_keys: Mapping[Account, str],
+        server_keys: Mapping[Account | ServerService, AccountKey],
         budget: DailyBudget,
         http_client: anthropic.DefaultAsyncHttpxClient | None = None,
         public_http_client: httpx2.AsyncClient | None = None,
     ) -> None:
-        self._server_keys = {account: AccountKey(key) for account, key in server_keys.items()}
+        self._server_keys = server_keys
         self._budget = budget
+        # Shared by all runs, so that one does not wait for what just failed another.
+        self._breaker = CircuitBreaker()
         # Shared by every client below, so runs reuse connections whichever key they use.
         self._http = http_client or anthropic.DefaultAsyncHttpxClient(
             timeout=TIMEOUT, cookies=no_cookies()
@@ -71,11 +74,11 @@ class ModelGateway:
         except TimeoutError as error:
             raise LLMError("timed_out") from error
 
-    def is_available(self, model: CatalogModel, user_keys: UserKeys, *, is_guest: bool) -> bool:
+    def is_available(self, model: CatalogModel, user_keys: UserKeys) -> bool:
         """Whether this caller can choose the model."""
-        return bool(self.open_chain(model.id, user_keys, is_guest=is_guest).routes)
+        return bool(self.open_chain(model.id, user_keys).routes)
 
-    def open_chain(self, model_id: str, user_keys: UserKeys, *, is_guest: bool) -> FallbackChain:
+    def open_chain(self, model_id: str, user_keys: UserKeys) -> FallbackChain:
         """Routes on the user's own keys come first, then the server's. Both keep catalog order.
 
         The chain is empty when the model needs a key of the user's own and there is none.
@@ -85,19 +88,20 @@ class ModelGateway:
         models = models_for(model_id)
         if not models:
             raise InvalidRequest(f"There is no model called '{model_id}'.")
-        paid_by_server = models_paid_by_server(model_id, is_guest=is_guest)
+        paid_by_server = models_paid_by_server(model_id)
         user_keys = {a: key for a, key in user_keys.items() if a in CATALOG_ACCOUNTS}
         return FallbackChain(
             [
                 *self._routes(models, user_keys, uses_own_key=True),
                 *self._routes(paid_by_server, self._server_keys, uses_own_key=False),
-            ]
+            ],
+            self._breaker,
         )
 
     def _routes(
         self,
         models: tuple[CatalogModel, ...],
-        keys: UserKeys,
+        keys: Mapping[Account | ServerService, AccountKey],
         *,
         uses_own_key: bool,
     ) -> list[Route]:
@@ -130,7 +134,7 @@ class ModelGateway:
                     max_retries=0,
                 )
             )
-        base_url = SERVICES[endpoint].base_url
+        base_url = key.base_url or SERVICES[endpoint].base_url
         if endpoint == "anthropic":
             return AnthropicProvider(
                 anthropic.AsyncAnthropic(
@@ -140,8 +144,9 @@ class ModelGateway:
         return OpenAICompatibleProvider(
             openai.AsyncOpenAI(
                 api_key=key.api_key,
-                base_url=base_url or key.base_url,
-                http_client=self._http if base_url else self._public_http,
+                base_url=base_url,
+                # Only an address that a user named needs the guarded client.
+                http_client=self._public_http if endpoint == "custom" else self._http,
                 max_retries=0,
             ),
             asks_for_usage=endpoint in ("openrouter", "groq"),

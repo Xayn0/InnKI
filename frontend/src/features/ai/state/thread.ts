@@ -107,6 +107,9 @@ export function applyEvent(answer: AssistantMessage, event: AgentEvent): Assista
         // Text after a tool call is a new thought, not the rest of the previous sentence.
         text: answer.text && event.status === 'running' ? endParagraph(answer.text) : answer.text,
       };
+    case 'notes.requested':
+      // The answer starts anew with the notes. What was still running, such as asking for them, is over.
+      return { ...answer, text: '', activities: finishedActivities(answer) };
     case 'run.completed':
       return finishAnswer(answer, { status: 'done' });
     case 'run.failed':
@@ -132,9 +135,13 @@ export function finishAnswer(answer: AssistantMessage, outcome: Outcome): Assist
     ...answer,
     ...outcome,
     text: answer.text.trim(),
-    // Rows that were still running when the run ended did not complete.
-    activities: answer.activities.filter((activity) => activity.status !== 'running'),
+    activities: finishedActivities(answer),
   };
+}
+
+/** Rows that were still running when a run ended did not complete. */
+function finishedActivities({ activities }: AssistantMessage): Activity[] {
+  return activities.filter(({ status }) => status !== 'running');
 }
 
 function upsertActivity(

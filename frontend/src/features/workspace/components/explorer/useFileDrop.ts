@@ -1,18 +1,17 @@
 import { useEffect, useState, type DragEvent } from 'react';
-import { uploadPdfs } from '../../actions/libraryActions';
+import { openFiles } from '../../actions/shareActions';
 import type { ExplorerRow } from '../../model/library';
 import { dropFolderId } from '../../model/moving';
 import { useExplorerDragStore } from '../../state/explorerDragStore';
 import { createFolderOpener } from './createFolderOpener';
 
 /**
- * Lets the user drop PDFs from the desktop on a folder. Spread the result on the scroll area.
- * `findRow` returns the row at a height in the window.
+ * Lets the user drop `.innki` files, downloads and PDFs from the desktop onto a folder in the
+ * explorer. Spread the result on the scroll area. `findRow` returns the row at a window y-position.
  */
 export function useFileDrop(findRow: (y: number) => ExplorerRow | null) {
   const [folderOpener] = useState(createFolderOpener);
   useEffect(() => folderOpener.stop, [folderOpener]);
-  useIgnoredFileDrops();
 
   const end = () => {
     folderOpener.stop();
@@ -40,24 +39,61 @@ export function useFileDrop(findRow: (y: number) => ExplorerRow | null) {
       if (!carriesFiles(event.nativeEvent)) return;
       event.preventDefault();
       end();
-      void uploadPdfs([...event.dataTransfer.files], dropFolderId(findRow(event.clientY)));
+      void openFiles([...event.dataTransfer.files], dropFolderId(findRow(event.clientY)), {
+        includePdfs: true,
+      });
     },
   };
 }
 
-/** Browsers leave the app to show a file that is dropped anywhere else, which happens by accident. */
-function useIgnoredFileDrops(): void {
+/**
+ * Lets the user drop a `.innki` file or old `.zip` download anywhere on the app window, and stops
+ * accidental file drops from navigating away from InnKI. Returns true while dragging over the app
+ * outside the explorer so a drop hint can be shown.
+ */
+export function useWindowFileDrop(isReady: boolean): boolean {
+  const [isOverWindow, setIsOverWindow] = useState(false);
+
   useEffect(() => {
     const listeners = new AbortController();
-    const ignore = (event: globalThis.DragEvent) => {
+    const { signal } = listeners;
+
+    const handleDragOver = (event: globalThis.DragEvent) => {
+      if (!carriesFiles(event)) return;
+      if (event.defaultPrevented) {
+        // The explorer is already showing its own folder DropZone.
+        setIsOverWindow(false);
+        return;
+      }
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      setIsOverWindow(isReady);
+    };
+
+    const handleDrop = (event: globalThis.DragEvent) => {
+      setIsOverWindow(false);
       if (event.defaultPrevented || !carriesFiles(event)) return;
       event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+      if (!isReady) return;
+      const files = [...(event.dataTransfer?.files ?? [])];
+      if (files.length > 0) void openFiles(files, null);
     };
-    window.addEventListener('dragover', ignore, { signal: listeners.signal });
-    window.addEventListener('drop', ignore, { signal: listeners.signal });
+
+    const handleDragLeave = (event: globalThis.DragEvent) => {
+      if (event.relatedTarget === null) setIsOverWindow(false);
+    };
+
+    const clear = () => setIsOverWindow(false);
+
+    window.addEventListener('dragover', handleDragOver, { signal });
+    window.addEventListener('drop', handleDrop, { signal });
+    window.addEventListener('dragleave', handleDragLeave, { signal });
+    window.addEventListener('dragend', clear, { signal });
+    window.addEventListener('blur', clear, { signal });
     return () => listeners.abort();
-  }, []);
+  }, [isReady]);
+
+  return isOverWindow;
 }
 
 function carriesFiles({ dataTransfer }: globalThis.DragEvent): boolean {

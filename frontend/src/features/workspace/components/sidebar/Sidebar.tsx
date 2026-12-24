@@ -1,11 +1,14 @@
 /** The left panel: search, the document tree and the account. */
-import { FilePlus2, FileUp, FolderPlus, Search, type LucideIcon } from 'lucide-react';
+import { FilePlus2, FolderPlus, Search, type LucideIcon } from 'lucide-react';
+import { RecentlyDeletedEntry } from '@/features/history';
 import { IconButton, Kbd } from '@/shared/ui';
 import { getWorkspaceAction, type WorkspaceActionId } from '../../actions/workspaceActions';
 import { useExplorerStore } from '../../state/explorerStore';
+import { useUiStore } from '../../state/uiStore';
 import { ChoosingBar } from '../explorer/ChoosingBar';
 import { Explorer } from '../explorer/Explorer';
 import { AccountEntry } from './AccountEntry';
+import { AddFilesMenu } from './AddFilesMenu';
 
 export function Sidebar() {
   const quickOpen = getWorkspaceAction('quick-open');
@@ -46,12 +49,15 @@ export function Sidebar() {
           <>
             <h2 className="flex-1 text-xs font-medium text-fg-muted">Documents</h2>
             <ActionButton id="new-draft" icon={FilePlus2} />
-            <ActionButton id="upload-pdf" icon={FileUp} />
+            <AddFilesMenu />
             <ActionButton id="new-folder" icon={FolderPlus} />
           </>
         )}
       </div>
       <Explorer />
+      <RecentlyDeletedEntry
+        onOpen={() => useUiStore.getState().openDialog({ type: 'recently-deleted' })}
+      />
 
       <AccountEntry />
     </div>

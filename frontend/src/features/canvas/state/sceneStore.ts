@@ -6,10 +6,14 @@ import { createStore, type StoreApi } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import type { PreviewItem } from '../api';
 import type { Command } from '../commands/Command';
-import type { ElementId, SceneData } from '../model/types';
+import { rectUnion } from '../model/geometry';
+import { contentBounds, findPaperCorner, sceneBounds, type Paper } from '../model/paper';
+import type { ElementId, Point, SceneData } from '../model/types';
 
 export interface SceneState {
   scene: SceneData;
+  /** Where the paper of a draft begins, see model/paper.ts. Fixed while the document is open. */
+  readonly paperCorner: Point | null;
   selection: ElementId[];
   /** Pending AI proposals, drawn as ghosts. */
   preview: PreviewItem[];
@@ -31,6 +35,13 @@ export interface SceneState {
 
 export type SceneStore = StoreApi<SceneState>;
 
+/** What limits the views of a document. Pending proposals can be looked at like the rest. */
+export function paperOf({ scene, preview, paperCorner }: SceneState): Paper {
+  const proposed = contentBounds(preview.flatMap((item) => item.elements));
+  const areas = [sceneBounds(scene), proposed].filter((area) => area !== null);
+  return { corner: paperCorner, content: rectUnion(areas) };
+}
+
 /** Older steps are dropped, so a long session does not hold on to everything ever erased. */
 const MAX_UNDO_STEPS = 500;
 
@@ -49,6 +60,7 @@ export function createSceneStore(initial: SceneData): SceneStore {
 
     return {
       scene: initial,
+      paperCorner: findPaperCorner(initial),
       selection: [],
       preview: [],
       canUndo: false,

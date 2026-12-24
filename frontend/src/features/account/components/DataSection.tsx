@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ARCHIVE_ACCEPT, downloadArchive, openDownloadArchive } from '@/features/archive';
 import type { AuthUser } from '@/features/auth';
 import { pickFiles } from '@/shared/lib/pickFiles';
 import { Button, SettingsRow } from '@/shared/ui';
@@ -6,9 +7,6 @@ import { fetchUsage } from '../api/accountApi';
 import { useProfile } from '../state/profileStore';
 import { useReadingPermission } from '../state/readingPermissionStore';
 import { useWaitlist } from '../state/waitlistStore';
-
-/** Loaded when it is needed, because few people ever do. */
-const loadArchiveActions = () => import('../archive/archiveActions');
 
 interface DataSectionProps {
   /** Null for guests, who can download what is in this browser. */
@@ -36,7 +34,6 @@ export function DataSection({ user, saveDocuments }: DataSectionProps) {
     await saveDocuments();
     // The documents matter most, so the download does not fail with the usage.
     const usage = user && (await fetchUsage().catch(() => null));
-    const { downloadArchive } = await loadArchiveActions();
     const answers = {
       developerMayRead: permission.status === 'ready' ? permission.value : null,
       onProWaitlistSince: waitlist.status === 'ready' ? waitlist.value : null,
@@ -45,8 +42,8 @@ export function DataSection({ user, saveDocuments }: DataSectionProps) {
   };
 
   const open = () =>
-    pickFiles({ accept: '.zip,application/zip' }, ([file]) => {
-      if (file) void whileBusy(async () => (await loadArchiveActions()).openArchive(file));
+    pickFiles({ accept: ARCHIVE_ACCEPT }, ([file]) => {
+      if (file) void whileBusy(() => openDownloadArchive(file));
     });
 
   return (

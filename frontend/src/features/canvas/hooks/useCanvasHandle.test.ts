@@ -6,7 +6,7 @@ import { CameraController } from '../engine/CameraController';
 import { createEmptyScene } from '../model/types';
 import { createSceneStore, type SceneStore } from '../state/sceneStore';
 import { createViewStore } from '../state/viewStore';
-import { blockOf } from '../testing/fixtures';
+import { blockOf, sceneOf } from '../testing/fixtures';
 import { useCanvasHandle } from './useCanvasHandle';
 
 const block = blockOf('a', { x: 0, y: 0, width: 10, height: 10 });
@@ -15,7 +15,7 @@ const block = blockOf('a', { x: 0, y: 0, width: 10, height: 10 });
 function mountCanvas(store: SceneStore, cameraX: number) {
   const root = document.createElement('div');
   const view = createViewStore({ x: cameraX, y: 0, zoom: 1 });
-  const context = { store, view, camera: new CameraController(view) };
+  const context = { store, view, camera: new CameraController(store, view) };
   const { unmount } = renderHook(() => useCanvasHandle('doc', { current: root }, context));
   return { root, view, unmount };
 }
@@ -62,5 +62,14 @@ describe('useCanvasHandle', () => {
     expect(visibleX()).toBe(2);
     right.unmount();
     expect(getCanvas('doc')).toBeUndefined();
+  });
+
+  it('tells where the paper begins, and no area beyond it', () => {
+    const old = blockOf('a', { x: -100, y: 0, width: 10, height: 10 });
+    const { view, unmount } = mountCanvas(createSceneStore(sceneOf(old)), -900);
+    view.setState({ viewport: { width: 1000, height: 800 } });
+    expect(getCanvas('doc')?.getPaperCorner()).toEqual({ x: -132, y: 0 });
+    expect(getCanvas('doc')?.getReadableWorldRect().x).toBe(-132);
+    unmount();
   });
 });

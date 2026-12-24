@@ -13,7 +13,7 @@ from typing import Any
 import openai
 from openai.types import CompletionUsage
 from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolParam
-from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall
+from openai.types.chat.chat_completion_chunk import ChoiceDelta, ChoiceDeltaToolCall
 
 from app.llm.base import LLMError
 from app.llm.types import (
@@ -24,6 +24,7 @@ from app.llm.types import (
     ModelRequest,
     StopReason,
     StreamEvent,
+    StreamProgress,
     TextDelta,
     TextPart,
     TokenUsage,
@@ -96,10 +97,11 @@ class OpenAICompatibleProvider:
                     if answer := visible.add(choice.delta.content or ""):
                         text.append(answer)
                         yield TextDelta(answer)
-                    for fragment in choice.delta.tool_calls or []:
-                        call = _collect(calls, fragment)
-                        if call is not None:
-                            yield ToolCallStarted(call.id, call.name)
+                    new_calls = [_collect(calls, f) for f in choice.delta.tool_calls or []]
+                    for call in filter(None, new_calls):
+                        yield ToolCallStarted(call.id, call.name)
+                    if _is_at_work(choice.delta):
+                        yield StreamProgress()
         except openai.APIError as error:
             raise _to_llm_error(error) from error
         except UNEXPECTED_ANSWER as error:
@@ -139,6 +141,16 @@ def _read_model_list(answer: Any) -> list[ModelName]:
         model_id = str(model["id"]).removeprefix("models/")
         names.append(ModelName(model_id, str(model.get("name") or model_id)))
     return names
+
+
+def _is_at_work(delta: ChoiceDelta) -> bool:
+    """Whether the model wrote anything: words, thoughts or a part of a tool call.
+
+    A service that only accepted the request sends empty deltas. Thoughts have no standard field.
+    """
+    extra = delta.model_extra or {}
+    thoughts = extra.get("reasoning") or extra.get("reasoning_content")
+    return bool(delta.content or delta.tool_calls or thoughts)
 
 
 def _collect(calls: dict[int, _PartialCall], fragment: ChoiceDeltaToolCall) -> _PartialCall | None:

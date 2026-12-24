@@ -8,12 +8,13 @@ from app.agent.protocol import (
     Activity,
     AgentRunRequest,
     MessageDelta,
+    NotesRequested,
     ProposalEvent,
     RunCompleted,
     RunFailed,
     RunStarted,
 )
-from app.agent.runner import AgentRunner, RunLimits
+from app.agent.runner import MISSING_NOTES_ACTIVITY, AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
 from app.core.errors import InvalidRequest
 from app.llm.base import LLMError
@@ -22,6 +23,7 @@ from app.llm.types import ImagePart, TextDelta, ToolResultsMessage, TurnStarted
 from tests.fakes import (
     FakeMathEngine,
     ScriptedProvider,
+    attached_note,
     chain_of,
     document_canvas,
     run_request,
@@ -117,8 +119,8 @@ async def test_computed_values_go_to_the_model_and_not_to_the_canvas():
 @pytest.mark.parametrize(
     ("name", "arguments", "hint"),
     [
-        ("write_on_canvas", {"markdown": "x", "region": "ink-9"}, "Valid ids: ink-1, block-7"),
-        ("write_on_canvas", {"markdown": "x"}, "`region` is missing. Valid ids: ink-1, block-7"),
+        ("annotate", {"style": "circle", "region": "ink-9"}, "Valid ids: ink-1, block-7"),
+        ("annotate", {"style": "circle"}, "`region` is missing. Valid ids: ink-1, block-7"),
         ("write_on_canvas", {"region": "ink-1"}, "markdown"),
         ("write_on_canvas", '{"markdown": "x', "JSON"),
         ("compute", {"expression": "foo", "purpose": "x"}, "unknown name 'foo'"),
@@ -134,6 +136,17 @@ async def test_a_bad_tool_call_goes_back_to_the_model_which_can_repair_it(name, 
     assert is_error
     assert hint in message
     assert len([event for event in events if isinstance(event, ProposalEvent)]) == 1
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_a_service_that_reads_little_is_not_asked_again_after_a_result():
+    """It would refuse the second request, and a finished answer would look like a failure."""
+    not_done = (WRITE[0], {**WRITE[1], "done": False})
+    provider = ScriptedProvider(turn(calls=[not_done]))
+
+    events = await collect(chain_of(provider, prompt_form="short"))
+
+    assert len(provider.requests) == 1
     assert isinstance(events[-1], RunCompleted)
 
 
@@ -320,8 +333,8 @@ async def test_a_run_without_any_working_model_only_reports_the_failure():
     assert [type(event) for event in events] == [RunFailed]
     assert events[0].error.code == "rate_limited"
     assert events[0].error.message == (
-        "Model 0 is busy right now. Try again in about 10 minutes, or connect your own key in "
-        "the settings."
+        "Model 0 is busy right now. Try again in about 10 minutes, or connect your own AI "
+        "account in the settings."
     )
 
 
@@ -331,7 +344,7 @@ async def test_when_every_model_is_out_of_credit_the_advice_is_an_own_key():
     [failed] = await collect(chain_of(*broke))
 
     assert failed.error.code == "no_credit"
-    assert "Connect your own key" in failed.error.message
+    assert "Connect your own AI account" in failed.error.message
     assert "Auto" not in failed.error.message, "it may be what the user chose"
 
 
@@ -486,3 +499,87 @@ def test_a_snapshot_that_is_not_an_image_is_refused_before_the_run_starts():
 
     with pytest.raises(InvalidRequest):
         runner.start(request, chain_of())
+
+
+# ----------------------------------------- Other notes -------------------------------------------
+
+LIBRARY = [{"id": f"note-{number}", "title": f"Lecture {number}"} for number in range(1, 6)]
+OPEN_NOTES = ("open_notes", {"notes": ["note-4"]})
+
+
+async def open_notes(*turns, **fields) -> tuple[ScriptedProvider, list]:
+    provider = ScriptedProvider(*turns)
+    request = run_request(version=4, library=LIBRARY, **fields)
+    return provider, await collect(chain_of(provider), request)
+
+
+async def test_asking_for_notes_ends_the_run_so_that_the_app_can_bring_them():
+    provider, events = await open_notes(turn(calls=[OPEN_NOTES, WRITE]))
+
+    assert events[-1] == NotesRequested(note_ids=["note-4"])
+    assert len(provider.requests) == 1
+    # The same question comes again, so a result would be there twice.
+    assert not [event for event in events if isinstance(event, ProposalEvent)]
+
+
+async def test_only_notes_that_were_listed_can_be_asked_for_and_no_more_than_three():
+    calls = [("open_notes", {"notes": ["note-9", *[f"note-{i}" for i in (5, 1, 1, 2, 3)]]})]
+
+    _, events = await open_notes(turn(calls=calls))
+
+    assert events[-1].note_ids == ["note-5", "note-1", "note-2"]
+
+
+async def test_an_unknown_note_goes_back_to_the_model():
+    provider, events = await open_notes(
+        turn(calls=[("open_notes", {"notes": ["Lecture 4"]})]), turn(calls=[WRITE])
+    )
+
+    [(message, is_error)] = tool_results(provider, step=1)
+    assert is_error
+    assert "Valid ids: note-1" in message
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_it_is_too_late_for_notes_once_there_is_a_result():
+    not_done = (WRITE[0], {**WRITE[1], "done": False})
+
+    provider, events = await open_notes(
+        turn(calls=[not_done]), turn(calls=[OPEN_NOTES]), turn("That is all.")
+    )
+
+    assert tool_results(provider, step=2)[0][1]
+    assert isinstance(events[-1], RunCompleted)
+
+
+@pytest.mark.parametrize(
+    ("fields", "is_offered"),
+    [
+        ({"library": LIBRARY}, True),
+        ({"library": LIBRARY, "mode": "ask"}, True),
+        ({"library": []}, False),
+        ({"library": [], "notes": [attached_note()]}, False),
+    ],
+)
+async def test_the_tool_for_notes_is_there_only_with_notes_to_open(fields, is_offered):
+    provider = ScriptedProvider(turn("Hi"))
+
+    await collect(chain_of(provider), run_request(version=4, **fields))
+
+    [request] = provider.requests
+    assert ("open_notes" in [tool.name for tool in request.tools]) is is_offered
+
+
+@pytest.mark.parametrize("fields", [{"library": LIBRARY}, {"notes": [attached_note()]}])
+@pytest.mark.parametrize("mode", ["agent", "ask"])
+async def test_the_user_hears_that_a_model_with_little_room_got_no_other_notes(fields, mode):
+    provider = ScriptedProvider(turn("Hi"))
+
+    events = await collect(
+        chain_of(provider, prompt_form="short"), run_request(version=4, mode=mode, **fields)
+    )
+
+    [notice] = [e for e in events if isinstance(e, Activity) and e.id == MISSING_NOTES_ACTIVITY]
+    assert "without your other notes" in notice.label
+    [request] = provider.requests
+    assert "open_notes" not in [tool.name for tool in request.tools]

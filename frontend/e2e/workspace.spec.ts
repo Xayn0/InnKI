@@ -9,6 +9,7 @@ import {
   tool,
 } from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
+import { addFiles } from './support/explorer.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
@@ -123,7 +124,7 @@ test('a document deleted in another window closes, and its content can be kept',
 test('a PDF deleted in another window can be kept, with its pages', async ({ page }) => {
   await openEmptyDraft(page);
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload PDF' }).click();
+  await addFiles(page, 'Upload PDF');
   const buffer = createPdf([['Problem 1', 'List all subsets of S.']]);
   await (await chooser).setFiles({ name: 'Sheet.pdf', mimeType: 'application/pdf', buffer });
   const heading = { x: 395, y: 220 };
@@ -194,9 +195,9 @@ test('a copied picture outlives the document it was copied from', async ({ page 
   await openEmptyDraft(page);
   const canvas = page.getByRole('application', { name: 'Canvas' });
   await canvas.evaluate(async (element) => {
-    const picture = new OffscreenCanvas(300, 200);
+    const picture = Object.assign(document.createElement('canvas'), { width: 300, height: 200 });
     picture.getContext('2d')?.fillRect(0, 0, 300, 200);
-    const blob = await picture.convertToBlob({ type: 'image/png' });
+    const blob = await new Promise<Blob>((done) => picture.toBlob((png) => done(png as Blob)));
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File([blob], 'photo.png', { type: 'image/png' }));
     element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));

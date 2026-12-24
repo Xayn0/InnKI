@@ -28,6 +28,11 @@ export const MARKS_BELOW: Record<string, GlyphSource> = {
   '\u0331': '-15,-10 0,-9 16,-8',
 };
 
+/** These go through the middle of the symbol, which is at y = 0. */
+export const MARKS_THROUGH: Record<string, GlyphSource> = {
+  '\u0338': '13,40 -13,-40',
+};
+
 /** What KaTeX puts above or below a part of a formula. The lower edge is at y = 0 here as well. */
 export const FORMULA_ACCENTS: Record<string, GlyphSource> = {
   '^': '0,2 14,18 / 28,3',
