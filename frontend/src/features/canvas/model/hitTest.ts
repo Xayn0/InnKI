@@ -1,5 +1,5 @@
 /** Pure hit testing for the eraser (path vs. marks), taps (point) and the lasso (polygon). */
-import { ANNOTATION_LINE_WIDTH, annotationLines } from './annotation';
+import { annotationLines, annotationLineWidth } from './annotation';
 import {
   inflateRect,
   polygonContainsPoint,
@@ -111,9 +111,8 @@ function annotationTouched(mark: AnnotationElement, a: Point, b: Point, radius: 
     return rectsIntersect(inflateRect(rectFromPoints(a, b), radius), mark);
   }
   const toLocal = (point: Point) => ({ x: point.x - mark.x, y: point.y - mark.y });
-  return annotationLines(mark).some((line) =>
-    polylineWithin(line, toLocal(a), toLocal(b), radius + ANNOTATION_LINE_WIDTH / 2),
-  );
+  const reach = radius + annotationLineWidth(mark) / 2;
+  return annotationLines(mark).some((line) => polylineWithin(line, toLocal(a), toLocal(b), reach));
 }
 
 function polylineWithin(line: readonly Point[], a: Point, b: Point, reach: number): boolean {

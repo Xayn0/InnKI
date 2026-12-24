@@ -219,6 +219,7 @@ describe('pendingRegions', () => {
       blockId: 'b',
       data,
       size: { width: 200, height: 60 },
+      scale: 1,
       offset: { x: 0, y: 0 },
       replacement: block('other', rect(100, 300, 200, 60), 'new'),
     };

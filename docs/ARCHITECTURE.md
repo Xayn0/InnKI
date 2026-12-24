@@ -127,7 +127,10 @@ distribution.
 Element types: `stroke`, `text`, `block` (rich AI content), `annotation` (AI marks such as circles or
 ticks), `pdf-page`, `image`. Everything is JSON. Stroke points are flat `[x, y, pressure, …]` arrays
 relative to the element origin. Colors are theme-aware palette keys (`ink.default`, `ink.blue`, …)
-that resolve to CSS variables, so black ink stays readable on dark paper.
+that resolve to CSS variables, so black ink stays readable on dark paper. Blocks and annotations have an
+optional `scale` that fits their text, notes and marks to large or small writing. They are laid out at the
+usual size and enlarged as a whole, so without the field they look as they did in version 1.0, which
+ignores it.
 
 **Commands and undo** (Command pattern, `commands/`). Every content change is a pure `Command`
 (`apply(scene) → scene`, `revert(scene) → scene`). The scene store keeps undo and redo stacks.
@@ -286,7 +289,8 @@ Renders `BlockElement` data as HTML:
 - `plot`: SVG line plot of pre-sampled series with axes and labels.
 
 `sizeBlock(data, widthHint)` renders a block offscreen to find a width that fits its content, and the
-height that goes with it. The placement algorithm needs the size before it can place AI output.
+height that goes with it, at a scale of 1. The placement algorithm needs the size before it can place AI
+output.
 
 The Markdown and math renderers are a third of the app's code, so they are a separate chunk
 (`richText/`), loaded with `loadRichText()`. Measuring a block and opening a document that contains
@@ -300,7 +304,8 @@ requests all of them at once on a first visit, with a low priority, so that the 
 `writeBlock` dynamically on first use so the glyph tables stay out of the initial bundle. Subfolders
 cover `prose/` (inline runs and color), `math/` (formulas and `mathcolor` tinting), `drawing/`
 (graphs and plots), `glyphs/` (stroke font), `pen/` (pressure/outline synthesis), and `layout/`
-(line wrapping). Output is ordinary canvas strokes sharing one `groupId`.
+(line wrapping). Output is ordinary canvas strokes sharing one `groupId`. The style says how hard the pen
+presses and how far the letters lean. Lines that would be too thick for the letters get thinner.
 
 ### 3.3 AI assistant (`features/ai`)
 
@@ -349,9 +354,14 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
   `plot` become `BlockElement`s (or grouped strokes when written by hand): their size comes from
   `sizeBlock` or `writeByHand`, and their position from `findPosition` / `findPlacement` (anchor = the
   referenced region, obstacles = everything in the scene plus earlier ghosts).
-  - *Size*: a handwritten result gets the pen, the letter height and the line distance of the user's
-    writing in the same section (`handwritingNear`, `pagePlace`). It never gets smaller for being long,
-    only a little if it is too wide.
+  - *Size*: a result gets the letter height of the user's writing in the same section (`letterAt`). Where
+    there is none, the nearest typed content or a PDF page shows the size, and on an empty page the zoom.
+    Typed results and marks turn it into their `scale` (`scaleFor`). A result never gets smaller for being
+    long, only a little if it is too wide.
+  - *Hand*: a handwritten result also gets the pen, the color, the slant and the line distance of the
+    writing (`handNear`, `pagePlace`). What counts for the thickness is the painted line, not the size of
+    the pen: `inkWidth` measures it, also for a mouse or finger, where it depends on the speed, and
+    `pressureFor` finds the pressure that draws it with the same pen.
   - *Place*: a result stays in the section of its anchor. Below, it starts at the left edge of the lines
     and keeps their spacing, also where the screen ends. If there is no room up to the next section, it
     goes beside the work. A page grows to the right and downwards only, so if the section is full up to

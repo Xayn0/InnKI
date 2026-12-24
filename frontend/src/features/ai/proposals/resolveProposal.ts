@@ -130,9 +130,9 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
       const block = scene.elements[proposal.blockId];
       // The user still sees the new version as a ghost, so accepting it must bring it back.
       if (block?.type !== 'block') return { kind: 'add', elements: [proposal.replacement] };
-      const { data, size, offset } = proposal;
+      const { data, size, scale, offset } = proposal;
       const position = { x: block.x + offset.x, y: block.y + offset.y };
-      return { kind: 'update', element: { ...block, ...position, ...size, data } };
+      return { kind: 'update', element: { ...block, ...position, ...size, scale, data } };
     }
     case 'replace': {
       const { target } = proposal;

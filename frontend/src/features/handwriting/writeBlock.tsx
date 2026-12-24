@@ -34,8 +34,8 @@ export async function writeBlock(
   // Without the renderers, for example offline on the first visit, the source text is written.
   // Waiting also takes us out of the React effect we may be called from: flushSync needs that.
   await loadRichText();
-  const hand = new Hand(JSON.stringify(data));
-  const { letterHeight: size, lineDistance } = style;
+  const { letterHeight: size, lineDistance, slant } = style;
+  const hand = new Hand(JSON.stringify(data), slant);
   const lineGap = lineDistance === undefined ? LINE_GAP : lineGapFor(lineDistance);
   const writing: Writing = { size, maxWidth, lineGap, hand };
   const { lines } = writeWithTitle(data, writing);

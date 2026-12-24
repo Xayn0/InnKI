@@ -5,7 +5,10 @@ const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
 const KEYBOARD = '.,:;!?\'"()[]{}<>/\\|-_+=*^~`@#$%&§€°“”„‘’«»–—…';
 const ACCENTED = 'äöüÄÖÜßéèêëàâáãåæœøçñíîïìóôõòúûùýÿšžčřğıİłŁđþð';
 const GREEK = 'αβγδεζηθικλμνξοπρστυφχψωϕϵϑΓΔΘΛΞΠΣΦΨΩ';
-const MATH = '−±∓×·⋅÷∘∗≠≤≥≪≫≈∼≃≅≡∝∈∉∋⊂⊃⊆⊇∪∩∧∨¬∅∞∀∃∄∂∇∑∏∫∮∬→←↔⇒⇐⇔↦↑↓∥⊥∠⟨⟩⌊⌋⌈⌉⋯⋮⋱′″ℓℏ⊕⊗∖∣□✓✗∴∵';
+const MATH =
+  '−±∓×·⋅÷∘∗≠≤≥≪≫≈∼≃≅≡∝∈∉∋⊂⊃⊆⊇∪∩∧∨¬∅∞∀∃∄∂∇∑∏∫∮∬→←↔⇒⇐⇔↦↑↓∥⊥∠⟨⟩⌊⌋⌈⌉⋯⋮⋱′″ℓℏ⊕⊗∖∣□✓✗∴∵≐∤∦⊲⊳⊴⊵⋉⋊↗↘↙↖↕⇑⇓↪↩⇌';
+/** The letters that students need most in these styles. */
+const SPECIAL = { script: 'BCFLNOPT', 'double-struck': 'CFHKNPQRZ1' };
 
 function only(glyphs: readonly Glyph[] | null): Glyph {
   if (!glyphs?.[0]) throw new Error('No glyph');
@@ -49,6 +52,26 @@ describe('findGlyph', () => {
     expect(findGlyph('x', 'math')).not.toBe(findGlyph('x'));
     const doubleStruck = only(findGlyph('R', 'double-struck'));
     expect(doubleStruck.lines.length).toBeGreaterThan(only(findGlyph('R')).lines.length);
+  });
+
+  it('draws the box at the end of a proof as an open one', () => {
+    for (const box of '■∎◼') expect(findGlyph(box)).toBe(findGlyph('□'));
+  });
+
+  it('strikes an arrow through that is not valid', () => {
+    const [arrow, struck] = [only(findGlyph('⇒')), only(findGlyph('⇏'))];
+    expect(struck.lines).toHaveLength(arrow.lines.length + 1);
+    const slash = struck.lines.at(-1)!.points;
+    expect(Math.min(...slash.map(({ x }) => x))).toBeGreaterThan(arrow.outline.left);
+    expect(Math.max(...slash.map(({ x }) => x))).toBeLessThan(arrow.outline.right);
+  });
+
+  it.each(['script', 'double-struck'] as const)('has %s capitals', (style) => {
+    for (const letter of 'ABCDEFHKLMNPRT') {
+      const glyphs = findGlyph(letter, style);
+      expect(glyphs).not.toBeNull();
+      if (SPECIAL[style].includes(letter)) expect(glyphs).not.toBe(findGlyph(letter));
+    }
   });
 
   it('does not know what nobody has drawn', () => {

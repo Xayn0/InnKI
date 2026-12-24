@@ -21,9 +21,9 @@ middle: drafts, attempts, erasing, trying again.
    the answer (with a real math engine when exact computation matters), and **writes the result on
    the canvas** by hand, as you would, or typed if you prefer, right next to your work. It never covers
    your work and never lands far away.
-   It fits into the page: the size of your letters, the same left edge and line spacing, and in the
-   section it belongs to. If you divide the page with lines or gaps, matrices go to the matrices and not
-   to the code, nothing crosses a line, and a new topic starts below the last one.
+   It fits into the page: the size of your letters, the thickness of your lines, the same left edge and
+   line spacing, and in the section it belongs to. If you divide the page with lines or gaps, matrices go
+   to the matrices and not to the code, nothing crosses a line, and a new topic starts below the last one.
 4. The result appears as a **pending change** (a dashed ghost with ✓ / ✗), like the inline diffs a
    coding agent proposes. Accept it, reject it, or turn on
    auto-accept for new content.

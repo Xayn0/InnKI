@@ -1,11 +1,16 @@
+/** The writing leans to the right by this much for each unit of height. */
+const USUAL_SLANT = 0.09;
+
 /**
- * The irregularity of a hand. All of it comes from one seeded sequence of random numbers, so that
+ * The slant and the irregularity of a hand. All of the latter comes from one seeded sequence of random numbers, so that
  * the same content always looks the same: a preview does not change when it is drawn again.
  */
 export class Hand {
+  readonly slant: number;
   private state: number;
 
-  constructor(seed: string) {
+  constructor(seed: string, slant = USUAL_SLANT) {
+    this.slant = slant;
     this.state = hash(seed);
   }
 

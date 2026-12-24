@@ -7,13 +7,17 @@
 export type AtomClass =
   'ordinary' | 'function' | 'binary' | 'relation' | 'open' | 'close' | 'punctuation' | 'space';
 
-const RELATIONS = new Set('=≠<>≤≥≪≫≈∼≃≅≡≢∈∉∋⊂⊃⊆⊇⊊⊄⊈∝⊥∥∣|⊢⊨:≔→←↔↦⇒⇐⇔⟶⟵⟷⟹⟸⟺⟼↑↓↪↠⇝≺≻⪯⪰⊑⊒≐≜');
-const BINARY = new Set('+−-±∓×·⋅÷∗⋆∘∙∪∩∧∨∖⊕⊖⊗⊙⊎⊔⊓△▹◃∔');
+const RELATIONS = new Set(
+  '=≠<>≤≥≪≫≈∼≃≅≡≢∈∉∋⊂⊃⊆⊇⊊⊄⊈∝⊥∥∣|⊢⊨:≔→←↔↦⇒⇐⇔⟶⟵⟷⟹⟸⟺⟼↑↓↪↠⇝≺≻⪯⪰⊑⊒≐≜∤∦⊲⊳⊴⊵↩⇌↗↘↙↖↕⇑⇓↛⇏',
+);
+const BINARY = new Set('+−-±∓×·⋅÷∗⋆∘∙∪∩∧∨∖⊕⊖⊗⊙⊎⊔⊓△▹◃∔⋉⋊');
 const OPEN = new Set('([{⟨⌊⌈');
 const CLOSE = new Set(')]}⟩⌋⌉!?');
 const PUNCTUATION = new Set(',;');
 
 export const LARGE_OPERATORS = new Set('∑∏∐∫∬∭∮⋃⋂⋁⋀⨁⨂⨀⨆');
+/** They get as long as what is written on them. */
+export const LONG_ARROWS = new Set('→←↔⇒⇐⇔↦⟶⟵⟷⟹⟸⟺⟼↠↪↩⇀↼⇌');
 export const INTEGRALS = new Set('∫∬∭∮');
 /** Symbols that grow with what they enclose. */
 export const DELIMITERS = new Set('()[]{}⟨⟩⌊⌋⌈⌉|∣∥/↑↓');

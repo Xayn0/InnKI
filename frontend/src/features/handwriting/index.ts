@@ -5,6 +5,10 @@ export interface HandwritingStyle {
   color: InkColor;
   /** Pen size, as in StrokeElement. */
   size: number;
+  /** How hard the pen presses, from 0 to 1, which makes its line thinner or thicker. */
+  pressure?: number;
+  /** How far the letters lean to the right for each unit of height. A little if missing. */
+  slant?: number;
   /** Height of a capital letter in world units, so the result matches the writing around it. */
   letterHeight: number;
   /** From one line to the next, in heights of a capital letter. The usual distance if missing. */

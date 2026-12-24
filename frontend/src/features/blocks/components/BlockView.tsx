@@ -9,9 +9,20 @@ export interface BlockViewProps {
 }
 
 /**
- * A block at its natural size in world units. The canvas positions and zooms it.
+ * A block in world units. The canvas positions and zooms it. It is laid out at the usual size and
+ * enlarged as a whole, so its lines break where they did when it was measured.
  * Memoized because rendering math is expensive and elements are immutable.
  */
 export const BlockView = memo(function BlockView({ element, ghost }: BlockViewProps) {
-  return <BlockFrame data={element.data} width={element.width} ghost={ghost} />;
+  const { data, width } = element;
+  const scale = element.scale ?? 1;
+  const enlarged = { transform: `scale(${scale})`, transformOrigin: 'top left' };
+  return (
+    <BlockFrame
+      data={data}
+      width={width / scale}
+      ghost={ghost}
+      style={scale === 1 ? undefined : enlarged}
+    />
+  );
 });

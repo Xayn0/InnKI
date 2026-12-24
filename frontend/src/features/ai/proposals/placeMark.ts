@@ -11,12 +11,15 @@ import {
 } from '@/features/canvas';
 import type { RunContext } from '../context/buildRunContext';
 import type { CanvasProposal } from '../protocol';
-import type { Surroundings } from './blockPlacement';
+import { letterAt, type Surroundings } from './blockPlacement';
 import { occupiedAreas } from './footprint';
+import { scaleFor } from './handwritingNear';
 import { targetOf } from './originals';
+import { strokesOf } from './pagePlace';
 import type { PendingProposal } from './PendingProposal';
 import { resolveAnchor } from './resolveAnchor';
 
+/** Both next to writing of the usual size. */
 const NOTE_GAP = 12;
 /** An arrow needs some distance between the note and its target to be visible. */
 const ARROW_GAP = 40;
@@ -26,11 +29,14 @@ const AI_INK = 'ink.ai';
 export function placeMark(
   { id, target, style, note }: Extract<CanvasProposal, { kind: 'annotate' }>,
   context: RunContext,
-  { scene, pending, corner }: Surroundings,
+  surroundings: Surroundings,
 ): PendingProposal | null {
+  const { scene, pending, corner } = surroundings;
   const place = resolveAnchor(target, context, scene);
   if (!place) return null;
 
+  const isOnInk = strokesOf(scene, place.elementIds).length > 0;
+  const strokes = isOnInk ? strokesOf(scene) : [];
   const bare: AnnotationElement = {
     id: nanoid(),
     type: 'annotation',
@@ -39,6 +45,7 @@ export function placeMark(
     ...place.rect,
     style,
     color: AI_INK,
+    scale: scaleFor(letterAt({ anchor: place.rect, strokes }, surroundings)),
   };
   return {
     id,
@@ -59,13 +66,15 @@ function withNote(
   corner?: Point,
 ): AnnotationElement {
   const isArrow = mark.style === 'arrow';
+  const scale = mark.scale ?? 1;
   const position = findPlacement({
     // An arrow starts at the note, so until then there is only its target to stay clear of.
     anchor: isArrow ? mark : markBounds(mark),
-    size: noteSize(note),
+    size: noteSize(note, scale),
     obstacles,
     preferred: 'right',
-    gap: isArrow ? ARROW_GAP : NOTE_GAP,
+    gap: (isArrow ? ARROW_GAP : NOTE_GAP) * scale,
+    scale,
     corner,
   });
   return { ...mark, note, noteOffset: { x: position.x - mark.x, y: position.y - mark.y } };
