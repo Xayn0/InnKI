@@ -27,8 +27,11 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], ...TABLET } },
+    // Every browser on an iPad is Safari underneath.
     {
       name: 'webkit',
+      // These are the same in every browser, and drawing hundreds of strokes is slow here.
+      testIgnore: ['account.spec.ts', 'notice.spec.ts', 'placement.spec.ts'],
       timeout: 60_000,
       use: {
         ...devices['Desktop Safari'],
@@ -39,7 +42,10 @@ export default defineConfig({
         screenshot: 'only-on-failure',
       },
     },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'], ...TABLET } },
+    // Only on request, because it doubles the time of a run.
+    ...(process.env.E2E_FIREFOX
+      ? [{ name: 'firefox', use: { ...devices['Desktop Firefox'], ...TABLET } }]
+      : []),
   ],
   webServer: {
     command: `npx vite build --outDir ${OUT_DIR} --logLevel warn && npx vite preview --outDir ${OUT_DIR} --port ${PORT} --strictPort`,

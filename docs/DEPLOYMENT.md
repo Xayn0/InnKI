@@ -295,7 +295,7 @@ drafts in the browser. With them it uses the **production** Supabase project, be
 separate development project.
 
 Before pushing, run the checks CI runs. `npm run e2e` makes a production build and tests it in
-Chromium, which `npx playwright install chromium` downloads once:
+Chromium and WebKit, which `npx playwright install chromium webkit` downloads once:
 
 ```sh
 (cd frontend && npm run typecheck && npm run lint && npm run format:check && npm test && npm run e2e)

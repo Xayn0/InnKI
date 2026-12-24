@@ -627,7 +627,8 @@ of the initial bundle. Both `features/account` and `features/workspace` import o
 - **Delivery and opening**: sharing uses `navigator.share` when `navigator.canShare` accepts files
   and falls back to downloading. `.innki` files and old v1.0 `.zip` downloads open by dropping
   anywhere on the app or onto an explorer folder, via "Open file" in the sidebar or folder menu, via
-  Settings → Account → "Open a download…", or via the PWA file handler.
+  Settings → Account → "Open a download…", or via the PWA file handler. On iOS and iPadOS the file
+  picker offers every file, because it would grey out `.innki`, an extension that the system does not know.
 
 **Privacy and terms** are `privacy.html` and `terms.html` next to `index.html`, plain pages without scripts.
 They say what the code does, so they change together with what is stored, sent, recorded or read. They
@@ -1068,8 +1069,12 @@ is the opposite: it bypasses RLS and exists only on Railway (4.7). The auth sett
   question and the security policy. The notice counts as read and the question as answered in all other
   tests. The tests run in Chromium against the production build under `/InnKI/`, with a stand-in for the
   agent API and for Supabase. `npm run e2e` builds and serves the app by itself.
+  - Chromium runs all of them. WebKit, the engine of every browser on an iPad, leaves out the specs that
+    are the same everywhere (`playwright.config.ts`). With `E2E_FIREFOX=1`, Firefox runs them too.
+  - Only Chromium can be sent real pen and touch input. Elsewhere the events are made in the page
+    (`e2e/support/syntheticPointer.ts`), so the browser does not act on them, for example by scrolling.
 - **Backend** (pytest): protocol round-trips, sandbox allowlist and escape attempts, tools, the
   runner loop with a scripted fake provider, the fallback chain, routes (SSE framing, auth, limits).
-- **CI** runs all of these on every push. Not covered by any automated test: real pens and tablets, Safari,
-  live Supabase and real models. Two scripts are run by hand: `backend/scripts/check_access.py` attacks the
+- **CI** runs all of these on every push. Not covered by any automated test: real pens and tablets, Safari
+  on a device, live Supabase and real models. Two scripts are run by hand: `backend/scripts/check_access.py` attacks the
   real database and API after a migration, and `eval_agent.py` checks the prompts against real models.
