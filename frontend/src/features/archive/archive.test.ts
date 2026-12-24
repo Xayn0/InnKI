@@ -277,9 +277,9 @@ describe('writeArchive (share .innki) privacy and selection', () => {
       documents: DocumentMeta[];
     };
 
-    expect(
-      library.folders.map(({ name, parentId }) => ({ name, isRoot: parentId === null })),
-    ).toEqual([
+    // The browser's database lists folders by their random ids.
+    const folders = library.folders.toSorted((a, b) => a.name.localeCompare(b.name));
+    expect(folders.map(({ name, parentId }) => ({ name, isRoot: parentId === null }))).toEqual([
       { name: 'Linear algebra', isRoot: true },
       { name: 'Proofs', isRoot: false },
     ]);
