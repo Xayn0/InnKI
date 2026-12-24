@@ -181,6 +181,22 @@ def document_canvas() -> dict[str, Any]:
     }
 
 
+def divided_canvas() -> dict[str, Any]:
+    """A page in two sections, with two regions in the first one."""
+    rect = {"x": 100, "y": 100, "width": 200, "height": 150}
+    return {
+        "regions": [
+            region("ink-1", image=0, x=100),
+            region("ink-2", image=0, x=400),
+            region("ink-3", image=0, x=900),
+        ],
+        "sections": [
+            {"id": "section-1", "rect": rect, "regionIds": ["ink-1", "ink-2"], "freeRight": 80},
+            {"id": "section-2", "rect": rect, "regionIds": ["ink-3"], "freeBelow": 0},
+        ],
+    }
+
+
 def region(id_: str, *, image: int, x: float, kind: str = "ink", **fields: Any) -> dict[str, Any]:
     rect = {"x": x, "y": 100, "width": 200, "height": 50}
     return {"id": id_, "kind": kind, "image": image, "rect": rect, **fields}

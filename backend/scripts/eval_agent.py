@@ -24,6 +24,7 @@ import httpx
 from pydantic import TypeAdapter
 
 from app.agent.protocol import (
+    PROTOCOL_VERSION,
     Activity,
     AgentEvent,
     AgentRunRequest,
@@ -42,8 +43,6 @@ from scripts.eval_sheet import Sheet
 Agent = Callable[[AgentRunRequest], AsyncIterator[AgentEvent]]
 
 EVENT = TypeAdapter(AgentEvent)
-# As sent by the current app, which understands every kind of proposal.
-PROTOCOL_VERSION = 3
 
 
 async def main() -> None:

@@ -1,8 +1,9 @@
 """Which system prompt and tools a model gets.
 
 "agent-basic" does without the tools that rework a document. Installed apps can be older than the
-server and would not understand those proposals, and some free services do not accept a long prompt.
-"chat" is for models that cannot use tools.
+server and would not understand those proposals. "agent-short" also does without `compute`. It is
+for free services that accept neither a long prompt nor a second one right after it. "chat" is for
+models that cannot use tools.
 """
 
 from typing import Literal
@@ -10,7 +11,7 @@ from typing import Literal
 from app.agent.protocol import AgentRunRequest
 from app.llm.types import PromptForm
 
-Profile = Literal["ask", "agent", "agent-v2", "agent-basic", "chat"]
+Profile = Literal["ask", "agent", "agent-v2", "agent-basic", "agent-short", "chat"]
 
 # The first protocol version that sends the whole document and understands `replace` and `document`
 # proposals.
@@ -24,7 +25,9 @@ def profile_for(request: AgentRunRequest, prompt_form: PromptForm) -> Profile:
         return "chat"
     if request.mode == "ask":
         return "ask"
-    if request.version < WHOLE_DOCUMENT_VERSION or prompt_form == "short":
+    if prompt_form == "short":
+        return "agent-short"
+    if request.version < WHOLE_DOCUMENT_VERSION:
         return "agent-basic"
     if request.version < MOVE_AND_INSIDE_VERSION:
         return "agent-v2"

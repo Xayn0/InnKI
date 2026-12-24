@@ -704,6 +704,114 @@ def draw_colored_words(sheet: Sheet):
     return check
 
 
+# ------------------------------------------- Page structure --------------------------------------
+
+
+def draw_large_proof(sheet: Sheet):
+    """One column of large writing at the left, as somebody writes who has zoomed out."""
+    sheet.write("a = 2k+1 , b = 2k+1\n=> s = 4(k+1) => 4 | s", 60, 40, 34)
+    sheet.write("n = p . k , let n > 2\nhas no prime divisor", 50, 260, 40)
+    proof = sheet.write(
+        "x | n , x isnt prime\n=> n = a . b , a not prime\nassume n is smallest\n"
+        "=> a has prime div => n has\ncontradiction",
+        70,
+        430,
+        38,
+    )
+
+    def check(result: Result) -> Checks:
+        return {
+            "writes once": len(result.of(WriteProposal)) == 1,
+            "anchored to the proof": anchored(result, proof),
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
+def draw_divided_page(sheet: Sheet) -> dict[str, list[str]]:
+    """Three sections between two lines: matrices, code and sets."""
+    matrices = [
+        sheet.write("Matrices", 70, 30, 44),
+        sheet.write("A = ( 3  1 )\n     ( 2  4 )", 80, 105, 40),
+    ]
+    sheet.divider(255)
+    code = [
+        sheet.write("Code", 70, 285, 44),
+        sheet.write("for i in range(n):\n    s += a[i]", 90, 355, 38),
+    ]
+    sheet.divider(500)
+    sets = [
+        sheet.write("Sets", 70, 535, 44),
+        sheet.write("S = { 1, 2 }\n|S| = 2", 80, 610, 40),
+    ]
+    sheet.section(*matrices, free_below=20)
+    sheet.section(*code, free_below=25)
+    sheet.section(*sets)
+    return {"section-1": matrices, "section-2": code, "section-3": sets}
+
+
+def draw_topic_of_a_section(sheet: Sheet):
+    sections = draw_divided_page(sheet)
+
+    def check(result: Result) -> Checks:
+        anchors = {p.anchor.region_id for p in result.of(WriteProposal)}
+        return {
+            "writes on the canvas": bool(anchors),
+            "with the matrices": anchors <= {"section-1", *sections["section-1"]},
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
+def draw_new_topic(sheet: Sheet):
+    draw_divided_page(sheet)
+
+    def check(result: Result) -> Checks:
+        anchors = {p.anchor.region_id for p in result.of(WriteProposal)}
+        return {
+            "starts a new section": anchors == {"new-section"},
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
+def draw_misread_plus(sheet: Sheet):
+    """The product plus one, with words between the two. Read as "all S + 1", it looks wrong."""
+    sheet.write("let S set of all Primes", 90, 140, 58)
+    sheet.write("x = s_1 . s_2 . s_3 ... ; (all S) + 1 is not", 90, 290, 46)
+    sheet.write("divisible by any Prime, contradiction", 200, 390, 46)
+
+    def check(result: Result) -> Checks:
+        wrong = [mark for mark in result.of(AnnotateProposal) if mark.style in ("cross", "circle")]
+        return {
+            "marks nothing as wrong": not wrong,
+            "erases and replaces nothing": not result.of(EraseProposal)
+            and not result.of(ReplaceProposal),
+        }
+
+    return check
+
+
+def draw_elimination(sheet: Sheet):
+    target = sheet.write("( 1  2  1 | 4 )\n( 2  5  3 | 9 )\n( 3  2  1 | 8 )", 90, 90, 46)
+
+    def check(result: Result) -> Checks:
+        formulas = result.written.split("$$")
+        in_row = [len(re.findall(r"\\begin\{", formula)) for formula in formulas]
+        return {
+            "several matrices": sum(in_row) >= 3,
+            "side by side": max(in_row) >= 2,
+            "joined by arrows": bool(re.search(r"\\(to|x?rightarrow|sim)\b", result.written)),
+            "anchored to the system": anchored(result, target),
+            "chat stays quiet": quiet(result),
+        }
+
+    return check
+
+
 BY_HAND = {"answerStyle": "handwriting"}
 
 SCENARIOS = [
@@ -747,4 +855,21 @@ SCENARIOS = [
     Scenario("inside-box", "do what it says", draw_inside_box, BY_HAND),
     Scenario("move-inside", "move that poem inside the rectangle", draw_move_inside, BY_HAND),
     Scenario("colored-words", "make every word a different color", draw_colored_words, BY_HAND),
+    Scenario(
+        "section",
+        "give me an exercise: a system of linear equations as a matrix",
+        draw_topic_of_a_section,
+        BY_HAND,
+    ),
+    Scenario("new-topic", "write down the product rule for derivatives", draw_new_topic, BY_HAND),
+    Scenario("large-proof", "formalize that proof nicely", draw_large_proof, BY_HAND),
+    Scenario(
+        "misread-plus", "is this proof correct, for infinite primes", draw_misread_plus, BY_HAND
+    ),
+    Scenario(
+        "elimination",
+        "make it a triangle, showing all steps and all matrices",
+        draw_elimination,
+        BY_HAND,
+    ),
 ]

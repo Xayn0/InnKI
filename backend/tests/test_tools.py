@@ -12,7 +12,13 @@ from app.agent.tools.markdown import clean_markdown
 from app.agent.tools.math import visible_y_range
 from app.agent.tools.registry import create_registries
 from app.llm.types import ToolCall
-from tests.fakes import FakeMathEngine, document_canvas, region, run_request
+from tests.fakes import (
+    FakeMathEngine,
+    divided_canvas,
+    document_canvas,
+    region,
+    run_request,
+)
 
 TOOLS = create_registries(FakeMathEngine())["agent"]
 
@@ -40,6 +46,55 @@ async def propose(
 
 
 # ------------------------------------------ Anchors ----------------------------------------------
+
+
+OUTSIDE = {"x": 750, "y": 700, "width": 50, "height": 20}
+ON_INK_1 = {"x": 110, "y": 150, "width": 200, "height": 40}
+
+
+@pytest.mark.parametrize(
+    ("place", "expected"),
+    [
+        # Where the result should go, instead of the part that is meant.
+        ({"region": "ink-1", "box": OUTSIDE}, "ink-1"),
+        ({"region": "ink-1", "box": [1, 2]}, "ink-1"),
+        ({"box": ON_INK_1}, "ink-1"),
+        ({"region": "ink 1", "box": OUTSIDE}, "block-7"),
+        ({"region": "ink-1", "side": "bottom right", "width": "full"}, "ink-1"),
+        ({"region": "ink-1", "title": "T" * 500, "style": "typed"}, "ink-1"),
+        # The app puts it next to what is in view.
+        ({"region": "ink-9"}, None),
+        ({}, None),
+    ],
+)
+async def test_a_result_is_never_lost_because_of_its_place(place, expected):
+    proposal = await propose("write_on_canvas", markdown="42", **place)
+
+    assert proposal.anchor.region_id == expected
+    assert proposal.anchor.rect is None or expected == "ink-1"
+    assert proposal.placement == "auto"
+
+
+@pytest.mark.parametrize(
+    ("place", "expected"),
+    [
+        ({"region": "ink-2"}, "ink-2"),
+        ({"region": "section-2"}, "section-2"),
+        ({"region": "new-section"}, "new-section"),
+        ({"region": "section-9"}, "new-section"),
+        ({}, "new-section"),
+    ],
+)
+async def test_a_result_can_go_to_a_section(place, expected):
+    proposal = await propose("write_on_canvas", divided_canvas(), markdown="42", **place)
+
+    assert proposal.anchor.region_id == expected
+
+
+async def test_apps_without_sections_never_hear_of_them():
+    for name in ("new-section", "section-1"):
+        proposal = await propose("write_on_canvas", markdown="42", region=name)
+        assert proposal.anchor.region_id is None
 
 
 async def test_a_result_is_anchored_to_its_region():
@@ -298,11 +353,9 @@ async def test_a_result_goes_next_to_the_users_work_and_not_to_one_that_was_take
 
     erased = await propose("erase", context=context, regions=["p-1"])
     assert erased.region_ids == ["p-1"]
-    with pytest.raises(ToolInputError, match="Name the user's own work"):
-        await propose("write_on_canvas", context=context, region="p-1", markdown="8")
-
-    proposal = await propose("write_on_canvas", context=context, markdown="8")
-    assert proposal.anchor.region_id == "ink-1", "the only region that is not pending"
+    for place in ({"region": "p-1"}, {}):
+        proposal = await propose("write_on_canvas", context=context, markdown="8", **place)
+        assert proposal.anchor.region_id == "ink-1", "the only region that is not pending"
 
 
 @pytest.mark.parametrize(
@@ -356,8 +409,8 @@ async def test_two_replacements_cannot_share_a_region():
             "replace_regions", context=context, regions=ids, markdown=markdown, mistakes=[]
         )
 
-    with pytest.raises(ToolInputError, match="unclosed"):
-        await replace(["ink-1"], "$x")
+    with pytest.raises(ToolInputError, match="empty"):
+        await replace(["ink-1"], " ")
     await replace(["ink-1"], "first")
     with pytest.raises(ToolInputError, match="already replaced ink-1"):
         await replace(["block-7", "ink-1"], "second")
@@ -381,9 +434,9 @@ async def test_a_new_canvas_has_a_title_and_sections():
 
 
 async def test_a_broken_section_is_named():
-    sections = [{"markdown": "fine"}, {"markdown": "$x"}]
+    sections = [{"markdown": "fine"}, {"markdown": " "}]
 
-    with pytest.raises(ToolInputError, match=r"Section 2: .*unclosed"):
+    with pytest.raises(ToolInputError, match=r"Section 2: .*empty"):
         await propose("create_canvas", title="Summary", sections=sections)
 
 
@@ -408,7 +461,37 @@ def test_markdown_is_repaired_where_the_intent_is_clear(written, rendered):
     assert clean_markdown(written) == rendered
 
 
-@pytest.mark.parametrize("broken", ["", "  \n", "$x + 1"])
+@pytest.mark.parametrize(
+    ("written", "rendered"),
+    [
+        ("$x + 1", "$x + 1$"),
+        (r"from $R_3$: $2z = 0 \implies z = 0", r"from $R_3$: $2z = 0 \implies z = 0$"),
+        ("- x^2$\n- $y$", "- $x^2$\n- $y$"),
+        ("$$a = b\n\nso $c$", "$$a = b\n$$\n\nso $c$"),
+        ("it costs $5 today", r"it costs \$5 today"),
+        ("`$` and $a", "`$` and $a$"),
+        ("Let $n$ be\n$$\na\n$$\nand $b = 2", "Let $n$ be\n$$\na\n$$\nand $b = 2$"),
+    ],
+)
+def test_a_formula_that_was_left_open_is_closed(written, rendered):
+    assert clean_markdown(written) == rendered
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        r'{"markdown": "$\\pi \le \underline{x}$", "region": "ink-1"}',
+        '{"markdown": "$\\\\pi \\\\le \\\\underline{x}$", "region": "ink-1"}',
+    ],
+)
+async def test_latex_that_is_not_valid_json_is_read_anyway(arguments):
+    outcome = await TOOLS.execute(ToolCall("1", "write_on_canvas", arguments), context_of())
+
+    assert outcome.proposal is not None
+    assert outcome.proposal.markdown == r"$\pi \le \underline{x}$"
+
+
+@pytest.mark.parametrize("broken", ["", "  \n"])
 def test_markdown_that_cannot_be_rendered_is_refused(broken):
     with pytest.raises(ToolInputError):
         clean_markdown(broken)

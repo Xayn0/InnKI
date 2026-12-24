@@ -117,8 +117,8 @@ async def test_computed_values_go_to_the_model_and_not_to_the_canvas():
 @pytest.mark.parametrize(
     ("name", "arguments", "hint"),
     [
-        ("write_on_canvas", {"markdown": "x", "region": "ink-9"}, "Valid ids: ink-1, block-7"),
-        ("write_on_canvas", {"markdown": "x"}, "`region` is missing. Valid ids: ink-1, block-7"),
+        ("annotate", {"style": "circle", "region": "ink-9"}, "Valid ids: ink-1, block-7"),
+        ("annotate", {"style": "circle"}, "`region` is missing. Valid ids: ink-1, block-7"),
         ("write_on_canvas", {"region": "ink-1"}, "markdown"),
         ("write_on_canvas", '{"markdown": "x', "JSON"),
         ("compute", {"expression": "foo", "purpose": "x"}, "unknown name 'foo'"),
@@ -134,6 +134,17 @@ async def test_a_bad_tool_call_goes_back_to_the_model_which_can_repair_it(name, 
     assert is_error
     assert hint in message
     assert len([event for event in events if isinstance(event, ProposalEvent)]) == 1
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_a_service_that_reads_little_is_not_asked_again_after_a_result():
+    """It would refuse the second request, and a finished answer would look like a failure."""
+    not_done = (WRITE[0], {**WRITE[1], "done": False})
+    provider = ScriptedProvider(turn(calls=[not_done]))
+
+    events = await collect(chain_of(provider, prompt_form="short"))
+
+    assert len(provider.requests) == 1
     assert isinstance(events[-1], RunCompleted)
 
 

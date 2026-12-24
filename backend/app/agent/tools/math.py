@@ -93,7 +93,6 @@ class PlotFunction(Tool[PlotInput]):
         if args.x_min >= args.x_max:
             raise ToolInputError("`x_min` must be smaller than `x_max`.")
         placement = args.resolve_placement(context)
-        anchor = args.resolve(context.regions, allow_free_box=placement == "inside")
         try:
             sampled = await self._engine.sample_functions(
                 [function.expression for function in args.functions], args.x_min, args.x_max
@@ -114,7 +113,7 @@ class PlotFunction(Tool[PlotInput]):
                 series=series,
             ),
             title=args.title,
-            anchor=anchor,
+            anchor=args.resolve_anchor(context),
             placement=placement,
         )
         label = "Plotted " + ", ".join(line.label for line in series)
