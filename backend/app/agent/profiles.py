@@ -18,6 +18,8 @@ Profile = Literal["ask", "agent", "agent-v2", "agent-basic", "agent-short", "cha
 WHOLE_DOCUMENT_VERSION = 2
 # The first protocol version that understands `move` proposals and `inside` placement.
 MOVE_AND_INSIDE_VERSION = 3
+# The first protocol version that understands explicit `size` hints and resize-in-place moves.
+SIZE_VERSION = 4
 
 
 def can_open_notes(request: AgentRunRequest, prompt_form: PromptForm) -> bool:

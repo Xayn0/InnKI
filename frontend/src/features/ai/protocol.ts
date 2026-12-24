@@ -199,6 +199,9 @@ export interface Anchor {
 
 export type WidthHint = 'narrow' | 'medium' | 'wide';
 
+/** Explicit size preference relative to what is there now (protocol version 4). */
+export type SizeHint = 'fill' | 'larger' | 'smaller';
+
 export type CanvasProposal =
   | {
       id: string;
@@ -210,6 +213,7 @@ export type CanvasProposal =
       anchor: Anchor;
       placement: Placement;
       width: WidthHint;
+      size?: SizeHint;
     }
   | {
       id: string;
@@ -219,6 +223,7 @@ export type CanvasProposal =
       title?: string;
       anchor: Anchor;
       placement: Placement;
+      size?: SizeHint;
     }
   | {
       id: string;
@@ -227,6 +232,7 @@ export type CanvasProposal =
       title?: string;
       anchor: Anchor;
       placement: Placement;
+      size?: SizeHint;
     }
   | { id: string; kind: 'annotate'; target: Anchor; style: AnnotationStyle; note?: string }
   | {
@@ -246,6 +252,7 @@ export type CanvasProposal =
       regionIds: string[];
       markdown: string;
       title?: string;
+      size?: SizeHint;
     }
   /** A new draft beside the current one, with its sections one below the other. */
   | {
@@ -255,13 +262,14 @@ export type CanvasProposal =
       title: string;
       sections: DocumentSection[];
     }
-  /** Moves existing or pending regions to a new spot on the canvas. One undo step. */
+  /** Moves or resizes existing or pending regions on the canvas. One undo step. */
   | {
       id: string;
       kind: 'move';
       regionIds: string[];
       anchor: Anchor;
       placement: Placement;
+      size?: SizeHint;
     };
 
 export interface DocumentSection {

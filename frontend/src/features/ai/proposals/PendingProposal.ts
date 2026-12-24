@@ -25,6 +25,8 @@ export interface TargetElement extends Point {
 export interface Result {
   data: BlockData;
   elements: Array<BlockElement | StrokeElement>;
+  /** Capital height used to compose handwritten strokes, so "larger"/"smaller" scales from it. */
+  letterHeight?: number;
 }
 
 /** A change of the canvas that the user asked about. */

@@ -10,7 +10,14 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel, Field
 
-from app.agent.protocol import Anchor, AnswerStyle, CanvasProposal, ContextRegion, PixelRect
+from app.agent.protocol import (
+    PROTOCOL_VERSION,
+    Anchor,
+    AnswerStyle,
+    CanvasProposal,
+    ContextRegion,
+    PixelRect,
+)
 from app.agent.regions import RegionIndex
 
 
@@ -25,7 +32,7 @@ class ToolContext:
     regions: RegionIndex
     # How results look unless the model chooses the other style.
     answer_style: AnswerStyle
-    protocol_version: int = 3
+    protocol_version: int = PROTOCOL_VERSION
     # Ids of the other notes that the model may ask for.
     library: tuple[str, ...] = ()
 

@@ -115,6 +115,7 @@ class PlotFunction(Tool[PlotInput]):
             title=args.title,
             anchor=args.resolve_anchor(context),
             placement=placement,
+            size=args.resolve_size(context),
         )
         label = "Plotted " + ", ".join(line.label for line in series)
         return proposed(proposal, done=args.done, label=label)

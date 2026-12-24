@@ -12,7 +12,7 @@ from pydantic import (
     WrapValidator,
 )
 
-from app.agent.profiles import MOVE_AND_INSIDE_VERSION
+from app.agent.profiles import MOVE_AND_INSIDE_VERSION, SIZE_VERSION
 from app.agent.protocol import (
     MAX_REGIONS,
     NEW_SECTION,
@@ -29,6 +29,7 @@ from app.agent.protocol import (
     GraphSpec,
     PixelRect,
     Placement,
+    SizeHint,
     WidthHint,
     WriteProposal,
 )
@@ -104,6 +105,10 @@ def _known_width(width: Any) -> Any:
     return width if width in get_args(WidthHint) else "medium"
 
 
+def _known_size(size: Any) -> Any:
+    return size if size in get_args(SizeHint) else None
+
+
 def _drop_invalid(value: Any, validate: ValidatorFunctionWrapHandler) -> Any:
     try:
         return validate(value)
@@ -111,7 +116,19 @@ def _drop_invalid(value: Any, validate: ValidatorFunctionWrapHandler) -> Any:
         return None
 
 
-class PlacedInput(BaseModel):
+class SizedInput(BaseModel):
+    """Optional size preference relative to what is on the canvas now."""
+
+    size: Annotated[SizeHint | None, BeforeValidator(_known_size)] = Field(
+        default=None,
+        description="Only when asked: 'fill' the box or free room, 'larger' or 'smaller'.",
+    )
+
+    def resolve_size(self, context: ToolContext) -> SizeHint | None:
+        return self.size if context.protocol_version >= SIZE_VERSION else None
+
+
+class PlacedInput(SizedInput):
     """Input shared by every tool that adds something new.
 
     A result in a place that is a little off is worth more than an error, after which the model
@@ -194,6 +211,7 @@ class WriteOnCanvas(Tool[WriteInput]):
             anchor=args.resolve_anchor(context),
             placement=placement,
             width=args.width,
+            size=args.resolve_size(context),
         )
         return proposed(proposal, done=args.done, label="Wrote the result", detail=args.title)
 
@@ -255,6 +273,7 @@ class DrawGraph(Tool[GraphInput]):
             title=shown_title(args.title, style),
             anchor=args.resolve_anchor(context),
             placement=placement,
+            size=args.resolve_size(context),
         )
         return proposed(proposal, done=args.done, label="Drew a graph", detail=args.title)
 

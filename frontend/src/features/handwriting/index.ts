@@ -33,3 +33,16 @@ export async function writeByHand(
   const { writeBlock } = await import('./writeBlock');
   return writeBlock(data, style, maxWidth);
 }
+
+/**
+ * Measures the handwritten bounding size per unit of capital height for each candidate line width
+ * (in capital heights). Mounts the source structure once without generating canvas strokes.
+ */
+export async function measureByHand(
+  data: BlockData,
+  style: Pick<HandwritingStyle, 'slant' | 'lineDistance'>,
+  lineEms: readonly number[],
+): Promise<Size[]> {
+  const { measureBlock } = await import('./writeBlock');
+  return measureBlock(data, style, lineEms);
+}

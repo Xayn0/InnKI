@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.agent.protocol import (
     MAX_REGIONS,
+    Anchor,
     AnswerStyle,
     ContextRegion,
     ContextRegionKind,
@@ -27,6 +28,7 @@ from app.agent.tools.base import (
 )
 from app.agent.tools.canvas import (
     Done,
+    SizedInput,
     StyledInput,
     Title,
     new_proposal_id,
@@ -55,7 +57,7 @@ def _find_replaceable(region_ids: list[str], context: ToolContext) -> list[Conte
 # -------------------------------------------- Redo -----------------------------------------------
 
 
-class RedoInput(StyledInput):
+class RedoInput(StyledInput, SizedInput):
     regions: list[str] = Field(
         min_length=1,
         max_length=MAX_REGIONS,
@@ -93,6 +95,7 @@ class RedoResults(Tool[RedoInput]):
             region_ids=[region.id for region in found],
             markdown=clean_markdown(args.markdown, style),
             title=shown_title(args.title, style),
+            size=args.resolve_size(context),
         )
         context.regions.mark_gone(found)
         return proposed(proposal, done=args.done, label="Wrote it again", detail=args.title)
@@ -101,7 +104,7 @@ class RedoResults(Tool[RedoInput]):
 # ------------------------------------------ Replace ----------------------------------------------
 
 
-class ReplaceInput(StyledInput):
+class ReplaceInput(StyledInput, SizedInput):
     regions: list[str] = Field(
         min_length=1,
         max_length=MAX_REGIONS,
@@ -154,6 +157,7 @@ class ReplaceRegions(Tool[ReplaceInput]):
             region_ids=[region.id for region in found],
             markdown=clean_markdown(args.markdown, style),
             title=args.title,
+            size=args.resolve_size(context),
         )
         context.regions.mark_gone(found)
         return proposed(
@@ -223,16 +227,16 @@ def _section(number: int, section: SectionInput, style: AnswerStyle) -> Document
 # -------------------------------------------- Move -----------------------------------------------
 
 
-class MoveInput(BaseModel):
+class MoveInput(SizedInput):
     regions: list[str] = Field(
         min_length=1,
         max_length=MAX_REGIONS,
-        description="Ids of regions on the canvas to move, or one PENDING result alone.",
+        description="Ids of regions on the canvas to move or resize, or one PENDING result alone.",
     )
     to_region: str | None = Field(
         default=None,
         description="Id of the region to place them inside or next to (e.g. a drawn box). "
-        "Omit only when giving `box` for a blank space in image 1.",
+        "Omit when resizing in place or giving a free `box`.",
     )
     box: PixelRect | None = Field(
         default=None,
@@ -250,8 +254,8 @@ class MoveInput(BaseModel):
 class MoveRegions(Tool[MoveInput]):
     name = "move_regions"
     description = (
-        "Move existing content or a PENDING result to a new spot on the canvas — for example "
-        "inside a drawn box or beside another region — without erasing and rewriting it."
+        "Move or resize existing content or a PENDING result (inside a drawn box, larger, smaller, "
+        "or filling a frame) without erasing and rewriting it."
     )
     input_type = MoveInput
     running_label = "Moving it"
@@ -273,27 +277,34 @@ class MoveRegions(Tool[MoveInput]):
                 f"Cannot move '{args.to_region}' relative to itself. Name a different "
                 "`to_region` or give a `box` for the destination."
             )
-        if not args.to_region and not args.box:
-            raise ToolInputError(
-                "Give `to_region` (such as a drawn box) or `box` for where to move it."
+        size = args.resolve_size(context)
+        in_place = not args.to_region and not args.box
+        if in_place:
+            if size is None:
+                raise ToolInputError("Give `to_region` (such as a drawn box), `box`, or `size`.")
+            anchor = Anchor()
+            placement: Placement = "auto"
+        else:
+            anchor = RegionTarget(region=args.to_region, box=args.box).resolve(
+                context.regions,
+                allow_free_box=args.to_region is None and args.box is not None,
             )
-        anchor = RegionTarget(region=args.to_region, box=args.box).resolve(
-            context.regions,
-            allow_free_box=args.to_region is None and args.box is not None,
-        )
+            placement = args.side
         proposal = MoveProposal(
             id=new_proposal_id(),
             region_ids=[region.id for region in found],
             anchor=anchor,
-            placement=args.side,
+            placement=placement,
+            size=size,
         )
         context.regions.mark_gone(found)
+        verb = ("Resized", "resizing") if in_place else ("Moved", "moving")
         if found[0].pending:
-            label = "Moved 1 result"
+            label = f"{verb[0]} 1 result"
         else:
             label = (
-                "Suggested moving 1 item"
+                f"Suggested {verb[1]} 1 item"
                 if len(found) == 1
-                else f"Suggested moving {len(found)} items"
+                else f"Suggested {verb[1]} {len(found)} items"
             )
         return proposed(proposal, done=args.done, label=label)

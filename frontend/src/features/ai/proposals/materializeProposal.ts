@@ -19,10 +19,18 @@ import {
 import { assertNever } from '@/shared/lib/assert';
 import type { RunContext } from '../context/buildRunContext';
 import { readLines } from '../page/textLines';
-import type { Anchor, AnswerStyle, CanvasProposal, Placement, WidthHint } from '../protocol';
+import type {
+  Anchor,
+  AnswerStyle,
+  CanvasProposal,
+  Placement,
+  SizeHint,
+  WidthHint,
+} from '../protocol';
 import {
   findPosition,
   findRoomInPlaceOf,
+  freeRoomFor,
   insideArea,
   placeInside,
   letterAt,
@@ -37,7 +45,7 @@ import {
   WRITERS,
   type Writers,
 } from './composeResult';
-import { scaleFor } from './handwritingNear';
+import { scaleFor, surroundingWritingHeight } from './handwritingNear';
 import { enclosingInterior } from './innerBox';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
 import { findPagePlace, strokesOf } from './pagePlace';
@@ -120,35 +128,43 @@ interface NewContent {
   anchor: Anchor;
   placement: Placement;
   width?: WidthHint;
+  size?: SizeHint;
 }
 
 async function addNew(
-  { id, style, anchor, placement, width }: NewContent,
+  { id, style, anchor, placement, width, size }: NewContent,
   data: BlockData,
   { context, lookAround, writers }: Workplace,
 ): Promise<Materialized> {
   const before = lookAround();
-  const fitInside =
+  const frameInside =
     placement === 'inside' ? (insideArea(anchor, context, before.scene) ?? undefined) : undefined;
+  const fillFree =
+    !frameInside && size === 'fill' ? freeRoomFor(anchor, context, before) : undefined;
+  const fitInside = frameInside ?? fillFree;
+  const surroundingLetter = frameInside
+    ? surroundingWritingHeight(frameInside, before.scene, before.zoom)
+    : null;
   const place = fitInside
     ? { anchor: fitInside, strokes: strokesOf(before.scene), lines: null }
     : findPagePlace(anchor, context, before.scene);
   const maxWidth = fitInside ? undefined : widthInSection(anchor, placement, context, before);
   const result = await composeResult(
     data,
-    { style, width, place, maxWidth, fitInside, surroundings: before },
+    { style, width, size, place, maxWidth, fitInside, surroundingLetter, surroundings: before },
     writers,
   );
 
   const surroundings = lookAround();
   const takesBack = earlierVersions(data.title, context, surroundings.pending);
-  const position = findPosition(
-    result.size,
-    anchor,
-    placement,
-    context,
-    without(surroundings, takesBack),
-  );
+  const position = fillFree
+    ? placeInside(
+        result.size,
+        fillFree,
+        without(surroundings, takesBack).pending,
+        surroundings.scene,
+      )
+    : findPosition(result.size, anchor, placement, context, without(surroundings, takesBack));
   return { proposal: { id, kind: 'add', ...result.placeAt(position) }, takesBack };
 }
 

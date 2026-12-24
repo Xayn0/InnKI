@@ -32,6 +32,30 @@ export async function sizeBlock(data: BlockData, hint: WidthHint = 'medium'): Pr
   });
 }
 
+/**
+ * Measures the natural unscaled size of a block at each candidate width in a single offscreen
+ * mount, so frame-fitting can pick the wrapping that best fills a box.
+ */
+export async function sizeBlockAt(data: BlockData, maxWidths: readonly number[]): Promise<Size[]> {
+  return withOffscreenBlock(data, (measure) => {
+    if (data.kind !== 'markdown') {
+      const width = chooseWidth(data, 'medium', measure);
+      return [{ width, height: measure(width).height }];
+    }
+    const probed = maxWidths.map((maxWidth) => {
+      const fit = measure(maxWidth);
+      const natural = measure(maxWidth, { width: 'max-content', maxWidth }).width;
+      const width = clamp(natural, Math.min(MIN_WIDTH, maxWidth), maxWidth);
+      return { width, height: measure(width).height, comfortable: fit.scale >= COMFORTABLE_SCALE };
+    });
+    const comfortable = probed.filter((item) => item.comfortable);
+    return (comfortable.length > 0 ? comfortable : probed).map(({ width, height }) => ({
+      width,
+      height,
+    }));
+  });
+}
+
 function chooseWidth(data: BlockData, hint: WidthHint, measure: Measure): number {
   switch (data.kind) {
     case 'plot':

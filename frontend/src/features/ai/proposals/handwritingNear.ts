@@ -74,8 +74,41 @@ export function letterHeightNear(
   usual: number,
 ): number {
   const strokes = strokesNear(place, written);
-  const measured = letterHeight(strokes) ?? usual;
-  return strokes.length < FEW_STROKES ? Math.min(measured, usual) : measured;
+  // Fewer than FEW_STROKES is usually a drawn shape or closing stroke, not letters.
+  if (strokes.length < FEW_STROKES) return usual;
+  return letterHeight(strokes) ?? usual;
+}
+
+/**
+ * Returns the height of surrounding user writing near a frame, or null when the page only holds
+ * the frame itself (no user handwriting, typed text or PDF print to scale against).
+ */
+export function surroundingWritingHeight(
+  frame: Rect,
+  scene: SceneData,
+  zoom: number,
+): number | null {
+  const frameScale = Math.min(frame.width, frame.height) * 0.5;
+  const userStrokes = sceneElements(scene).filter(
+    (element): element is StrokeElement =>
+      element.type === 'stroke' &&
+      element.tool === 'pen' &&
+      element.author === 'user' &&
+      Math.max(element.width, element.height) < frameScale,
+  );
+  if (userStrokes.length >= FEW_STROKES) {
+    const measured = letterHeight(strokesNear(frame, userStrokes));
+    if (measured !== null) return measured;
+  }
+  const hasTyped = sceneElements(scene).some(
+    (element) => element.type === 'text' || element.type === 'pdf-page',
+  );
+  return hasTyped ? usualLetterHeight(frame, scene, zoom) : null;
+}
+
+/** Minimum pen thickness that stays readable for letters of `letterHeight`. */
+export function readablePenSize(size: number, letterHeight: number): number {
+  return Math.max(size, THINNEST * letterHeight);
 }
 
 type Hand = Omit<HandwritingStyle, 'letterHeight' | 'lineDistance'>;
@@ -93,20 +126,22 @@ export function handNear(
 ): Hand {
   const strokes = strokesNear(place, written);
   const color = mostCommon(strokes.map((stroke) => stroke.color));
-  const size = mostCommon(strokes.map((stroke) => stroke.size));
-  if (color === undefined || size === undefined) {
-    return { color: pen.color, size: Math.max(pen.size, THINNEST * letterHeight) };
+  const commonSize = mostCommon(strokes.map((stroke) => stroke.size));
+  if (color === undefined || commonSize === undefined) {
+    return { color: pen.color, size: readablePenSize(pen.size, letterHeight) };
   }
   const widths = strokes
-    .filter((stroke) => stroke.size === size)
+    .filter((stroke) => stroke.size === commonSize)
     .slice(0, ENOUGH_STROKES)
     .map(inkWidth)
     .toSorted((a, b) => a - b);
-  const slant = strokes.length < FEW_STROKES ? null : letterSlant(strokes, letterHeight);
+  const isDrawingOnly = strokes.length < FEW_STROKES;
+  const size = isDrawingOnly ? readablePenSize(commonSize, letterHeight) : commonSize;
+  const slant = isDrawingOnly ? null : letterSlant(strokes, letterHeight);
   return {
     color,
     size,
-    pressure: pressureFor(median(widths) ?? size, size),
+    pressure: pressureFor(median(widths) ?? commonSize, commonSize),
     slant: slant === null ? undefined : clamp(slant, SLANTS.min, SLANTS.max),
   };
 }

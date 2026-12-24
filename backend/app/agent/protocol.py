@@ -166,6 +166,8 @@ class AgentRunRequest(WireModel):
 AnnotationStyle = Literal["circle", "underline", "arrow", "highlight", "check", "cross"]
 Placement = Literal["auto", "right", "below", "left", "above", "inside"]
 WidthHint = Literal["narrow", "medium", "wide"]
+# Explicit size preference relative to what is there now (protocol version 4).
+SizeHint = Literal["fill", "larger", "smaller"]
 
 
 class GraphNode(WireModel):
@@ -226,6 +228,7 @@ class WriteProposal(WireModel):
     anchor: Anchor
     placement: Placement = "auto"
     width: WidthHint = "medium"
+    size: SizeHint | None = None
 
 
 class GraphProposal(WireModel):
@@ -236,6 +239,7 @@ class GraphProposal(WireModel):
     title: str | None = None
     anchor: Anchor
     placement: Placement = "auto"
+    size: SizeHint | None = None
 
 
 class PlotProposal(WireModel):
@@ -245,6 +249,7 @@ class PlotProposal(WireModel):
     title: str | None = None
     anchor: Anchor
     placement: Placement = "auto"
+    size: SizeHint | None = None
 
 
 class AnnotateProposal(WireModel):
@@ -279,6 +284,7 @@ class ReplaceProposal(WireModel):
     region_ids: list[str] = Field(min_length=1)
     markdown: str
     title: str | None = None
+    size: SizeHint | None = None
 
 
 class DocumentSection(WireModel):
@@ -297,13 +303,14 @@ class DocumentProposal(WireModel):
 
 
 class MoveProposal(WireModel):
-    """Moves existing or pending regions to a new spot on the canvas."""
+    """Moves or resizes existing or pending regions on the canvas."""
 
     id: str
     kind: Literal["move"] = "move"
     region_ids: list[str] = Field(min_length=1)
     anchor: Anchor
     placement: Placement = "inside"
+    size: SizeHint | None = None
 
 
 CanvasProposal = Annotated[

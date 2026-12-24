@@ -52,12 +52,12 @@ export function resolveAnchor(
   return whole ?? null;
 }
 
-/** The container that content goes inside. Trusts an explicit pixel box without snapping it. */
+/** The container that content goes inside, together with the whole region when both are given. */
 export function resolveContainer(
   anchor: Anchor,
   context: RunContext,
   scene: SceneData,
-): ResolvedAnchor | null {
+): (ResolvedAnchor & { whole?: Rect }) | null {
   const region = anchor.regionId === undefined ? undefined : context.regions.get(anchor.regionId);
   const whole = region && currentPlace(region, scene);
   const image = context.images[region?.image ?? 0];
@@ -65,7 +65,7 @@ export function resolveContainer(
 
   const isBoxUsable =
     box && (!whole || rectContainsPoint(inflateRect(whole.rect, TOLERANCE), rectCenter(box)));
-  if (isBoxUsable) return { rect: box, elementIds: whole?.elementIds ?? [] };
+  if (isBoxUsable) return { rect: box, elementIds: whole?.elementIds ?? [], whole: whole?.rect };
   return whole ?? null;
 }
 

@@ -4,6 +4,7 @@ import {
   findPlacementIn,
   inflateRect,
   rectBottom,
+  rectCenter,
   rectContainsRect,
   rectRight,
   rectsIntersect,
@@ -23,7 +24,7 @@ import { NEW_SECTION, type Anchor, type Placement } from '../protocol';
 import { occupiedAreas, proposalArea } from './footprint';
 import { letterHeightNear, USUAL_LETTER, usualLetterHeight } from './handwritingNear';
 import { EVERYWHERE } from '../page/readPage';
-import { innerBoxOf } from './innerBox';
+import { hasWalledInterior, innerBoxContaining, innerBoxOf } from './innerBox';
 import { findPagePlace, strokesOf, type PagePlace } from './pagePlace';
 import { changesAnyOf, type PendingProposal } from './PendingProposal';
 import { resolveContainer } from './resolveAnchor';
@@ -61,9 +62,46 @@ const NARROWEST = 10;
 const INSIDE_GAP = 8;
 
 /** Safe interior rectangle for `placement === 'inside'`, or null if no container resolves. */
-export function insideArea(anchor: Anchor, context: RunContext, scene: SceneData): Rect | null {
+export function insideArea(
+  anchor: Anchor,
+  context: RunContext,
+  scene: SceneData,
+  exceptIds: readonly ElementId[] = [],
+): Rect | null {
   const container = resolveContainer(anchor, context, scene);
-  return container ? innerBoxOf(container.rect, scene) : null;
+  if (!container) return null;
+  // When a model supplies a rough sub-box inside an empty drawn frame, expand to the true frame.
+  if (container.whole && !hasWalledInterior(container.rect, scene, exceptIds)) {
+    const expanded = innerBoxContaining(
+      container.whole,
+      rectCenter(container.rect),
+      scene,
+      exceptIds,
+    );
+    if (expanded) return expanded;
+  }
+  return innerBoxOf(container.rect, scene, exceptIds);
+}
+
+/** Free room of the section or visible screen for `size: 'fill'` outside a drawn frame. */
+export function freeRoomFor(
+  anchor: Anchor,
+  context: RunContext,
+  surroundings: Surroundings,
+  exceptIds: readonly ElementId[] = [],
+): Rect {
+  const { scene, viewport, corner } = surroundings;
+  const place = findPagePlace(anchor, context, scene);
+  const enclosure = place?.section?.enclosure ?? EVERYWHERE;
+  const left = Math.max(viewport.x, enclosure.left, corner?.x ?? -Infinity);
+  const top = Math.max(viewport.y, enclosure.top, corner?.y ?? -Infinity);
+  const right = Math.min(rectRight(viewport), enclosure.right);
+  const bottom = Math.min(rectBottom(viewport), enclosure.bottom);
+  const bounded: Rect =
+    right > left && bottom > top
+      ? { x: left, y: top, width: right - left, height: bottom - top }
+      : viewport;
+  return innerBoxOf(bounded, scene, exceptIds);
 }
 
 /** Next to (or inside) the work that `anchor` names, on the preferred side if possible. */
@@ -78,7 +116,7 @@ export function findPosition(
 ): Point {
   const { scene, pending, viewport, corner } = surroundings;
   if (preferred === 'inside') {
-    const inner = insideArea(anchor, context, scene);
+    const inner = insideArea(anchor, context, scene, except);
     if (inner) return placeInside(size, inner, pending, scene);
   }
   const obstacles = occupiedAreas(scene, pending, except);

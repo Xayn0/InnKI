@@ -5,7 +5,13 @@ import time
 
 import pytest
 
-from app.agent.protocol import AnswerStyle, CanvasProposal, PlotSeries, ReplaceProposal
+from app.agent.protocol import (
+    PROTOCOL_VERSION,
+    AnswerStyle,
+    CanvasProposal,
+    PlotSeries,
+    ReplaceProposal,
+)
 from app.agent.regions import RegionIndex
 from app.agent.tools.base import ToolContext, ToolInputError
 from app.agent.tools.markdown import clean_markdown
@@ -27,7 +33,7 @@ def context_of(
     answer_style: AnswerStyle = "typed",
     *,
     canvas: dict | None = None,
-    protocol_version: int = 3,
+    protocol_version: int = PROTOCOL_VERSION,
 ) -> ToolContext:
     return ToolContext(
         RegionIndex(run_request(canvas=canvas or {}).canvas),
@@ -653,6 +659,73 @@ async def test_move_regions_rejects_invalid_moves():
     for mixed in (["p-1", "ink-1"], ["p-1", "p-2"]):
         with pytest.raises(ToolInputError, match="one call at a time"):
             await propose("move_regions", WAITING, regions=mixed, to_region="ink-1")
+
+
+async def test_size_hint_reaches_v4_proposals_and_is_dropped_for_v3_clients():
+    write = await propose("write_on_canvas", markdown="hi", region="ink-1", size="fill")
+    assert write.size == "fill"
+
+    graph = await propose(
+        "draw_graph",
+        region="ink-1",
+        nodes=[{"id": "a"}],
+        edges=[],
+        directed=False,
+        size="larger",
+    )
+    assert graph.size == "larger"
+
+    plot = await propose(
+        "plot_function",
+        region="ink-1",
+        functions=[{"expression": "x"}],
+        x_min=0,
+        x_max=1,
+        size="smaller",
+    )
+    assert plot.size == "smaller"
+
+    redo = await propose("redo_results", WAITING, regions=["p-1"], markdown="hi", size="larger")
+    assert redo.size == "larger"
+
+    replaced = await propose(
+        "replace_regions", regions=["ink-1"], markdown="hi", mistakes=[], size="fill"
+    )
+    assert replaced.size == "fill"
+
+    # Unknown values degrade cleanly to None instead of failing the tool call.
+    unknown = await propose("write_on_canvas", markdown="hi", region="ink-1", size="huge")
+    assert unknown.size is None
+
+    # Older v3 clients must never receive `size` or anchor-less resize moves.
+    v3 = context_of(protocol_version=3)
+    v3_write = await propose(
+        "write_on_canvas", context=v3, markdown="hi", region="ink-1", size="fill"
+    )
+    assert v3_write.size is None
+    assert "size" not in v3_write.to_wire()
+    with pytest.raises(ToolInputError, match="Give `to_region`"):
+        await propose("move_regions", context=v3, regions=["ink-1"], size="larger")
+
+
+async def test_move_regions_can_resize_in_place_without_destination():
+    call = ToolCall("1", "move_regions", json.dumps({"regions": ["p-1"], "size": "larger"}))
+    outcome = await TOOLS.execute(call, context_of(canvas=WAITING))
+    assert outcome.label == "Resized 1 result"
+    assert outcome.proposal is not None
+    assert outcome.proposal.to_wire() == {
+        "id": outcome.proposal.id,
+        "kind": "move",
+        "regionIds": ["p-1"],
+        "anchor": {},
+        "placement": "auto",
+        "size": "larger",
+    }
+
+    accepted = await propose("move_regions", regions=["ink-1"], size="fill")
+    assert accepted.size == "fill"
+    assert accepted.anchor.to_wire() == {}
+    assert accepted.placement == "auto"
 
 
 # ------------------------------------------- Schemas ---------------------------------------------
