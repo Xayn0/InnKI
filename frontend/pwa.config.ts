@@ -40,7 +40,15 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   },
   workbox: {
     globPatterns: ['**/*.{js,css,html,svg}'],
-    globIgnores: ['pdfjs/**', 'assets/pdf-*.js'],
+    // Keep pdf.js and the OneNote WASM parser out of the precache so nobody downloads them unused.
+    globIgnores: [
+      'pdfjs/**',
+      'onenote/**',
+      'assets/pdf-*.js',
+      'assets/onenoteWorker-*.js',
+      'assets/runOneNoteImport-*.js',
+      'assets/OneNoteImportDialog-*.js',
+    ],
     cleanupOutdatedCaches: true,
     // Lets the very first visit already keep what it loads from here on.
     clientsClaim: true,

@@ -1,13 +1,20 @@
 /** What users do with documents and folders. Failures are reported here, so nothing rejects. */
+import { readScene } from '@/features/canvas';
 import { createEmptyScene, type SceneData } from '@/features/canvas/model/types';
+import { refreshTrashCount } from '@/features/history';
 import { importPdf } from '@/features/pdf';
-import { getRepositories, type DocumentContent, type DocumentMeta } from '@/services/persistence';
+import {
+  getRepositories,
+  type DocumentContent,
+  type DocumentMeta,
+  type DocumentVersion,
+} from '@/services/persistence';
 import { toast } from '@/shared/ui';
 import { errorMessage } from '../lib/errorMessage';
 import { isStillHere } from '../lib/isStillHere';
 import { uniqueName, type LibraryItem } from '../model/library';
-import { listNames } from '../model/moving';
-import { discardSession, saveOpenSessions } from '../sessions/sessionStore';
+import { describeItems, listNames } from '../model/moving';
+import { discardSession, ensureSession, saveOpenSessions } from '../sessions/sessionStore';
 import { useEditorStore } from '../state/editorStore';
 import { useExplorerStore } from '../state/explorerStore';
 import { useLibraryStore } from '../state/libraryStore';
@@ -111,29 +118,100 @@ export async function renameItem(item: LibraryItem, input: string): Promise<void
   );
 }
 
-/** Deletes the items one after the other. A folder takes its content with it. */
+const DELETE_TOAST_ID = 'delete-items';
+
+/** Clears the deletion toast before another confirm dialog opens over it. */
+export function dismissDeleteMessage(): void {
+  toast.dismiss(DELETE_TOAST_ID);
+}
+
+/** Moves items into Recently deleted one after the other. A folder takes its content with it. */
 export async function deleteItems(items: LibraryItem[]): Promise<void> {
   // A picture that was just copied to another document must not be deleted along with this one.
   await saveOpenSessions();
+  const succeeded: LibraryItem[] = [];
   const failed: LibraryItem[] = [];
+  let keptInTrash = false;
   let firstError: unknown;
   for (const item of items) {
     try {
-      const deleted = await useLibraryStore.getState().remove(item);
-      deleted.forEach(discardSession);
+      const { deletedIds, keptInTrash: trashed } = await useLibraryStore.getState().remove(item);
+      deletedIds.forEach(discardSession);
       const remaining = useLibraryStore.getState().documents.map(({ id }) => id);
       useEditorStore.getState().retain(new Set(remaining));
+      succeeded.push(item);
+      if (trashed) keptInTrash = true;
     } catch (error) {
       firstError ??= error;
       failed.push(item);
     }
   }
   if (useExplorerStore.getState().isChoosing) useExplorerStore.getState().clear();
+  if (keptInTrash) void refreshTrashCount();
+  if (succeeded.length > 0 && failed.length === 0) {
+    toast.info(`Deleted ${describeItems(succeeded)}`, {
+      id: DELETE_TOAST_ID,
+      description: keptInTrash
+        ? `You can restore ${succeeded.length === 1 ? 'it' : 'them'} from Recently deleted for 30 days.`
+        : undefined,
+      action: keptInTrash
+        ? {
+            label: 'Recently deleted',
+            onClick: () => {
+              dismissDeleteMessage();
+              useUiStore.getState().openDialog({ type: 'recently-deleted' });
+            },
+          }
+        : undefined,
+    });
+  }
   if (failed.length > 0) {
     toast.error(`Could not delete ${listNames(failed)}`, {
+      id: DELETE_TOAST_ID,
       description: errorMessage(firstError, 'Something went wrong. Try again.'),
     });
   }
+}
+
+/** Restores a stored version onto the document as one undoable step, preserving its AI chat. */
+export async function restoreDocumentVersion(
+  documentId: string,
+  version: DocumentVersion,
+): Promise<void> {
+  openInEditor(documentId);
+  const session = await ensureSession(documentId);
+  await session.restoreScene(version.scene);
+  toast.success('Version restored', {
+    description: 'Use Undo if you want to go back.',
+  });
+}
+
+/** Opens a stored version as a separate new document in the same folder without changing the original. */
+export async function openVersionAsNewDraft(
+  source: DocumentMeta,
+  version: DocumentVersion,
+): Promise<void> {
+  const scene = readScene(version.scene);
+  const isPdfCopy =
+    source.kind === 'pdf' &&
+    source.assetId !== undefined &&
+    Object.values(scene.elements).some((element) => element.type === 'pdf-page');
+  const { documents, createDocument } = useLibraryStore.getState();
+  const title = uniqueName(
+    `${source.title} (copy)`,
+    documents.map((document) => document.title),
+  );
+  const created = await createDocument({
+    kind: isPdfCopy ? 'pdf' : 'draft',
+    title,
+    folderId: source.folderId,
+    assetId: isPdfCopy ? source.assetId : undefined,
+    pageCount: isPdfCopy ? source.pageCount : undefined,
+    content: newContent(scene),
+  });
+  revealFolder(source.folderId);
+  openInEditor(created.id);
+  toast.success(`Opened “${created.title}”`);
 }
 
 /** Opens a document and, on narrow screens, closes the drawer that covers it. */

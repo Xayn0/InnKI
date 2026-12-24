@@ -24,7 +24,8 @@ async function openExercise(page: Page): Promise<void> {
   await expectSavedElements(page, 1);
   await page.keyboard.press('Alt+w');
   await row(page, 'Sheet 5').click();
-  await expect(tab(page, 'Sheet 5')).toHaveAttribute('aria-selected', 'true');
+  // Its tab is there before its content.
+  await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();
   await drawWithPen(page, line({ x: 400, y: 400 }, { x: 600, y: 420 }));
   await expectSavedElements(page, 2);
 }

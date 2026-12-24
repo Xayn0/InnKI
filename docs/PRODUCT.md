@@ -114,6 +114,13 @@ More examples the AI must handle well:
 - **Tabs**: every opened document is a tab. Switch without closing anything.
 - **Split view**: open two documents side by side, e.g. a PDF on the left and a draft on the right.
 - **Quick open** (Ctrl+P) and a command palette (Ctrl+K).
+- **Version history**: earlier states of a canvas or annotated PDF are kept automatically while you
+  work (30-day retention). Open it from the document menu, tab menu or command palette to preview
+  earlier states, restore one as a single undo step (keeping the AI conversation as it is), or open
+  it as a new draft.
+- **Recently deleted**: deleted documents and folders wait at the bottom of the explorer for 30 days,
+  from where they can be restored completely (to their original folder, or to the top level if that
+  folder is gone) or deleted permanently.
 - Light and dark theme.
 
 ### PDFs
@@ -121,6 +128,14 @@ More examples the AI must handle well:
 - Ink directly on the pages (annotate a problem sheet). The AI sees the pages you are looking at,
   both as an image and as extracted text.
 - Ask about a PDF exactly like about a canvas. The suggestions and the wording are about its pages.
+
+### Import from OneNote
+- Import `.one` sections, `.onepkg` notebooks (Windows export), or `.zip` notebook exports (OneNote
+  for the web, personal accounts) from the explorer menu, the command palette, or by dropping them
+  onto the app. Everything runs locally in the browser; nothing is sent to a server.
+- Sections become folders and pages become editable drafts with real pressure-sensitive handwriting,
+  highlighters, typed text, Markdown tables, and pictures. Unsupported items (such as audio
+  recordings or password-protected sections) are left out and named in a summary at the end.
 
 ### AI assistant
 - Right-side panel (a sheet on tablets) built around **conversations**. It shows the open one as a quiet

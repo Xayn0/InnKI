@@ -64,7 +64,9 @@ InnKI/
 │  │  │  ├─ handwriting/         Writes Markdown, LaTeX and graphs as ordinary ink strokes
 │  │  │  ├─ ai/                  Assistant panel, agent client (SSE), context builder, proposals
 │  │  │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
+│  │  │  ├─ history/             Version history dialog + previews, Recently deleted, restore command
 │  │  │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
+│  │  │  ├─ onenote/             Lazy Web Worker + WASM import from OneNote (.one, .onepkg, .zip)
 │  │  │  ├─ archive/             Sharing (`.innki`), full downloads (`.zip`), readable exports, safe unzipping
 │  │  │  ├─ auth/                Supabase auth state + UI
 │  │  │  └─ account/             Profile, plan and waitlist, permission to read notes, deletion
@@ -73,11 +75,13 @@ InnKI/
 │  │  ├─ shared/ui/              Design-system primitives (Button, IconButton, Dialog, Menu, ...)
 │  │  ├─ shared/lib/             Small generic helpers (cn, assertNever, shortcuts, ...)
 │  │  └─ styles/globals.css      Design tokens (light/dark) → Tailwind theme
+│  ├─ public/onenote/            Prebuilt WASM binary + JS glue (lazy-loaded, never precached)
 │  ├─ privacy.html, terms.html   Plain pages next to the app
 │  ├─ e2e/                       Playwright tests against the production build
 │  ├─ scripts/                   exportSharedNotes.ts: makes the notes in admin.shared_notes readable
 │  ├─ pwa.config.ts              Manifest and service worker
 │  └─ csp.config.ts              Content-Security-Policy of the production build
+├─ onenote-wasm/                 Thin Rust/WASM binding over onenote_parser (MPL-2.0)
 ├─ backend/                      FastAPI app (see §5)
 ├─ supabase/                     SQL migrations + config (see §6)
 ├─ docs/                         PRODUCT.md, ARCHITECTURE.md, DEPLOYMENT.md
@@ -452,6 +456,15 @@ State is split by how it changes and how long it lives (`state/`):
   overlap, and failed ones are retried. Closing the page with unsaved changes asks first, and what a
   save may no longer manage is noted down in this browser (3.5). While saving fails, every further attempt
   renews that note, so that a crash after hours without a connection costs a minute at most.
+- **Version history and Recently deleted** (`sessions/VersionRecorder.ts`, `features/history/`):
+  while a document changes, `VersionRecorder` keeps earlier canvas states in the background without
+  delaying or failing saves: the state found on opening before the first canvas edit, at most one
+  snapshot every 10 minutes while changes happen, and one right before a restore. Restoring runs a
+  single `ReplaceSceneCommand` (one undo step) and leaves the document's AI conversations untouched.
+  Deleting documents or folders moves them (with full content, including conversations) to Recently
+  deleted for 30 days, falling back to direct deletion if history storage is unavailable. Version
+  history opens from the explorer menu, tab menu and command palette; Recently deleted sits at the
+  bottom of the explorer.
 - **Changes from elsewhere**: the lists are refreshed when the user returns to the app. A document that
   was deleted in another window or on another device is closed, and what was on screen can be kept as a
   new document, PDFs included if this page has shown them. The content of an open document is not refreshed.
@@ -496,11 +509,26 @@ State is split by how it changes and how long it lives (`state/`):
 
 ### 3.5 Persistence (`services/persistence`)
 
-Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, content) and `AssetStore`
-(binary files).
-- `Local*` implementations use IndexedDB via `idb` and are used for guests.
+Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, content), `AssetStore`
+(binary files) and `HistoryRepository` (version history and Recently deleted).
+- `Local*` implementations use IndexedDB via `idb` and are used for guests. `LocalHistoryRepository`
+  uses a separate database (`innki-history`, v1) so tabs still running version 1.0 are never blocked by
+  a schema version bump on `innki`.
 - `Supabase*` implementations use `@supabase/supabase-js`, with RLS-protected tables and Storage,
-  and are used when signed in.
+  and are used when signed in. Existing tables (`documents`, `folders`) stay unchanged so 1.0 clients
+  never see deleted documents.
+- **Retention and thinning** (`lib/versionRetention.ts`): identical canvas states (canonical
+  `sceneHash`) are not stored twice. Versions are thinned to every one of the last 24 hours, then the
+  last of each UTC day for 30 days, capped at 60 per document. Deleted documents and folders expire
+  after 30 days.
+- **Unused files** (`lib/assetReferences.ts`): before deleting any file, both repositories check active
+  documents, stored versions and deleted documents so a picture or PDF still used by history or trash
+  is kept until those references are gone too. For signed-in accounts, the `storage.objects` delete
+  policy also blocks 1.0 clients from removing files still referenced by `document_versions` or
+  `deleted_documents` (a 1.0 delete still skips `deleted_documents`, so files used only by that document
+  are removed immediately; guest tabs running 1.0 do not know about `innki-history` and may remove
+  local files only history or trash uses). Storage files left behind after the database expires rows at
+  30 days are swept on the next app start once older than 24 hours.
 - `getRepositories()` returns the active pair, and `subscribeToRepositories` tells when it changes. The
   auth feature switches it with `connectAccount` and `disconnectAccount`, so that this layer does not
   depend on any feature.
@@ -551,6 +579,33 @@ first use and parses and paints in workers, so a complex page never blocks the p
 
 `extractPdfText(scene, worldRect)` gives the AI the text of the pages in view. For formulas the AI
 relies on the image, because extracted math loses its layout.
+
+### 3.6a OneNote import (`features/onenote`, `onenote-wasm/`)
+
+Imports `.one` sections, `.onepkg` notebook packages (CAB archives), and OneNote for the Web `.zip`
+exports entirely in the browser; nothing is sent to a server.
+
+- **WASM parser (`onenote-wasm/` → `frontend/public/onenote/`)**: a thin Rust binding over
+  `onenote_parser` (MPL-2.0, pinned to commit `6719e5ec23f541378e1758fa8a61d57c6f189e22` of PR #60
+  for pen pressure, `ignore_pressure`, `raster_operation`, and container scaling) plus `cab` for
+  bounded `.onepkg` unpacking. The prebuilt `.wasm` (~876 KB raw, ~369 KB gzip) and JS glue are
+  committed under `frontend/public/onenote/` so frontend builds do not need Rust. `pwa.config.ts`
+  excludes them from precaching so users who never import never download them.
+- **Worker isolation (`worker/`)**: parsing runs inside a dedicated Web Worker (`onenoteWorker.ts`)
+  that fetches the WASM module on first use and streams sections back one by one with transferred
+  image buffers. `workerClient.ts` enforces a per-step watchdog timeout and cancels mid-import by
+  terminating the worker.
+- **Mapping (`model/mapPage.ts`, `model/color.ts`)**: sections become folders and pages become
+  drafts in original `.onetoc2` / page-series order. HIMETRIC ink coordinates and half-inch offsets
+  scale into InnKI world units and shift onto non-negative paper coordinates (`>= 48`), respecting
+  the fixed `(0, 0)` corner. Near-black ink and OneNote standard pen colors map to theme-aware
+  palette keys (`ink.default`, `ink.blue`, …), highlighters (`R2_MASKPEN` or transparency) become
+  translucent strokes, tables become GFM Markdown blocks, and pictures go through `AssetStore`.
+- **Untrusted input (`model/limits.ts`, `model/sniffZip.ts`)**: strict caps on packed/unpacked byte
+  sizes, ZIP/CAB entry counts, path traversal, section/page counts, and serialized draft size (12 MB,
+  below Supabase's 16 MB limit). Every scene passes through `readScene`. Broken or password-protected
+  sections, oversized pages, and unsupported media (audio, video, file attachments) are skipped
+  without aborting the rest and named in a plain-English summary (`model/summary.ts`).
 
 ### 3.7 Offline use and updates (`pwa.config.ts`, `app/offerUpdates.ts`)
 
@@ -985,6 +1040,19 @@ documents (id uuid pk, owner_id uuid → auth.users, folder_id uuid → folders 
            content jsonb,            -- DocumentContent: { scene, camera, thread }
            scene_asset_ids jsonb,    -- generated from content: the files used in the scene
            asset_id text, page_count int, created_at, updated_at)
+document_versions (id uuid pk, owner_id uuid → auth.users (cascade), document_id uuid,
+           reason text check in ('open','auto','before-restore'),
+           scene jsonb,              -- SceneData only (<= 16 MB)
+           scene_hash text,          -- unique per (owner_id, document_id)
+           scene_asset_ids jsonb,    -- generated from scene
+           saved_at)                 -- server-owned, immutable
+deleted_folders (id uuid, owner_id uuid → auth.users (cascade), parent_id uuid,
+           root_folder_id uuid, name text, created_at, updated_at, deleted_at,
+           primary key (owner_id, id))
+deleted_documents (id uuid, owner_id uuid → auth.users (cascade), folder_id uuid,
+           root_folder_id uuid, kind, title, content jsonb, asset_id, page_count,
+           scene_asset_ids jsonb, created_at, updated_at, deleted_at,
+           primary key (owner_id, id))
 provider_credentials (owner_id uuid → auth.users, provider text check in ('openrouter', …, 'custom'),
            ciphertext text,          -- Fernet token; only the backend holds the key
            base_url text,            -- only for 'custom'; checked again whenever it is used
@@ -1020,6 +1088,15 @@ not give.
   and after it by a trigger, which also sees parallel uploads and those through links.
 - Triggers limit the number of documents and folders and the size of all content per account, so that nobody
   can fill the database for everyone.
+- `document_versions`, `deleted_folders` and `deleted_documents` have the same owner-only RLS, no
+  `service_role` access, no `update` grant, and server-owned `owner_id`/`saved_at`/`deleted_at`. Their
+  triggers thin oldest rows before failing, enforcing per account: at most 60 versions per document and
+  500 versions / 25 MB compressed on disk in `document_versions`, 200 documents / 25 MB compressed in
+  `deleted_documents`, and 200 rows in `deleted_folders` (all single rows <= 16 MB). Deleting an account
+  cascades all three tables. The nightly `private.tidy_records()` job removes rows older than 30 days
+  and versions whose document is in neither `documents` nor `deleted_documents`. The `storage.objects`
+  delete policy checks `private.asset_is_referenced()` so neither 1.1 nor 1.0 clients can delete files
+  still used by versions or deleted documents (`service_role` bypasses RLS during account deletion).
 - `updated_at` is maintained by trigger.
 
 **Accounts and plans**

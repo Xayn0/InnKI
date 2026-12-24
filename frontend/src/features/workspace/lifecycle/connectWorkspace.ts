@@ -5,6 +5,7 @@
  * After a sign-out, nothing of the account stays on the device. What could not be saved any more is
  * only copied if the user wants that, and nobody but that account is ever offered the copy.
  */
+import { clearTrashCount, refreshTrashCount } from '@/features/history';
 import { getRepositories, type Repositories } from '@/services/persistence';
 import { readStorage, writeStorage } from '@/shared/lib/storage';
 import { toast } from '@/shared/ui';
@@ -78,6 +79,7 @@ async function connect(repositories: Repositories): Promise<void> {
   useUiStore.setState({ dialog: null, renaming: null });
   useExplorerStore.getState().clear();
   useExplorerStore.setState({ undoMove: null });
+  clearTrashCount();
   const owner = repositories.accountId ?? null;
   // Messages can name documents of the account, or show an answer about them.
   if (connected?.accountId) useToastStore.getState().toasts.forEach(({ id }) => toast.dismiss(id));
@@ -107,6 +109,8 @@ async function connect(repositories: Repositories): Promise<void> {
   const { groups } = useEditorStore.getState().layout;
   void saveLeftNotes((id) => groups.some(({ activeTab }) => activeTab === id));
   void forgetNotesOfOthers(repositories);
+  // Expire 30-day history/trash items and refresh the sidebar badge without delaying startup.
+  void repositories.history.purgeExpired().then(refreshTrashCount, () => void refreshTrashCount());
 }
 
 async function refresh(): Promise<void> {
@@ -126,6 +130,7 @@ async function reloadLibrary(): Promise<void> {
   await useLibraryStore.getState().reload();
   const known = knownDocumentIds();
   closeDeletedDocuments(shown.filter(({ id }) => !known.has(id)));
+  void refreshTrashCount();
 }
 
 /** Saves and closes all documents. Returns what could not be saved, also by windows closed since. */

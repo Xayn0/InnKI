@@ -9,7 +9,9 @@ import {
   FilePlus2,
   FileUp,
   FolderPlus,
+  History,
   Moon,
+  NotebookPen,
   PanelLeft,
   PanelRight,
   PencilLine,
@@ -19,6 +21,7 @@ import {
   Sun,
   SunMoon,
   TerminalSquare,
+  Trash2,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -71,6 +74,12 @@ const ACTIONS = [
     label: 'Upload PDF',
     icon: FileUp,
     run: () => pickPdfFiles((files) => void uploadPdfs(files)),
+  },
+  {
+    id: 'import-onenote',
+    label: 'Import from OneNote',
+    icon: NotebookPen,
+    run: () => useUiStore.getState().openDialog({ type: 'import-onenote', folderId: null }),
   },
   {
     id: 'open-file',
@@ -133,6 +142,22 @@ const ACTIONS = [
       withFocusedTab(({ documentId }) =>
         useUiStore.getState().startRenaming({ itemId: documentId, place: 'tab' }),
       ),
+  },
+  {
+    id: 'version-history',
+    label: 'Version history',
+    icon: History,
+    isAvailable: hasOpenDocument,
+    run: () =>
+      withFocusedTab(({ documentId }) =>
+        useUiStore.getState().openDialog({ type: 'version-history', documentId }),
+      ),
+  },
+  {
+    id: 'recently-deleted',
+    label: 'Recently deleted',
+    icon: Trash2,
+    run: () => useUiStore.getState().openDialog({ type: 'recently-deleted' }),
   },
   {
     id: 'split-right',

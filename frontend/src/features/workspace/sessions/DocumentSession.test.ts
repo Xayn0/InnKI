@@ -338,3 +338,49 @@ it('waits for a picture that is still being stored before everything counts as s
   expect(stored()?.order).toEqual(['old', 'picture']);
   expect(session.isReceiving()).toBe(false);
 });
+
+describe('version history in a session', () => {
+  const chat: StoredChatMessage[] = [
+    { id: 'q', role: 'user', text: 'Explain step 2', createdAt: '2026-12-24T10:00:00Z' },
+    { id: 'a', role: 'assistant', text: 'Here is why.', createdAt: '2026-12-24T10:00:01Z' },
+  ];
+
+  it('records the opening state on first change and never lets a history failure break saving', async () => {
+    seed('initial');
+    repositories.isHistoryUnavailable = true;
+    const session = await load();
+    draw(session, 'added');
+    expect(await session.flush()).toBe(true);
+    expect(stored()?.order).toEqual(['initial', 'added']);
+    expect(repositories.versions).toHaveLength(0);
+
+    repositories.isHistoryUnavailable = false;
+    draw(session, 'more');
+    expect(await session.flush()).toBe(true);
+    await session.prepareHistory();
+    expect(repositories.versions).toHaveLength(1);
+    expect(repositories.versions[0]?.scene.order).toEqual(['initial']);
+  });
+
+  it('restores a version as one undo step, saves the prior state, and keeps the AI conversation', async () => {
+    const initial = seed('v1');
+    const session = await load();
+    hydrateThread(DOC, chat);
+    draw(session, 'v2');
+    await session.flush();
+
+    await session.restoreScene(initial);
+    expect(shown(session)).toEqual(['v1']);
+    expect(session.getContent().thread).toEqual(chat);
+    expect(
+      repositories.versions.some(
+        (v) => v.reason === 'before-restore' && v.scene.order.includes('v2'),
+      ),
+    ).toBe(true);
+
+    // One undo step brings back the canvas from before the restore.
+    session.scene.getState().undo();
+    expect(shown(session)).toEqual(['v1', 'v2']);
+    expect(session.getContent().thread).toEqual(chat);
+  });
+});

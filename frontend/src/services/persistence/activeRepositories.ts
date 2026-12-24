@@ -11,10 +11,13 @@ import {
   type LocalRepositories,
 } from './importLocalDocuments';
 import { createDatabaseProvider } from './local/database';
+import { createHistoryDatabaseProvider } from './local/historyDatabase';
 import { LocalAssetStore } from './local/LocalAssetStore';
+import { LocalHistoryRepository } from './local/LocalHistoryRepository';
 import { LocalWorkspaceRepository } from './local/LocalWorkspaceRepository';
 import type { Database } from './supabase/database.types';
 import { SupabaseAssetStore } from './supabase/SupabaseAssetStore';
+import { SupabaseHistoryRepository } from './supabase/SupabaseHistoryRepository';
 import { SupabaseWorkspaceRepository } from './supabase/SupabaseWorkspaceRepository';
 import type { DocumentContent, DocumentMeta, Repositories } from './types';
 
@@ -48,7 +51,9 @@ export function connectAccount(client: SupabaseClient<Database>, userId: string)
   const open = (): Repositories => {
     const assets = new SupabaseAssetStore(client, userId);
     const workspace = new SupabaseWorkspaceRepository(client, userId, assets);
-    return { mode: 'cloud', accountId: userId, assets, workspace };
+    const history = new SupabaseHistoryRepository(client, workspace, assets);
+    workspace.setRetainedAssets(() => history.listAssetReferences());
+    return { mode: 'cloud', accountId: userId, assets, workspace, history };
   };
   openAgain = open;
   activate(open());
@@ -108,6 +113,10 @@ function activate(repositories: Repositories): void {
 
 function createLocalRepositories(): LocalRepositories {
   const database = createDatabaseProvider();
+  const historyDatabase = createHistoryDatabaseProvider();
   const assets = new LocalAssetStore(database);
-  return { mode: 'local', assets, workspace: new LocalWorkspaceRepository(database, assets) };
+  const workspace = new LocalWorkspaceRepository(database, assets);
+  const history = new LocalHistoryRepository(historyDatabase, database, workspace, assets);
+  workspace.setRetainedAssets(() => history.listAssetReferences());
+  return { mode: 'local', assets, workspace, history };
 }

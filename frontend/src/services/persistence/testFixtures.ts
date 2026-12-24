@@ -2,7 +2,9 @@
 import { createEmptyScene, type CanvasElement } from '@/features/canvas/model/types';
 import type { LocalRepositories } from './importLocalDocuments';
 import { createDatabaseProvider } from './local/database';
+import { createHistoryDatabaseProvider } from './local/historyDatabase';
 import { LocalAssetStore } from './local/LocalAssetStore';
+import { LocalHistoryRepository } from './local/LocalHistoryRepository';
 import { LocalWorkspaceRepository } from './local/LocalWorkspaceRepository';
 import type { DocumentContent, StoredChatMessage } from './types';
 
@@ -36,8 +38,15 @@ export function contentWith(
 }
 
 /** Repositories on an in-memory database. Using a name again opens the same data. */
-export function createTestRepositories(name: string = crypto.randomUUID()): LocalRepositories {
+export function createTestRepositories(
+  name: string = crypto.randomUUID(),
+  now?: () => number,
+): LocalRepositories {
   const database = createDatabaseProvider(name);
+  const historyDatabase = createHistoryDatabaseProvider(`${name}-history`);
   const assets = new LocalAssetStore(database);
-  return { mode: 'local', assets, workspace: new LocalWorkspaceRepository(database, assets) };
+  const workspace = new LocalWorkspaceRepository(database, assets);
+  const history = new LocalHistoryRepository(historyDatabase, database, workspace, assets, now);
+  workspace.setRetainedAssets(() => history.listAssetReferences());
+  return { mode: 'local', assets, workspace, history };
 }
