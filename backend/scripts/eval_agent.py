@@ -91,7 +91,7 @@ async def _agent_in_process() -> AsyncIterator[Agent]:
     keys = server_keys(services.settings)
 
     async def run(request: AgentRunRequest) -> AsyncIterator[AgentEvent]:
-        chain = services.gateway.open_chain(request.model, keys, is_guest=False)
+        chain = services.gateway.open_chain(request.model, keys)
         async for event in services.runner.start(request, chain):
             yield event
         for failure in chain.failures:
