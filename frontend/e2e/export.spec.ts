@@ -109,7 +109,10 @@ test.describe('in the dark theme', () => {
     const colors = await page.evaluate(async (base64) => {
       const data = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
       const image = await createImageBitmap(new Blob([data], { type: 'image/png' }));
-      const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d');
       if (!context) throw new Error('No 2D canvas');
       context.drawImage(image, 0, 0);
       const pixels = context.getImageData(0, 0, image.width, image.height).data;
@@ -121,7 +124,8 @@ test.describe('in the dark theme', () => {
   });
 });
 
-test('a selection is copied as a picture', async ({ page, context }) => {
+test('a selection is copied as a picture', async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Playwright cannot let other browsers use the clipboard.');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await openEmptyDraft(page);
   await drawWithPen(page, STROKE);

@@ -1,43 +1,7 @@
-import { expect, type Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { expectInk, expectSavedElements, openEmptyDraft, tool } from './support/app.ts';
-import { circle, drawWithPen, line, type Point } from './support/input.ts';
+import { circle, drawAndHold, drawWithPen, line, type Point } from './support/input.ts';
 import { test } from './support/test.ts';
-
-/** Draws a stroke with a pen, holds at the last point, optionally drags after snapping, then lifts. */
-async function drawAndHold(
-  page: Page,
-  path: Point[],
-  options: { holdMs?: number; dragTo?: Point; pointerType?: 'pen' | 'mouse' } = {},
-): Promise<void> {
-  const { holdMs = 750, dragTo, pointerType = 'pen' } = options;
-  const [first, ...rest] = path;
-  const last = path.at(-1);
-  if (!first || !last) throw new Error('A stroke needs at least one point.');
-
-  const session = await page.context().newCDPSession(page);
-  const send = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', { x, y }: Point) =>
-    session.send('Input.dispatchMouseEvent', {
-      type,
-      x,
-      y,
-      pointerType,
-      button: 'left',
-      buttons: type === 'mouseReleased' ? 0 : 1,
-      force: type === 'mouseReleased' ? 0 : 0.5,
-      clickCount: 1,
-    });
-
-  await send('mousePressed', first);
-  for (const point of rest) await send('mouseMoved', point);
-  await page.waitForTimeout(holdMs);
-  let end = last;
-  if (dragTo) {
-    for (const point of line(last, dragTo, 8).slice(1)) await send('mouseMoved', point);
-    end = dragTo;
-  }
-  await send('mouseReleased', end);
-  await session.detach();
-}
 
 function wobblyLine(from: Point, to: Point, sway: number, steps = 16): Point[] {
   return Array.from({ length: steps + 1 }, (_, index) => {
@@ -162,6 +126,7 @@ test('leaves handwriting untouched on pause and respects the setting in Pen and 
   await expectInk(page, { x: 560, y: 364 }, false);
 
   await page.reload();
+  await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();
   await page.keyboard.press('Control+,');
   await page.getByRole('tab', { name: 'Pen and touch' }).click();
   await expect(

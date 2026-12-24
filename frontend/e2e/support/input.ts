@@ -38,6 +38,27 @@ export async function drawWithPen(page: Page, path: Point[]): Promise<void> {
   await pen.putAway();
 }
 
+/** Draws with the pen and holds still at the end, optionally dragging from there, before lifting. */
+export async function drawAndHold(
+  page: Page,
+  path: Point[],
+  { holdMs = 750, dragTo }: { holdMs?: number; dragTo?: Point } = {},
+): Promise<void> {
+  const [first, ...rest] = path;
+  const last = path.at(-1);
+  if (!first || !last) throw new Error('A stroke needs at least one point.');
+
+  const pen = await holdPen(page);
+  await pen.send('pointerdown', first);
+  for (const point of rest) await pen.send('pointermove', point);
+  await page.waitForTimeout(holdMs);
+  if (dragTo) {
+    for (const point of line(last, dragTo, 8).slice(1)) await pen.send('pointermove', point);
+  }
+  await pen.send('pointerup', dragTo ?? last);
+  await pen.putAway();
+}
+
 /** So soon after writing, touches are taken for the resting hand and not for a tap. */
 const PALM_REJECTION_MS = 1100;
 

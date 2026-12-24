@@ -20,11 +20,12 @@ async function openExercise(page: Page): Promise<void> {
   await openFolders(page, 'Algebra');
   await row(page, 'Lecture 4').click();
   await expect(tab(page, 'Lecture 4')).toBeVisible();
+  // Its tab is there before its content.
+  await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();
   await drawWithPen(page, circle({ x: 500, y: 300 }, 60));
   await expectSavedElements(page, 1);
   await page.keyboard.press('Alt+w');
   await row(page, 'Sheet 5').click();
-  // Its tab is there before its content.
   await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();
   await drawWithPen(page, line({ x: 400, y: 400 }, { x: 600, y: 420 }));
   await expectSavedElements(page, 2);
@@ -54,7 +55,10 @@ function readPicture(page: Page, base64: string): Promise<{ width: number; ink: 
   return page.evaluate(async (data) => {
     const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
     const image = await createImageBitmap(new Blob([bytes]));
-    const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d');
     if (!context) throw new Error('No 2D canvas');
     context.drawImage(image, 0, 0);
     const pixels = context.getImageData(0, 0, image.width, image.height).data;

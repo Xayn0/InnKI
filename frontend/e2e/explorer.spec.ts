@@ -149,6 +149,7 @@ test('a document that moves stays open and keeps what was just written', async (
   await openLibrary(page, LIBRARY);
   await row(page, 'Todo').click();
   await expect(tab(page, 'Todo')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();
   const ink = { x: 600, y: 500 };
   await drawWithPen(page, line({ x: 500, y: 500 }, { x: 700, y: 500 }));
   await startDrag(page, await nameOf(page, 'Todo'), await nameOf(page, 'Physics'));

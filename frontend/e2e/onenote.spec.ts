@@ -37,6 +37,7 @@ test('is offered in the sidebar, the menu of a folder and the command palette', 
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'New folder' }).click();
+  await expect(page.getByRole('textbox', { name: 'Name' })).toBeFocused();
   await page.keyboard.press('Enter');
   await row(page, 'New folder').hover();
   await page.getByRole('button', { name: 'More for New folder' }).click();
