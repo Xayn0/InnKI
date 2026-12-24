@@ -1,1 +1,1 @@
-See [CLAUDE.md](CLAUDE.md) for engineering conventions and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for module contracts.
+See [docs/CONVENTIONS.md](docs/CONVENTIONS.md) for engineering conventions and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for module contracts.

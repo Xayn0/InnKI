@@ -28,6 +28,11 @@ shared-notes/
 supabase/.branches/
 supabase/.temp/
 
+# Personal settings of AI coding tools. The conventions they follow are in docs/CONVENTIONS.md.
+.claude/
+AGENTS.md
+CLAUDE.md
+
 # Tooling / OS
 .DS_Store
 Thumbs.db
