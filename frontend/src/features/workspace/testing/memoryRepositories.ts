@@ -139,7 +139,7 @@ export function createMemoryRepositories(mode: Repositories['mode']): MemoryRepo
       },
       async saveVersion({ documentId, reason, scene }) {
         requireHistory();
-        const hash = sceneHash(scene);
+        const hash = await sceneHash(scene);
         const existing = versions
           .filter((version) => version.documentId === documentId)
           .sort((a, b) => b.savedAt.localeCompare(a.savedAt));

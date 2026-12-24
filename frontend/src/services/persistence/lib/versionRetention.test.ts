@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyScene } from '@/features/canvas/model/types';
-import { textElement } from '../testFixtures';
 import {
   DAY_MS,
   daysLeft,
@@ -8,38 +6,12 @@ import {
   isExpired,
   MAX_VERSIONS_PER_DOCUMENT,
   MIN_AUTO_INTERVAL_MS,
-  sceneHash,
   selectOverflow,
   selectVersionsToKeep,
 } from './versionRetention';
 
 const NOW = Date.parse('2026-12-24T14:00:00.000Z');
 const iso = (ms: number) => new Date(ms).toISOString();
-
-describe('sceneHash', () => {
-  it('matches equal scenes even when keys are inserted in different order', () => {
-    const a = {
-      ...createEmptyScene('dots'),
-      elements: { t1: textElement('t1', 'hello') },
-      order: ['t1'],
-    };
-    const b = {
-      order: ['t1'],
-      paper: 'dots' as const,
-      version: 1 as const,
-      elements: { t1: { ...textElement('t1', 'hello'), groupId: undefined } },
-    };
-    expect(sceneHash(a)).toBe(sceneHash(b));
-  });
-
-  it('changes when content or paper style changes', () => {
-    const empty = createEmptyScene('dots');
-    const grid = createEmptyScene('grid');
-    const withText = { ...empty, elements: { a: textElement('a', 'x') }, order: ['a'] };
-    expect(sceneHash(empty)).not.toBe(sceneHash(grid));
-    expect(sceneHash(empty)).not.toBe(sceneHash(withText));
-  });
-});
 
 describe('isAutoVersionDue', () => {
   it('waits 10 minutes after the last stored version', () => {

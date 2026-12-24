@@ -38,8 +38,8 @@ export {
   MAX_VERSIONS_PER_DOCUMENT,
   MIN_AUTO_INTERVAL_MS,
   RETENTION_DAYS,
-  sceneHash,
 } from './lib/versionRetention';
+export { sceneHash } from './lib/sceneHash';
 export { PersistenceError, type PersistenceErrorCode } from './errors';
 export { ensureFiles } from './recentFiles';
 export { trackWork, unfinishedWork } from './unfinishedWork';

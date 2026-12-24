@@ -11,13 +11,13 @@ import {
   type AssetReferences,
 } from '../lib/assetReferences';
 import { parentsFirst, subtreeIds } from '../lib/folderTree';
+import { sceneHash } from '../lib/sceneHash';
 import {
   isAutoVersionDue,
   isExpired,
   MAX_DELETED_DOCUMENTS,
   MAX_DELETED_FOLDERS,
   MAX_VERSIONS_PER_ACCOUNT,
-  sceneHash,
   selectOverflow,
   selectVersionsToKeep,
 } from '../lib/versionRetention';
@@ -109,7 +109,7 @@ export class LocalHistoryRepository implements HistoryRepository {
   }): Promise<DocumentVersionMeta | null> {
     const db = await this.openHistory();
     const nowMs = this.now();
-    const hash = sceneHash(input.scene);
+    const hash = await sceneHash(input.scene);
     const existing = await db.getAllFromIndex('versions', 'byDocument', input.documentId);
     const active = existing.filter((record) => !isExpired(record.savedAt, nowMs));
 

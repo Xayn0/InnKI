@@ -12,12 +12,12 @@ import {
   type AssetReferences,
 } from '../lib/assetReferences';
 import { parentsFirst, subtreeIds } from '../lib/folderTree';
+import { sceneHash } from '../lib/sceneHash';
 import {
   DAY_MS,
   isAutoVersionDue,
   isExpired,
   RETENTION_MS,
-  sceneHash,
   selectVersionsToKeep,
 } from '../lib/versionRetention';
 import type {
@@ -136,7 +136,7 @@ export class SupabaseHistoryRepository implements HistoryRepository {
     scene: DocumentVersion['scene'];
   }): Promise<DocumentVersionMeta | null> {
     const nowMs = this.now();
-    const hash = sceneHash(input.scene);
+    const hash = await sceneHash(input.scene);
     const existingRows = await fetchAllPages((from, to) =>
       this.client
         .from('document_versions')

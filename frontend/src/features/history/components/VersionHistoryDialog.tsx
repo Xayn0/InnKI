@@ -3,7 +3,7 @@
  * "Restore this version", "Open as a new draft", and removing a version early.
  */
 import { Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { SceneData } from '@/features/canvas/model/types';
 import { getRepositories, sceneHash, type DocumentVersion } from '@/services/persistence';
 import { Button, Dialog, DialogContent, EmptyState, Spinner, toast } from '@/shared/ui';
@@ -38,9 +38,10 @@ export function VersionHistoryDialog({
   const [busyAction, setBusyAction] = useState<'restore' | 'copy' | 'delete' | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  const currentHash = useMemo(() => {
+  const [currentHash, setCurrentHash] = useState<string | null>(null);
+  useEffect(() => {
     const scene = getCurrentScene?.();
-    return scene ? sceneHash(scene) : null;
+    if (scene) void sceneHash(scene).then(setCurrentHash);
   }, [getCurrentScene]);
 
   const loadedVersion = activeVersion?.status === 'ready' ? activeVersion.version : null;

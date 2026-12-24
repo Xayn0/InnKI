@@ -7,9 +7,6 @@
  *   - Account-wide caps (500 versions, 200 deleted documents, 200 deleted folders) match the
  *     Postgres triggers in supabase/migrations/20261224000000_add_version_history_and_trash.sql.
  */
-import type { SceneData } from '@/features/canvas/model/types';
-import { fingerprint } from './fingerprint';
-
 export const RETENTION_DAYS = 30;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const RETENTION_MS = RETENTION_DAYS * DAY_MS;
@@ -19,11 +16,6 @@ export const MAX_VERSIONS_PER_DOCUMENT = 60;
 export const MAX_VERSIONS_PER_ACCOUNT = 500;
 export const MAX_DELETED_DOCUMENTS = 200;
 export const MAX_DELETED_FOLDERS = 200;
-
-/** Canonical hash of a scene so identical canvas states are never stored twice. */
-export function sceneHash(scene: SceneData): string {
-  return fingerprint(scene) ?? '0';
-}
 
 /** Whether enough time has passed since the last stored version for another periodic snapshot. */
 export function isAutoVersionDue(lastSavedAt: string | null, nowMs: number): boolean {

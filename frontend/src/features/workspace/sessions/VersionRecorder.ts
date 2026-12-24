@@ -1,24 +1,27 @@
 /**
  * Keeps earlier canvas states while an open document is being edited:
- *   1. The state found on opening, recorded right when the first canvas change is saved.
- *   2. At most one snapshot every 10 minutes while the canvas keeps changing.
- *   3. One snapshot right before a restore so no work is ever lost.
+ *   1. The state found on opening, once the first change of the canvas is saved.
+ *   2. At most one more every 10 minutes while the canvas keeps changing.
+ *   3. The current one right before a restore, so that no work is ever lost.
  *
- * Every write runs sequentially in the background and swallows errors so keeping history never
- * delays, blocks or fails a document save.
+ * Everything runs in the background, one write after the other, and errors are swallowed: keeping
+ * history never delays, blocks or fails a save. A scene is never changed in place, so comparing the
+ * objects is enough here. Reading a full page after every save would make the pen stutter.
  */
 import type { SceneData } from '@/features/canvas/model/types';
-import { MIN_AUTO_INTERVAL_MS, sceneHash, type HistoryRepository } from '@/services/persistence';
+import {
+  MIN_AUTO_INTERVAL_MS,
+  type HistoryRepository,
+  type VersionReason,
+} from '@/services/persistence';
 
 export class VersionRecorder {
   private readonly documentId: string;
   private readonly initialScene: SceneData;
-  private readonly initialHash: string;
   private readonly history: HistoryRepository;
   private readonly now: () => number;
-  private hasRecordedOpening = false;
-  private lastRecordedAt: number | null = null;
-  private lastRecordedHash: string | null = null;
+  /** The latest state that is in the history. Null until the opening state is. */
+  private recorded: { scene: SceneData; at: number } | null = null;
   private pending: Promise<void> = Promise.resolve();
 
   constructor(
@@ -29,90 +32,29 @@ export class VersionRecorder {
   ) {
     this.documentId = documentId;
     this.initialScene = initialScene;
-    this.initialHash = sceneHash(initialScene);
     this.history = history;
     this.now = now;
   }
 
-  /**
-   * Called after a document save succeeds. Returns immediately without waiting for history
-   * storage so saves are never delayed or failed by history issues.
-   */
-  onSaved(savedScene: SceneData): void {
+  /** Called after each successful save of the document. */
+  onSaved(scene: SceneData): void {
+    if (this.recorded && !this.isDue(scene)) return;
     this.enqueue(async () => {
-      const hash = sceneHash(savedScene);
-      if (!this.hasRecordedOpening) {
-        if (hash === this.initialHash) return;
-        await this.history.saveVersion({
-          documentId: this.documentId,
-          reason: 'open',
-          scene: this.initialScene,
-        });
-        this.hasRecordedOpening = true;
-        this.lastRecordedAt = this.now();
-        this.lastRecordedHash = this.initialHash;
-        return;
-      }
-
-      if (hash === this.lastRecordedHash) return;
-      const currentTime = this.now();
-      if (
-        this.lastRecordedAt !== null &&
-        currentTime - this.lastRecordedAt < MIN_AUTO_INTERVAL_MS
-      ) {
-        return;
-      }
-      await this.history.saveVersion({
-        documentId: this.documentId,
-        reason: 'auto',
-        scene: savedScene,
-      });
-      this.lastRecordedAt = currentTime;
-      this.lastRecordedHash = hash;
+      if (!this.recorded) await this.recordOpening(scene);
+      else if (this.isDue(scene)) await this.record('auto', scene);
     });
   }
 
-  /**
-   * Called when the user opens Version history: flushes any background history write and records
-   * the opening state if the user has edited the canvas before autosave finished.
-   */
+  /** Called when the user opens the history, which then also has the state found on opening. */
   prepareForHistory(currentScene: SceneData): Promise<void> {
-    this.enqueue(async () => {
-      if (this.hasRecordedOpening) return;
-      if (sceneHash(currentScene) === this.initialHash) return;
-      await this.history.saveVersion({
-        documentId: this.documentId,
-        reason: 'open',
-        scene: this.initialScene,
-      });
-      this.hasRecordedOpening = true;
-      this.lastRecordedAt = this.now();
-      this.lastRecordedHash = this.initialHash;
-    });
-    return this.pending;
+    return this.enqueue(() => this.recordOpening(currentScene));
   }
 
-  /** Saves the current state right before restoring an earlier version so no work is lost. */
   recordBeforeRestore(currentScene: SceneData): Promise<void> {
-    this.enqueue(async () => {
-      const currentHash = sceneHash(currentScene);
-      if (!this.hasRecordedOpening && currentHash !== this.initialHash) {
-        await this.history.saveVersion({
-          documentId: this.documentId,
-          reason: 'open',
-          scene: this.initialScene,
-        });
-        this.hasRecordedOpening = true;
-      }
-      await this.history.saveVersion({
-        documentId: this.documentId,
-        reason: 'before-restore',
-        scene: currentScene,
-      });
-      this.lastRecordedAt = this.now();
-      this.lastRecordedHash = currentHash;
+    return this.enqueue(async () => {
+      await this.recordOpening(currentScene);
+      await this.record('before-restore', currentScene);
     });
-    return this.pending;
   }
 
   /** Resolves once all queued background history writes have settled (never rejects). */
@@ -120,14 +62,26 @@ export class VersionRecorder {
     return this.pending;
   }
 
-  private enqueue(task: () => Promise<void>): void {
-    const run = async () => {
-      try {
-        await task();
-      } catch {
-        // History failures must never interrupt editing or saving.
-      }
-    };
-    this.pending = this.pending.then(run, run);
+  private isDue(scene: SceneData): boolean {
+    if (!this.recorded || scene === this.recorded.scene) return false;
+    return this.now() - this.recorded.at >= MIN_AUTO_INTERVAL_MS;
+  }
+
+  private async recordOpening(currentScene: SceneData): Promise<void> {
+    if (!this.recorded && currentScene !== this.initialScene) {
+      await this.record('open', this.initialScene);
+    }
+  }
+
+  private async record(reason: VersionReason, scene: SceneData): Promise<void> {
+    await this.history.saveVersion({ documentId: this.documentId, reason, scene });
+    this.recorded = { scene, at: this.now() };
+  }
+
+  private enqueue(task: () => Promise<void>): Promise<void> {
+    this.pending = this.pending.then(task).catch((error: unknown) => {
+      console.warn('This state is not in the version history', error);
+    });
+    return this.pending;
   }
 }
