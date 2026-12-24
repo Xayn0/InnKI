@@ -48,6 +48,7 @@ export {
 /* For downloads, PDFs and pictures that are read without InnKI. */
 export { markShapes, type MarkShape, type PathStep } from './engine/markShapes';
 export { paintMarksOnWhite } from './engine/paintMarks';
+export { prepareStrokePaths } from './engine/strokePath';
 export { ElementContent, type ContentElement } from './components/ElementContent';
 export { renderSnapshot } from './snapshot/renderSnapshot';
 export { renderSvg } from './snapshot/renderSvg';

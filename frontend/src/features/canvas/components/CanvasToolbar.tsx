@@ -1,4 +1,5 @@
 import { Redo2, Undo2 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { IconButton, Separator } from '@/shared/ui';
 import { useCanvas } from '../hooks/canvasContext';
@@ -8,7 +9,7 @@ import { ToolStyleControls } from './ToolStyleControls';
 import { ZoomMenu } from './ZoomMenu';
 
 /** The floating pill at the top of every canvas. Adapts to the width of its editor pane. */
-export function CanvasToolbar() {
+export function CanvasToolbar({ menuItems }: { menuItems?: ReactNode }) {
   const { store } = useCanvas();
   const canUndo = useStore(store, (state) => state.canUndo);
   const canRedo = useStore(store, (state) => state.canRedo);
@@ -42,7 +43,7 @@ export function CanvasToolbar() {
       </IconButton>
       <ToolbarSeparator />
       <ZoomMenu />
-      <CanvasOptionsMenu />
+      <CanvasOptionsMenu items={menuItems} />
     </div>
   );
 }

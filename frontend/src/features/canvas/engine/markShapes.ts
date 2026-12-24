@@ -5,7 +5,14 @@
 import { annotationLines, annotationLineWidth, highlightFill } from '../model/annotation';
 import { smoothClosedCurve } from '../model/curve';
 import { inkOutline } from '../model/stroke';
-import type { AnnotationElement, CanvasElement, Point, Rect, StrokeElement } from '../model/types';
+import type {
+  AnnotationElement,
+  CanvasElement,
+  ElementId,
+  Point,
+  Rect,
+  StrokeElement,
+} from '../model/types';
 import { inkOnWhite } from './palette';
 import { paintPass } from './paintMarks';
 
@@ -16,6 +23,7 @@ export type PathStep =
   | { kind: 'close' };
 
 export interface MarkShape {
+  elementId: ElementId;
   steps: PathStep[];
   color: string;
   /** Times the opacity that the color itself may have. */
@@ -51,7 +59,7 @@ function strokeShapes(stroke: StrokeElement): MarkShape[] {
     })),
     { kind: 'close' },
   ];
-  return [{ steps, color: inkOnWhite(stroke.color), opacity: 1 }];
+  return [{ elementId: stroke.id, steps, color: inkOnWhite(stroke.color), opacity: 1 }];
 }
 
 function annotationShapes(annotation: AnnotationElement): MarkShape[] {
@@ -59,10 +67,12 @@ function annotationShapes(annotation: AnnotationElement): MarkShape[] {
   const at = offsetBy(annotation);
   if (annotation.style === 'highlight') {
     const { box, opacity } = highlightFill(annotation);
-    return [{ steps: rectSteps({ ...box, ...at(box) }), color, opacity }];
+    const steps = rectSteps({ ...box, ...at(box) });
+    return [{ elementId: annotation.id, steps, color, opacity }];
   }
   const lineWidth = annotationLineWidth(annotation);
   return annotationLines(annotation).map((line) => ({
+    elementId: annotation.id,
     steps: line.map((point, index) => ({ kind: index === 0 ? 'move' : 'line', to: at(point) })),
     color,
     opacity: 1,

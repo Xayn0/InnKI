@@ -12,6 +12,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
+import { exportEntries } from '../../actions/exportActions';
 import { createDraft, createFolder, uploadPdfs } from '../../actions/libraryActions';
 import { openFiles, pickArchiveFiles, shareItems } from '../../actions/shareActions';
 import { pickPdfFiles } from '../../lib/pickPdfFiles';
@@ -104,13 +105,11 @@ function folderActions(folderId: string): ItemAction[] {
 }
 
 function documentActions(documentId: string): ItemAction[] {
+  const openToTheSide = {
+    label: 'Open to the side',
+    icon: Columns2,
+    run: () => useEditorStore.getState().splitRight(documentId),
+  };
   // Narrow screens show one editor group, so there is no side to open it on.
-  if (isCompactScreen()) return [];
-  return [
-    {
-      label: 'Open to the side',
-      icon: Columns2,
-      run: () => useEditorStore.getState().splitRight(documentId),
-    },
-  ];
+  return [...(isCompactScreen() ? [] : [openToTheSide]), ...exportEntries(documentId)];
 }

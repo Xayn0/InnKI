@@ -7,6 +7,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/shared/ui';
+import { exportEntries } from '../../actions/exportActions';
 import { getWorkspaceAction } from '../../actions/workspaceActions';
 import type { TabRef } from '../../model/editorLayout';
 import { useEditorStore } from '../../state/editorStore';
@@ -45,6 +46,11 @@ function TabMenuItems({ tab }: { tab: TabRef }) {
       <ContextMenuItem icon={<PencilLine />} onSelect={rename}>
         Rename
       </ContextMenuItem>
+      {exportEntries(tab.documentId).map(({ label, icon: Icon, run }) => (
+        <ContextMenuItem key={label} icon={<Icon />} onSelect={run}>
+          {label}
+        </ContextMenuItem>
+      ))}
       {!isCompact && (
         <>
           <ContextMenuSeparator />
