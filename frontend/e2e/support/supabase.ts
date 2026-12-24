@@ -45,6 +45,11 @@ export class FakeSupabase {
   readonly accounts: Account[] = [];
   readonly inbox: Email[] = [];
   readonly documents: Row[] = [];
+  readonly documentVersions: Row[] = [];
+  readonly deletedDocuments: Row[] = [];
+  readonly deletedFolders: Row[] = [];
+  /** When true, history and trash tables return PGRST205 as if the DB were not migrated yet. */
+  isHistoryUnavailable = false;
   /** What users have answered about reading their notes, and who is on the waitlist. */
   readonly readingPermissions: Row[] = [];
   readonly waitlist: Row[] = [];
@@ -52,6 +57,7 @@ export class FakeSupabase {
   atGoogle: string | 'cancel' = 'ada@example.com';
   private readonly profiles: Row[] = [];
   private readonly folders: Row[] = [];
+  private readonly files = new Map<string, { body: Buffer; contentType: string }>();
   private readonly codes = new Map<string, { accountId: string; challenge: string }>();
   /** The links in the emails that nobody has opened yet. */
   private readonly links = new Map<string, { account: Account; back: URL; challenge: string }>();
@@ -65,6 +71,7 @@ export class FakeSupabase {
   async serve(page: Page): Promise<void> {
     await page.route(`${SUPABASE_URL}/auth/v1/**`, (route) => this.handleAuth(route));
     await page.route(`${SUPABASE_URL}/rest/v1/**`, (route) => this.handleTable(route));
+    await page.route(`${SUPABASE_URL}/storage/v1/**`, (route) => this.handleStorage(route));
   }
 
   addAccount(email: string, password: string | null, provider = 'email'): Account {
@@ -217,6 +224,12 @@ export class FakeSupabase {
         return { rows: this.folders, ownerColumn: 'owner_id' };
       case 'documents':
         return { rows: this.documents, ownerColumn: 'owner_id' };
+      case 'document_versions':
+        return { rows: this.documentVersions, ownerColumn: 'owner_id' };
+      case 'deleted_documents':
+        return { rows: this.deletedDocuments, ownerColumn: 'owner_id' };
+      case 'deleted_folders':
+        return { rows: this.deletedFolders, ownerColumn: 'owner_id' };
       case 'reading_permissions':
         return { rows: this.readingPermissions, ownerColumn: 'user_id' };
       case 'pro_waitlist':
@@ -226,35 +239,160 @@ export class FakeSupabase {
     }
   }
 
-  /** Just enough of PostgREST: rows by id, and only those of the caller. */
+  /** Just enough of PostgREST: basic filters, inserts, updates, deletes and owner isolation. */
   private async handleTable(route: Route): Promise<void> {
     const request = route.request();
     const url = new URL(request.url());
     const table = url.pathname.replace('/rest/v1/', '');
+    if (
+      this.isHistoryUnavailable &&
+      (table === 'document_versions' ||
+        table === 'deleted_documents' ||
+        table === 'deleted_folders')
+    ) {
+      return json(route, 404, {
+        code: 'PGRST205',
+        message: `Could not find the table 'public.${table}' in the schema cache`,
+      });
+    }
     const owner = this.signedIn(request)?.id;
-    const id = url.searchParams.get('id')?.replace('eq.', '');
     const { rows, ownerColumn } = this.open(table);
     const isMine = (row: Row) => row[ownerColumn] === owner;
 
-    let result = rows.filter((row) => isMine(row) && (id === undefined || row.id === id));
+    let result = rows.filter((row) => isMine(row) && matchesFilters(row, url.searchParams));
+    const orderParam = url.searchParams.get('order');
+    if (orderParam) result = sortRows(result, orderParam);
     const now = new Date().toISOString();
     if (request.method() === 'POST') {
       const isUpsert = request.headers().prefer?.includes('merge-duplicates');
       if (isUpsert) for (const row of result) rows.splice(rows.indexOf(row), 1);
-      const times = { created_at: now, updated_at: now, answered_at: now, joined_at: now };
-      const row = { ...(request.postDataJSON() as Row), [ownerColumn]: owner };
-      result = [{ id: randomUUID(), scene_asset_ids: [], ...row, ...times }];
-      rows.push(...result);
+      const raw = request.postDataJSON() as Row | Row[];
+      const incoming = Array.isArray(raw) ? raw : [raw];
+      const times = {
+        created_at: now,
+        updated_at: now,
+        answered_at: now,
+        joined_at: now,
+        saved_at: now,
+        deleted_at: now,
+      };
+      const inserted: Row[] = [];
+      for (const item of incoming) {
+        if (
+          table === 'document_versions' &&
+          rows.some(
+            (existing) =>
+              existing.owner_id === owner &&
+              existing.document_id === item.document_id &&
+              existing.scene_hash === item.scene_hash,
+          )
+        ) {
+          return json(route, 409, { code: '23505', message: 'duplicate key value' });
+        }
+        const row: Row = {
+          id: randomUUID(),
+          ...times,
+          ...item,
+          scene_asset_ids: extractSceneAssetIds(item),
+          [ownerColumn]: owner,
+        };
+        rows.push(row);
+        inserted.push(row);
+      }
+      result = inserted;
     }
     if (request.method() === 'DELETE') {
       for (const row of result) rows.splice(rows.indexOf(row), 1);
     }
     if (request.method() === 'PATCH') {
-      for (const row of result) Object.assign(row, request.postDataJSON(), { updated_at: now });
+      const patch = request.postDataJSON() as Row;
+      for (const row of result) {
+        Object.assign(row, patch, { updated_at: now });
+        if ('content' in patch) row.scene_asset_ids = extractSceneAssetIds(row);
+      }
     }
     const wantsOne = request.headers().accept?.includes('vnd.pgrst.object');
     await json(route, 200, wantsOne ? (result[0] ?? null) : result);
   }
+
+  private async handleStorage(route: Route): Promise<void> {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace('/storage/v1/', '');
+    if (path === 'object/list/assets' && request.method() === 'POST') {
+      return json(route, 200, []);
+    }
+    if (path === 'object/assets' && request.method() === 'DELETE') {
+      const body = (request.postDataJSON() ?? {}) as { prefixes?: string[] };
+      for (const prefix of body.prefixes ?? []) this.files.delete(prefix);
+      return json(route, 200, []);
+    }
+    if (path.startsWith('object/assets/')) {
+      const key = path.slice('object/assets/'.length);
+      if (request.method() === 'POST' || request.method() === 'PUT') {
+        const body = request.postDataBuffer() ?? Buffer.alloc(0);
+        const contentType = request.headers()['content-type'] ?? 'application/octet-stream';
+        this.files.set(key, { body, contentType });
+        return json(route, 200, { Key: `assets/${key}` });
+      }
+      if (request.method() === 'GET') {
+        const file = this.files.get(key);
+        if (!file) return json(route, 400, { statusCode: '404', message: 'Not found' });
+        return route.fulfill({
+          status: 200,
+          headers: { ...HEADERS, 'content-type': file.contentType },
+          body: file.body,
+        });
+      }
+    }
+    return json(route, 404, { statusCode: '404', message: 'Not found' });
+  }
+}
+
+function sortRows(rows: Row[], orderParam: string): Row[] {
+  const specs = orderParam.split(',').map((part) => {
+    const [column = '', dir = 'asc'] = part.split('.');
+    return { column, desc: dir === 'desc' };
+  });
+  return [...rows].sort((a, b) => {
+    for (const { column, desc } of specs) {
+      const av = String(a[column] ?? '');
+      const bv = String(b[column] ?? '');
+      if (av !== bv) return desc ? bv.localeCompare(av) : av.localeCompare(bv);
+    }
+    return 0;
+  });
+}
+
+function matchesFilters(row: Row, params: URLSearchParams): boolean {
+  for (const [key, value] of params.entries()) {
+    if (key === 'select' || key === 'order' || key === 'offset' || key === 'limit') continue;
+    const actual = row[key];
+    if (value.startsWith('eq.')) {
+      if (String(actual ?? '') !== value.slice(3)) return false;
+    } else if (value.startsWith('in.(') && value.endsWith(')')) {
+      const allowed = value.slice(4, -1).split(',');
+      if (!allowed.includes(String(actual ?? ''))) return false;
+    } else if (value.startsWith('lt.')) {
+      if (!(typeof actual === 'string' && actual < value.slice(3))) return false;
+    }
+  }
+  return true;
+}
+
+function extractSceneAssetIds(row: Row): string[] {
+  const scene =
+    (row.scene as { elements?: Record<string, { assetId?: string }> } | undefined) ??
+    (row.content as { scene?: { elements?: Record<string, { assetId?: string }> } } | undefined)
+      ?.scene;
+  if (!scene?.elements) return [];
+  return [
+    ...new Set(
+      Object.values(scene.elements).flatMap((element) =>
+        typeof element?.assetId === 'string' ? [element.assetId] : [],
+      ),
+    ),
+  ];
 }
 
 function toUser({ id, email, isConfirmed, providers }: Account): Row {

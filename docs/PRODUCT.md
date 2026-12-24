@@ -114,6 +114,13 @@ More examples the AI must handle well:
 - **Tabs**: every opened document is a tab. Switch without closing anything.
 - **Split view**: open two documents side by side, e.g. a PDF on the left and a draft on the right.
 - **Quick open** (Ctrl+P) and a command palette (Ctrl+K).
+- **Version history**: earlier states of a canvas or annotated PDF are kept automatically while you
+  work (30-day retention). Open it from the document menu, tab menu or command palette to preview
+  earlier states, restore one as a single undo step (keeping the AI conversation as it is), or open
+  it as a new draft.
+- **Recently deleted**: deleted documents and folders wait at the bottom of the explorer for 30 days,
+  from where they can be restored completely (to their original folder, or to the top level if that
+  folder is gone) or deleted permanently.
 - Light and dark theme.
 
 ### PDFs
