@@ -21,9 +21,9 @@ middle: drafts, attempts, erasing, trying again.
    the answer (with a real math engine when exact computation matters), and **writes the result on
    the canvas** by hand, as you would, or typed if you prefer, right next to your work. It never covers
    your work and never lands far away.
-   It fits into the page: the size of your letters, the same left edge and line spacing, and in the
-   section it belongs to. If you divide the page with lines or gaps, matrices go to the matrices and not
-   to the code, nothing crosses a line, and a new topic starts below the last one.
+   It fits into the page: the size of your letters, the thickness of your lines, the same left edge and
+   line spacing, and in the section it belongs to. If you divide the page with lines or gaps, matrices go
+   to the matrices and not to the code, nothing crosses a line, and a new topic starts below the last one.
 4. The result appears as a **pending change** (a dashed ghost with ✓ / ✗), like the inline diffs a
    coding agent proposes. Accept it, reject it, or turn on
    auto-accept for new content.
@@ -93,7 +93,8 @@ More examples the AI must handle well:
   assistant on the right (Ctrl+Alt+B). The buttons stay where they are whether a panel is open or not.
   A dot on the right one says that an answer is on its way or changes are waiting.
 - **Little moves** when a panel opens or closes: it slides over the canvas, what you wrote stays in its
-  place on the screen, and only tabs and toolbar glide along. A PDF page stays in the middle.
+  place on the screen, and only tabs and toolbar glide along. At the left edge of a draft, the page glides
+  along, too, and stays next to the panel. A PDF page stays in the middle.
 - **Explorer sidebar**: folders, drafts and PDFs. New draft, new folder, upload PDF, open file, rename,
   share as file, delete, move to folder. Collapsible; on tablets it becomes a drawer.
 - **Several items at once**, as in any file manager: Ctrl or Shift and a click, Ctrl+A, Shift and the arrow

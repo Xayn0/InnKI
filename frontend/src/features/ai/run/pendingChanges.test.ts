@@ -39,6 +39,7 @@ const edit: PendingProposal = {
   blockId: 'b',
   data: { kind: 'markdown', markdown: 'new' },
   size: { width: 250, height: 90 },
+  scale: 1,
   offset: { x: 0, y: 0 },
   replacement: block('replacement', rect(100, 300, 250, 90), 'new'),
 };

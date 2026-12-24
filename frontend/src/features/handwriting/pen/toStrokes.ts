@@ -1,5 +1,6 @@
 /** Turns pen lines into the same kind of strokes that the pen tool records. */
 import { nanoid } from 'nanoid';
+import { pressureFor } from '@/features/canvas';
 import type { InkColor, Point, StrokeElement } from '@/features/canvas/model/types';
 import { lengthBetween, sampleCurve } from './curve';
 import type { Hand } from './Hand';
@@ -8,6 +9,7 @@ import type { PenLine } from './line';
 export interface Ink {
   color: InkColor;
   size: number;
+  pressure?: number;
   /** Height of a capital letter. Large writing needs no more samples than small writing. */
   letterHeight: number;
 }
@@ -17,7 +19,10 @@ const SAMPLE_DISTANCE = 0.17;
 
 /** Half of the full pressure draws a line that is exactly as wide as the pen. */
 const PRESSURE = 0.46;
-const FIRM_PRESSURE = 0.7;
+/** Added to that for bold text. */
+const FIRMNESS = 0.24;
+/** A thicker line would fill the loops of the letters. Relative to the height of a capital. */
+const THICKEST = 0.16;
 /** Pulling the pen towards the wrist presses harder than pushing it away. */
 const DOWNSTROKE = 0.13;
 /** The pen lands with some speed and leaves the paper gradually. */
@@ -26,7 +31,8 @@ const LIFTING = 0.55;
 /** How far each sample moves the pressure, as in InkTool. A hand cannot change it abruptly. */
 const RESPONSE = 0.5;
 
-export function toStrokes(lines: readonly PenLine[], ink: Ink, hand: Hand): StrokeElement[] {
+export function toStrokes(lines: readonly PenLine[], wanted: Ink, hand: Hand): StrokeElement[] {
+  const ink = legible(wanted);
   // A page has thousands of strokes. Numbering them is much faster than a random id for each.
   const id = nanoid();
   const createdAt = Date.now();
@@ -43,9 +49,17 @@ export function toStrokes(lines: readonly PenLine[], ink: Ink, hand: Hand): Stro
       size: ink.size,
       simulatePressure: false,
       ...box,
-      points: withPressure(samples, box, line.firm ? FIRM_PRESSURE : PRESSURE, hand),
+      points: withPressure(samples, box, ink.pressure + (line.firm ? FIRMNESS : 0), hand),
     };
   });
+}
+
+/** Writes with less pressure where the line would be too thick for the letters, or with a finer pen. */
+function legible({ pressure = PRESSURE, ...ink }: Ink) {
+  const thickest = THICKEST * ink.letterHeight;
+  const highest = pressureFor(thickest, ink.size);
+  if (highest > 0) return { ...ink, pressure: Math.min(pressure, highest) };
+  return { ...ink, size: thickest, pressure: 0.5 };
 }
 
 /** Includes the thickness of the ink, as for strokes drawn with the pen tool. */

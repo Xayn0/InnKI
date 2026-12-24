@@ -98,6 +98,12 @@ describe('the size of the writing', () => {
     expect(measured! / letter).toBeLessThan(1.15);
   });
 
+  it('does not count the lines of "=" and "+" as letters', async () => {
+    const page = new WrittenPage();
+    const measured = capitalHeight(await page.write(['$x = 7 = 3 + 4 = 7$'], { x: 0, y: 0 }, 400));
+    expect(measured! / 400).toBeGreaterThan(0.85);
+  });
+
   it('is unknown without letters', () => {
     expect(capitalHeight([])).toBeNull();
   });
@@ -111,5 +117,13 @@ describe('readLines', () => {
     expect(Math.abs(read!.leftEdge - 100)).toBeLessThan(6);
     expect(read!.distance! / 30).toBeGreaterThan(1.5);
     expect(read!.distance! / 30).toBeLessThan(2.1);
+  });
+
+  it('counts exponents and indices to the line they are in', async () => {
+    const page = new WrittenPage();
+    const lines = ['$n^2 = 4k^2 + 4k + 1$', '$a_1^2 = b_2^2$', '$= 2 (2k^2 + 2k) + 1$'];
+    const read = readLines(await page.write(lines, { x: 100, y: 50 }, 150));
+    expect(read!.distance! / 150).toBeGreaterThan(1.5);
+    expect(read!.distance! / 150).toBeLessThan(2.4);
   });
 });

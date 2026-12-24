@@ -25,10 +25,19 @@ import {
   findRoomInPlaceOf,
   insideArea,
   placeInside,
+  letterAt,
   widthInSection,
   type Surroundings,
 } from './blockPlacement';
-import { composeResult, newBlock, WRITERS, type Writers } from './composeResult';
+import {
+  composeResult,
+  newBlock,
+  roomFor,
+  sizeTyped,
+  WRITERS,
+  type Writers,
+} from './composeResult';
+import { scaleFor } from './handwritingNear';
 import { enclosingInterior } from './innerBox';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
 import { findPagePlace, strokesOf } from './pagePlace';
@@ -124,7 +133,7 @@ async function addNew(
   const place = fitInside
     ? { anchor: fitInside, strokes: strokesOf(before.scene), lines: null }
     : findPagePlace(anchor, context, before.scene);
-  const maxWidth = widthInSection(anchor, placement, context, before);
+  const maxWidth = fitInside ? undefined : widthInSection(anchor, placement, context, before);
   const result = await composeResult(
     data,
     { style, width, place, maxWidth, fitInside, surroundings: before },
@@ -186,8 +195,11 @@ async function edit(
   }
 
   const data: BlockData = { kind: 'markdown', markdown, title: title ?? block.data.title };
-  const hint = block.width > BLOCK_WIDTHS.medium ? 'wide' : 'medium';
-  const size = await writers.size(data, hint);
+  const hint = block.width / (block.scale ?? 1) > BLOCK_WIDTHS.medium ? 'wide' : 'medium';
+  const before = lookAround();
+  const letter = letterAt({ anchor: block, strokes: strokesOf(scene) }, before);
+  const room = roomFor(before);
+  const { size, scale } = await sizeTyped(data, hint, scaleFor(letter), room, writers);
   // The user may have moved or deleted the block while its new version was measured.
   const surroundings = lookAround();
   const current = surroundings.scene.elements[blockId];
@@ -200,8 +212,9 @@ async function edit(
       blockId,
       data,
       size,
+      scale,
       offset: { x: position.x - x, y: position.y - y },
-      replacement: newBlock(data, size, position),
+      replacement: newBlock(data, size, scale, position),
     },
     takesBack: [],
   };
@@ -230,7 +243,6 @@ async function replace(
   );
   const options = {
     style,
-    width: widthWithin(area.width),
     place: {
       anchor: area,
       strokes: strokesOf(before.scene),
@@ -270,12 +282,6 @@ async function replace(
         : { id, kind: 'add', ...content },
     takesBack,
   };
-}
-
-/** The widest block that takes no more room than the original did. */
-function widthWithin(available: number): WidthHint {
-  if (available >= BLOCK_WIDTHS.wide) return 'wide';
-  return available >= BLOCK_WIDTHS.medium ? 'medium' : 'narrow';
 }
 
 /* ------------------------------------------- Moving ------------------------------------------- */

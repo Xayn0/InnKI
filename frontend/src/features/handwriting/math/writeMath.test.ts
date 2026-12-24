@@ -119,11 +119,30 @@ describe('writeMath', () => {
     expect(gapAfter(3, '3=-3')).toBeCloseTo(afterSign, 0);
   });
 
+  it('puts what is on an arrow above it, and makes the arrow as long', () => {
+    for (const arrow of ['\\xrightarrow{R_2 - 3R_1}', '\\overset{R_2 - 3R_1}{\\longrightarrow}']) {
+      const box = write(arrow);
+      const shaft = rangeOf(box, -2);
+      expect(rangeOf(box, 0).bottom).toBeLessThan(shaft.top);
+      expect(shaft.right - shaft.left).toBeGreaterThan(2.5 * SIZE);
+    }
+    const equal = write('\\overset{!}{=}');
+    expect(rangeOf(equal, 0).bottom).toBeLessThan(rangeOf(equal, -2).top);
+  });
+
+  it('puts a condition below an operator of several words', () => {
+    const box = write('\\underset{2}{\\arg\\max}');
+    expect(rangeOf(box, -1).top).toBeGreaterThan(0.2 * SIZE);
+  });
+
   it('strikes out terms and draws boxes around results', () => {
     expect(write('\\cancel{2}').lines).toHaveLength(2);
     const box = write('\\boxed{2}');
     expect(rangeOf(box, 0).left).toBeLessThan(rangeOf(box, 1).left);
     expect(rangeOf(box, 0).bottom).toBeGreaterThan(rangeOf(box, 1).bottom);
+    // A shorter line would look like a part of the x.
+    const [x, strike] = [write('x'), rangeOf(write('\\cancel{x}'), -1)];
+    expect(strike.right - strike.left).toBeGreaterThan(x.width + 0.3 * SIZE);
   });
 
   it('writes everything that KaTeX can read, without losing its place', () => {

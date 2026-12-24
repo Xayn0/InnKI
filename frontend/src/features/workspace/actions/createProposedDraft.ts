@@ -10,7 +10,7 @@ import { folderPath } from '../model/library';
 import { useLibraryStore } from '../state/libraryStore';
 import { addDraft, openInEditor } from './libraryActions';
 
-/** Matches DEFAULT_LETTER_PX in features/ai/proposals/composeResult.ts. */
+/** Matches USUAL_LETTER in features/ai/proposals/handwritingNear.ts. */
 const DEFAULT_LETTER_HEIGHT = 22;
 
 /** Resolves to false when it failed, which the user has then been told. */

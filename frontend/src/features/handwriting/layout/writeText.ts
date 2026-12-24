@@ -26,14 +26,14 @@ const LETTER_GAP = 11;
 const PUNCTUATION_GAP = 17;
 /** The glyph data is a little narrow for relaxed writing. */
 const STRETCH = 1.14;
-/** The writing leans to the right by this much for each unit of height. */
-const SLANT = 0.09;
 
 /** How much repeats of the same letter differ. The first ones are relative, the rest glyph units. */
 const VARIATION = {
   width: 0.14,
   height: 0.11,
   slant: 0.09,
+  /** Bars that lean differently would look like a slash, and two of them not parallel. */
+  barSlant: 0.025,
   gap: 0.6,
   baseline: 4.5,
   point: 2.6,
@@ -65,7 +65,7 @@ export function writeText(text: string, style: TextStyle, hand: Hand): Box {
       ? x + advance(previous.glyph.outline, glyph.outline, gap, GLYPH_HEIGHT) * STRETCH
       : x - glyph.outline.left * STRETCH + (x > 0 ? gap : 0);
 
-    const lines = vary(glyph, hand).map((line): PenLine => {
+    const lines = vary(glyph, isBar(letter), hand).map((line): PenLine => {
       const placed = mapLine(line, (point) => ({ x: (x + point.x) * scale, y: point.y * scale }));
       return { ...placed, firm: style.firm, color: style.color };
     });
@@ -87,11 +87,15 @@ export function writeText(text: string, style: TextStyle, hand: Hand): Box {
   return box;
 }
 
+function isBar(letter: string): boolean {
+  return /[|∣∥‖]/.test(letter);
+}
+
 /** The glyph as it is written this time. */
-function vary(glyph: Glyph, hand: Hand): PenLine[] {
+function vary(glyph: Glyph, isUpright: boolean, hand: Hand): PenLine[] {
   const width = STRETCH * (1 + hand.vary(VARIATION.width));
   const height = 1 + hand.vary(VARIATION.height);
-  const slant = SLANT + hand.vary(VARIATION.slant);
+  const slant = hand.slant + hand.vary(isUpright ? VARIATION.barSlant : VARIATION.slant);
   const baseline = hand.vary(VARIATION.baseline);
   const bow = hand.vary(VARIATION.bow);
   return glyph.lines.map((line) =>

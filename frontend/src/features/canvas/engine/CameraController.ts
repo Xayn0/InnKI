@@ -7,7 +7,7 @@ import { shallow } from 'zustand/shallow';
 import { clampZoom, panCamera, revealCamera, zoomCameraAt } from '../model/camera';
 import { overviewCamera, returnCamera } from '../model/homeCamera';
 import { rectUnion } from '../model/geometry';
-import { keepOnPaper, type Paper } from '../model/paper';
+import { cornerCamera, keepOnPaper, type Paper } from '../model/paper';
 import type { Camera, Point, Rect, Size } from '../model/types';
 import { paperOf, type SceneStore } from '../state/sceneStore';
 import type { ViewStore } from '../state/viewStore';
@@ -24,6 +24,8 @@ export class CameraController {
   private readonly store: SceneStore;
   private readonly view: ViewStore;
   private frame = 0;
+  /** Where a smooth movement is going. Null when there is none. */
+  private goal: Camera | null = null;
 
   constructor(store: SceneStore, view: ViewStore) {
     this.store = store;
@@ -49,14 +51,18 @@ export class CameraController {
 
   /**
    * The left edge of the canvas has moved on the screen, because a side panel makes or takes room. The
-   * content stays where the user sees it, even if that shows more than usual of what is beside the
-   * paper. An empty draft has nothing to keep in place, and its corner stays at the edge.
+   * content stays where the user sees it. A view at the left edge of the paper glides back to that edge,
+   * so that a panel neither leaves an empty strip there nor covers what is next to it.
    */
   followEdge(distance: number): void {
+    const { corner } = this.paper;
+    const edge = corner ? cornerCamera(corner, this.camera.zoom).x : -Infinity;
+    // Another panel may move while the view is still on its way to the edge.
+    const wasAtEdge = (this.goal ?? this.camera).x <= edge;
     this.stop();
     const camera = panCamera(this.camera, { x: -distance, y: 0 });
-    const { paper } = this;
-    this.set(paper.content ? camera : keepOnPaper(camera, paper, this.viewport));
+    this.set(camera);
+    if (wasAtEdge || camera.x < edge) this.moveTo({ ...camera, x: edge });
   }
 
   zoomIn(): void {
@@ -105,6 +111,7 @@ export class CameraController {
 
   stop(): void {
     cancelAnimationFrame(this.frame);
+    this.goal = null;
   }
 
   private moveTo(goal: Camera, paper = this.paper): void {
@@ -120,6 +127,7 @@ export class CameraController {
       const t = Math.min(1, elapsed / MOVE_MS);
       if (t === 1) {
         this.set(target);
+        this.goal = null;
         return false;
       }
       const eased = 1 - (1 - t) ** 3;
@@ -138,6 +146,7 @@ export class CameraController {
       });
       return true;
     });
+    this.goal = target;
   }
 
   /** Calls `step` with the elapsed time on every frame until it returns false. */

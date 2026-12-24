@@ -1,7 +1,7 @@
 /** Large writing on a page that the user has divided, seen from far away. */
 import { expect, type Page } from '@playwright/test';
 import { run, stubAgent, type RunRequest } from './support/agentApi.ts';
-import { expectSavedElements, openEmptyDraft } from './support/app.ts';
+import { block, expectSavedElements, openEmptyDraft } from './support/app.ts';
 import { drawWithPen, line, type Point } from './support/input.ts';
 import { test } from './support/test.ts';
 
@@ -141,4 +141,27 @@ test('an older server gets a request without sections', async ({ page }) => {
   await ask(page, 'Go on');
   await expect(page.getByRole('button', { name: 'Accept', exact: true }).first()).toBeVisible();
   expect(requests[0]?.canvas).not.toHaveProperty('sections');
+});
+
+test('typed answers and notes of marks are as large as the writing', async ({ page }) => {
+  await openEmptyDraft(page);
+  await writeDividedPage(page);
+  await stubServer(page, ({ canvas: { regions } }) => {
+    const regionId = regions[0]?.id;
+    const typed = { id: 'typed', kind: 'write', style: 'typed', markdown: 'So E is even' };
+    const mark = { id: 'mark', kind: 'annotate', style: 'circle', note: 'Sign error' };
+    return run(
+      '',
+      { ...typed, anchor: { regionId }, placement: 'below', width: 'narrow' },
+      { ...mark, target: { regionId } },
+    );
+  });
+  await ask(page, 'Is this right?');
+
+  // The capitals are 22 pixels high on the screen, and the screen is far away from the paper.
+  for (const text of ['So E is even', 'Sign error']) {
+    const line = await block(page, text).getByText(text).boundingBox();
+    expect(line?.height).toBeGreaterThan(14);
+    expect(line?.height).toBeLessThan(40);
+  }
 });

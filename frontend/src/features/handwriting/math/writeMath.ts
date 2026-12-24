@@ -4,12 +4,13 @@
  */
 import type { InkColor } from '@/features/canvas/model/types';
 import { parseColorToken } from '@/shared/lib/inkColor';
+import type { LetterStyle } from '../glyphs/findGlyph';
 import { combine, EMPTY_BOX, type Box } from '../layout/box';
 import { arrangeGrid, type Alignment } from '../layout/grid';
 import { joinPieces, type Piece } from '../layout/pieces';
 import { WORD_SPACE, writeText, type TextStyle } from '../layout/writeText';
 import type { Hand } from '../pen/Hand';
-import { classOfSymbol, DELIMITERS, INTEGRALS, LARGE_OPERATORS } from './operators';
+import { classOfSymbol, DELIMITERS, INTEGRALS, LARGE_OPERATORS, LONG_ARROWS } from './operators';
 import {
   accent,
   fraction,
@@ -61,6 +62,11 @@ const STRIKES: Record<string, Strike> = {
   downdiagonalstrike: { from: 0, to: 1 },
   horizontalstrike: { from: 0.5, to: 0.5 },
 };
+/** Math variants whose letters have a shape of their own. */
+const LETTER_STYLES: Record<string, LetterStyle> = {
+  'double-struck': 'double-struck',
+  script: 'script',
+};
 const ACCENTS = new Set('^~ˇ˘‾¯ˉ˙¨´`\u20d7→←⏞⏟');
 
 export function mathStyle(
@@ -109,6 +115,12 @@ function atomsOf(node: Element, style: MathStyle, hand: Hand): Atom[] {
       return textAtoms(node.textContent, style, hand);
     case 'annotation':
       return [];
+    case 'mo':
+    case 'mi':
+      // KaTeX puts a symbol with something above or below it into a token of its own.
+      return node.children.length > 0
+        ? atomsOfChildren(node, style, hand)
+        : [elementAtom(node, style, hand)];
     default:
       return [elementAtom(node, style, hand)];
   }
@@ -142,7 +154,7 @@ function textAtoms(text: string, style: MathStyle, hand: Hand): Atom[] {
 function elementAtom(node: Element, style: MathStyle, hand: Hand): Atom {
   const core = coreOperator(node);
   const symbol = core?.textContent ?? '';
-  const isFunction = node.querySelector('mo')?.textContent === FUNCTION_APPLICATION;
+  const isFunction = node.firstElementChild?.textContent.endsWith(FUNCTION_APPLICATION);
   const kind = core ? classOfSymbol(symbol) : isFunction ? 'function' : 'ordinary';
   const isBracket = DELIMITERS.has(symbol) && (kind === 'open' || kind === 'close');
   const grows = INTEGRALS.has(symbol) ? 'integral' : isBracket ? kind : undefined;
@@ -151,10 +163,10 @@ function elementAtom(node: Element, style: MathStyle, hand: Hand): Atom {
 
 /** The operator that decides how an element behaves: with its limits, ∑ is still a sum. */
 function coreOperator(node: Element): Element | null {
-  if (node.localName === 'mo') return node;
-  const isScripted = /^(msub|msup|msubsup|munder|mover|munderover)$/.test(node.localName);
-  const base = isScripted ? node.firstElementChild : null;
-  return base ? coreOperator(base) : null;
+  const base = node.firstElementChild;
+  if (node.localName === 'mo' && !base) return node;
+  const hasBase = /^(mo|msub|msup|msubsup|munder|mover|munderover)$/.test(node.localName);
+  return base && hasBase ? coreOperator(base) : null;
 }
 
 /* ------------------------------------------- Elements ------------------------------------------- */
@@ -223,7 +235,7 @@ function writeElementBox(node: Element, style: MathStyle, hand: Hand, reach?: Re
     default:
       return node.children.length > 0
         ? writeChildren(node, style, hand)
-        : writeText(node.textContent, textStyle(style), hand);
+        : writeText(node.textContent, letterStyle(node, style), hand);
   }
 }
 
@@ -267,8 +279,8 @@ function labeled(
   }
   const arrow = base();
   const needed = Math.max(labels.over?.width ?? 0, labels.under?.width ?? 0) + 0.5 * size;
-  const isArrow = baseNode.getAttribute('stretchy') === 'true' && needed > arrow.width;
-  return limits(isArrow ? lengthenArrow(arrow, needed) : arrow, labels, size, hand);
+  const isTooShort = LONG_ARROWS.has(symbolOf(baseNode)) && needed > arrow.width;
+  return limits(isTooShort ? lengthenArrow(arrow, needed) : arrow, labels, size, hand);
 }
 
 function writeTable(node: Element, style: MathStyle, hand: Hand): Box {
@@ -334,7 +346,7 @@ function letterStyle(node: Element, style: MathStyle): TextStyle {
     size: style.size,
     firm: style.firm || variant.includes('bold'),
     color: style.color,
-    letters: variant === 'double-struck' ? variant : isCurled ? 'math' : 'text',
+    letters: LETTER_STYLES[variant] ?? (isCurled ? 'math' : 'text'),
   };
 }
 

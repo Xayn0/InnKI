@@ -88,13 +88,15 @@ const ELEMENT_CHECKS: Record<ElementType, (element: Fields) => boolean> = {
     points.length > 0 &&
     points.length % 3 === 0,
   text: ({ text, fontSize, color }) => isText(text) && isLength(fontSize) && isText(color),
-  block: ({ data }) =>
+  block: ({ data, scale }) =>
+    isOptional(scale, isScale) &&
     isRecord(data) &&
     isOptional(data.title, isText) &&
     isKeyOf(BLOCK_CHECKS, data.kind) &&
     BLOCK_CHECKS[data.kind](data),
-  annotation: ({ style, color, note, noteOffset }) =>
+  annotation: ({ style, color, note, noteOffset, scale }) =>
     isAnnotationStyle(style) &&
+    isOptional(scale, isScale) &&
     isText(color) &&
     isOptional(note, isText) &&
     isOptional(noteOffset, isPoint),
@@ -145,6 +147,10 @@ function isCoordinate(value: unknown): value is number {
 
 function isLength(value: unknown): boolean {
   return isCoordinate(value) && value >= 0;
+}
+
+function isScale(value: unknown): boolean {
+  return isCoordinate(value) && value > 0;
 }
 
 function isPoint(value: unknown): boolean {

@@ -4,10 +4,10 @@ import { mapLine, type PenLine } from '../pen/line';
 import { GREEK } from './greek';
 import { DIGITS, LATIN_EXTRAS, LOWERCASE, PUNCTUATION, UPPERCASE } from './latin';
 import { findLookalike, type Lookalike } from './lookalikes';
-import { COMBINING_MARKS, FORMULA_ACCENTS, MARKS_BELOW } from './marks';
+import { COMBINING_MARKS, FORMULA_ACCENTS, MARKS_BELOW, MARKS_THROUGH } from './marks';
 import { outlineOf, type Outline } from './outline';
 import { parseGlyph, type GlyphSource } from './parseGlyph';
-import { DOUBLE_STRUCK, MATH_LETTERS, MATH_SYMBOLS } from './symbols';
+import { DOUBLE_STRUCK, MATH_LETTERS, MATH_SYMBOLS, SCRIPT_LETTERS } from './symbols';
 
 /** Height of a capital in the units of the glyph data. */
 export const GLYPH_HEIGHT = 100;
@@ -19,10 +19,10 @@ export interface Glyph {
 }
 
 /**
- * math: a single letter in a formula. double-struck: as in the set of real numbers. accent: what
- * goes above or below something else.
+ * math: a single letter in a formula. double-struck: as in the set of real numbers. script: with
+ * loops. accent: what goes above or below something else.
  */
-export type LetterStyle = 'text' | 'math' | 'double-struck' | 'accent';
+export type LetterStyle = 'text' | 'math' | 'double-struck' | 'script' | 'accent';
 
 const SOURCES: Record<string, GlyphSource> = {
   ...LOWERCASE,
@@ -38,6 +38,7 @@ const STYLED: Record<LetterStyle, Record<string, GlyphSource>> = {
   text: {},
   math: MATH_LETTERS,
   'double-struck': DOUBLE_STRUCK,
+  script: SCRIPT_LETTERS,
   accent: FORMULA_ACCENTS,
 };
 
@@ -80,15 +81,19 @@ function withMarks(base: string, marks: readonly string[], style: LetterStyle): 
   // An accent takes the place of the dot.
   const letter = { i: 'ı', j: 'ȷ' }[base] ?? base;
   const glyphs = findGlyph(letter, style);
-  if (!glyphs || marks.some((mark) => !COMBINING_MARKS[mark] && !MARKS_BELOW[mark])) return null;
+  const isKnown = (mark: string) =>
+    [COMBINING_MARKS, MARKS_THROUGH, MARKS_BELOW].some((known) => mark in known);
+  if (!glyphs || !marks.every(isKnown)) return null;
   return glyphs.map(({ lines, outline }) => {
     const center = (outline.left + outline.right) / 2;
+    const middle = (outline.top + outline.bottom) / 2;
     let top = outline.top - 12;
     const added = marks.flatMap((mark) => {
       const above = COMBINING_MARKS[mark];
-      const y = above === undefined ? 0 : top;
-      if (above !== undefined) top -= 24;
-      return [above ?? MARKS_BELOW[mark] ?? []]
+      const through = MARKS_THROUGH[mark];
+      const y = above ? top : through ? middle : 0;
+      if (above) top -= 24;
+      return [above ?? through ?? MARKS_BELOW[mark] ?? []]
         .flat()
         .flatMap((source) => parseGlyph(source))
         .map((line) => mapLine(line, (point) => ({ x: point.x + center, y: point.y + y })));

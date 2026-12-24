@@ -308,6 +308,7 @@ describe('results by hand', () => {
     expect(writeOneStroke.mock.lastCall?.[1]).toEqual({
       color: 'ink.blue',
       size: 4,
+      pressure: expect.closeTo(0.5, 1),
       // One stroke, which is higher than usual letters, can also be a drawing.
       letterHeight: 22,
     });
@@ -827,6 +828,7 @@ describe('inside placement and moving', () => {
       blockId: 'b1',
       data: editedData,
       size: { width: 150, height: 80 },
+      scale: 1,
       offset: { x: 0, y: 0 },
       replacement: { ...originalBlock, data: editedData },
     };
