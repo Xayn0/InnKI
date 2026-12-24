@@ -2,7 +2,7 @@
 -- See docs/ARCHITECTURE.md section 6. Existing tables (`documents`, `folders`) stay unchanged so
 -- version 1.0 clients continue working side by side and never show deleted documents.
 --
--- Limits per account (enforced in the database, thinned oldest-first before failing):
+-- Limits per account (enforced in the database: the oldest rows make room for new ones):
 --   - document_versions: at most 60 per document, 500 per account, 25 MB compressed on disk.
 --   - deleted_documents: at most 200 per account, 25 MB compressed on disk.
 --   - deleted_folders: at most 200 per account.
@@ -91,66 +91,43 @@ create index deleted_documents_deleted_at_idx
 create index deleted_documents_scene_assets_idx
   on public.deleted_documents using gin (scene_asset_ids);
 
--- Limits (thin oldest-first before failing) ------------------------------------------------------
+-- Limits (the oldest rows make room for new ones) -------------------------------------------------
+
+-- Every function first locks the subscription of the owner, so that parallel inserts take turns.
 
 create function private.enforce_document_versions_limit() returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  versions integer;
-  bytes bigint;
 begin
-  -- Serialize writes per account so parallel inserts cannot slip past the cap.
   perform from public.subscriptions where user_id = new.owner_id for update;
 
   delete from public.document_versions
-  where owner_id = new.owner_id
-    and saved_at < now() - interval '30 days'
-    and id <> new.id;
+  where owner_id = new.owner_id and saved_at < now() - interval '30 days';
 
-  -- At most 60 versions per document.
   delete from public.document_versions
   where id in (
     select id from public.document_versions
-    where owner_id = new.owner_id
-      and document_id = new.document_id
-      and id <> new.id
+    where owner_id = new.owner_id and document_id = new.document_id
     order by saved_at desc, id desc
-    offset 59
+    offset 60
   );
 
-  -- At most 500 versions per account.
   delete from public.document_versions
   where id in (
-    select id from public.document_versions
-    where owner_id = new.owner_id and id <> new.id
-    order by saved_at desc, id desc
-    offset 499
-  );
-
-  -- At most 25 MB compressed on disk per account, thinning the oldest first.
-  delete from public.document_versions
-  where id in (
-    select id from (
+    select id
+    from (
       select
         id,
-        sum(pg_column_size(scene)) over (
-          order by (id = new.id) desc, saved_at desc, id desc
-        ) as running_bytes
+        row_number() over newest_first as place,
+        sum(pg_column_size(scene)) over newest_first as running_bytes
       from public.document_versions
       where owner_id = new.owner_id
+      window newest_first as (order by saved_at desc, id desc)
     ) as ranked
-    where running_bytes > 25 * 1024 * 1024 and id <> new.id
+    where place > 500 or running_bytes > 25 * 1024 * 1024
   );
-
-  select count(*), coalesce(sum(pg_column_size(scene)), 0) into versions, bytes
-  from public.document_versions
-  where owner_id = new.owner_id;
-  if versions > 500 or bytes > 25 * 1024 * 1024 then
-    raise exception 'history_limit' using errcode = 'check_violation';
-  end if;
   return null;
 end;
 $$;
@@ -160,47 +137,26 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  documents integer;
-  bytes bigint;
 begin
   perform from public.subscriptions where user_id = new.owner_id for update;
 
   delete from public.deleted_documents
-  where owner_id = new.owner_id
-    and deleted_at < now() - interval '30 days'
-    and id <> new.id;
+  where owner_id = new.owner_id and deleted_at < now() - interval '30 days';
 
   delete from public.deleted_documents
-  where owner_id = new.owner_id
-    and id in (
-      select id from public.deleted_documents
-      where owner_id = new.owner_id and id <> new.id
-      order by deleted_at desc, id desc
-      offset 199
-    );
-
-  delete from public.deleted_documents
-  where owner_id = new.owner_id
-    and id in (
-      select id from (
-        select
-          id,
-          sum(pg_column_size(content)) over (
-            order by (id = new.id) desc, deleted_at desc, id desc
-          ) as running_bytes
-        from public.deleted_documents
-        where owner_id = new.owner_id
-      ) as ranked
-      where running_bytes > 25 * 1024 * 1024 and id <> new.id
-    );
-
-  select count(*), coalesce(sum(pg_column_size(content)), 0) into documents, bytes
-  from public.deleted_documents
-  where owner_id = new.owner_id;
-  if documents > 200 or bytes > 25 * 1024 * 1024 then
-    raise exception 'trash_limit' using errcode = 'check_violation';
-  end if;
+  where owner_id = new.owner_id and id in (
+    select id
+    from (
+      select
+        id,
+        row_number() over newest_first as place,
+        sum(pg_column_size(content)) over newest_first as running_bytes
+      from public.deleted_documents
+      where owner_id = new.owner_id
+      window newest_first as (order by deleted_at desc, id desc)
+    ) as ranked
+    where place > 200 or running_bytes > 25 * 1024 * 1024
+  );
   return null;
 end;
 $$;
@@ -210,31 +166,19 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  folders integer;
 begin
   perform from public.subscriptions where user_id = new.owner_id for update;
 
   delete from public.deleted_folders
-  where owner_id = new.owner_id
-    and deleted_at < now() - interval '30 days'
-    and id <> new.id;
+  where owner_id = new.owner_id and deleted_at < now() - interval '30 days';
 
   delete from public.deleted_folders
-  where owner_id = new.owner_id
-    and id in (
-      select id from public.deleted_folders
-      where owner_id = new.owner_id and id <> new.id
-      order by deleted_at desc, id desc
-      offset 199
-    );
-
-  select count(*) into folders
-  from public.deleted_folders
-  where owner_id = new.owner_id;
-  if folders > 200 then
-    raise exception 'trash_limit' using errcode = 'check_violation';
-  end if;
+  where owner_id = new.owner_id and id in (
+    select id from public.deleted_folders
+    where owner_id = new.owner_id
+    order by deleted_at desc, id desc
+    offset 200
+  );
   return null;
 end;
 $$;

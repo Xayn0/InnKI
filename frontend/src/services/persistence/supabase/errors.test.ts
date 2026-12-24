@@ -40,7 +40,10 @@ describe('the limits of an account', () => {
     expect(() =>
       unwrap({
         data: null,
-        error: { code: '23514', message: 'history_limit' },
+        error: {
+          code: '23514',
+          message: 'violates check constraint "document_versions_scene_size"',
+        },
         status: 400,
       }),
     ).toThrow(/not enough room to store more history/);

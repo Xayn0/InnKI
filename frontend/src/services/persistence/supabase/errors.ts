@@ -19,12 +19,7 @@ const POSTGREST_TABLE_MISSING = 'PGRST205';
 /** The limits from supabase/migrations. */
 const SIZE_CONSTRAINT = 'documents_content_size';
 const ACCOUNT_LIMIT = 'documents_limit';
-const HISTORY_LIMITS = [
-  'history_limit',
-  'trash_limit',
-  'document_versions_scene_size',
-  'deleted_documents_content_size',
-];
+const HISTORY_LIMITS = ['document_versions_scene_size', 'deleted_documents_content_size'];
 
 export function isUniqueViolation(error: { code?: string } | null): boolean {
   return error?.code === POSTGRES_UNIQUE_VIOLATION;
