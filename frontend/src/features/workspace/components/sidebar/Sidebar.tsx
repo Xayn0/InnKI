@@ -1,8 +1,10 @@
 /** The left panel: search, the document tree and the account. */
 import { FileInput, FilePlus2, FileUp, FolderPlus, Search, type LucideIcon } from 'lucide-react';
+import { RecentlyDeletedEntry } from '@/features/history';
 import { IconButton, Kbd } from '@/shared/ui';
 import { getWorkspaceAction, type WorkspaceActionId } from '../../actions/workspaceActions';
 import { useExplorerStore } from '../../state/explorerStore';
+import { useUiStore } from '../../state/uiStore';
 import { ChoosingBar } from '../explorer/ChoosingBar';
 import { Explorer } from '../explorer/Explorer';
 import { AccountEntry } from './AccountEntry';
@@ -53,6 +55,9 @@ export function Sidebar() {
         )}
       </div>
       <Explorer />
+      <RecentlyDeletedEntry
+        onOpen={() => useUiStore.getState().openDialog({ type: 'recently-deleted' })}
+      />
 
       <AccountEntry />
     </div>

@@ -9,6 +9,8 @@ export type PersistenceErrorCode =
   | 'file-rejected'
   /** The server could not be reached. Retrying later may work. */
   | 'network'
+  /** History storage cannot be used right now (unmigrated database, blocked storage or quota). */
+  | 'unavailable'
   | 'unexpected';
 
 /** `message` is written for users and can be shown as is. */

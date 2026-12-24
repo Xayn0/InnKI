@@ -12,10 +12,23 @@ interface DatabaseResponse<T> {
 type AssetFailure = Error & { status?: number; statusCode?: string };
 
 const POSTGRES_FOREIGN_KEY_VIOLATION = '23503';
+const POSTGRES_UNIQUE_VIOLATION = '23505';
 const POSTGRES_CHECK_VIOLATION = '23514';
+const POSTGRES_UNDEFINED_TABLE = '42P01';
+const POSTGREST_TABLE_MISSING = 'PGRST205';
 /** The limits from supabase/migrations. */
 const SIZE_CONSTRAINT = 'documents_content_size';
 const ACCOUNT_LIMIT = 'documents_limit';
+const HISTORY_LIMITS = [
+  'history_limit',
+  'trash_limit',
+  'document_versions_scene_size',
+  'deleted_documents_content_size',
+];
+
+export function isUniqueViolation(error: { code?: string } | null): boolean {
+  return error?.code === POSTGRES_UNIQUE_VIOLATION;
+}
 
 /** Returns the data of a database response, or throws its error as a PersistenceError. */
 export function unwrap<T>({ data, error, status }: DatabaseResponse<T>): T {
@@ -23,6 +36,13 @@ export function unwrap<T>({ data, error, status }: DatabaseResponse<T>): T {
 
   const options = { cause: error };
   if (isUnreachable(status)) throw networkError(options);
+  if (
+    error?.code === POSTGREST_TABLE_MISSING ||
+    error?.code === POSTGRES_UNDEFINED_TABLE ||
+    status === 404
+  ) {
+    throw new PersistenceError('unavailable', 'History is not available right now.', options);
+  }
   if (error?.code === POSTGRES_FOREIGN_KEY_VIOLATION) {
     throw new PersistenceError('not-found', 'This folder no longer exists.', options);
   }
@@ -40,6 +60,16 @@ export function unwrap<T>({ data, error, status }: DatabaseResponse<T>): T {
     throw new PersistenceError(
       'unexpected',
       'Your account has no room for more drafts. Delete some that you no longer need, then try again.',
+      options,
+    );
+  }
+  if (
+    error?.code === POSTGRES_CHECK_VIOLATION &&
+    HISTORY_LIMITS.some((limit) => error.message.includes(limit))
+  ) {
+    throw new PersistenceError(
+      'unavailable',
+      'There is not enough room to store more history.',
       options,
     );
   }

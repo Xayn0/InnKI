@@ -6,6 +6,7 @@
 import { create } from 'zustand';
 import {
   getRepositories,
+  PersistenceError,
   subtreeIds,
   type CreateDocumentInput,
   type DocumentMeta,
@@ -27,8 +28,11 @@ interface LibraryState {
   createFolder(name: string, parentId: string | null): Promise<FolderRecord>;
   rename(item: LibraryItem, name: string): Promise<void>;
   move(item: LibraryItem, folderId: string | null): Promise<void>;
-  /** Returns the ids of all deleted documents: a folder takes its content with it. */
-  remove(item: LibraryItem): Promise<string[]>;
+  /**
+   * Moves an item to Recently deleted (or deletes directly if history is unavailable).
+   * Returns the ids of all deleted documents and whether they were kept in Recently deleted.
+   */
+  remove(item: LibraryItem): Promise<{ deletedIds: string[]; keptInTrash: boolean }>;
   /** Takes a document off the list that is already gone from the repository. */
   forget(documentId: string): void;
   /** Moves the document to the top of "recently edited" lists. */
@@ -132,25 +136,47 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
 
     async remove({ type, id }) {
       if (type === 'document') {
-        await whenDone(
-          ({ workspace }) => workspace.deleteDocument(id),
+        const keptInTrash = await whenDone(
+          async ({ history, workspace }) => {
+            try {
+              await history.trashDocument(id);
+              return true;
+            } catch (error) {
+              if (error instanceof PersistenceError && error.code === 'unavailable') {
+                await workspace.deleteDocument(id);
+                return false;
+              }
+              throw error;
+            }
+          },
           () => ({ documents: get().documents.filter((document) => document.id !== id) }),
         );
-        return [id];
+        return { deletedIds: [id], keptInTrash };
       }
 
       const removedFolders = subtreeIds(get().folders, id);
       const isRemoved = ({ folderId }: DocumentMeta) =>
         folderId !== null && removedFolders.has(folderId);
       const removedDocuments = get().documents.filter(isRemoved);
-      await whenDone(
-        ({ workspace }) => workspace.deleteFolder(id),
+      const keptInTrash = await whenDone(
+        async ({ history, workspace }) => {
+          try {
+            await history.trashFolder(id);
+            return true;
+          } catch (error) {
+            if (error instanceof PersistenceError && error.code === 'unavailable') {
+              await workspace.deleteFolder(id);
+              return false;
+            }
+            throw error;
+          }
+        },
         () => ({
           folders: get().folders.filter((folder) => !removedFolders.has(folder.id)),
           documents: get().documents.filter((document) => !isRemoved(document)),
         }),
       );
-      return removedDocuments.map((document) => document.id);
+      return { deletedIds: removedDocuments.map((document) => document.id), keptInTrash };
     },
 
     forget(documentId) {
