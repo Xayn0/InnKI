@@ -7,7 +7,7 @@ interface RecentlyDeletedEntryProps {
 }
 
 export function RecentlyDeletedEntry({ onOpen }: RecentlyDeletedEntryProps) {
-  const count = useTrashStore((s) => s.count);
+  const count = useTrashStore(({ trash }) => (trash.status === 'ready' ? trash.value.length : 0));
 
   return (
     <div className="shrink-0 px-2 py-1">

@@ -1,7 +1,6 @@
 /** What users do with documents and folders. Failures are reported here, so nothing rejects. */
 import { readScene } from '@/features/canvas';
 import { createEmptyScene, type SceneData } from '@/features/canvas/model/types';
-import { refreshTrashCount } from '@/features/history';
 import { importPdf } from '@/features/pdf';
 import {
   getRepositories,
@@ -13,10 +12,8 @@ import { toast } from '@/shared/ui';
 import { errorMessage } from '../lib/errorMessage';
 import { isStillHere } from '../lib/isStillHere';
 import { uniqueName, type LibraryItem } from '../model/library';
-import { describeItems, listNames } from '../model/moving';
-import { discardSession, ensureSession, saveOpenSessions } from '../sessions/sessionStore';
+import { ensureSession } from '../sessions/sessionStore';
 import { useEditorStore } from '../state/editorStore';
-import { useExplorerStore } from '../state/explorerStore';
 import { useLibraryStore } from '../state/libraryStore';
 import { usePanelStore } from '../state/panelStore';
 import { useUiStore } from '../state/uiStore';
@@ -118,62 +115,7 @@ export async function renameItem(item: LibraryItem, input: string): Promise<void
   );
 }
 
-const DELETE_TOAST_ID = 'delete-items';
-
-/** Clears the deletion toast before another confirm dialog opens over it. */
-export function dismissDeleteMessage(): void {
-  toast.dismiss(DELETE_TOAST_ID);
-}
-
-/** Moves items into Recently deleted one after the other. A folder takes its content with it. */
-export async function deleteItems(items: LibraryItem[]): Promise<void> {
-  // A picture that was just copied to another document must not be deleted along with this one.
-  await saveOpenSessions();
-  const succeeded: LibraryItem[] = [];
-  const failed: LibraryItem[] = [];
-  let keptInTrash = false;
-  let firstError: unknown;
-  for (const item of items) {
-    try {
-      const { deletedIds, keptInTrash: trashed } = await useLibraryStore.getState().remove(item);
-      deletedIds.forEach(discardSession);
-      const remaining = useLibraryStore.getState().documents.map(({ id }) => id);
-      useEditorStore.getState().retain(new Set(remaining));
-      succeeded.push(item);
-      if (trashed) keptInTrash = true;
-    } catch (error) {
-      firstError ??= error;
-      failed.push(item);
-    }
-  }
-  if (useExplorerStore.getState().isChoosing) useExplorerStore.getState().clear();
-  if (keptInTrash) void refreshTrashCount();
-  if (succeeded.length > 0 && failed.length === 0) {
-    toast.info(`Deleted ${describeItems(succeeded)}`, {
-      id: DELETE_TOAST_ID,
-      description: keptInTrash
-        ? `You can restore ${succeeded.length === 1 ? 'it' : 'them'} from Recently deleted for 30 days.`
-        : undefined,
-      action: keptInTrash
-        ? {
-            label: 'Recently deleted',
-            onClick: () => {
-              dismissDeleteMessage();
-              useUiStore.getState().openDialog({ type: 'recently-deleted' });
-            },
-          }
-        : undefined,
-    });
-  }
-  if (failed.length > 0) {
-    toast.error(`Could not delete ${listNames(failed)}`, {
-      id: DELETE_TOAST_ID,
-      description: errorMessage(firstError, 'Something went wrong. Try again.'),
-    });
-  }
-}
-
-/** Restores a stored version onto the document as one undoable step, preserving its AI chat. */
+/** Puts an earlier version onto the canvas, in one step that can be undone. */
 export async function restoreDocumentVersion(
   documentId: string,
   version: DocumentVersion,
@@ -186,7 +128,7 @@ export async function restoreDocumentVersion(
   });
 }
 
-/** Opens a stored version as a separate new document in the same folder without changing the original. */
+/** Copies an earlier version into a new document beside the original. */
 export async function openVersionAsNewDraft(
   source: DocumentMeta,
   version: DocumentVersion,

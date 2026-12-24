@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { LocalRepositories } from '../importLocalDocuments';
+import type { LocalRepositories } from './createLocalRepositories';
 import { contentWith, createTestRepositories, imageElement, textElement } from '../testFixtures';
 import type { CreateDocumentInput } from '../types';
 

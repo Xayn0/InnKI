@@ -19,4 +19,9 @@ describe('parentsFirst', () => {
     const ids = parentsFirst(folders).map((folder) => folder.id);
     expect(ids).toEqual(['other', 'root', 'child', 'grandchild']);
   });
+
+  it('keeps folders whose parent is missing', () => {
+    const ids = parentsFirst(folders.filter(({ id }) => id !== 'root')).map(({ id }) => id);
+    expect(ids).toEqual(['child', 'grandchild', 'other']);
+  });
 });

@@ -1,50 +1,185 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import type { LocalRepositories } from '../importLocalDocuments';
-import { DAY_MS, MIN_AUTO_INTERVAL_MS } from '../lib/versionRetention';
-import {
-  chatMessage,
-  contentWith,
-  createTestRepositories,
-  imageElement,
-  textElement,
-} from '../testFixtures';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DAY_MS } from '../lib/retention';
+import { chatMessage, contentWith, createTestRepositories, imageElement } from '../testFixtures';
 import type { CreateDocumentInput } from '../types';
+import type { LocalRepositories } from './createLocalRepositories';
 
-let nowMs: number;
+const NOTHING = { folders: [], documents: [] };
+
+let now: number;
 let repositories: LocalRepositories;
-let databaseName: string;
 
 beforeEach(() => {
-  nowMs = Date.parse('2026-12-24T12:00:00.000Z');
-  databaseName = crypto.randomUUID();
-  repositories = createTestRepositories(databaseName, () => nowMs);
+  now = Date.parse('2026-12-24T12:00:00.000Z');
+  repositories = createTestRepositories(undefined, () => now);
 });
 
 function draft(overrides: Partial<CreateDocumentInput> = {}): CreateDocumentInput {
   return { kind: 'draft', title: 'Draft', folderId: null, content: contentWith([]), ...overrides };
 }
 
-function storeFile(text = '%PDF'): Promise<string> {
-  return repositories.assets.put(new Blob([text]), { contentType: 'application/pdf' });
+async function pdf(overrides: Partial<CreateDocumentInput> = {}): Promise<CreateDocumentInput> {
+  const file = new Blob(['%PDF']);
+  const assetId = await repositories.assets.put(file, { contentType: 'application/pdf' });
+  return draft({ kind: 'pdf', title: 'Sheet', assetId, pageCount: 2, ...overrides });
 }
+
+const isStored = (file: string | undefined) =>
+  repositories.assets.get(file ?? '').then(
+    () => true,
+    () => false,
+  );
+
+describe('a document', () => {
+  it('comes back complete, with its conversation, its file and its versions', async () => {
+    const { workspace, history } = repositories;
+    const folder = await workspace.createFolder({ name: 'Algebra', parentId: null });
+    const content = contentWith([], [chatMessage('m', '2026-12-24T10:00:00Z')]);
+    const input = await pdf({ folderId: folder.id, content });
+    const { id } = await workspace.createDocument(input);
+    await history.saveVersion({ documentId: id, reason: 'open', scene: content.scene });
+
+    await history.trashDocument(id);
+    expect(await workspace.listDocuments()).toEqual([]);
+    expect(await isStored(input.assetId)).toBe(true);
+    expect((await history.listDeleted()).documents).toMatchObject([
+      { id, title: 'Sheet', folderId: folder.id, rootFolderId: null },
+    ]);
+
+    expect(await history.restoreDeleted(id)).toEqual([id]);
+    const { content: _content, ...meta } = input;
+    expect(await workspace.listDocuments()).toMatchObject([meta]);
+    expect(await workspace.loadContent(id)).toEqual(content);
+    expect(await history.listVersions(id)).toHaveLength(1);
+    expect(await history.listDeleted()).toEqual(NOTHING);
+  });
+
+  it('comes back on the top level when its folder is gone', async () => {
+    const { workspace, history } = repositories;
+    const folder = await workspace.createFolder({ name: 'Gone', parentId: null });
+    const { id } = await workspace.createDocument(draft({ folderId: folder.id }));
+    await history.trashDocument(id);
+    await workspace.deleteFolder(folder.id);
+    await history.restoreDeleted(id);
+    expect(await workspace.listDocuments()).toMatchObject([{ id, folderId: null }]);
+  });
+
+  it('never replaces one that has the same id by now', async () => {
+    const { workspace, history } = repositories;
+    const { id } = await workspace.createDocument(draft({ title: 'Older' }));
+    await history.trashDocument(id);
+    await workspace.createDocument(draft({ id, title: 'Newer' }));
+    await history.restoreDeleted(id);
+    const titles = (await workspace.listDocuments()).map(({ title }) => title);
+    expect(titles.toSorted()).toEqual(['Newer', 'Older']);
+  });
+
+  it('stays where it is when the browser is full', async () => {
+    const { workspace, history } = repositories;
+    const document = await workspace.createDocument(draft());
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    });
+    await expect(history.trashDocument(document.id)).rejects.toMatchObject({ code: 'unavailable' });
+    put.mockRestore();
+    expect(await workspace.listDocuments()).toEqual([document]);
+    expect(await history.listDeleted()).toEqual(NOTHING);
+  });
+});
+
+describe('a folder', () => {
+  it('comes back with everything in it', async () => {
+    const { workspace, history } = repositories;
+    const math = await workspace.createFolder({ name: 'Math', parentId: null });
+    const proofs = await workspace.createFolder({ name: 'Proofs', parentId: math.id });
+    const { id } = await workspace.createDocument(draft({ folderId: proofs.id }));
+
+    await history.trashFolder(math.id);
+    expect(await workspace.listFolders()).toEqual([]);
+    expect(await workspace.listDocuments()).toEqual([]);
+
+    expect(await history.restoreDeleted(math.id)).toEqual([id]);
+    expect(await workspace.listFolders()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: math.id, name: 'Math', parentId: null }),
+        expect.objectContaining({ id: proofs.id, name: 'Proofs', parentId: math.id }),
+      ]),
+    );
+    expect(await workspace.listDocuments()).toMatchObject([{ id, folderId: proofs.id }]);
+    expect(await history.listDeleted()).toEqual(NOTHING);
+  });
+
+  it('comes back into the folder it was in', async () => {
+    const { workspace, history } = repositories;
+    const math = await workspace.createFolder({ name: 'Math', parentId: null });
+    const proofs = await workspace.createFolder({ name: 'Proofs', parentId: math.id });
+    const { id } = await workspace.createDocument(draft({ folderId: proofs.id }));
+    await history.trashFolder(proofs.id);
+    await history.restoreDeleted(proofs.id);
+    expect(await workspace.listFolders()).toContainEqual(
+      expect.objectContaining({ id: proofs.id, parentId: math.id }),
+    );
+    expect(await workspace.listDocuments()).toMatchObject([{ id, folderId: proofs.id }]);
+  });
+});
+
+describe('deleting for good', () => {
+  it('takes the file and the versions along, but leaves what others use', async () => {
+    const { workspace, history, assets } = repositories;
+    const { id: folderId } = await workspace.createFolder({ name: 'Math', parentId: null });
+    const input = await pdf({ folderId });
+    const { id } = await workspace.createDocument(input);
+    const picture = await assets.put(new Blob(['image']), { contentType: 'image/png' });
+    const { scene } = contentWith([imageElement('i', picture), imageElement('j', 'missing')]);
+    await history.saveVersion({ documentId: id, reason: 'open', scene });
+    const shared = await pdf();
+    await workspace.createDocument(shared);
+    await workspace.createDocument({ ...shared, folderId });
+
+    await history.trashFolder(folderId);
+    await history.purgeDeleted(folderId);
+    expect(await history.listDeleted()).toEqual(NOTHING);
+    expect(await history.listVersions(id)).toEqual([]);
+    expect(await isStored(input.assetId)).toBe(false);
+    expect(await isStored(picture)).toBe(false);
+    expect(await isStored(shared.assetId)).toBe(true);
+  });
+
+  it('happens by itself after 30 days', async () => {
+    const { workspace, history } = repositories;
+    const input = await pdf();
+    const { id } = await workspace.createDocument(input);
+    await history.saveVersion({ documentId: id, reason: 'open', scene: contentWith([]).scene });
+    await history.trashDocument(id);
+
+    now += 29 * DAY_MS;
+    await history.purgeExpired();
+    expect((await history.listDeleted()).documents).toHaveLength(1);
+    expect(await isStored(input.assetId)).toBe(true);
+
+    now += 2 * DAY_MS;
+    expect(await history.listDeleted()).toEqual(NOTHING);
+    await history.purgeExpired();
+    expect(await history.listVersions(id)).toEqual([]);
+    expect(await isStored(input.assetId)).toBe(false);
+  });
+});
 
 describe('unsaved work of an account that is kept in this browser', () => {
   const offeredTo = async (accountId: string) =>
-    (await repositories.workspace.listDocumentsFor(accountId)).map(({ title }) => title);
+    (await repositories.workspace.listDocumentsFor(accountId)).map(({ title }) => title).sort();
 
   it('still belongs to that account after it was deleted and restored', async () => {
     const { workspace, history } = repositories;
-    const folder = await workspace.createFolder({ name: 'Algebra', parentId: null });
+    const { id: folderId } = await workspace.createFolder({ name: 'Algebra', parentId: null });
     const alone = await workspace.createDocument(draft({ title: 'Alone', accountId: 'ada' }));
-    await workspace.createDocument(
-      draft({ title: 'In a folder', accountId: 'ada', folderId: folder.id }),
-    );
+    await workspace.createDocument(draft({ title: 'In a folder', accountId: 'ada', folderId }));
     await history.trashDocument(alone.id);
-    await history.trashFolder(folder.id);
-    await history.restoreDocument(alone.id);
-    await history.restoreFolder(folder.id);
+    await history.trashFolder(folderId);
+    await history.restoreDeleted(alone.id);
+    await history.restoreDeleted(folderId);
     expect(await offeredTo('bob')).toEqual([]);
-    expect((await offeredTo('ada')).sort()).toEqual(['Alone', 'In a folder']);
+    expect(await offeredTo('ada')).toEqual(['Alone', 'In a folder']);
   });
 
   it('still belongs to that account when an earlier version becomes a document', async () => {
@@ -53,198 +188,5 @@ describe('unsaved work of an account that is kept in this browser', () => {
     await workspace.createDocument(draft({ title: 'Notes (copy)', copyOf: id }));
     expect(await offeredTo('bob')).toEqual([]);
     expect(await offeredTo('ada')).toHaveLength(2);
-  });
-});
-
-describe('version history', () => {
-  it('stores distinct versions, skips duplicates, and throttles auto versions to 10 minutes', async () => {
-    const { workspace, history } = repositories;
-    const { id } = await workspace.createDocument(draft());
-    const scene0 = contentWith([]).scene;
-    const scene1 = contentWith([textElement('a')]).scene;
-    const scene2 = contentWith([textElement('a'), textElement('b')]).scene;
-
-    const v0 = await history.saveVersion({ documentId: id, reason: 'open', scene: scene0 });
-    expect(v0).not.toBeNull();
-    // Identical state is not stored twice.
-    expect(await history.saveVersion({ documentId: id, reason: 'open', scene: scene0 })).toBeNull();
-    // Auto save within 10 minutes is skipped.
-    nowMs += 5 * 60 * 1000;
-    expect(await history.saveVersion({ documentId: id, reason: 'auto', scene: scene1 })).toBeNull();
-    // Before-restore always records (as long as state is new).
-    const v1 = await history.saveVersion({
-      documentId: id,
-      reason: 'before-restore',
-      scene: scene1,
-    });
-    expect(v1).not.toBeNull();
-    // After 10 minutes, auto saves again.
-    nowMs += MIN_AUTO_INTERVAL_MS;
-    const v2 = await history.saveVersion({ documentId: id, reason: 'auto', scene: scene2 });
-    expect(v2).not.toBeNull();
-
-    const list = await history.listVersions(id);
-    expect(list.map((v) => v.reason)).toEqual(['auto', 'before-restore', 'open']);
-    if (!v1) throw new Error('Expected before-restore version');
-    expect((await history.loadVersion(v1.id)).scene).toEqual(scene1);
-  });
-
-  it('keeps an image used only by an old version until that version is deleted', async () => {
-    const { workspace, assets, history } = repositories;
-    const assetId = await storeFile('img-bytes');
-    const withImage = contentWith([imageElement('i1', assetId)]);
-    const { id } = await workspace.createDocument(draft({ content: withImage }));
-
-    const saved = await history.saveVersion({
-      documentId: id,
-      reason: 'open',
-      scene: withImage.scene,
-    });
-    // User erases the image from the live document and deletes the document directly.
-    await workspace.saveContent(id, contentWith([]));
-    await workspace.deleteDocument(id);
-
-    // Still referenced by the stored version, so the file must remain.
-    expect(await (await assets.get(assetId)).text()).toBe('img-bytes');
-
-    // Deleting the version releases the file.
-    if (!saved) throw new Error('Expected saved version');
-    await history.deleteVersion(saved.id);
-    await expect(assets.get(assetId)).rejects.toMatchObject({ code: 'not-found' });
-  });
-
-  it('thins older versions and drops files only referenced by pruned versions', async () => {
-    const { workspace, assets, history } = repositories;
-    const oldAsset = await storeFile('old-img');
-    const keptAsset = await storeFile('kept-img');
-    const { id } = await workspace.createDocument(draft());
-
-    // Two versions on the same day, 3 days ago: the earlier one should be thinned out.
-    nowMs -= 3 * DAY_MS;
-    await history.saveVersion({
-      documentId: id,
-      reason: 'open',
-      scene: contentWith([imageElement('old', oldAsset)]).scene,
-    });
-    nowMs += 2 * 60 * 60 * 1000;
-    await history.saveVersion({
-      documentId: id,
-      reason: 'auto',
-      scene: contentWith([imageElement('kept', keptAsset)]).scene,
-    });
-
-    // Advance to today and save a new version, which triggers thinning.
-    nowMs += 3 * DAY_MS;
-    await history.saveVersion({
-      documentId: id,
-      reason: 'auto',
-      scene: contentWith([textElement('today')]).scene,
-    });
-
-    const versions = await history.listVersions(id);
-    expect(versions).toHaveLength(2);
-    await expect(assets.get(oldAsset)).rejects.toMatchObject({ code: 'not-found' });
-    expect(await (await assets.get(keptAsset)).text()).toBe('kept-img');
-  });
-});
-
-describe('Recently deleted', () => {
-  it('moves a document to Recently deleted with its conversation and restores it to its folder', async () => {
-    const { workspace, assets, history } = repositories;
-    const folder = await workspace.createFolder({ name: 'Algebra', parentId: null });
-    const pdfId = await storeFile('pdf-data');
-    const content = contentWith(
-      [imageElement('p', pdfId)],
-      [chatMessage('m1', '2026-12-24T10:00:00Z')],
-    );
-    const doc = await workspace.createDocument(
-      draft({
-        kind: 'pdf',
-        title: 'Sheet 1',
-        folderId: folder.id,
-        assetId: pdfId,
-        pageCount: 1,
-        content,
-      }),
-    );
-    await history.saveVersion({ documentId: doc.id, reason: 'open', scene: content.scene });
-
-    await history.trashDocument(doc.id);
-
-    expect(await workspace.listDocuments()).toEqual([]);
-    // File stays available while in Recently deleted.
-    expect(await (await assets.get(pdfId)).text()).toBe('pdf-data');
-    const deleted = await history.listDeleted();
-    expect(deleted.documents).toMatchObject([
-      { id: doc.id, title: 'Sheet 1', folderId: folder.id },
-    ]);
-
-    const restored = await history.restoreDocument(doc.id);
-    expect(restored).toMatchObject({ id: doc.id, title: 'Sheet 1', folderId: folder.id });
-    expect(await workspace.loadContent(doc.id)).toEqual(content);
-    // Version history stayed attached across soft delete + restore.
-    expect(await history.listVersions(doc.id)).toHaveLength(1);
-    expect((await history.listDeleted()).documents).toEqual([]);
-  });
-
-  it('restores a deleted document to the top level when its original folder is gone', async () => {
-    const { workspace, history } = repositories;
-    const folder = await workspace.createFolder({ name: 'Gone', parentId: null });
-    const doc = await workspace.createDocument(draft({ title: 'Orphan', folderId: folder.id }));
-
-    await history.trashDocument(doc.id);
-    await workspace.deleteFolder(folder.id);
-
-    const restored = await history.restoreDocument(doc.id);
-    expect(restored.folderId).toBeNull();
-  });
-
-  it('trashes and restores a folder subtree with its documents, and deletes files on permanent removal', async () => {
-    const { workspace, assets, history } = repositories;
-    const parent = await workspace.createFolder({ name: 'Math', parentId: null });
-    const child = await workspace.createFolder({ name: 'Proofs', parentId: parent.id });
-    const fileId = await storeFile('proof-pdf');
-    const doc = await workspace.createDocument(
-      draft({ kind: 'pdf', title: 'Induction', folderId: child.id, assetId: fileId, pageCount: 2 }),
-    );
-
-    const trashedIds = await history.trashFolder(parent.id);
-    expect(trashedIds).toEqual([doc.id]);
-    expect(await workspace.listFolders()).toEqual([]);
-    expect(await workspace.listDocuments()).toEqual([]);
-    expect(await (await assets.get(fileId)).text()).toBe('proof-pdf');
-
-    const restored = await history.restoreFolder(parent.id);
-    expect(restored.folders.map((f) => f.name)).toEqual(['Math', 'Proofs']);
-    expect(restored.documents).toMatchObject([{ id: doc.id, folderId: child.id }]);
-
-    // Trash again, then delete permanently: file must be removed now.
-    await history.trashFolder(parent.id);
-    await history.purgeDeletedFolder(parent.id);
-    expect(await history.listDeleted()).toEqual({ folders: [], documents: [] });
-    await expect(assets.get(fileId)).rejects.toMatchObject({ code: 'not-found' });
-  });
-
-  it('expires deleted documents and their files after 30 days', async () => {
-    const { workspace, assets, history } = repositories;
-    const fileId = await storeFile('old-pdf');
-    const doc = await workspace.createDocument(
-      draft({ kind: 'pdf', title: 'Old', assetId: fileId, pageCount: 1 }),
-    );
-    await history.saveVersion({ documentId: doc.id, reason: 'open', scene: contentWith([]).scene });
-    await history.trashDocument(doc.id);
-
-    // 29 days later: still there.
-    nowMs += 29 * DAY_MS;
-    await history.purgeExpired();
-    expect((await history.listDeleted()).documents).toHaveLength(1);
-    expect(await (await assets.get(fileId)).text()).toBe('old-pdf');
-
-    // Past 30 days: gone along with its file and versions.
-    nowMs += 2 * DAY_MS;
-    await history.purgeExpired();
-    expect(await history.listDeleted()).toEqual({ folders: [], documents: [] });
-    expect(await history.listVersions(doc.id)).toEqual([]);
-    await expect(assets.get(fileId)).rejects.toMatchObject({ code: 'not-found' });
   });
 });

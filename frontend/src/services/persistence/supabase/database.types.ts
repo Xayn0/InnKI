@@ -64,7 +64,6 @@ export type Database = {
         Row: {
           asset_id: string | null;
           content: NonNullable<Json>;
-          created_at: string;
           deleted_at: string;
           folder_id: string | null;
           id: string;
@@ -74,50 +73,62 @@ export type Database = {
           root_folder_id: string | null;
           scene_asset_ids: NonNullable<Json>;
           title: string;
-          updated_at: string;
         };
         ComputedFields: never;
         Insert: {
           asset_id?: string | null;
           content: NonNullable<Json>;
-          created_at: string;
-          deleted_at?: never;
+          deleted_at?: string;
           folder_id?: string | null;
           id: string;
           kind: string;
-          owner_id?: never;
+          owner_id?: string;
           page_count?: number | null;
           root_folder_id?: string | null;
           scene_asset_ids?: never;
           title: string;
-          updated_at: string;
         };
-        Update: never;
+        Update: {
+          asset_id?: string | null;
+          content?: NonNullable<Json>;
+          deleted_at?: string;
+          folder_id?: string | null;
+          id?: string;
+          kind?: string;
+          owner_id?: string;
+          page_count?: number | null;
+          root_folder_id?: string | null;
+          scene_asset_ids?: never;
+          title?: string;
+        };
         Relationships: [];
       };
       deleted_folders: {
         Row: {
-          created_at: string;
           deleted_at: string;
           id: string;
           name: string;
           owner_id: string;
           parent_id: string | null;
           root_folder_id: string;
-          updated_at: string;
         };
         ComputedFields: never;
         Insert: {
-          created_at: string;
-          deleted_at?: never;
+          deleted_at?: string;
           id: string;
           name: string;
-          owner_id?: never;
+          owner_id?: string;
           parent_id?: string | null;
           root_folder_id: string;
-          updated_at: string;
         };
-        Update: never;
+        Update: {
+          deleted_at?: string;
+          id?: string;
+          name?: string;
+          owner_id?: string;
+          parent_id?: string | null;
+          root_folder_id?: string;
+        };
         Relationships: [];
       };
       document_versions: {
@@ -135,14 +146,23 @@ export type Database = {
         Insert: {
           document_id: string;
           id?: string;
-          owner_id?: never;
+          owner_id?: string;
           reason: string;
-          saved_at?: never;
+          saved_at?: string;
           scene: NonNullable<Json>;
           scene_asset_ids?: never;
           scene_hash: string;
         };
-        Update: never;
+        Update: {
+          document_id?: string;
+          id?: string;
+          owner_id?: string;
+          reason?: string;
+          saved_at?: string;
+          scene?: NonNullable<Json>;
+          scene_asset_ids?: never;
+          scene_hash?: string;
+        };
         Relationships: [];
       };
       documents: {
@@ -417,6 +437,8 @@ export type Database = {
           storage_used_bytes: number;
         }[];
       };
+      delete_from_trash: { Args: { item: string | null }; Returns: string[] };
+      move_to_trash: { Args: { item: string }; Returns: undefined };
       reserve_ai_run: {
         Args: { account_id: string; run_id: string };
         Returns: {
@@ -426,6 +448,7 @@ export type Database = {
           run_limit: number;
         }[];
       };
+      restore_from_trash: { Args: { item: string }; Returns: string[] };
     };
     Enums: {
       [_ in never]: never;

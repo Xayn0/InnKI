@@ -1,35 +1,33 @@
-/** Keyboard-accessible list of earlier versions with plain-words timestamps. */
+/** Lists the versions of a document. The arrow keys move the selection. */
 import type { KeyboardEvent } from 'react';
-import type { DocumentVersionMeta } from '@/services/persistence';
+import type { DocumentVersionMeta, VersionReason } from '@/services/persistence';
 import { cn } from '@/shared/lib/cn';
-import { formatFullTime, formatPlainTime, reasonLabel } from '../model/formatTime';
+import { formatFullTime, formatPlainTime } from '../model/formatTime';
+
+/** Why a version was kept, in plain words. */
+const REASONS: Record<VersionReason, string> = {
+  open: 'Before editing',
+  auto: 'Saved snapshot',
+  'before-restore': 'Before restore',
+};
 
 interface VersionListProps {
   versions: DocumentVersionMeta[];
-  selectedId: string | null;
+  selectedId: string;
+  /** Marks the versions that look like the canvas does now. */
   currentHash: string | null;
   onSelect: (id: string) => void;
 }
 
 export function VersionList({ versions, selectedId, currentHash, onSelect }: VersionListProps) {
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (versions.length === 0) return;
-    const index = versions.findIndex((version) => version.id === selectedId);
-    let nextIndex: number | null = null;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
-      nextIndex = (index + 1) % versions.length;
-    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-      nextIndex = (index - 1 + versions.length) % versions.length;
-    } else if (event.key === 'Home') {
-      nextIndex = 0;
-    } else if (event.key === 'End') {
-      nextIndex = versions.length - 1;
-    }
-    if (nextIndex === null) return;
+    const selected = versions.findIndex(({ id }) => id === selectedId);
+    const next = indexAfterKey(event.key, selected, versions.length);
+    const version = next !== null && versions[next];
+    if (!version) return;
     event.preventDefault();
-    const target = versions[nextIndex];
-    if (target) onSelect(target.id);
-    event.currentTarget.querySelectorAll<HTMLElement>('[role=option]')[nextIndex]?.focus();
+    onSelect(version.id);
+    event.currentTarget.querySelectorAll<HTMLElement>('[role=option]')[next]?.focus();
   };
 
   return (
@@ -39,20 +37,17 @@ export function VersionList({ versions, selectedId, currentHash, onSelect }: Ver
       onKeyDown={handleKeyDown}
       className="flex shrink-0 flex-col gap-0.5 overflow-y-auto overscroll-contain border-border p-2 max-sm:max-h-40 max-sm:border-b sm:w-64 sm:border-r"
     >
-      {versions.map((version) => {
-        const isSelected = version.id === selectedId;
-        const isCurrent = currentHash !== null && version.sceneHash === currentHash;
-        const plainTime = formatPlainTime(version.savedAt);
-        const fullTime = formatFullTime(version.savedAt);
+      {versions.map(({ id, savedAt, reason, sceneHash }) => {
+        const isSelected = id === selectedId;
         return (
           <button
-            key={version.id}
+            key={id}
             type="button"
             role="option"
             aria-selected={isSelected}
             tabIndex={isSelected ? 0 : -1}
-            title={fullTime}
-            onClick={() => onSelect(version.id)}
+            title={formatFullTime(savedAt)}
+            onClick={() => onSelect(id)}
             className={cn(
               'pressable flex min-h-11 flex-col items-start justify-center rounded-md px-2.5 py-1.5 text-left focus-visible:-outline-offset-2 pointer-coarse:min-h-12',
               isSelected
@@ -61,15 +56,33 @@ export function VersionList({ versions, selectedId, currentHash, onSelect }: Ver
             )}
           >
             <span className={cn('truncate text-sm', isSelected && 'font-medium text-fg')}>
-              {plainTime}
+              {formatPlainTime(savedAt)}
             </span>
             <span className="truncate text-xs text-fg-muted">
-              {reasonLabel(version.reason)}
-              {isCurrent ? ' · Same as current' : ''}
+              {REASONS[reason]}
+              {sceneHash === currentHash && ' · Same as current'}
             </span>
           </button>
         );
       })}
     </div>
   );
+}
+
+/** Goes around at both ends. Null for keys that do not move the selection. */
+function indexAfterKey(key: string, index: number, count: number): number | null {
+  switch (key) {
+    case 'ArrowDown':
+    case 'ArrowRight':
+      return (index + 1) % count;
+    case 'ArrowUp':
+    case 'ArrowLeft':
+      return (index - 1 + count) % count;
+    case 'Home':
+      return 0;
+    case 'End':
+      return count - 1;
+    default:
+      return null;
+  }
 }

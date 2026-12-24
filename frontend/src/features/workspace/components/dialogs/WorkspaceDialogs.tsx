@@ -4,8 +4,8 @@ import { AuthDialog } from '@/features/auth';
 import { RecentlyDeletedDialog, VersionHistoryDialog } from '@/features/history';
 import { loadOneNoteImportDialog } from '@/features/onenote';
 import { assertNever } from '@/shared/lib/assert';
+import { dismissDeleteMessage } from '../../actions/deleteItems';
 import {
-  dismissDeleteMessage,
   openInEditor,
   openVersionAsNewDraft,
   restoreDocumentVersion,
@@ -48,7 +48,7 @@ function renderDialog(dialog: WorkspaceDialog, onClose: () => void) {
     case 'sign-out-unsaved':
       return <SignOutUnsavedDialog place={dialog.place} onClose={onClose} />;
     case 'delete':
-      return <DeleteDialog items={dialog.items} onClose={onClose} />;
+      return <DeleteDialog {...dialog} onClose={onClose} />;
     case 'move':
       return <MoveDialog items={dialog.items} onClose={onClose} />;
     case 'version-history':
@@ -111,17 +111,17 @@ function DocumentVersionHistory({
 function WorkspaceRecentlyDeleted({ onClose }: { onClose: () => void }) {
   useEffect(dismissDeleteMessage, []);
   const folders = useLibraryStore((s) => s.folders);
-  const existingFolderNames = useMemo(
+  const folderNames = useMemo(
     () => new Map(folders.map((folder) => [folder.id, folder.name])),
     [folders],
   );
-  const handleRestored = useCallback(async ({ documentId }: { documentId?: string }) => {
+  const handleRestored = async (documentId?: string) => {
     await useLibraryStore.getState().reload();
     if (documentId) openInEditor(documentId);
-  }, []);
+  };
   return (
     <RecentlyDeletedDialog
-      existingFolderNames={existingFolderNames}
+      folderNames={folderNames}
       onRestored={handleRestored}
       onClose={onClose}
     />

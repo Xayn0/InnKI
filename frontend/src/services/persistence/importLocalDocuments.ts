@@ -9,13 +9,8 @@ import { PersistenceError } from './errors';
 import { referencedAssetIds, collectSceneAssetIds } from './lib/assetReferences';
 import { deepEqual } from './lib/deepEqual';
 import { parentsFirst } from './lib/folderTree';
-import type { LocalWorkspaceRepository } from './local/LocalWorkspaceRepository';
+import type { LocalRepositories } from './local/createLocalRepositories';
 import type { AssetStore, DocumentContent, DocumentMeta, Repositories } from './types';
-
-export interface LocalRepositories extends Repositories {
-  workspace: LocalWorkspaceRepository;
-  mode: 'local';
-}
 
 export interface ImportResult {
   imported: number;

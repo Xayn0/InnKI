@@ -1,48 +1,39 @@
-/** What the history must not do to files and to other accounts. The rest is in history.spec.ts. */
+/** What the app decides. What the database does is in supabase/tests/history_rules.test.sql. */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { expect, it, vi } from 'vitest';
-import { DAY_MS } from '../lib/versionRetention';
-import { contentWith } from '../testFixtures';
+import { DAY_MS } from '../lib/retention';
 import type { Database } from './database.types';
 import type { SupabaseAssetStore } from './SupabaseAssetStore';
-import { SupabaseHistoryRepository } from './SupabaseHistoryRepository';
-import type { SupabaseWorkspaceRepository } from './SupabaseWorkspaceRepository';
+import { createSupabaseTrash } from './supabaseTrash';
 
-const NOW = Date.parse('2026-12-24T12:00:00.000Z');
+const DOCUMENT = { asset_id: 'used-pdf', scene_asset_ids: ['used-picture'] };
 
-/** Answers every query with no rows, for the user who is signed in by now. */
-function createHistory(signedIn: string, assets: Partial<SupabaseAssetStore> = {}) {
-  const insert = vi.fn();
-  const query: Record<string, unknown> = {
-    then: (resolve: (response: object) => void) => resolve({ data: [], error: null, status: 200 }),
-  };
-  for (const step of ['select', 'eq', 'lt', 'order', 'range', 'single']) query[step] = () => query;
-  query.insert = insert.mockReturnValue(query);
-  const client = {
-    from: () => query,
-    auth: { getSession: async () => ({ data: { session: { user: { id: signedIn } } } }) },
-  };
-  const history = new SupabaseHistoryRepository(
-    client as unknown as SupabaseClient<Database>,
-    'ada',
-    {} as SupabaseWorkspaceRepository,
-    assets as SupabaseAssetStore,
-    () => NOW,
-  );
-  return { history, insert };
-}
-
-it('does not store a version once somebody else is signed in', async () => {
-  const { history, insert } = createHistory('bob');
-  const version = { documentId: 'doc', reason: 'open' as const, scene: contentWith([]).scene };
-  await expect(history.saveVersion(version)).rejects.toThrow();
-  expect(insert).not.toHaveBeenCalled();
-});
-
-it('leaves a picture alone whose document may still wait in a note on another device', async () => {
-  const lastWeek = NOW - 7 * DAY_MS;
-  const listOlderThan = async (cutoff: number) => (lastWeek < cutoff ? ['picture'] : []);
+it('deletes files that nothing uses, but not before a device can have saved its note about them', async () => {
+  const ages = { 'used-pdf': 40, 'used-picture': 40, unused: 31, 'in-a-note': 7 };
+  const isOlder = (days: number, time: number) => Date.now() - days * DAY_MS < time;
   const remove = vi.fn(async () => {});
-  await createHistory('ada', { listOlderThan, delete: remove }).history.purgeExpired();
-  expect(remove).not.toHaveBeenCalled();
+  const assets = {
+    listOlderThan: async (time: number) =>
+      Object.entries(ages).flatMap(([id, days]) => (isOlder(days, time) ? [id] : [])),
+    delete: remove,
+  };
+  await createSupabaseTrash(
+    clientWith({ documents: [DOCUMENT] }),
+    assets as unknown as SupabaseAssetStore,
+  ).purgeExpired();
+  expect(remove.mock.calls).toEqual([['unused']]);
 });
+
+/** Answers every query with the rows of its table. */
+function clientWith(tables: Record<string, object[]>): SupabaseClient<Database> {
+  const from = (table: string) => {
+    const response = { data: tables[table] ?? [], error: null, status: 200 };
+    const query = {
+      select: () => query,
+      order: () => query,
+      range: async () => response,
+    };
+    return query;
+  };
+  return { from } as unknown as SupabaseClient<Database>;
+}

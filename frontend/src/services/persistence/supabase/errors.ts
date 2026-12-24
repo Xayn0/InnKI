@@ -1,5 +1,10 @@
 /** Turns Supabase error results into PersistenceErrors. */
-import { PersistenceError } from '../errors';
+import {
+  historyUnavailable,
+  noRoomInTrash,
+  PersistenceError,
+  type PersistenceErrorCode,
+} from '../errors';
 
 /** The parts of a PostgREST response we look at. Its `status` is 0 when no response arrived. */
 interface DatabaseResponse<T> {
@@ -12,66 +17,47 @@ interface DatabaseResponse<T> {
 type AssetFailure = Error & { status?: number; statusCode?: string };
 
 const POSTGRES_FOREIGN_KEY_VIOLATION = '23503';
-const POSTGRES_UNIQUE_VIOLATION = '23505';
-const POSTGRES_CHECK_VIOLATION = '23514';
-const POSTGRES_UNDEFINED_TABLE = '42P01';
-const POSTGREST_TABLE_MISSING = 'PGRST205';
-/** The limits from supabase/migrations. */
-const SIZE_CONSTRAINT = 'documents_content_size';
-const ACCOUNT_LIMIT = 'documents_limit';
-const HISTORY_LIMITS = ['document_versions_scene_size', 'deleted_documents_content_size'];
 
-export function isUniqueViolation(error: { code?: string } | null): boolean {
-  return error?.code === POSTGRES_UNIQUE_VIOLATION;
-}
+/** What supabase/migrations refuse, by a part of the message from Postgres. */
+const REFUSALS: ReadonlyArray<[part: string, code: PersistenceErrorCode, message: string]> = [
+  ['item_not_found', 'not-found', 'This is no longer there.'],
+  ['moved into itself', 'invalid-move', 'A folder cannot be moved into itself.'],
+  [
+    'documents_content_size',
+    'unexpected',
+    'This document is too large for your account. Continue in a new draft, or delete parts of it.',
+  ],
+  [
+    'documents_limit',
+    'unexpected',
+    'Your account has no room for more drafts. Delete some that you no longer need, then try again.',
+  ],
+];
 
 /** Returns the data of a database response, or throws its error as a PersistenceError. */
-export function unwrap<T>({ data, error, status }: DatabaseResponse<T>): T {
-  if (!error && data !== null) return data;
+export function unwrap<T>(response: DatabaseResponse<T>): T {
+  throwIfFailed(response);
+  if (response.data === null) throw unexpectedError({});
+  return response.data;
+}
 
+/** For requests that return nothing. */
+export function throwIfFailed({ error, status }: DatabaseResponse<unknown>): void {
+  if (!error) return;
   const options = { cause: error };
   if (isUnreachable(status)) throw networkError(options);
-  if (
-    error?.code === POSTGREST_TABLE_MISSING ||
-    error?.code === POSTGRES_UNDEFINED_TABLE ||
-    status === 404
-  ) {
-    throw new PersistenceError('unavailable', 'History is not available right now.', options);
-  }
-  if (error?.code === POSTGRES_FOREIGN_KEY_VIOLATION) {
+  // The app can be newer than the database. Only version history and Recently deleted expect that.
+  if (status === 404) throw historyUnavailable(error);
+  if (error.message.includes('trash_limit')) throw noRoomInTrash(error);
+  if (error.code === POSTGRES_FOREIGN_KEY_VIOLATION) {
     throw new PersistenceError('not-found', 'This folder no longer exists.', options);
   }
-  if (error?.code === POSTGRES_CHECK_VIOLATION && error.message.includes('moved into itself')) {
-    throw new PersistenceError('invalid-move', 'A folder cannot be moved into itself.', options);
-  }
-  if (error?.code === POSTGRES_CHECK_VIOLATION && error.message.includes(SIZE_CONSTRAINT)) {
-    throw new PersistenceError(
-      'unexpected',
-      'This document is too large for your account. Continue in a new draft, or delete parts of it.',
-      options,
-    );
-  }
-  if (error?.code === POSTGRES_CHECK_VIOLATION && error.message.includes(ACCOUNT_LIMIT)) {
-    throw new PersistenceError(
-      'unexpected',
-      'Your account has no room for more drafts. Delete some that you no longer need, then try again.',
-      options,
-    );
-  }
-  if (
-    error?.code === POSTGRES_CHECK_VIOLATION &&
-    HISTORY_LIMITS.some((limit) => error.message.includes(limit))
-  ) {
-    throw new PersistenceError(
-      'unavailable',
-      'There is not enough room to store more history.',
-      options,
-    );
-  }
+  const refusal = REFUSALS.find(([part]) => error.message.includes(part));
+  if (refusal) throw new PersistenceError(refusal[1], refusal[2], options);
   if (status === 401) {
     throw new PersistenceError('unexpected', 'Your session has expired. Sign in again.', options);
   }
-  throw new PersistenceError('unexpected', 'Your account could not process this change.', options);
+  throw unexpectedError(options);
 }
 
 export function toAssetError(error: AssetFailure): PersistenceError {
@@ -109,4 +95,8 @@ function networkError(options: ErrorOptions): PersistenceError {
     'Your account could not be reached. Check your connection and try again.',
     options,
   );
+}
+
+function unexpectedError(options: ErrorOptions): PersistenceError {
+  return new PersistenceError('unexpected', 'Your account could not process this change.', options);
 }
