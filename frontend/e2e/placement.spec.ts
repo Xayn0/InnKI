@@ -1,6 +1,6 @@
 /** Large writing on a page that the user has divided, seen from far away. */
 import { expect, type Page } from '@playwright/test';
-import { API_URL, run, stubAgent, type RunRequest } from './support/agentApi.ts';
+import { run, stubAgent, type RunRequest } from './support/agentApi.ts';
 import { block, expectSavedElements, openEmptyDraft } from './support/app.ts';
 import { drawWithPen, line, type Point } from './support/input.ts';
 import { test } from './support/test.ts';
@@ -70,13 +70,7 @@ async function zoomOut(page: Page, times: number): Promise<void> {
 }
 
 async function stubServer(page: Page, answer: Parameters<typeof stubAgent>[1], version?: number) {
-  const requests = await stubAgent(page, answer);
-  await page.route(`${API_URL}/api/models`, (route) =>
-    route.fulfill({
-      headers: { 'access-control-allow-origin': '*' },
-      json: { models: [], protocolVersion: version },
-    }),
-  );
+  const requests = await stubAgent(page, answer, version);
   return requests as Array<RunRequest & { canvas: { sections?: Section[] } }>;
 }
 

@@ -9,13 +9,21 @@ import {
   openForReading,
   type AssetStore,
 } from '@/services/persistence';
-import { toast } from '@/shared/ui';
+import { saveFile, shareFiles } from '@/shared/lib/shareFiles';
+import {
+  dismissProgress,
+  reportFailure,
+  reportIncomplete,
+  reportMissingFiles,
+  reportProgress,
+  reportSuccess,
+  reportUnopened,
+  UserChanged,
+} from './archiveToasts';
 import { ARCHIVE_EXTENSION, ARCHIVE_MIME_TYPE, safeFileName } from './format';
-import { ArchiveError, readArchive, type OpenedArchive } from './readArchive';
+import { readArchive, type OpenedArchive, type ReadArchiveOptions } from './readArchive';
 import type { ArchiveSelection } from './selectItems';
 import { writeArchive } from './writeArchive';
-
-const TOAST_ID = 'archive';
 
 export interface OpenArchiveFileOptions {
   parentFolderId?: string | null;
@@ -24,108 +32,104 @@ export interface OpenArchiveFileOptions {
 
 /** Downloads everything of the user as one ZIP. `account` is null for guests. */
 export async function downloadArchive(account: object | null): Promise<void> {
-  progress('Collecting your documents…');
+  reportProgress('Collecting your documents…');
   try {
     const { file, incomplete } = await writeArchive(
       openForReading(),
       { kind: 'backup', account },
-      { onProgress: (done, total) => progress(`Collecting your documents… ${done} of ${total}`) },
+      (done, total) => reportProgress(`Collecting your documents… ${done} of ${total}`),
     );
     saveFile(file, `InnKI ${today()}.zip`);
-    if (incomplete.length === 0) toast.success('Your data is downloaded', { id: TOAST_ID });
+    if (incomplete.length === 0) reportSuccess('Your data is downloaded');
     else reportIncomplete('Some documents are missing or incomplete in the download', incomplete);
   } catch (error) {
     reportFailure('Your data could not be downloaded', error);
   }
 }
 
-/** Opens an archive from Settings > Account > "Open a download…", into a dated folder. */
-export async function openDownloadArchive(file: File): Promise<void> {
-  progress(`Opening “${file.name}”…`);
-  try {
-    const folderName = `Download opened on ${today()}`;
-    const { opened, failed, incomplete } = await readArchive(file, getRepositories(), {
-      wrapInFolder: folderName,
-      verifyPdf: verifyPdfInBrowser,
-      onProgress: (done, total) => progress(`Opening your documents… ${done} of ${total}`),
-    });
-    announceNewDocuments();
-    const count = opened === 1 ? '1 document is' : `${opened} documents are`;
-    if (failed.length > 0) reportIncomplete('Some documents could not be opened', failed);
-    else if (incomplete.length > 0) reportMissingFiles(folderName, incomplete);
-    else toast.success(`${count} in “${folderName}”`, { id: TOAST_ID });
-  } catch (error) {
-    reportFailure(`“${file.name}” could not be opened`, error);
-  }
-}
-
 /**
- * Exports the chosen documents and folders as a single `.innki` file without any account data.
- * Offers the system share sheet where supported (`navigator.canShare`), otherwise downloads.
+ * Hands the chosen documents and folders to the system to share them as one `.innki` file, or downloads
+ * the file where that is not possible.
  */
-export async function shareAsFile(
-  selection: ArchiveSelection,
-  suggestedName: string,
-): Promise<void> {
-  progress(`Preparing “${suggestedName}”…`);
+export async function shareAsFile(selection: ArchiveSelection, name: string): Promise<void> {
+  reportProgress(`Preparing “${name}”…`);
   try {
     const { file, incomplete } = await writeArchive(
       openForReading(),
       { kind: 'share', selection },
-      {
-        onProgress: (done, total) => progress(`Preparing “${suggestedName}”… ${done} of ${total}`),
-      },
+      (done, total) => reportProgress(`Preparing “${name}”… ${done} of ${total}`),
     );
-    const filename = `${safeFileName(suggestedName)}${ARCHIVE_EXTENSION}`;
-    const delivery = await deliverSharedFile(file, filename, suggestedName);
+    const filename = `${safeFileName(name)}${ARCHIVE_EXTENSION}`;
+    const delivery = await deliverSharedFile(file, filename, name);
     if (delivery === 'cancelled') {
-      toast.dismiss(TOAST_ID);
-      return;
-    }
-    if (incomplete.length > 0) {
+      dismissProgress();
+    } else if (incomplete.length > 0) {
       reportIncomplete('Some documents are missing or incomplete in the shared file', incomplete);
-    } else if (delivery === 'shared') {
-      toast.success(`Shared “${filename}”`, { id: TOAST_ID });
     } else {
-      toast.success(`Saved “${filename}”`, { id: TOAST_ID });
+      reportSuccess(`${delivery === 'shared' ? 'Shared' : 'Saved'} “${filename}”`);
     }
   } catch (error) {
-    reportFailure(`Could not share “${suggestedName}”`, error);
+    reportFailure(`Could not share “${name}”`, error);
   }
 }
 
-/**
- * Opens a `.innki` or `.zip` file into `parentFolderId` (null = top level). Returns what was added,
- * or null on failure.
- */
+/** Opens a download from the settings into a new folder with the date. */
+export async function openDownloadArchive(file: File): Promise<void> {
+  const folderName = `Download opened on ${today()}`;
+  const opened = await openFile(file, 'Opening your documents…', { wrapInFolder: folderName });
+  if (!opened) return;
+  announceNewDocuments();
+  const { documents, failed, incomplete } = opened;
+  if (failed.length > 0) {
+    reportIncomplete('Some documents could not be opened', failed);
+  } else if (incomplete.length > 0) {
+    reportMissingFiles(`Your documents are in “${folderName}”`, incomplete);
+  } else {
+    const verb = documents.length === 1 ? 'is' : 'are';
+    reportSuccess(`${countDocuments(documents)} ${verb} in “${folderName}”`);
+  }
+}
+
+/** Opens a shared file or a download into a folder, by default the top level. Null if it fails. */
 export async function openArchiveFile(
   file: File,
   { parentFolderId = null, parentFolderName = null }: OpenArchiveFileOptions = {},
 ): Promise<OpenedArchive | null> {
-  progress(`Opening “${file.name}”…`);
+  const opened = await openFile(file, `Opening “${file.name}”…`, { parentFolderId });
+  if (!opened) return null;
+  const summary = describeAdded(opened, parentFolderName);
+  if (opened.failed.length > 0) {
+    reportUnopened(`${summary}, but some documents could not be opened`, opened.failed);
+  } else if (opened.incomplete.length > 0) {
+    reportMissingFiles(summary, opened.incomplete);
+  } else {
+    reportSuccess(summary);
+  }
+  return opened;
+}
+
+/** Reports a failure itself, and returns null then. */
+async function openFile(
+  file: File,
+  task: string,
+  destination: Pick<ReadArchiveOptions, 'parentFolderId' | 'wrapInFolder'>,
+): Promise<OpenedArchive | null> {
+  const repositories = getRepositories();
+  const requireSameUser = () => {
+    if (getRepositories().workspace !== repositories.workspace) throw new UserChanged();
+  };
+  reportProgress(`Opening “${file.name}”…`);
   try {
-    const result = await readArchive(file, getRepositories(), {
-      parentFolderId,
-      verifyPdf: verifyPdfInBrowser,
-      onProgress: (done, total) => progress(`Opening “${file.name}”… ${done} of ${total}`),
+    const opened = await readArchive(file, repositories, {
+      ...destination,
+      verifyPdf,
+      onProgress: (done, total) => {
+        requireSameUser();
+        reportProgress(`${task} ${done} of ${total}`);
+      },
     });
-    const summary = describeAdded(result, parentFolderName);
-    if (result.failed.length > 0) {
-      toast.error(`${summary}, but some documents could not be opened`, {
-        id: TOAST_ID,
-        description: listTitles(result.failed),
-        duration: Infinity,
-      });
-    } else if (result.incomplete.length > 0) {
-      toast.info(summary, {
-        id: TOAST_ID,
-        description: `A PDF or picture was missing in the file: ${listTitles(result.incomplete)}. Everything else is there.`,
-        duration: Infinity,
-      });
-    } else {
-      toast.success(summary, { id: TOAST_ID });
-    }
-    return result;
+    requireSameUser();
+    return opened;
   } catch (error) {
     reportFailure(`“${file.name}” could not be opened`, error);
     return null;
@@ -137,98 +141,46 @@ async function deliverSharedFile(
   filename: string,
   title: string,
 ): Promise<'shared' | 'cancelled' | 'downloaded'> {
-  if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
-    for (const type of [ARCHIVE_MIME_TYPE, 'application/zip']) {
-      const shareFile = new File([blob], filename, { type });
-      const data = { files: [shareFile], title };
-      if (!navigator.canShare(data)) continue;
-      try {
-        await navigator.share(data);
-        return 'shared';
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') return 'cancelled';
-        // Transient activation expired or OS refused the share: fall back to downloading.
-        break;
-      }
-    }
+  // Some systems take the file only as a ZIP.
+  for (const type of [ARCHIVE_MIME_TYPE, 'application/zip']) {
+    const result = await shareFiles([new File([blob], filename, { type })], title);
+    if (result === 'shared' || result === 'cancelled') return result;
+    if (result === 'refused') break;
   }
   saveFile(blob, filename);
   return 'downloaded';
 }
 
-const NOOP_ASSET_STORE: AssetStore = {
-  put: async () => '',
-  get: async () => {
-    throw new Error('Unused');
-  },
-  delete: async () => {},
-};
-
-/** Validates a PDF attachment with pdf.js before it is stored in the user's library. */
-async function verifyPdfInBrowser(blob: Blob): Promise<void> {
-  const file = new File([blob], 'document.pdf', { type: 'application/pdf' });
-  await importPdf(file, NOOP_ASSET_STORE);
+/** Opens the PDF as an upload would, without storing it. */
+async function verifyPdf(pdf: Blob): Promise<void> {
+  const nowhere: AssetStore = {
+    put: async () => '',
+    get: async () => pdf,
+    delete: async () => {},
+  };
+  await importPdf(new File([pdf], 'document.pdf', { type: pdf.type }), nowhere);
 }
 
-function describeAdded(result: OpenedArchive, parentFolderName: string | null): string {
+function describeAdded(
+  { folders, documents }: OpenedArchive,
+  parentFolderName: string | null,
+): string {
   const destination = parentFolderName ? ` to “${parentFolderName}”` : '';
-  const [singleFolder] = result.folders;
-  const [singleDoc] = result.documents;
-  if (result.folders.length === 0 && result.documents.length === 1 && singleDoc) {
-    return `Added “${singleDoc.title}”${destination}`;
+  const [folder] = folders;
+  const [document] = documents;
+  if (!folder && document && documents.length === 1) {
+    return `Added “${document.title}”${destination}`;
   }
-  if (result.folders.length === 1 && singleFolder) {
-    const docs = result.opened === 1 ? '1 document' : `${result.opened} documents`;
-    return `Added “${singleFolder.name}” (${docs})${destination}`;
+  if (folder && folders.length === 1) {
+    return `Added “${folder.name}” (${countDocuments(documents)})${destination}`;
   }
-  const count = result.opened === 1 ? '1 document' : `${result.opened} documents`;
-  return `Added ${count}${destination}`;
+  return `Added ${countDocuments(documents)}${destination}`;
 }
 
-function progress(message: string): void {
-  toast.info(message, { id: TOAST_ID, duration: Infinity });
-}
-
-function reportIncomplete(message: string, titles: string[]): void {
-  toast.error(message, {
-    id: TOAST_ID,
-    description: `${listTitles(titles)}. Check your connection and try again.`,
-    duration: Infinity,
-  });
-}
-
-/** Trying again would not help: the archive itself lacks the files. */
-function reportMissingFiles(folderName: string, titles: string[]): void {
-  toast.info(`Your documents are in “${folderName}”`, {
-    id: TOAST_ID,
-    description: `A PDF or picture was missing in the file: ${listTitles(titles)}. Everything else is there.`,
-    duration: Infinity,
-  });
-}
-
-function listTitles(titles: string[]): string {
-  const shown = titles.slice(0, 3).map((title) => `“${title}”`);
-  const more = titles.length > shown.length ? ` and ${titles.length - shown.length} more` : '';
-  return `${shown.join(', ')}${more}`;
-}
-
-function reportFailure(message: string, error: unknown): void {
-  console.error(message, error);
-  const description =
-    error instanceof ArchiveError ? error.message : 'Check your connection and try again.';
-  toast.error(message, { id: TOAST_ID, description });
+function countDocuments({ length }: unknown[]): string {
+  return length === 1 ? '1 document' : `${length} documents`;
 }
 
 function today(): string {
   return new Date().toLocaleDateString('en-CA');
-}
-
-function saveFile(file: Blob, name: string): void {
-  const address = URL.createObjectURL(file);
-  const link = document.createElement('a');
-  link.href = address;
-  link.download = name;
-  link.click();
-  // Safari reads the file only after the click has been handled.
-  setTimeout(() => URL.revokeObjectURL(address), 60_000);
 }

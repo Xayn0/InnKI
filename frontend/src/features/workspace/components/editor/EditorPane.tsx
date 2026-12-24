@@ -9,6 +9,8 @@ import type { DocumentSession } from '../../sessions/DocumentSession';
 import { openSession } from '../../sessions/sessionStore';
 import { useDocumentSession } from '../../sessions/useDocumentSession';
 import { useLibraryStore } from '../../state/libraryStore';
+import { CanvasExportItems } from './CanvasExportItems';
+import { CopyPictureButton } from './CopyPictureButton';
 import { ExampleNotice } from './ExampleNotice';
 
 interface EditorPaneProps {
@@ -64,6 +66,8 @@ function DocumentCanvas({ session, isPdf }: { session: DocumentSession; isPdf: b
           onCameraChange={saveCamera}
           renderPreviewActions={renderPreviewActions}
           onAskAboutSelection={setAskAnchor}
+          menuItems={<CanvasExportItems documentId={documentId} />}
+          selectionActions={<CopyPictureButton documentId={documentId} />}
         />
       </div>
       {askAnchor && (

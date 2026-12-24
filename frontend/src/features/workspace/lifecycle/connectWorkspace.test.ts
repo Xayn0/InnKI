@@ -196,6 +196,19 @@ describe('documents deleted elsewhere', () => {
     expect(lastToast()?.message).toContain('“notes” was deleted');
   });
 
+  it('can keep all of them after a whole folder was deleted', async () => {
+    const ids = ['one', 'two', 'three', 'four', 'five'];
+    ids.forEach((id) => guest.seed(id));
+    await refreshLibrary(0);
+    for (const id of ids) draw(await open(id));
+    for (const id of ids) await guest.workspace.deleteDocument(id);
+    await refreshLibrary(0);
+
+    expect(lastToast()?.message).toContain('5 documents were deleted');
+    lastToast()?.action?.onClick();
+    await vi.waitFor(() => expect(titles()).toEqual(expect.arrayContaining(ids)));
+  });
+
   it('can keep the writing on a PDF, whose file is stored again', async () => {
     const pdf = { kind: 'pdf' as const, title: 'lecture', folderId: null, assetId: 'file' };
     const content = guest.contents.get('notes');

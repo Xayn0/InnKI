@@ -7,6 +7,7 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { quietStorage } from '@/shared/lib/storage';
 import { useMediaQuery } from '@/shared/lib/useMediaQuery';
 
 export type PanelName = 'sidebar' | 'assistant';
@@ -84,6 +85,7 @@ export const usePanelStore = create<PanelState>()(
     {
       name: 'innki.panels',
       version: 1,
+      storage: quietStorage,
       partialize: ({ docked, widths, splitRatio, expandedFolders }) => ({
         docked,
         widths,

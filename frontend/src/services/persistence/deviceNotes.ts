@@ -7,6 +7,7 @@
  * go, see features/workspace/sessions/leftNotes.ts.
  */
 import { readStorage, removeStorage, writeStorage } from '@/shared/lib/storage';
+import { otherOpenPages } from './lib/openPages';
 import { PAGE_ID } from './lib/pageId';
 
 export type NoteKind = 'unsaved' | 'question';
@@ -16,13 +17,15 @@ export interface DeviceNote {
   documentId: string;
   /** The id of the account, or null for a guest. Notes from before this was noted have none. */
   owner: string | null | undefined;
+  /** The page that wrote it. Only notes of what is unsaved say so, and old ones do not. */
+  page?: string;
   value: unknown;
   /** Where the note is, and its text when it was read. */
   key: string;
   text: string;
 }
 
-const KEY = /^innki\.(unsaved|question)\.([^.]+)/;
+const KEY = /^innki\.(unsaved|question)\.([^.]+)(?:\.(.+))?$/;
 
 /** Returns null when the browser has no room for the note. */
 export function writeNote(
@@ -35,13 +38,19 @@ export function writeNote(
   const text = JSON.stringify({ owner, value });
   writeStorage(key, text);
   if (readStorage(key) !== text) return null;
-  return { kind, documentId, owner, value, key, text };
+  return { kind, documentId, owner, page: PAGE_ID, value, key, text };
 }
 
 export function listNotes(kind?: NoteKind): DeviceNote[] {
   return storedKeys()
     .flatMap((key) => readNote(key) ?? [])
     .filter((note) => kind === undefined || note.kind === kind);
+}
+
+/** What closed pages have not saved. An open page saves its notes itself, later than others see them. */
+export async function listLeftNotes(): Promise<DeviceNote[]> {
+  const openPages = await otherOpenPages();
+  return listNotes('unsaved').filter(({ page }) => page === undefined || !openPages.has(page));
 }
 
 /** Leaves the note alone if another window has written a new one in the meantime. */
@@ -68,10 +77,10 @@ function keyOf(kind: NoteKind, documentId: string): string {
 }
 
 function readNote(key: string): DeviceNote | null {
-  const [, kind, documentId] = KEY.exec(key) ?? [];
+  const [, kind, documentId, page] = KEY.exec(key) ?? [];
   const text = readStorage(key);
   if (!kind || !documentId || text === null) return null;
-  return { kind: kind as NoteKind, documentId, ...parse(text), key, text };
+  return { kind: kind as NoteKind, documentId, page, ...parse(text), key, text };
 }
 
 /** Before notes said whose they are, the value was all there was. */

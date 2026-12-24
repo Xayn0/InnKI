@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 import { run, stubAgent } from './support/agentApi.ts';
 import { expectInk, expectSavedElements, openEmptyDraft, tab } from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
+import { addFiles } from './support/explorer.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
@@ -21,7 +22,7 @@ test('a PDF opens, takes ink and keeps it', async ({ page }) => {
   const requests = await stubAgent(page, () => run('It has eight subsets.'));
   await openEmptyDraft(page);
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload PDF' }).click();
+  await addFiles(page, 'Upload PDF');
   await (await chooser).setFiles(SHEET);
   await expect(tab(page, 'Problem sheet')).toHaveAttribute('aria-selected', 'true');
 
@@ -48,7 +49,7 @@ test('a PDF opens, takes ink and keeps it', async ({ page }) => {
 test('a file that is not a PDF is refused with a reason', async ({ page }) => {
   await openEmptyDraft(page);
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload PDF' }).click();
+  await addFiles(page, 'Upload PDF');
   const buffer = Buffer.from('Just some text');
   await (await chooser).setFiles({ ...SHEET, buffer });
   await expect(page.getByText('Could not add “Problem sheet.pdf”')).toBeVisible();

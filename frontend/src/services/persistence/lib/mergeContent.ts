@@ -1,9 +1,12 @@
 /**
  * Three-way merge of a document, used when it was changed somewhere else (another tab or device)
- * since this client last saw it. It works per element and per chat message: what this client
- * changed wins, and everything else is taken from the stored version.
+ * since this client last saw it. It works per element and per chat message: what only one side
+ * changed is taken from there. An edit beats a removal, whoever made which, and what was edited on
+ * both sides is there twice, as when a note of unsaved changes is applied.
  */
+import type { CanvasElement, SceneData } from '@/features/canvas/model/types';
 import type { DocumentContent, StoredChatMessage } from '../types';
+import { isSameButMoved, placeBelow } from './bothVersions';
 import { deepEqual } from './deepEqual';
 
 /**
@@ -18,8 +21,10 @@ export function mergeContent(
 ): DocumentContent {
   if (seen === stored) return mine;
 
-  const elements = mergeById(seen.scene.elements, mine.scene.elements, stored.scene.elements);
-  const order = [...new Set([...mine.scene.order, ...stored.scene.order])];
+  const elements = mergeElements(seen.scene, mine.scene, stored.scene);
+  const order = [
+    ...new Set([...mine.scene.order, ...stored.scene.order, ...Object.keys(elements)]),
+  ];
   const paperChanged = mine.scene.paper !== seen.scene.paper;
 
   return {
@@ -31,9 +36,28 @@ export function mergeContent(
     },
     camera: mine.camera,
     thread: mergeThread(seen.thread, mine.thread, stored.thread),
+    saves: mine.saves,
   };
 }
 
+function mergeElements(
+  { elements: seen }: SceneData,
+  { elements: mine }: SceneData,
+  { elements: stored }: SceneData,
+): SceneData['elements'] {
+  const merged = mergeById(seen, mine, stored);
+  const conflicts: CanvasElement[] = [];
+  for (const [id, theirs] of Object.entries(stored)) {
+    const own = mine[id];
+    if (deepEqual(own, seen[id]) || deepEqual(theirs, seen[id])) continue;
+    if (!own) merged[id] = theirs;
+    else if (!isSameButMoved(own, theirs)) conflicts.push(theirs);
+  }
+  for (const copy of placeBelow(conflicts)) merged[copy.id] ??= copy;
+  return merged;
+}
+
+/** What this client changed wins, and everything else is taken from the stored version. */
 function mergeById<T>(
   seen: Record<string, T>,
   mine: Record<string, T>,

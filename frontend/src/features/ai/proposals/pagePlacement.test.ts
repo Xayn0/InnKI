@@ -11,9 +11,9 @@ import {
   rectUnion,
   type Rect,
   type StrokeElement,
+  capitalHeight,
 } from '@/features/canvas';
 import { buildRunContext, type RunContext } from '../context/buildRunContext';
-import { capitalHeight } from '../page/writingSize';
 import { NEW_SECTION, type CanvasProposal, type Placement } from '../protocol';
 import { openScene, rect } from '../testing/fixtures';
 import { WrittenPage } from '../testing/WrittenPage';

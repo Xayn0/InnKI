@@ -1,0 +1,29 @@
+[package]
+name = "innki-onenote-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+description = "WebAssembly binding over onenote_parser for client-side OneNote import in InnKI"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Pinned to exact commit of PR #60 (feat/ink-dimensions) on anweisen/onenote.rs,
+# which adds ink pressure, ignore_pressure, raster_operation, and container scaling
+# on top of msiemens/onenote.rs master (11026f2f811250eaa288529a7b8e2effb7a88766).
+# See onenote-wasm/README.md for audit and MPL-2.0 license details.
+onenote_parser = { git = "https://github.com/anweisen/onenote.rs.git", rev = "6719e5ec23f541378e1758fa8a61d57c6f189e22", default-features = false }
+bytes = "=1.11.1"
+cab = "=0.6.0"
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.145"
+typed-path = "=0.12.3"
+wasm-bindgen = "=0.2.130"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -1,16 +1,23 @@
-/**
- * Sharing canvases and folders as `.innki` files, opening them via drop, menu, picker and PWA file
- * handlers, inspecting the readable Markdown/HTML/PNG exports, and rejecting hostile files.
- */
-import { readFile } from 'node:fs/promises';
+/** Sharing documents and folders as `.innki` files, and opening such files, also those of attackers. */
 import { expect, type Page } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { run, stubAgent } from './support/agentApi.ts';
 import { block, expectInk, expectSavedElements, openEmptyDraft, tab } from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
-import { besideName, expectRows, openLibrary, row, type Library } from './support/explorer.ts';
+import {
+  addFiles,
+  besideName,
+  expectRows,
+  openLibrary,
+  row,
+  type Library,
+} from './support/explorer.ts';
+import { downloadedFile, dropFile } from './support/files.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
+
+const INNKI_TYPE = 'application/vnd.innki+zip';
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 const STROKE = line({ x: 420, y: 380 }, { x: 560, y: 380 });
 const ON_STROKE = { x: 490, y: 380 };
@@ -23,156 +30,123 @@ const LIBRARY: Library = [
   'Notes',
 ];
 
-async function downloadBuffer(page: Page, trigger: () => Promise<void>) {
-  const downloading = page.waitForEvent('download');
-  await trigger();
-  const download = await downloading;
-  const bytes = await readFile(await download.path());
-  return { filename: download.suggestedFilename(), bytes };
+/** Shares what is selected with the menu of one of the rows. */
+async function shareFromMenu(page: Page, name: string) {
+  const { name: filename, bytes } = await downloadedFile(page, async () => {
+    await row(page, name).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Share as file' }).click();
+  });
+  return { filename, bytes, entries: unzipSync(bytes) };
 }
 
-async function dispatchFileDrop(
-  page: Page,
-  target: ReturnType<Page['locator']>,
-  file: { name: string; mimeType: string; bytes: Uint8Array },
-  point?: { x: number; y: number },
-): Promise<void> {
-  const transfer = await page.evaluateHandle(
-    ({ base64, name, mimeType }) => {
-      const binary = atob(base64);
-      const data = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) data[i] = binary.charCodeAt(i);
-      const dt = new DataTransfer();
-      dt.items.add(new File([data], name, { type: mimeType }));
-      return dt;
-    },
-    {
-      base64: Buffer.from(file.bytes).toString('base64'),
-      name: file.name,
-      mimeType: file.mimeType,
-    },
+function readText(entries: Record<string, Uint8Array>, path: string): string {
+  const bytes = entries[path];
+  if (!bytes) throw new Error(`There is no ${path} in the file.`);
+  return strFromU8(bytes);
+}
+
+/** A file with one document, as somebody else could make it. */
+function innkiFile(
+  document: { title: string; [field: string]: unknown },
+  content: { element: object; thread?: object[] },
+  files: Record<string, string> = {},
+): Uint8Array {
+  const base = { id: 'e', createdAt: 0, x: 40, y: 40, width: 300, height: 120 };
+  const library = {
+    format: 'innki',
+    version: 1,
+    folders: [],
+    documents: [{ id: 'd', folderId: null, kind: 'draft', ...document }],
+    files: Object.keys(files).map((path) => ({ id: path, path, contentType: '' })),
+  };
+  const elements = { e: { ...base, ...content.element } };
+  const scene = { version: 1, paper: 'dots', elements, order: ['e'] };
+  const entries = {
+    'innki/library.json': JSON.stringify(library),
+    'innki/d.json': JSON.stringify({ scene, camera: null, thread: content.thread ?? [] }),
+    ...files,
+  };
+  return zipSync(
+    Object.fromEntries(Object.entries(entries).map(([path, text]) => [path, strToU8(text)])),
   );
-  const event = point
-    ? { dataTransfer: transfer, clientX: point.x, clientY: point.y }
-    : { dataTransfer: transfer };
-  await target.dispatchEvent('dragover', event);
-  await target.dispatchEvent('drop', event);
 }
 
-test('shares a draft with ink, AI content and chat as .innki with readable MD, HTML and PNGs', async ({
-  page,
-}) => {
+test('shares a draft with everything in it, and nothing else', async ({ page }) => {
   await stubAgent(page, () => run('Every subset has $2^n$ choices.'));
   await page.goto('./');
   await expect(block(page, 'All subsets of S')).toBeVisible();
-
-  // Add a private folder and document that must NEVER appear in the shared file.
   await page.getByRole('button', { name: 'New folder' }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Private Journal');
   await page.keyboard.press('Enter');
   await expect(row(page, 'Private Journal')).toBeVisible();
 
-  // Add a fresh user stroke and an assistant conversation to "Subsets of S".
   await row(page, 'Subsets of S').click();
   await drawWithPen(page, STROKE);
   await page.getByRole('button', { name: 'Show assistant' }).click();
   await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('Explain the formula');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Every subset has')).toBeVisible();
-
-  // Below 1280px opening the assistant hides the sidebar, so reopen it first.
+  // There is no room for both, so the assistant has closed the sidebar.
   await page.getByRole('button', { name: 'Show sidebar' }).click();
-  // Share via explorer context menu.
-  const { filename, bytes } = await downloadBuffer(page, async () => {
-    await row(page, 'Subsets of S').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Share as file' }).click();
-  });
+
+  const { filename, entries } = await shareFromMenu(page, 'Subsets of S');
   expect(filename).toBe('Subsets of S.innki');
   await expect(page.getByText('Saved “Subsets of S.innki”')).toBeVisible();
+  expect(Object.keys(entries).toSorted()).toEqual([
+    'README.txt',
+    'documents/Subsets of S - ai.png',
+    'documents/Subsets of S.html',
+    'documents/Subsets of S.md',
+    'documents/Subsets of S.png',
+    expect.stringMatching(/^innki\/.*\.json$/),
+    'innki/library.json',
+  ]);
+  const paths = Object.keys(entries).filter((path) => !path.endsWith('.png'));
+  const everything = paths.map((path) => readText(entries, path)).join('\n');
+  expect(everything).not.toContain('Private Journal');
+  expect(everything).not.toContain('"saves"');
 
-  const entries = unzipSync(new Uint8Array(bytes));
-  const paths = Object.keys(entries);
-  expect(paths).toContain('README.txt');
-  expect(paths).toContain('innki/library.json');
-  expect(paths).toContain('documents/Subsets of S.html');
-  expect(paths).toContain('documents/Subsets of S.md');
-  expect(paths).toContain('documents/Subsets of S.png');
-  expect(paths).toContain('documents/Subsets of S - ai.png');
-  expect(paths).not.toContain('account.json');
+  const markdown = readText(entries, 'documents/Subsets of S.md');
+  expect(markdown).toContain('# Subsets of S');
+  expect(markdown).toContain('### 1. handwriting');
+  expect(markdown).toContain('- Author: user');
+  expect(markdown).toContain('- Author: ai');
+  expect(markdown).toContain('Explain the formula');
+  expect(markdown).toContain('Subsets%20of%20S%20-%20ai.png');
 
-  // Verify privacy: nothing about the private folder or save marks leaked anywhere.
-  const textEntries = paths
-    .filter((p) => !p.endsWith('.png'))
-    .map((p) => strFromU8(entries[p] ?? new Uint8Array()))
-    .join('\n');
-  expect(textEntries).not.toContain('Private Journal');
-  expect(textEntries).not.toContain('"saves"');
-
-  // Verify Markdown content for people and AI agents.
-  const md = strFromU8(entries['documents/Subsets of S.md'] ?? new Uint8Array());
-  expect(md).toContain('# Subsets of S');
-  expect(md).toContain('- Kind: draft');
-  expect(md).toContain('InnKI 1.1');
-  expect(md).toContain('### 1. handwriting');
-  expect(md).toContain('- Author: user');
-  expect(md).toContain('- Author: ai');
-  expect(md).toContain('Explain the formula');
-  expect(md).toContain('Subsets%20of%20S.png');
-  expect(md).toContain('Subsets%20of%20S%20-%20ai.png');
-
-  // Verify HTML has strict CSP and links to Markdown & PNGs.
-  const html = strFromU8(entries['documents/Subsets of S.html'] ?? new Uint8Array());
+  const html = readText(entries, 'documents/Subsets of S.html');
   expect(html).toContain("default-src 'none'");
   expect(html).toContain('Subsets%20of%20S.md');
 
-  // Verify both PNGs are real PNG images and the AI-highlighted PNG visibly differs from normal.
-  const normalPng = entries['documents/Subsets of S.png']!;
-  const aiPng = entries['documents/Subsets of S - ai.png']!;
-  expect(Array.from(normalPng.slice(0, 8))).toEqual([
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-  ]);
-  expect(Array.from(aiPng.slice(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  expect(Buffer.from(aiPng).equals(Buffer.from(normalPng))).toBe(false);
+  const picture = [...(entries['documents/Subsets of S.png'] ?? [])];
+  const highlighted = [...(entries['documents/Subsets of S - ai.png'] ?? [])];
+  expect(picture.slice(0, 8)).toEqual(PNG_SIGNATURE);
+  expect(highlighted.slice(0, 8)).toEqual(PNG_SIGNATURE);
+  expect(highlighted.join()).not.toBe(picture.join());
 
-  // Also share via Command Palette for the open document.
-  const paletteDownload = await downloadBuffer(page, async () => {
+  const { name } = await downloadedFile(page, async () => {
     await page.keyboard.press('Control+k');
     await page.getByPlaceholder('Search commands').fill('Share as file');
     await page.getByRole('option', { name: 'Share as file' }).click();
   });
-  expect(paletteDownload.filename).toBe('Subsets of S.innki');
+  expect(name).toBe('Subsets of S.innki');
 });
 
-test('shares a folder and multiple selected items, and drops them into folders or onto the canvas', async ({
-  page,
-}) => {
+test('shares a folder, which can be dropped into another one', async ({ page }) => {
   await openLibrary(page, LIBRARY);
+  const { filename, bytes, entries } = await shareFromMenu(page, 'Algebra');
+  expect(filename).toBe('Algebra.innki');
+  const library = readText(entries, 'innki/library.json');
+  expect(library).toContain('Induction');
+  expect(library).toContain('Groups');
+  expect(library).not.toContain('Physics');
+  expect(library).not.toContain('Essay');
 
-  // Share the "Algebra" folder.
-  const folderShare = await downloadBuffer(page, async () => {
-    await row(page, 'Algebra').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Share as file' }).click();
-  });
-  expect(folderShare.filename).toBe('Algebra.innki');
-  const folderArchive = unzipSync(new Uint8Array(folderShare.bytes));
-  const folderLib = strFromU8(folderArchive['innki/library.json'] ?? new Uint8Array());
-  expect(folderLib).toContain('Induction');
-  expect(folderLib).toContain('Groups');
-  expect(folderLib).not.toContain('Physics');
-  expect(folderLib).not.toContain('Essay');
-
-  // Drop "Algebra.innki" directly onto the "Physics" folder in the explorer.
-  const physicsPoint = await besideName(page, 'Physics');
-  await dispatchFileDrop(
-    page,
-    row(page, 'Physics'),
-    { name: 'Algebra.innki', mimeType: 'application/vnd.innki+zip', bytes: folderShare.bytes },
-    physicsPoint,
-  );
+  const physics = await besideName(page, 'Physics');
+  await dropFile(page, row(page, 'Physics'), { name: filename, type: INNKI_TYPE, bytes }, physics);
   await expect(page.getByText('Added “Algebra” (2 documents) to “Physics”')).toBeVisible();
   await expect(row(page, 'Physics')).toHaveAttribute('aria-expanded', 'true');
-  // Original top-level Algebra stays untouched while the imported copy lives inside Physics.
-  await expect(page.locator('[role=treeitem][aria-label="Algebra"]')).toHaveCount(2);
+  await expect(row(page, 'Algebra')).toHaveCount(2);
   await row(page, 'Algebra').first().click();
   await row(page, 'Algebra').nth(1).click();
   await expectRows(
@@ -187,357 +161,144 @@ test('shares a folder and multiple selected items, and drops them into folders o
     'Essay',
     'Notes',
   );
+});
 
-  // Select Essay and Notes and share them together as one .innki file.
+test('shares several documents, and opens a file from anywhere without replacing any', async ({
+  page,
+}) => {
+  await openLibrary(page, LIBRARY);
   await row(page, 'Essay').click();
   await row(page, 'Notes').click({ modifiers: ['Control'] });
-  const multiShare = await downloadBuffer(page, async () => {
-    await row(page, 'Notes').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Share as file' }).click();
-  });
-  expect(multiShare.filename).toBe('InnKI (2 items).innki');
-  const multiLib = strFromU8(
-    unzipSync(new Uint8Array(multiShare.bytes))['innki/library.json'] ?? new Uint8Array(),
-  );
-  expect(multiLib).toContain('Essay');
-  expect(multiLib).toContain('Notes');
-  expect(multiLib).not.toContain('Physics');
+  const several = await shareFromMenu(page, 'Notes');
+  expect(several.filename).toBe('InnKI (2 items).innki');
+  const library = readText(several.entries, 'innki/library.json');
+  expect(library).toContain('Essay');
+  expect(library).toContain('Notes');
+  expect(library).not.toContain('Physics');
 
-  // Select only Essay, share it, close sidebar, and drop it anywhere on the app canvas!
   await row(page, 'Essay').click();
-  const singleShare = await downloadBuffer(page, async () => {
-    await row(page, 'Essay').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Share as file' }).click();
-  });
-  expect(singleShare.filename).toBe('Essay.innki');
+  const { filename, bytes } = await shareFromMenu(page, 'Essay');
+  expect(filename).toBe('Essay.innki');
 
   await page.getByRole('button', { name: 'Hide sidebar' }).click();
-  await dispatchFileDrop(page, page.locator('main'), {
-    name: 'Essay.innki',
-    mimeType: 'application/vnd.innki+zip',
-    bytes: singleShare.bytes,
-  });
-  // Existing Essay at top level is never replaced; the opened copy becomes "Essay 2".
+  await dropFile(page, page.locator('main'), { name: filename, type: INNKI_TYPE, bytes });
   await expect(page.getByText('Added “Essay 2”')).toBeVisible();
   await expect(tab(page, 'Essay 2')).toHaveAttribute('aria-selected', 'true');
 
-  // Also test "Open file" button in the sidebar header.
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   const choosing = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Open file' }).click();
-  await (
-    await choosing
-  ).setFiles({
-    name: 'Essay.innki',
-    mimeType: 'application/vnd.innki+zip',
-    buffer: Buffer.from(singleShare.bytes),
-  });
+  await addFiles(page, 'Open file');
+  const file = { name: filename, mimeType: INNKI_TYPE, buffer: Buffer.from(bytes) };
+  await (await choosing).setFiles(file);
   await expect(page.getByText('Added “Essay 3”')).toBeVisible();
 });
 
-test('shares an annotated PDF and opens it again with its pages and ink intact', async ({
-  page,
-}) => {
+test('shares a PDF with its pages and the ink on them', async ({ page }) => {
   await openEmptyDraft(page);
   const choosing = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload PDF' }).click();
-  await (
-    await choosing
-  ).setFiles({
-    name: 'Worksheet.pdf',
-    mimeType: 'application/pdf',
-    buffer: createPdf([['Problem 1']]),
-  });
+  await addFiles(page, 'Upload PDF');
+  const buffer = createPdf([['Problem 1']]);
+  await (await choosing).setFiles({ name: 'Worksheet.pdf', mimeType: 'application/pdf', buffer });
   await expect(tab(page, 'Worksheet')).toHaveAttribute('aria-selected', 'true');
   await drawWithPen(page, STROKE);
   await expectInk(page, ON_STROKE);
   await expectSavedElements(page, 2);
 
-  const { filename, bytes } = await downloadBuffer(page, async () => {
-    await row(page, 'Worksheet').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Share as file' }).click();
-  });
+  const { filename, bytes, entries } = await shareFromMenu(page, 'Worksheet');
   expect(filename).toBe('Worksheet.innki');
-  const entries = unzipSync(new Uint8Array(bytes));
   expect(Object.keys(entries)).toContain('files/Worksheet.pdf');
   expect(Object.keys(entries)).toContain('documents/Worksheet.md');
   expect(Object.keys(entries)).toContain('documents/Worksheet.png');
 
-  await dispatchFileDrop(page, page.locator('main'), {
-    name: 'Worksheet.innki',
-    mimeType: 'application/vnd.innki+zip',
-    bytes,
-  });
+  await dropFile(page, page.locator('main'), { name: filename, type: INNKI_TYPE, bytes });
   await expect(page.getByText('Added “Worksheet 2”')).toBeVisible();
   await expect(tab(page, 'Worksheet 2')).toHaveAttribute('aria-selected', 'true');
   await expectInk(page, ON_STROKE);
 });
 
-test('uses the system share sheet when navigator.canShare supports files', async ({ page }) => {
+test('hands the file to the system where that is possible', async ({ page }) => {
   await openEmptyDraft(page);
   await page.evaluate(() => {
-    const shared: Array<{ name: string; size: number }> = [];
-    (window as unknown as Record<string, unknown>).__shared = shared;
-    Object.defineProperty(navigator, 'canShare', {
-      configurable: true,
-      value: (data: ShareData) => Boolean(data.files && data.files.length > 0),
-    });
-    Object.defineProperty(navigator, 'share', {
-      configurable: true,
-      value: async (data: ShareData) => {
-        for (const file of data.files ?? []) shared.push({ name: file.name, size: file.size });
-      },
+    const replace = (name: string, value: unknown) =>
+      Object.defineProperty(navigator, name, { configurable: true, value });
+    replace('canShare', ({ files }: ShareData) => Boolean(files?.length));
+    replace('share', async ({ files = [] }: ShareData) => {
+      document.title = files.map(({ name, size }) => `${name}: ${size > 100}`).join();
     });
   });
-
   await row(page, 'Untitled').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Share as file' }).click();
   await expect(page.getByText('Shared “Untitled.innki”')).toBeVisible();
-  const shared = await page.evaluate(
-    () => (window as unknown as Record<string, Array<{ name: string; size: number }>>).__shared,
-  );
-  expect(shared).toHaveLength(1);
-  expect(shared?.[0]?.name).toBe('Untitled.innki');
-  expect(shared?.[0]?.size).toBeGreaterThan(100);
+  await expect(page).toHaveTitle('Untitled.innki: true');
 });
 
-test('registers .innki file_handlers in the PWA manifest and opens files via launchQueue', async ({
+test('opens a file that the system hands to the installed app', async ({
   page,
   request,
   baseURL,
 }) => {
-  // Prepare a valid .innki archive.
-  const archive = zipSync({
-    'innki/library.json': strToU8(
-      JSON.stringify({
-        format: 'innki',
-        version: 1,
-        folders: [],
-        documents: [
-          {
-            id: 'launched-1',
-            folderId: null,
-            kind: 'draft',
-            title: 'From OS',
-            createdAt: '2026-12-23T00:00:00Z',
-            updatedAt: '2026-12-23T00:00:00Z',
-          },
-        ],
-        files: [],
-      }),
-    ),
-    'innki/launched-1.json': strToU8(
-      JSON.stringify({
-        scene: {
-          version: 1,
-          paper: 'dots',
-          elements: {
-            t1: {
-              id: 't1',
-              type: 'text',
-              author: 'user',
-              createdAt: 0,
-              x: 40,
-              y: 40,
-              width: 200,
-              height: 30,
-              text: 'Opened from file handler',
-              fontSize: 18,
-              color: 'ink.default',
-            },
-          },
-          order: ['t1'],
-        },
-        camera: null,
-        thread: [],
-      }),
-    ),
-  });
-
-  await page.addInitScript((base64) => {
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-    Object.defineProperty(window, 'launchQueue', {
-      configurable: true,
-      value: {
-        setConsumer(
-          consumer: (params: { files: Array<{ getFile: () => Promise<File> }> }) => void,
-        ) {
-          consumer({
-            files: [
-              {
-                getFile: async () =>
-                  new File([bytes], 'From OS.innki', { type: 'application/vnd.innki+zip' }),
-              },
-            ],
-          });
-        },
-      },
-    });
-  }, Buffer.from(archive).toString('base64'));
-
+  const text = { type: 'text', author: 'user', text: 'Hello', fontSize: 18, color: 'ink.default' };
+  const bytes = innkiFile({ title: 'From OS' }, { element: text });
+  await page.addInitScript(
+    ({ base64, type }) => {
+      const data = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+      const getFile = async () => new File([data], 'From OS.innki', { type });
+      const setConsumer = (consumer: (launch: object) => void) =>
+        consumer({ files: [{ getFile }] });
+      Object.defineProperty(window, 'launchQueue', { value: { setConsumer } });
+    },
+    { base64: Buffer.from(bytes).toString('base64'), type: INNKI_TYPE },
+  );
   await page.goto('./');
   await expect(page.getByText('Added “From OS”')).toBeVisible();
   await expect(tab(page, 'From OS')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByText('Opened from file handler')).toBeVisible();
+  await expect(page.getByText('Hello')).toBeVisible();
 
-  // Verify manifest.webmanifest includes file_handlers for .innki.
-  const link = await page.locator('link[rel=manifest]').getAttribute('href');
-  const manifest = await (await request.get(new URL(link ?? '', baseURL).href)).json();
-  expect(manifest.file_handlers).toEqual([
-    {
-      action: './',
-      accept: { 'application/vnd.innki+zip': ['.innki'] },
-    },
-  ]);
+  const address = await page.locator('link[rel=manifest]').getAttribute('href');
+  const manifest = await (await request.get(new URL(address ?? '', baseURL).href)).json();
+  expect(manifest.file_handlers).toEqual([{ action: './', accept: { [INNKI_TYPE]: ['.innki'] } }]);
 });
 
-test('rejects hostile .innki files (false PDF, broken ZIP) and blocks scripts/external requests', async ({
-  page,
-}) => {
-  const externalRequests: string[] = [];
-  await page.route('https://evil.example/**', (route) => {
-    externalRequests.push(route.request().url());
-    return route.abort();
-  });
-
+test('refuses a file that is broken or has a false PDF in it', async ({ page }) => {
   await openEmptyDraft(page);
-
-  // 1. Broken non-ZIP .innki file.
-  await dispatchFileDrop(page, page.locator('main'), {
-    name: 'broken.innki',
-    mimeType: 'application/vnd.innki+zip',
-    bytes: strToU8('not a zip at all'),
-  });
+  const main = page.locator('main');
+  await dropFile(page, main, { name: 'broken.innki', bytes: strToU8('not a zip at all') });
   await expect(page.getByText('“broken.innki” could not be opened')).toBeVisible();
   await expect(page.getByText('not a valid InnKI file')).toBeVisible();
 
-  // 2. False PDF inside .innki (passes magic header check, fails real pdf.js parsing!).
-  const falsePdfArchive = zipSync({
-    'innki/library.json': strToU8(
-      JSON.stringify({
-        format: 'innki',
-        version: 1,
-        folders: [],
-        documents: [
-          {
-            id: 'bad-pdf',
-            folderId: null,
-            kind: 'pdf',
-            title: 'False PDF',
-            assetId: 'a1',
-            pageCount: 1,
-            createdAt: '2026-12-23T00:00:00Z',
-            updatedAt: '2026-12-23T00:00:00Z',
-          },
-        ],
-        files: [{ id: 'a1', path: 'files/false.pdf', contentType: 'application/pdf' }],
-      }),
-    ),
-    'innki/bad-pdf.json': strToU8(
-      JSON.stringify({
-        scene: {
-          version: 1,
-          paper: 'blank',
-          elements: {
-            p1: {
-              id: 'p1',
-              type: 'pdf-page',
-              author: 'user',
-              createdAt: 0,
-              x: 0,
-              y: 0,
-              width: 600,
-              height: 800,
-              assetId: 'a1',
-              pageNumber: 1,
-              locked: true,
-            },
-          },
-          order: ['p1'],
-        },
-        camera: null,
-        thread: [],
-      }),
-    ),
-    'files/false.pdf': strToU8(
-      '%PDF-1.4\n1 0 obj\nnot actually valid pdf streams\nendobj\n%%EOF\n',
-    ),
-  });
-  await dispatchFileDrop(page, page.locator('main'), {
-    name: 'false-pdf.innki',
-    mimeType: 'application/vnd.innki+zip',
-    bytes: falsePdfArchive,
-  });
-  await expect(page.getByText('“false-pdf.innki” could not be opened')).toBeVisible();
+  // It looks like a PDF, and only the PDF reader finds out that it is none.
+  const path = 'files/false.pdf';
+  const bytes = innkiFile(
+    { title: 'False PDF', kind: 'pdf', assetId: path, pageCount: 1 },
+    { element: { type: 'pdf-page', author: 'user', assetId: path, pageNumber: 1 } },
+    { [path]: '%PDF-1.4\n1 0 obj\nnot actually valid pdf streams\nendobj\n%%EOF\n' },
+  );
+  await dropFile(page, main, { name: 'false.innki', bytes });
+  await expect(page.getByText('“false.innki” could not be opened')).toBeVisible();
   await expect(page.getByText('PDF in this file is invalid')).toBeVisible();
   await expect(row(page, 'False PDF')).toHaveCount(0);
+});
 
-  // 3. Shared file with XSS payloads and external image links must never run scripts or fetch.
-  const xssArchive = zipSync({
-    'innki/library.json': strToU8(
-      JSON.stringify({
-        format: 'innki',
-        version: 1,
-        folders: [],
-        documents: [
-          {
-            id: 'xss-doc',
-            folderId: null,
-            kind: 'draft',
-            title: '<img src=x onerror="window.__xss=1">',
-            createdAt: '2026-12-23T00:00:00Z',
-            updatedAt: '2026-12-23T00:00:00Z',
-          },
-        ],
-        files: [],
-      }),
-    ),
-    'innki/xss-doc.json': strToU8(
-      JSON.stringify({
-        scene: {
-          version: 1,
-          paper: 'dots',
-          elements: {
-            b1: {
-              id: 'b1',
-              type: 'block',
-              author: 'ai',
-              createdAt: 0,
-              x: 50,
-              y: 50,
-              width: 300,
-              height: 120,
-              data: {
-                kind: 'markdown',
-                markdown:
-                  '<script>window.__xss=2</script>\n![tracker](https://evil.example/pixel.png)',
-              },
-            },
-          },
-          order: ['b1'],
-        },
-        camera: null,
-        thread: [
-          {
-            id: 'm1',
-            role: 'assistant',
-            text: '<img src="https://evil.example/chat.png" onerror="window.__xss=3">',
-            createdAt: '2026-12-23T00:00:00Z',
-          },
-        ],
-      }),
-    ),
+test('neither runs scripts from a file nor loads anything for it', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route('https://evil.example/**', (route) => {
+    requests.push(route.request().url());
+    return route.abort();
   });
-  await dispatchFileDrop(page, page.locator('main'), {
-    name: 'xss.innki',
-    mimeType: 'application/vnd.innki+zip',
-    bytes: xssArchive,
-  });
-  await expect(page.getByText('<script>window.__xss=2</script>')).toBeVisible();
-  expect(
-    await page.evaluate(() => (window as unknown as Record<string, unknown>).__xss),
-  ).toBeUndefined();
-  expect(externalRequests).toEqual([]);
+  await openEmptyDraft(page);
+
+  const attack = (number: number) =>
+    `<img src="https://evil.example/${number}" onerror="window.attacked=true">`;
+  const markdown = `<script>window.attacked=true</script>\n![](https://evil.example/pixel.png)`;
+  const bytes = innkiFile(
+    { title: attack(1) },
+    {
+      element: { type: 'block', author: 'ai', data: { kind: 'markdown', markdown } },
+      thread: [{ id: 'm', role: 'assistant', text: attack(2), createdAt: '2026-12-23T00:00:00Z' }],
+    },
+  );
+  await dropFile(page, page.locator('main'), { name: 'attack.innki', bytes });
+  await expect(page.getByText('<script>window.attacked=true</script>')).toBeVisible();
+  expect(await page.evaluate(() => 'attacked' in window)).toBe(false);
+  expect(requests).toEqual([]);
 });

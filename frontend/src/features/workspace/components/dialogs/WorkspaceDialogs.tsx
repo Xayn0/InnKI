@@ -1,8 +1,18 @@
 /** Renders whichever dialog is open. The larger ones are loaded when they are first needed. */
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
 import { AuthDialog } from '@/features/auth';
+import { RecentlyDeletedDialog, VersionHistoryDialog } from '@/features/history';
+import { loadOneNoteImportDialog } from '@/features/onenote';
 import { assertNever } from '@/shared/lib/assert';
-import { flushSessions } from '../../sessions/sessionStore';
+import {
+  dismissDeleteMessage,
+  openInEditor,
+  openVersionAsNewDraft,
+  restoreDocumentVersion,
+} from '../../actions/libraryActions';
+import { finishOneNoteImport } from '../../actions/shareActions';
+import { flushSessions, getReadySession } from '../../sessions/sessionStore';
+import { useLibraryStore } from '../../state/libraryStore';
 import { useUiStore, type WorkspaceDialog } from '../../state/uiStore';
 import { DeleteDialog } from './DeleteDialog';
 import { SignOutUnsavedDialog } from './SignOutUnsavedDialog';
@@ -12,9 +22,11 @@ const CommandPalette = lazy(async () => ({
 }));
 const QuickOpen = lazy(async () => ({ default: (await import('./QuickOpen')).QuickOpen }));
 const MoveDialog = lazy(async () => ({ default: (await import('./MoveDialog')).MoveDialog }));
+const NotePicker = lazy(async () => ({ default: (await import('./NotePicker')).NotePicker }));
 const SettingsDialog = lazy(async () => ({
   default: (await import('../settings/SettingsDialog')).SettingsDialog,
 }));
+const OneNoteImportDialog = lazy(loadOneNoteImportDialog);
 
 export function WorkspaceDialogs() {
   const dialog = useUiStore((s) => s.dialog);
@@ -39,7 +51,79 @@ function renderDialog(dialog: WorkspaceDialog, onClose: () => void) {
       return <DeleteDialog items={dialog.items} onClose={onClose} />;
     case 'move':
       return <MoveDialog items={dialog.items} onClose={onClose} />;
+    case 'version-history':
+      return <DocumentVersionHistory documentId={dialog.documentId} onClose={onClose} />;
+    case 'recently-deleted':
+      return <WorkspaceRecentlyDeleted onClose={onClose} />;
+    case 'import-onenote':
+      return (
+        <OneNoteImportDialog
+          folderId={dialog.folderId}
+          onImported={(summary) => finishOneNoteImport(summary, dialog.folderId)}
+          onClose={onClose}
+        />
+      );
+    case 'choose-note':
+      return (
+        <NotePicker
+          notes={dialog.notes}
+          // Closing first, so that the focus can go back to the question.
+          onChoose={(note) => {
+            onClose();
+            dialog.onChoose(note);
+          }}
+        />
+      );
     default:
       return assertNever(dialog);
   }
+}
+
+function DocumentVersionHistory({
+  documentId,
+  onClose,
+}: {
+  documentId: string;
+  onClose: () => void;
+}) {
+  const document = useLibraryStore((s) => s.documents.find((item) => item.id === documentId));
+  const prepareHistory = useCallback(async () => {
+    await getReadySession(documentId)?.prepareHistory();
+  }, [documentId]);
+  const getCurrentScene = useCallback(
+    () => getReadySession(documentId)?.scene.getState().scene ?? null,
+    [documentId],
+  );
+  if (!document) return null;
+  return (
+    <VersionHistoryDialog
+      documentId={documentId}
+      documentTitle={document.title}
+      prepareHistory={prepareHistory}
+      getCurrentScene={getCurrentScene}
+      onRestore={(version) => restoreDocumentVersion(documentId, version)}
+      onOpenAsNewDraft={(version) => openVersionAsNewDraft(document, version)}
+      onClose={onClose}
+    />
+  );
+}
+
+function WorkspaceRecentlyDeleted({ onClose }: { onClose: () => void }) {
+  useEffect(dismissDeleteMessage, []);
+  const folders = useLibraryStore((s) => s.folders);
+  const existingFolderNames = useMemo(
+    () => new Map(folders.map((folder) => [folder.id, folder.name])),
+    [folders],
+  );
+  const handleRestored = useCallback(async ({ documentId }: { documentId?: string }) => {
+    await useLibraryStore.getState().reload();
+    if (documentId) openInEditor(documentId);
+  }, []);
+  return (
+    <RecentlyDeletedDialog
+      existingFolderNames={existingFolderNames}
+      onRestored={handleRestored}
+      onClose={onClose}
+    />
+  );
 }

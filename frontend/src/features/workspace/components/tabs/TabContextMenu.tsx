@@ -1,4 +1,4 @@
-import { Columns2, PencilLine, X } from 'lucide-react';
+import { Columns2, History, PencilLine, X } from 'lucide-react';
 import type { ReactElement } from 'react';
 import {
   ContextMenu,
@@ -7,6 +7,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/shared/ui';
+import { exportEntries } from '../../actions/exportActions';
 import { getWorkspaceAction } from '../../actions/workspaceActions';
 import type { TabRef } from '../../model/editorLayout';
 import { useEditorStore } from '../../state/editorStore';
@@ -45,6 +46,19 @@ function TabMenuItems({ tab }: { tab: TabRef }) {
       <ContextMenuItem icon={<PencilLine />} onSelect={rename}>
         Rename
       </ContextMenuItem>
+      <ContextMenuItem
+        icon={<History />}
+        onSelect={() =>
+          useUiStore.getState().openDialog({ type: 'version-history', documentId: tab.documentId })
+        }
+      >
+        Version history
+      </ContextMenuItem>
+      {exportEntries(tab.documentId).map(({ label, icon: Icon, run }) => (
+        <ContextMenuItem key={label} icon={<Icon />} onSelect={run}>
+          {label}
+        </ContextMenuItem>
+      ))}
       {!isCompact && (
         <>
           <ContextMenuSeparator />

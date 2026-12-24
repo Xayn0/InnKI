@@ -81,4 +81,40 @@ describe('findDividers', () => {
     expect(findDividers([{ ...line, author: 'ai' }], LETTER)).toEqual([]);
     expect(findDividers([{ ...line, groupId: 'result' }], LETTER)).toEqual([]);
   });
+
+  it('recognizes clean snapped straight lines as dividers, and ignores a single-stroke box', async () => {
+    const page = await pageWith([['Notes above'], { x: 60, y: 60 }]);
+    const cleanLine = page.draw({ x: 20, y: 260 }, { x: 1100, y: 260 }, 0);
+    // Clean single-stroke closed rectangle (as draw-and-hold creates): first sample equals last.
+    const boxPoints = [
+      ...Array.from({ length: 13 }, (_, i) => [600 + i * 25, 320, 0.5]),
+      ...Array.from({ length: 13 }, (_, i) => [900, 320 + i * 15, 0.5]),
+      ...Array.from({ length: 13 }, (_, i) => [900 - i * 25, 500, 0.5]),
+      ...Array.from({ length: 13 }, (_, i) => [600, 500 - i * 15, 0.5]),
+    ].flat();
+    const cleanBox: StrokeElement = {
+      id: 'clean-box',
+      type: 'stroke',
+      author: 'user',
+      createdAt: 0,
+      tool: 'pen',
+      color: 'ink.default',
+      size: 2.5,
+      simulatePressure: false,
+      x: 598.75,
+      y: 318.75,
+      width: 302.5,
+      height: 182.5,
+      points: boxPoints.map((v, idx) =>
+        idx % 3 === 0 ? v - 598.75 : idx % 3 === 1 ? v - 318.75 : v,
+      ),
+    };
+    const found = findDividers(
+      [...(Object.values(page.scene().elements) as StrokeElement[]), cleanBox],
+      LETTER,
+    );
+    expect(found.map(({ direction, elementIds }) => [direction, elementIds])).toEqual([
+      ['across', [cleanLine.id]],
+    ]);
+  });
 });

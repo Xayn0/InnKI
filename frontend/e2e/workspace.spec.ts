@@ -9,6 +9,7 @@ import {
   tool,
 } from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
+import { addFiles } from './support/explorer.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
@@ -123,7 +124,7 @@ test('a document deleted in another window closes, and its content can be kept',
 test('a PDF deleted in another window can be kept, with its pages', async ({ page }) => {
   await openEmptyDraft(page);
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload PDF' }).click();
+  await addFiles(page, 'Upload PDF');
   const buffer = createPdf([['Problem 1', 'List all subsets of S.']]);
   await (await chooser).setFiles({ name: 'Sheet.pdf', mimeType: 'application/pdf', buffer });
   const heading = { x: 395, y: 220 };

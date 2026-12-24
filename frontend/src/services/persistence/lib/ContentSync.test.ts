@@ -128,6 +128,19 @@ describe('a save whose answer is lost', () => {
     expect(backend.stored.content.scene.order).toEqual(['first']);
   });
 
+  it('does not bring back what was undone after it, also when others save as well', async () => {
+    const { content, version } = backend.stored;
+    const elsewhere = { ...draft('first', 'second', 'theirs'), saves: content.saves };
+    backend.stored = { content: elsewhere, version: Number(version) + 1 };
+    backend.loseNextAnswer = true;
+    const lost = sync.save(ID, marked('first', 'second', 'third'));
+    await backend.settle(lost);
+    await expect(lost).rejects.toThrow('offline');
+
+    await backend.settle(sync.save(ID, marked('first', 'second')));
+    expect(backend.stored.content.scene.order).toEqual(['first', 'second', 'theirs']);
+  });
+
   it('does not bring back what was erased elsewhere after it', async () => {
     const { content, version } = backend.stored;
     const elsewhere = { ...draft('first', 'theirs'), saves: content.saves };

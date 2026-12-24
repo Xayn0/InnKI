@@ -2,12 +2,13 @@
  * Captures the document for one run, or the part of it that the user is looking at: the wire format
  * for the server, and the way back from its pixel coordinates and region ids to the canvas.
  */
-import type { CanvasHandle, CanvasSnapshot, Rect } from '@/features/canvas';
+import type { CanvasHandle, Rect } from '@/features/canvas';
 import { nextTask } from '@/shared/lib/nextTask';
 import { truncate } from '@/shared/lib/truncate';
 import { readPage } from '../page/readPage';
 import type { PendingProposal } from '../proposals/PendingProposal';
-import { LIMITS, type AnswerStyle, type CanvasContext, type SnapshotImage } from '../protocol';
+import { LIMITS, type AnswerStyle, type CanvasContext } from '../protocol';
+import { capture, toWireImage } from './capture';
 import { describeSections } from './describeSections';
 import type { CanvasRegion } from './findRegions';
 import { pendingRegions, withPending } from './pendingRegions';
@@ -40,12 +41,6 @@ export interface RunSettings {
   pending: readonly PendingProposal[];
 }
 
-/**
- * PDF pages far from the screen have to be rendered first. After this long, the question is more
- * urgent than another picture.
- */
-const CAPTURE_BUDGET_MS = 4000;
-
 export async function buildRunContext(
   canvas: CanvasHandle,
   documentTitle: string,
@@ -65,8 +60,9 @@ export async function buildRunContext(
   const page = readPage(scene, selection, maxSide);
   const found = withPending(page.regions, waiting);
   const plan = planImages(found, viewport, maxSide, scope);
+  const render = (area: Rect) => canvas.renderSnapshot(area, { maxSidePx: IMAGE_SIDE });
   const [snapshots, pdfText] = await Promise.all([
-    capture(canvas, plan.images, signal),
+    capture(render, plan.images, signal),
     readPdfText(scene, plan.images[0] ?? viewport, scope),
   ]);
 
@@ -121,29 +117,4 @@ function locate(region: CanvasRegion, mapping: PixelMapping, isShown: boolean) {
   const visible = isShown ? toVisiblePixels(mapping, region.bounds) : null;
   if (visible) return visible;
   return region.proposalId === undefined ? null : toNearestPixels(mapping, region.bounds);
-}
-
-/**
- * Renders the images one after the other. Each takes a moment of the main thread, and in between, the
- * browser gets to handle the pen.
- */
-async function capture(
-  canvas: CanvasHandle,
-  areas: readonly Rect[],
-  signal?: AbortSignal,
-): Promise<CanvasSnapshot[]> {
-  const deadline = performance.now() + CAPTURE_BUDGET_MS;
-  const snapshots: CanvasSnapshot[] = [];
-  for (const area of areas) {
-    if (snapshots.length > 0 && performance.now() > deadline) break;
-    snapshots.push(await canvas.renderSnapshot(area, { maxSidePx: IMAGE_SIDE }));
-    signal?.throwIfAborted();
-  }
-  return snapshots;
-}
-
-/** Leaves out the world rect, which the server has no use for. */
-function toWireImage(snapshot: CanvasSnapshot): SnapshotImage {
-  const { imageBase64, mediaType, widthPx, heightPx } = snapshot;
-  return { imageBase64, mediaType, widthPx, heightPx };
 }

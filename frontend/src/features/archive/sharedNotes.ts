@@ -4,9 +4,9 @@
  */
 import type { DocumentKind } from '@/services/persistence';
 import { escapeHtml } from '@/shared/lib/escapeHtml';
+import { readContent } from './documentContent';
 import { documentPage } from './documentPage';
 import { PathNames } from './format';
-import { readContent } from './readArchive';
 
 /** A row of the view admin.shared_notes. */
 export interface SharedNote {
@@ -48,7 +48,6 @@ export function sharedNotesPages(notes: SharedNote[]): NotesPage[] {
 }
 
 function notePage(note: SharedNote): string {
-  const content = readContent(note.content);
   const document = {
     id: note.document_id,
     folderId: null,
@@ -59,7 +58,7 @@ function notePage(note: SharedNote): string {
   };
   // PDFs and pictures are not part of the permission. An empty frame shows where they are.
   const sources = { fileAddress: () => null, pageImages: new Map<string, string>() };
-  return documentPage(document, content, content.scene, sources);
+  return documentPage(document, readContent(note.content), sources);
 }
 
 function indexPage(sections: string[]): string {

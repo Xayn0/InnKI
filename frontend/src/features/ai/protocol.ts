@@ -28,6 +28,9 @@ export const PROTOCOL_VERSION = 4;
 /** The first version of the server that reads `CanvasContext.sections`. */
 export const SECTIONS_VERSION = 4;
 
+/** The first version of the server that reads `AgentRunRequest.notes` and `library`. */
+export const NOTES_VERSION = 4;
+
 /** The backend refuses a request beyond these. Texts are counted in characters. */
 export const LIMITS = {
   instruction: 4_000,
@@ -37,6 +40,10 @@ export const LIMITS = {
   turnText: 20_000,
   pdfText: 60_000,
   moreSnapshots: 5,
+  /** The characters and the pictures of one attached note. */
+  noteText: 30_000,
+  notePictures: 3,
+  listedNotes: 100,
 } as const;
 
 /**
@@ -128,6 +135,26 @@ export interface CanvasContext {
   pdfText?: string;
 }
 
+/** Another document of the user, to read only: it has no regions to refer to. */
+export interface AttachedNote {
+  title: string;
+  kind: 'draft' | 'pdf';
+  /** What is typed on it, and the words of its PDF pages. */
+  text?: string;
+  /** Its handwriting and its PDF pages. */
+  snapshots: SnapshotImage[];
+  /** False when the note holds more than what is sent. */
+  isComplete: boolean;
+}
+
+/** A document of the user that the AI may ask for. Nothing but its name is sent. */
+export interface ListedNote {
+  /** Only valid for this request. */
+  id: string;
+  title: string;
+  folder?: string;
+}
+
 export interface ChatTurn {
   role: 'user' | 'assistant';
   text: string;
@@ -146,6 +173,13 @@ export interface AgentRunRequest {
   /** Earlier turns of this document's thread, oldest first (text only). */
   history: ChatTurn[];
   canvas: CanvasContext;
+  /**
+   * Up to three notes that the user has added, and three that the AI has asked for. Like `library`, only
+   * for a server from protocol version 4 on.
+   */
+  notes?: AttachedNote[];
+  /** Only when the user lets the AI look into other notes by itself, latest first. */
+  library?: ListedNote[];
 }
 
 /* ---------------------------------- Proposals -------------------------------------------- */
@@ -259,8 +293,11 @@ export type RunErrorCode =
   | 'step_limit'
   | 'time_limit';
 
-/** The activity row that says that the user's own key did not work has this id. */
+/* Activity rows that the user has to see, also when the others are folded. */
+/** The user's own key or model did not work. */
 export const OWN_KEY_ACTIVITY = 'own-key';
+/** The answer was written without the other notes. */
+export const MISSING_NOTES_ACTIVITY = 'missing-notes';
 
 export type AgentEvent =
   | { type: 'run.started'; runId: string; model: ModelRef }
@@ -275,6 +312,11 @@ export type AgentEvent =
       detail?: string;
     }
   | { type: 'proposal'; proposal: CanvasProposal }
+  /**
+   * The AI needs notes from the `library` first. Documents are in the browser, so this ends the run, and
+   * the app asks the same question again with these notes.
+   */
+  | { type: 'notes.requested'; noteIds: string[] }
   | { type: 'run.completed'; usage?: { inputTokens: number; outputTokens: number } }
   | { type: 'run.failed'; error: { code: RunErrorCode; message: string } };
 

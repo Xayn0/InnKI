@@ -27,7 +27,7 @@ async function readError(response: Response): Promise<AssistantError> {
   if (response.status === 413) {
     return new AssistantError(
       'too_large',
-      'This part of the canvas is too large to send. Zoom in or select less, then ask again.',
+      'This part of the canvas is too large to send. Zoom in, select less or remove other notes, then ask again.',
     );
   }
   const error = await readApiError(response);

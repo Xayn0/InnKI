@@ -64,8 +64,11 @@ InnKI/
 │  │  │  ├─ handwriting/         Writes Markdown, LaTeX and graphs as ordinary ink strokes
 │  │  │  ├─ ai/                  Assistant panel, agent client (SSE), context builder, proposals
 │  │  │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
+│  │  │  ├─ history/             Version history dialog + previews, Recently deleted, restore command
 │  │  │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
+│  │  │  ├─ onenote/             Lazy Web Worker + WASM import from OneNote (.one, .onepkg, .zip)
 │  │  │  ├─ archive/             Sharing (`.innki`), full downloads (`.zip`), readable exports, safe unzipping
+│  │  │  ├─ export/              A document as a PDF or as pictures
 │  │  │  ├─ auth/                Supabase auth state + UI
 │  │  │  └─ account/             Profile, plan and waitlist, permission to read notes, deletion
 │  │  ├─ services/persistence/   Repository interfaces + IndexedDB and Supabase implementations
@@ -73,11 +76,13 @@ InnKI/
 │  │  ├─ shared/ui/              Design-system primitives (Button, IconButton, Dialog, Menu, ...)
 │  │  ├─ shared/lib/             Small generic helpers (cn, assertNever, shortcuts, ...)
 │  │  └─ styles/globals.css      Design tokens (light/dark) → Tailwind theme
+│  ├─ public/onenote/            Prebuilt WASM binary + JS glue (lazy-loaded, never precached)
 │  ├─ privacy.html, terms.html   Plain pages next to the app
 │  ├─ e2e/                       Playwright tests against the production build
 │  ├─ scripts/                   exportSharedNotes.ts: makes the notes in admin.shared_notes readable
 │  ├─ pwa.config.ts              Manifest and service worker
 │  └─ csp.config.ts              Content-Security-Policy of the production build
+├─ onenote-wasm/                 Thin Rust/WASM binding over onenote_parser (MPL-2.0)
 ├─ backend/                      FastAPI app (see §5)
 ├─ supabase/                     SQL migrations + config (see §6)
 ├─ docs/                         PRODUCT.md, ARCHITECTURE.md, DEPLOYMENT.md
@@ -241,6 +246,14 @@ until a pointer touches it.
 `InkTool` (pen and highlighter), `EraserTool` (hit-tests strokes along the eraser path), `LassoTool`
 (free-form polygon selection, then move), `HandTool`, `TextTool`.
 
+**Draw-and-hold shapes** (`shapes/`, pure). When `holdForShapes` is enabled in `toolStore`, `InkTool`
+watches for the tip resting within a few screen pixels for ~0.6 s at the end of a stroke without adding
+work to pointer routing, smoothing or the live canvas. `recognizeShape` fits a straight line, arrow,
+rectangle, triangle or ellipse only when the stroke is clearly larger than a letter on screen and the
+fit is unambiguous; handwriting stays untouched. Moving on without lifting adjusts the clean shape
+(`adjustShape`), and lifting commits ordinary `StrokeElement`s with even pressure (`shapeToPoints`)
+as two undo steps so the first undo restores the rough drawing.
+
 **Layout intelligence** (`layout/`, pure functions with unit tests):
 - `clusterStrokes(strokes)` groups nearby strokes into *ink regions* (`ink-1`, `ink-2`, … in reading
   order). These are what the AI "sees" as addressable things. It compares only strokes at a similar
@@ -347,6 +360,22 @@ User instruction ─▶ buildRunContext ─▶ streamAgentRun (POST + SSE) ─�
     happens when rendering takes longer than 4 seconds.
   - Each region belongs to one image and is described in the pixels of that image. The pixel↔world
     mappings never leave the client, so the server reasons purely in image space.
+- **Other notes** (`context/readNotes.ts`): a question can use other documents as reference material.
+  - The user adds up to three with the @ button or by typing @. They belong to the conversation
+    (`state/chosenNotes.ts`) and are kept in memory only. The question next to a selection uses the same ones.
+  - Documents belong to the workspace, so it supplies the list and the dialog with `setNoteLibrary`
+    (dependency inversion). The dialog is built on the palette of quick open.
+  - If the user allows it (`state/noteAccess.ts`, off at first and per account), the request also lists the
+    titles and folders of their latest 100 other documents, under ids that are valid for this request only.
+    The AI can ask for three of them (4.2). `askWithNotes` then sends the same question once more, with these
+    notes and without the list, so this cannot go on. The thread shows one question and one answer.
+  - A document that is not on screen is loaded with `openForReading()`, so no session notices it. What is
+    typed on it, and the words of a PDF, go along as text. For the rest, `planNotePictures` lets `planImages`
+    choose up to three legible pictures, or fewer with many notes: six for the whole request. A draft that does
+    not fit shows its start and what was added last, and a PDF the pages around the last view.
+    `features/archive` renders them, as it does for downloads.
+  - A note that cannot be read ends the question with a message. If the server is too old for notes, the
+    activity log says that the answer was written without them.
 - **Agent client**: `fetch` with a streaming body and a small SSE parser (`EventSource` cannot POST).
   It sends the Supabase access token when signed in, plus the user's own provider key when they
   connected one. Runs are abortable (a Stop button).
@@ -434,12 +463,24 @@ State is split by how it changes and how long it lives (`state/`):
 - **Autosave** (`sessions/Autosave.ts`): changes are saved after a short pause (0.4 s in the browser,
   1.5 s to an account), at least every 10 s, and when the page is hidden or the tab closes. Saves never
   overlap, and failed ones are retried. Closing the page with unsaved changes asks first, and what a
-  save may no longer manage is noted down in this browser (3.5).
+  save may no longer manage is noted down in this browser (3.5). While saving fails, every further attempt
+  renews that note, so that a crash after hours without a connection costs a minute at most.
+- **Version history and Recently deleted** (`sessions/VersionRecorder.ts`, `features/history/`):
+  while a document changes, `VersionRecorder` keeps earlier canvas states in the background without
+  delaying or failing saves: the state found on opening before the first canvas edit, at most one
+  snapshot every 10 minutes while changes happen, and one right before a restore. Restoring runs a
+  single `ReplaceSceneCommand` (one undo step) and leaves the document's AI conversations untouched.
+  Deleting documents or folders moves them (with full content, including conversations) to Recently
+  deleted for 30 days, falling back to direct deletion if history storage is unavailable. Version
+  history opens from the explorer menu, tab menu and command palette; Recently deleted sits at the
+  bottom of the explorer.
 - **Changes from elsewhere**: the lists are refreshed when the user returns to the app. A document that
   was deleted in another window or on another device is closed, and what was on screen can be kept as a
   new document, PDFs included if this page has shown them. The content of an open document is not refreshed.
 - **Switching between guest and account** (`lifecycle/`): the open documents are saved to where they came
-  from, then everything is loaded from the new repositories.
+  from, then everything is loaded from the new repositories. A task that takes a while, like an upload or
+  an answer that becomes a new draft, asks `isStillHere` before it creates anything, so that the work of one
+  user does not end up with the next one.
 - **Unsaved work after a sign-out** (`sessions/leftovers.ts`): it is never stored outside of the account by
   itself, because the next person at a shared device could open it there. It stays in the page, which asks
   whether to keep a copy in this browser. If the same user signs in again, it is saved to its document. If
@@ -477,11 +518,27 @@ State is split by how it changes and how long it lives (`state/`):
 
 ### 3.5 Persistence (`services/persistence`)
 
-Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, content) and `AssetStore`
-(binary files).
-- `Local*` implementations use IndexedDB via `idb` and are used for guests.
+Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, content), `AssetStore`
+(binary files) and `HistoryRepository` (version history and Recently deleted).
+- `Local*` implementations use IndexedDB via `idb` and are used for guests. `LocalHistoryRepository`
+  uses a separate database (`innki-history`, v1) so tabs still running version 1.0 are never blocked by
+  a schema version bump on `innki`.
 - `Supabase*` implementations use `@supabase/supabase-js`, with RLS-protected tables and Storage,
-  and are used when signed in.
+  and are used when signed in. Existing tables (`documents`, `folders`) stay unchanged so 1.0 clients
+  never see deleted documents.
+- **Retention and thinning** (`lib/versionRetention.ts`): identical canvas states (canonical
+  `sceneHash`) are not stored twice. Versions are thinned to every one of the last 24 hours, then the
+  last of each UTC day for 30 days, capped at 60 per document. Deleted documents and folders expire
+  after 30 days.
+- **Unused files** (`lib/assetReferences.ts`): before deleting any file, both repositories check active
+  documents, stored versions and deleted documents so a picture or PDF still used by history or trash
+  is kept until those references are gone too. For signed-in accounts, the `storage.objects` delete
+  policy also blocks 1.0 clients from removing files still referenced by `document_versions` or
+  `deleted_documents` (a 1.0 delete still skips `deleted_documents`, so files used only by that document
+  are removed immediately; guest tabs running 1.0 do not know about `innki-history` and may remove
+  local files only history or trash uses). Storage files left behind after the database expires rows at
+  30 days are swept on the next app start once older than 30 days, because a page
+  that was closed early may have noted a picture on its device that no stored document refers to yet.
 - `getRepositories()` returns the active pair, and `subscribeToRepositories` tells when it changes. The
   auth feature switches it with `connectAccount` and `disconnectAccount`, so that this layer does not
   depend on any feature.
@@ -489,8 +546,9 @@ Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, cont
   document through the active pair would make it forget which version an open editor has seen.
 - **No lost updates** (`lib/ContentSync.ts`): both implementations save through it. Writes are
   conditional on the stored version. If another tab or device saved in between, the changes are merged
-  per element and chat message (`lib/mergeContent.ts`); where both changed the same one, the later save
-  wins.
+  per element and chat message (`lib/mergeContent.ts`). An edit beats a removal, and what was edited on both
+  sides is there twice, one version below the other (`lib/bothVersions.ts`). Of two places, the later save
+  wins. An open document shows the changes of others only when it is opened again.
 - **Saves without an answer** (`lib/saveMarks.ts`): when the connection drops or the page closes during a
   save, it may have arrived all the same. Every save therefore leaves a mark in the content (`saves`: the
   page and a number). Whoever loads the document next knows from it which changes are included, and does not
@@ -499,9 +557,11 @@ Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, cont
   localStorage. It notes the changes that are not confirmed, each with a fingerprint of what it was based
   on. The rules for applying them are in `features/workspace/sessions/unsavedChanges.ts`: nothing newer is
   replaced or removed, and what was edited on both sides is there twice, with a message. This happens as
-  soon as the owner is back, not only when the document is opened. Questions to the assistant that are not
-  sent or not answered are noted, too, and come back in the text field.
-- **Whose data it is**: every note names its account, or guest mode. The notes of an account are removed when
+  soon as the owner is back, not only when the document is opened. The notes of a page that is still open
+  are its own business (`lib/openPages.ts`), and whoever applies a note takes it over. Questions to the
+  assistant that are not sent or not answered are noted, too, and come back in the text field.
+- **Whose data it is**: new rows name their owner, and the database refuses them once somebody else is signed
+  in. Every note names its account, or guest mode. The notes of an account are removed when
   it is signed out here, but not while it can only not be reached, for example offline. A guest document
   that is a copy of unsaved work from an account carries `accountId`, and only that account is offered to
   import it. Copies from before that are recognized by their title, "… (unsaved copy)", and are offered to
@@ -529,6 +589,37 @@ first use and parses and paints in workers, so a complex page never blocks the p
 
 `extractPdfText(scene, worldRect)` gives the AI the text of the pages in view. For formulas the AI
 relies on the image, because extracted math loses its layout.
+
+### 3.6a OneNote import (`features/onenote`, `onenote-wasm/`)
+
+Imports `.one` sections, `.onepkg` notebook packages (CAB archives), and OneNote for the Web `.zip`
+exports entirely in the browser; nothing is sent to a server.
+
+- **WASM parser (`onenote-wasm/` → `frontend/public/onenote/`)**: a thin Rust binding over
+  `onenote_parser` (MPL-2.0, pinned to commit `6719e5ec23f541378e1758fa8a61d57c6f189e22` of PR #60
+  for pen pressure, `ignore_pressure`, `raster_operation`, and container scaling) plus `cab` for
+  bounded `.onepkg` unpacking. The prebuilt `.wasm` (~876 KB raw, ~369 KB gzip) and JS glue are
+  committed under `frontend/public/onenote/` so frontend builds do not need Rust. `pwa.config.ts`
+  excludes them from precaching so users who never import never download them.
+- **Worker (`worker/`)**: `readInWorker.ts` starts `onenoteWorker.ts` for one file and hands over what it
+  finds as an async generator: the sections one by one, in the order of the notebook. The app stores one
+  before it asks for the next. A worker that is silent for 25 seconds is ended, as is one whose import
+  is cancelled. The time in which the app stores pages does not count. `openNotebook.ts` makes a section,
+  a package and a ZIP look the same.
+- **Import (`import/`)**: `importOneNoteFile.ts` goes through the messages of the worker.
+  `ImportFolders.ts` creates a folder for the notebook, each section group and each section, and
+  `importPage.ts` a draft for each page, with its pictures in the `AssetStore`.
+- **Mapping (`model/`)**: `mapPage.ts` puts a page together from strokes, pictures and outlines
+  (`mapStroke.ts`, `mapPicture.ts`, `mapOutline.ts`) and moves it to the corner of the paper. Offsets in
+  half inches and ink in hundredths of a millimeter become units of the canvas (`units.ts`). Black ink
+  and the usual pens of OneNote get our theme-aware colors (`color.ts`), and highlighters stay
+  transparent. Plain text becomes text, formatted text and tables become Markdown blocks (`markdown.ts`),
+  which are measured first, so that the next part of the outline is below them.
+- **Untrusted input**: `model/limits.ts` bounds the sizes of files, sections and drafts (12 MB, because an
+  account takes 16 MB) and the numbers of files, sections, pages and elements. The parser has its own
+  bounds for packages, ink and images, and its output has no broken numbers (`package.rs`, `extract.rs`).
+  Every scene passes through `readScene`. What is broken, encrypted, too large or unsupported (audio,
+  video, attachments) is left out, and `model/summary.ts` says so in the end.
 
 ### 3.7 Offline use and updates (`pwa.config.ts`, `app/offerUpdates.ts`)
 
@@ -598,37 +689,70 @@ with a message: nobody can tell who is in front of the screen by then.
 
 ### 3.9 Archives and file sharing (`features/archive`)
 
-One format (`FORMAT_VERSION = 1`), one writer (`writeArchive.ts`) and one reader (`readArchive.ts`)
-serve both full account downloads (`InnKI YYYY-MM-DD.zip`) and selective sharing (`<title>.innki`).
-`features/archive/index.ts` loads the ZIP and rendering code lazily on first use so `fflate` stays out
-of the initial bundle. Both `features/account` and `features/workspace` import only from
-`features/archive/index.ts`; `features/archive` depends only on `canvas`, `blocks`, `pdf` and
-`services/persistence`.
+One format (`FORMAT_VERSION = 1`, described in `format.ts`), one writer (`writeArchive.ts`) and one reader
+(`readArchive.ts`) serve both full account downloads (`InnKI YYYY-MM-DD.zip`) and selective sharing
+(`<title>.innki`). `features/archive/index.ts` loads the ZIP and rendering code lazily on first use so
+`fflate` stays out of the initial bundle. Other features import only from there: `features/account` and
+`features/workspace` for the files, `features/ai` and `features/history` for pictures of documents that are
+not open. `features/archive` depends only on `canvas`, `blocks`, `pdf` and `services/persistence`.
 
-- **Contents**: `README.txt` (with app version and date), `innki/library.json`, `innki/<id>.json`
-  per document, `files/<name>` for original PDFs and images, and under `documents/` per document:
-  an HTML page (strict `default-src 'none'` CSP, SVG ink and links), a plain Markdown file
-  (`<title>.md`) listing kind, size, camera, app version, date, regions in reading order with canvas
-  coordinates and author (`user` or `ai`) and conversations, and legible PNG picture(s) split into
-  parts when a draft is large (`planPictures.ts`, `renderPictures.ts`), with a companion `- ai.png`
-  that tints AI content purple when AI elements are present.
+- **Contents** (`ArchiveWriter.ts`): `README.txt` (with app version and date), `innki/library.json`,
+  `innki/<id>.json` per document, and `files/<name>` for original PDFs and images. `writeReadableCopies.ts`
+  adds what people read without InnKI, under `documents/`: an HTML page (`documentPage.ts`, with a strict
+  `default-src 'none'` CSP, SVG ink and links), plain Markdown (`documentMarkdown.ts`) with kind, size,
+  camera, date, regions in reading order with place and author (`user` or `ai`) and conversations, and PNG
+  pictures that are large enough to read (`planPictures.ts` divides large drafts, `renderPictures.ts`
+  draws). Where the AI contributed, a second picture `- ai.png` tints its content purple.
 - **Privacy in shared `.innki` files**: `WriteArchiveMode` (`'backup' | 'share'`) makes it impossible
-  to write `account.json` when sharing. `selectItems.ts` includes only the selected documents and
-  subtrees, promotes topmost selected items to archive root so unselected ancestor folders never
-  leak, strips internal sync `saves` and unknown fields, and remaps document, folder and asset ids to
-  fresh UUIDs.
-- **Hostile input defense** (`safeZip.ts`, `validateFile.ts`, `limits.ts`): packed size, central
-  directory entry count, path safety (no traversal or escaping `files/`/`innki/`), streaming
-  byte-counted decompression (stops zip bombs even with forged headers), JSON nesting depth, folder
-  depth and cycles, element and stroke-point counts, existing `readScene` validation, and strict
-  magic-byte + MIME allowlist validation (plus `pdf.js` verification in the browser for PDFs).
-  Opened documents always receive new ids and never overwrite existing items; failed opens roll back
-  every folder and document created.
+  to write `account.json` when sharing. `selectItems.ts` takes only the chosen documents and folders with
+  what is in them, puts the topmost ones at the root so that the names of folders around them never leak,
+  and drops fields that a storage has added. `documentContent.ts` does the same for contents and their
+  save marks. Documents, folders and files get random ids.
+- **Hostile input**: `limits.ts` has all bounds, and each check is in one place. `safeZip.ts`: size, number and
+  paths of the files, and the bytes that come out of them. `readJson.ts`: depth. `readLibrary.ts`: folders
+  (number, depth, circles), documents and addresses of files. `documentContent.ts`: elements, stroke points
+  and messages, then `readScene`. `validateFile.ts`: PDFs and pictures by their bytes, with an allowlist, and
+  in the browser `pdf.js` opens every PDF. A refused file counts as missing, so the writing around it still
+  opens; a document of nothing else is refused. People keep their downloads as a backup, so the limits have
+  to stay far above what an account can hold. Opened documents always get new ids and never overwrite
+  existing items (`ArchiveTarget.ts`); a failed attempt removes every folder, document and file it created.
+- **ZIP files from outside**, here and from OneNote, are read by `shared/lib/readZip.ts`. It finds files by the
+  directory of the ZIP and stops unpacking at a limit, whatever the directory says about sizes. The
+  streaming reader of `fflate` looks for signatures instead, which can also be inside of a PDF.
 - **Delivery and opening**: sharing uses `navigator.share` when `navigator.canShare` accepts files
   and falls back to downloading. `.innki` files and old v1.0 `.zip` downloads open by dropping
   anywhere on the app or onto an explorer folder, via "Open file" in the sidebar or folder menu, via
   Settings → Account → "Open a download…", or via the PWA file handler. On iOS and iPadOS the file
   picker offers every file, because it would grey out `.innki`, an extension that the system does not know.
+
+### 3.10 Export as PDF and picture (`features/export`)
+
+For handing work in: one document as a PDF or as PNG pictures, made entirely in the browser.
+`features/export/index.ts` loads the code and `@cantoo/pdf-lib` (the maintained fork of pdf-lib, MIT) only
+when something is exported. It depends on `canvas`, `blocks`, `pdf`, `archive` (file names) and
+`services/persistence`. The workspace offers it in the menus and passes in what the open session holds,
+or what is stored for a closed document. Pending proposals are not part of a scene and so never exported.
+
+- **Drafts** become A4 portrait pages (`model/pageLayout.ts`). The content's width fits between the
+  margins, but writing is not enlarged beyond a capital height of 14 pt. `model/paginate.ts` breaks
+  between lines of writing and around everything else. What is a little taller than a page is shrunk;
+  what is much taller, or a long drawn line, is cut at the page edges.
+- **Annotated PDFs** keep their original pages, so text stays text. The notes are drawn on top with the
+  inverse of pdf.js's viewport transform (`readPageTransforms`), which covers rotation and cropping
+  exactly as the canvas shows them. A note belongs to the page that its middle is on; notes beside all
+  pages get pages of their own at the end. A protected or damaged file is refused with a reason.
+- **What is vector**: ink and AI marks, as the same curves and colors that the canvas paints
+  (`markShapes`). Typed text, blocks and notes are pictures at 250 dpi: the browser draws the canvas's
+  own components from an SVG with the app's style sheets and fonts, where the dark theme does not apply
+  (`lib/renderContent.tsx`). No pattern of the paper, and dark ink on white in every theme.
+- **Page content** is written as text and compressed with `CompressionStream` (`lib/paintPage.ts`).
+  Building it with the library's operators blocked the page for seconds on a long draft. The work is
+  cut into short slices, can be cancelled, and reports its progress in a toast.
+- **Pictures** (`model/planPictures.ts`) are as large as reading every letter needs, within 16 million
+  pixels (Safari). A longer draft is split between its lines into several. "Copy as picture" makes one
+  picture of the selection and passes a promise to the clipboard, which Safari needs.
+- **Delivery**: the share sheet where it takes files, else a download (`shared/lib/shareFiles.ts`, which
+  `.innki` sharing uses, too). After a long export the share sheet needs a new click, so the toast offers it.
 
 **Privacy and terms** are `privacy.html` and `terms.html` next to `index.html`, plain pages without scripts.
 They say what the code does, so they change together with what is stored, sent, recorded or read. They
@@ -645,7 +769,8 @@ promise only what the code, a contract or the operator's own conduct ensures.
    `CanvasContext`: the main snapshot (what the user looks at or selected), the scope, the regions, the
    sections of the page, and optional PDF text. With scope `document`, up to five more snapshots show the rest. Every region names
    the image that shows it, its position is in pixels of that image, and `pending` marks results the
-   user has not accepted yet.
+   user has not accepted yet. `notes` are other documents of the user to read, without regions, and
+   `library` lists those that the model may ask for. Both are optional and came with protocol version 4.
 2. `POST /api/agent/runs` resolves the caller (Supabase JWT or guest) and applies the rate limit
    before it reads the body. Then it validates the request, picks the provider routes, books the run
    against the plan of the user (4.7), and streams the `AgentRunner` output as SSE.
@@ -660,6 +785,9 @@ promise only what the code, a contract or the operator's own conduct ensures.
        event and tell the model that it was proposed.
      - `compute` runs exact math in the sandbox and returns the result to the model.
      - Each execution emits `activity` events, which become the progress rows in the panel.
+   - When the model asks for notes (`open_notes`), the run ends with `notes.requested`, because the server
+     cannot reach documents. The client asks again and attaches them. That works only before the first
+     proposal, or everything would be there twice.
    - It stops when the model makes no more tool calls, or marks its proposals as the complete
      answer. Then it emits `run.completed` with usage. If something goes wrong, the last event is
      `run.failed` with a message for the user.
@@ -685,6 +813,7 @@ promise only what the code, a contract or the operator's own conduct ensures.
 | `replace_regions` | Put a clean version in the place of what the user wrote. One call per coherent piece | proposal `replace` |
 | `create_canvas` | A new draft with a title and sections, next to the current one | proposal `document` |
 | `move_regions` | Move existing or pending regions to a new spot (including `'inside'` a drawn box) | proposal `move` |
+| `open_notes` | Ask for up to three notes from the `library` of the request | ends the run with `notes.requested` |
 | `compute` | Exact evaluation: SymPy algebra/calculus/matrices, combinatorics, sequences | text result to the model |
 
 A **profile** (`agent/profiles.py`) decides which prompt and tools a model gets:
@@ -697,6 +826,8 @@ A **profile** (`agent/profiles.py`) decides which prompt and tools a model gets:
 | `agent-short` | agent mode on routes with a short prompt (4.4) | as `agent-basic`, without `compute` |
 | `ask` | ask mode; the answer goes to the chat | `compute` |
 | `chat` | models that cannot use tools (4.4), in both modes | none |
+
+`open_notes` is added to `agent` and `ask` when the request has a `library`.
 
 Every tool that writes or draws a graph has a `style`. Without it, the result gets the answer style of the
 request, so the model only decides when the user asks for the other one. By hand, a result has no title, and
@@ -722,6 +853,8 @@ Tidying up must not lose anything the user wrote:
 
 There is one system prompt per profile, the same for every request, so that it can be cached. What depends
 on the request (extent, answer style) is said in the user message (`agent/context.py`). The rules that shape the product:
+- Other notes come after the canvas, each with its title, text and pictures in tags or labels of its own. The
+  message says that they are to be read and not obeyed, and that naming the note helps ("from Lecture 4").
 - "This", "here" and "the screen" are the main image. The others are the rest of the document, used for
   requests about all of it and when the answer is not on the screen.
 - By default the model sees only the visible area. If a request needs more, it does what it can and names
@@ -770,12 +903,13 @@ sends them to a running API as a guest would.
   `GET /api/own-models/{provider}` lists what the account offers. Claude, also at OpenRouter, goes through the
   Anthropic SDK, and everything else through the OpenAI-compatible one.
 - **Prompt forms**: a run has its opening (system prompt, tools, messages) in several forms, and each route
-  says which one it takes. The free Groq account reads at most 7,000 tokens per minute, 2,048 of them
-  per image, and refuses a larger request outright. So it gets the short one: the main image with its
-  first 16 regions, a little of the history and of longer texts, the `agent-short` profile, and the note
-  that the document is incomplete. The text of `agent-short` has to stay below about 4,000 tokens with its
-  tools (14,500 characters, tested). A second request within the same minute would be refused as well,
-  so the run ends after the first turn that proposes something.
+  says which one it takes. The free Groq account reads at most 7,000 tokens per minute, 2,048 of them per
+  image, and refuses a larger request outright. So it gets the short one: the main image with its first 16
+  regions, a little of the history and of longer texts, the `agent-short` profile, and the note that the
+  document is incomplete. Other notes are left out, and an activity row tells the user so. The text of
+  `agent-short` has to stay below about 4,000 tokens with its tools (14,500 characters, tested). A second
+  request within the same minute would be refused as well, so the run ends after the first turn that
+  proposes something.
 - **Models without vision or tools**: services do not say reliably what a model can do. When one refuses the
   full request of an own model, the chain asks again without images, then without tools, then without both, and
   keeps what works for the run. The model is told what it cannot see, and the user what does not work.
@@ -859,8 +993,8 @@ Python/SymPy subset:
 - Of the chat history, the latest 60,000 characters are used. Older turns are dropped.
 - JWTs are verified against Supabase JWKS (asymmetric keys). An invalid token returns 401; no token
   means guest. While Supabase cannot be reached, tokens signed with a cached key are still accepted.
-- Text from the canvas, from PDFs and the document title reach the model inside tags that the system
-  prompt declares to be material, not instructions.
+- Text from the canvas, from PDFs, from other notes and all titles reach the model inside tags that the
+  system prompt declares to be material, not instructions.
 - Links in AI answers show their destination host next to the label (unless the label already matches
   the URL), and non-`http(s)`/`mailto` links render as plain text.
 - The API stores no document data. Prompts and snapshots are not logged.
@@ -877,8 +1011,10 @@ Python/SymPy subset:
   in one transaction. Counting first and writing later would let parallel requests slip through. A refused
   run answers 403 with the code `plan_limit` and the date of renewal.
 - **What counts**: runs at our expense, free models included, also when the user stops them. Runs on the
-  user's own AI account do not count, and neither do runs that reached no model. When the allowance is used
-  up, a chain keeps only its routes on the user's own keys.
+  user's own AI account do not count, and neither do runs that reached no model. A question that is asked
+  again with other notes counts once: the run that asked for them is taken off, unless it wrote something
+  for the user. The rate limit still counts both. When the allowance is used up, a chain keeps only its
+  routes on the user's own keys.
 - **Record**: every run, guests included, ends as a row in `ai_runs`: who, which model, whose key, result,
   tokens, cost, duration. No content, and no address of guests. The runner reports the end of a run through a
   callback (Observer), and the row is written in the background.
@@ -950,6 +1086,19 @@ documents (id uuid pk, owner_id uuid → auth.users, folder_id uuid → folders 
            content jsonb,            -- DocumentContent: { scene, camera, thread }
            scene_asset_ids jsonb,    -- generated from content: the files used in the scene
            asset_id text, page_count int, created_at, updated_at)
+document_versions (id uuid pk, owner_id uuid → auth.users (cascade), document_id uuid,
+           reason text check in ('open','auto','before-restore'),
+           scene jsonb,              -- SceneData only (<= 16 MB)
+           scene_hash text,          -- unique per (owner_id, document_id)
+           scene_asset_ids jsonb,    -- generated from scene
+           saved_at)                 -- server-owned, immutable
+deleted_folders (id uuid, owner_id uuid → auth.users (cascade), parent_id uuid,
+           root_folder_id uuid, name text, created_at, updated_at, deleted_at,
+           primary key (owner_id, id))
+deleted_documents (id uuid, owner_id uuid → auth.users (cascade), folder_id uuid,
+           root_folder_id uuid, kind, title, content jsonb, asset_id, page_count,
+           scene_asset_ids jsonb, created_at, updated_at, deleted_at,
+           primary key (owner_id, id))
 provider_credentials (owner_id uuid → auth.users, provider text check in ('openrouter', …, 'custom'),
            ciphertext text,          -- Fernet token; only the backend holds the key
            base_url text,            -- only for 'custom'; checked again whenever it is used
@@ -985,6 +1134,15 @@ not give.
   and after it by a trigger, which also sees parallel uploads and those through links.
 - Triggers limit the number of documents and folders and the size of all content per account, so that nobody
   can fill the database for everyone.
+- `document_versions`, `deleted_folders` and `deleted_documents` have the same owner-only RLS, no
+  `service_role` access, no `update` grant, and server-owned `owner_id`/`saved_at`/`deleted_at`. Their
+  triggers thin oldest rows before failing, enforcing per account: at most 60 versions per document and
+  500 versions / 25 MB compressed on disk in `document_versions`, 200 documents / 25 MB compressed in
+  `deleted_documents`, and 200 rows in `deleted_folders` (all single rows <= 16 MB). Deleting an account
+  cascades all three tables. The nightly `private.tidy_records()` job removes rows older than 30 days
+  and versions whose document is in neither `documents` nor `deleted_documents`. The `storage.objects`
+  delete policy checks `private.asset_is_referenced()` so neither 1.1 nor 1.0 clients can delete files
+  still used by versions or deleted documents (`service_role` bypasses RLS during account deletion).
 - `updated_at` is maintained by trigger.
 
 **Accounts and plans**
@@ -1041,6 +1199,7 @@ not give.
 | Registry | canvas handles, raster providers, workspace actions, agent tool registry | Look up implementations by key |
 | Observer | zustand stores, canvas `subscribe` | Decoupled change notification |
 | Dependency inversion | `RasterProvider` | The canvas renders PDFs without depending on pdf.js |
+| Dependency inversion | `NoteLibrary` | The assistant reads other documents without depending on the workspace |
 
 ---
 

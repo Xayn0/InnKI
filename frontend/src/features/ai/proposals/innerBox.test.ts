@@ -194,4 +194,19 @@ describe('enclosingInterior', () => {
     const l3 = polyStroke('l3', linePoints(100, 180, 400, 180));
     expect(enclosingInterior(l2, ['l2'], sceneOf(l1, l2, l3))).toBeNull();
   });
+
+  it('detects a clean draw-and-hold circle with overlap seam as an enclosing frame', () => {
+    const cx = 300;
+    const cy = 260;
+    const r = 110;
+    const coords: Array<[number, number]> = Array.from({ length: 75 }, (_, i) => {
+      const a = (2 * Math.PI * i) / 72;
+      return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+    });
+    const circle = polyStroke('clean-circle', coords, 2.5);
+    const label = polyStroke('label', linePoints(270, 260, 330, 260), 2.5);
+    const inner = enclosingInterior(label, ['label'], sceneOf(circle, label));
+    expect(inner).not.toBeNull();
+    expectStrictlyInside(inner!, circle);
+  });
 });

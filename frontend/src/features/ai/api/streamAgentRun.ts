@@ -11,6 +11,13 @@ export interface RunOptions {
   ownKey: OwnKey | null;
 }
 
+/** One of these is the last event of every run. */
+const LAST_EVENTS: ReadonlySet<AgentEventType> = new Set([
+  'run.completed',
+  'run.failed',
+  'notes.requested',
+]);
+
 /** The server pings every 15 seconds, so this much silence means that the connection is dead. */
 const SILENCE_LIMIT_MS = 45_000;
 
@@ -19,12 +26,13 @@ const EVENT_TYPES: Record<AgentEventType, true> = {
   'message.delta': true,
   activity: true,
   proposal: true,
+  'notes.requested': true,
   'run.completed': true,
   'run.failed': true,
 };
 
 /**
- * The last event is always `run.completed` or `run.failed`. If the stream ends without either,
+ * The last event is always one of `LAST_EVENTS`. If the stream ends without any of them,
  * this throws an AssistantError. Aborting makes it throw the signal's reason.
  */
 export async function* streamAgentRun(
@@ -45,7 +53,7 @@ export async function* streamAgentRun(
       const event = parseEvent(data);
       if (!event) continue;
       yield event;
-      if (event.type === 'run.completed' || event.type === 'run.failed') return;
+      if (LAST_EVENTS.has(event.type)) return;
     }
   }
   throw interruptedError();

@@ -1,10 +1,5 @@
-import {
-  rectsIntersect,
-  renderSnapshot,
-  sceneElements,
-  type PdfPageElement,
-  type SceneData,
-} from '@/features/canvas';
+import { renderSnapshot, sceneElements, type SceneData } from '@/features/canvas';
+import { findAnnotatedPages } from './planPictures';
 
 /** About 150 dots per inch, enough to read a page next to one's own notes. */
 const LONGEST_SIDE_PX = 1600;
@@ -17,18 +12,9 @@ export async function renderAnnotatedPages(
   scene: SceneData,
   hasFile: (assetId: string) => boolean,
 ): Promise<Map<string, string>> {
-  const elements = sceneElements(scene);
-  const notes = elements.filter(({ type }) => type !== 'pdf-page');
-  const pages = elements.filter(
-    (element): element is PdfPageElement =>
-      element.type === 'pdf-page' &&
-      hasFile(element.assetId) &&
-      notes.some((note) => rectsIntersect(note, element)),
-  );
-
   const images = new Map<string, string>();
   // One after the other, because each of them takes a lot of memory for a moment.
-  for (const page of pages) {
+  for (const page of findAnnotatedPages(sceneElements(scene), hasFile)) {
     const onlyPage = { ...scene, elements: { [page.id]: page }, order: [page.id] };
     const { mediaType, imageBase64 } = await renderSnapshot(
       { scene: onlyPage, preview: [] },

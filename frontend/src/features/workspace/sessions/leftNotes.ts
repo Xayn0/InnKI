@@ -9,6 +9,7 @@ import {
   canBelongTo,
   forgetNote,
   getRepositories,
+  listLeftNotes,
   listNotes,
   loadDocumentOnDevice,
   openForReading,
@@ -32,7 +33,7 @@ export async function saveLeftNotes(isOpen: (documentId: string) => boolean): Pr
   // Not the active ones: they would forget which version an open editor has seen.
   const repositories = openForReading();
   const owner = repositories.accountId ?? null;
-  const notes = listNotes('unsaved').filter((note) => canBelongTo(note, owner));
+  const notes = (await listLeftNotes()).filter((note) => canBelongTo(note, owner));
   const ids = [...new Set(notes.map(({ documentId }) => documentId))].filter((id) => !isOpen(id));
   const isSaved = await Promise.all(ids.map((id) => saveNotesAbout(id, repositories)));
   return ids.filter((_, index) => !isSaved[index]);

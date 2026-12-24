@@ -75,7 +75,7 @@ export function isArchiveFile(file: Pick<File, 'name' | 'type'>): boolean {
 export class PathNames {
   private readonly taken = new Set<string>();
 
-  /** `extension` includes its dot. */
+  /** `extension` includes its dot. Without it, files with several extensions can share the name. */
   reserve(directory: string, title: string, extension = ''): string {
     const name = safeFileName(title);
     for (let count = 1; ; count += 1) {
@@ -84,13 +84,5 @@ export class PathNames {
       this.taken.add(path.toLowerCase());
       return path;
     }
-  }
-
-  /**
-   * Reserves a unique base path (without extension) inside `directory`, so sibling files such as
-   * `<base>.html`, `<base>.md` and `<base>.png` share the exact same disambiguated name.
-   */
-  reserveStem(directory: string, title: string): string {
-    return this.reserve(directory, title, '');
   }
 }

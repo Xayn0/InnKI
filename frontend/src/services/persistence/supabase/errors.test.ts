@@ -27,4 +27,25 @@ describe('the limits of an account', () => {
       message: expect.stringContaining('storage of your account is full'),
     });
   });
+
+  it('marks unmigrated history tables and history limits as unavailable', () => {
+    expect(() =>
+      unwrap({
+        data: null,
+        error: { code: 'PGRST205', message: 'Could not find the table public.document_versions' },
+        status: 404,
+      }),
+    ).toThrow(/not available/);
+
+    expect(() =>
+      unwrap({
+        data: null,
+        error: {
+          code: '23514',
+          message: 'violates check constraint "document_versions_scene_size"',
+        },
+        status: 400,
+      }),
+    ).toThrow(/not enough room to store more history/);
+  });
 });

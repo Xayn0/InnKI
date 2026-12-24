@@ -85,6 +85,7 @@ async function moveDocument(
 
   const deleted = await local.workspace.deleteDocumentIfUnchanged(document.id, document.updatedAt);
   if (!deleted) throw new Error('The document was edited while it was being imported.');
+  await local.history.deleteDocumentVersions(document.id).catch(() => {});
 }
 
 /** Files go first, so the account never lists a document whose PDF is missing. */

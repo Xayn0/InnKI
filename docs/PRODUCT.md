@@ -64,6 +64,10 @@ More examples the AI must handle well:
 - **Pen**: pressure-sensitive, smoothed, low latency (coalesced pointer events).
   Theme-aware colors (black ink turns light on dark paper), 3 sizes.
 - **Highlighter**: translucent, drawn under the ink.
+- **Draw and hold**: draw a rough line, arrow, rectangle, triangle or ellipse with the pen or
+  highlighter and hold at the end to straighten it into ordinary ink; drag before lifting to adjust
+  its size or angle, and undo once to return to the rough drawing. Can be turned off in Settings →
+  Pen and touch.
 - **Eraser**: stroke eraser. The pen's eraser button (while held) and its eraser end switch to it.
 - **Pen buttons work as in OneNote**: one erases, the other one draws a lasso. The selection can
   then be dragged with the tip alone.
@@ -111,9 +115,21 @@ More examples the AI must handle well:
   folders, PDFs, pictures, ink, typed text, blocks and AI conversations — never any account data or
   unselected titles — plus plain Markdown, HTML and PNG pictures (with AI content tinted separately) so
   people and AI agents can read them without InnKI. Installed PWAs register for `.innki` files.
+- **Export to hand in**: "Export as PDF" and "Export as picture" in the menu of a document (explorer,
+  tab, canvas menu, command palette). A draft becomes A4 pages that break between lines; an annotated PDF
+  keeps its pages, with selectable text, and gets the notes on top. A picture is a PNG on white of the
+  draft or the selection, split if it is too long, and a selection can also be copied as a picture.
+  Always dark ink on white, without the paper pattern. Long exports show progress and can be cancelled.
 - **Tabs**: every opened document is a tab. Switch without closing anything.
 - **Split view**: open two documents side by side, e.g. a PDF on the left and a draft on the right.
 - **Quick open** (Ctrl+P) and a command palette (Ctrl+K).
+- **Version history**: earlier states of a canvas or annotated PDF are kept automatically while you
+  work (30-day retention). Open it from the document menu, tab menu or command palette to preview
+  earlier states, restore one as a single undo step (keeping the AI conversation as it is), or open
+  it as a new draft.
+- **Recently deleted**: deleted documents and folders wait at the bottom of the explorer for 30 days,
+  from where they can be restored completely (to their original folder, or to the top level if that
+  folder is gone) or deleted permanently.
 - Light and dark theme.
 
 ### PDFs
@@ -121,6 +137,14 @@ More examples the AI must handle well:
 - Ink directly on the pages (annotate a problem sheet). The AI sees the pages you are looking at,
   both as an image and as extracted text.
 - Ask about a PDF exactly like about a canvas. The suggestions and the wording are about its pages.
+
+### Import from OneNote
+- Import `.one` sections, `.onepkg` notebooks (Windows export), or `.zip` notebook exports (OneNote
+  for the web, personal accounts) from the explorer menu, the command palette, or by dropping them
+  onto the app. Everything runs locally in the browser; nothing is sent to a server.
+- Sections become folders and pages become editable drafts with real pressure-sensitive handwriting,
+  highlighters, typed text, Markdown tables, and pictures. Unsupported items (such as audio
+  recordings or password-protected sections) are left out and named in a summary at the end.
 
 ### AI assistant
 - Right-side panel (a sheet on tablets) built around **conversations**. It shows the open one as a quiet
@@ -131,6 +155,12 @@ More examples the AI must handle well:
 - **What the AI looks at**: "Visible area" (default), which is everything on the screen at any zoom, or
   "Whole canvas", and always the selection when something is lassoed. Of a document that is too long to show completely, it gets the part around what
   is on screen.
+- **Other notes**: a question about one document can use others, as in "solve this with the method from my
+  lecture notes". The @ button next to "Visible area", or typing @, opens a list to search. Up to three notes
+  stay with the conversation until they are removed. With "Look into my other notes when it helps" (off at
+  first), the AI sees the titles of the latest documents and opens up to three by itself. It only reads them,
+  and names the note where that helps. Nothing is sent before the user asks something. There is no search for a
+  topic in handwriting yet, because handwriting has no text.
 - **How results look**: "Handwriting" (default) or "Typed".
 - Quick actions: *Summarize*, *Clean up*, *Compute*, *Check my work*, *Next step*, *Explain*.
 - **New drafts** by the AI appear in the thread as a card to read, with Create and Discard. With
@@ -166,8 +196,8 @@ More examples the AI must handle well:
   promise nothing that InnKI cannot ensure: it is an early test version without backups, for people from 16.
 
 ## Non-goals for the MVP
-Real-time collaboration, automatic handwriting recognition while writing, shape recognition,
-an AI that sees other documents, native apps.
+Real-time collaboration, automatic handwriting recognition while writing,
+native apps.
 
 ## Quality bar
 - Ink must feel as good as a native notes app: no lag, smooth curves, pressure visible.

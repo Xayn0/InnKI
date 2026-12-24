@@ -1,56 +1,33 @@
 /**
- * Adversarial tests attacking archive opening: zip bombs (including forged headers), path
- * traversal, deep folder nesting and cycles, deeply nested JSON, excessive elements and stroke
- * points, wrong attachment types (SVG/HTML), and false PDFs.
+ * Archives that somebody made to do harm: they must be refused with a clear message, and nothing of them may
+ * stay. Bombs whose headers lie are tested in shared/lib/readZip.test.ts.
  */
-import { strToU8, zipSync } from 'fflate';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEmptyScene } from '@/features/canvas';
-import { getRepositories } from '@/services/persistence';
+import { strToU8 } from 'fflate';
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { CanvasElement } from '@/features/canvas';
+import type { DocumentContent, Repositories } from '@/services/persistence';
+import { createTestRepositories } from '@/services/persistence/testFixtures';
 import { LIBRARY_PATH } from './format';
 import { ARCHIVE_LIMITS, type ArchiveLimits } from './limits';
-import { readArchive } from './readArchive';
+import { readArchive, type ReadArchiveOptions } from './readArchive';
+import {
+  archiveOf,
+  contentOf,
+  element,
+  image,
+  PDF,
+  PNG,
+  stroke,
+  text,
+  zipOf,
+} from './testFixtures';
 
-const quietly = () => {};
-const repositories = getRepositories();
-const { workspace, assets } = repositories;
-
-const MINIMAL_PDF = strToU8(
-  '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\nxref\n0 1\ntrailer\n<< /Size 1 >>\nstartxref\n0\n%%EOF\n',
-);
-const PNG_BYTES = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
-]);
-
-function makeZip(entries: Record<string, Uint8Array | string>): Blob {
-  const mapped: Record<string, Uint8Array> = {};
-  for (const [path, data] of Object.entries(entries)) {
-    mapped[path] = typeof data === 'string' ? strToU8(data) : data;
-  }
-  return new Blob([new Uint8Array(zipSync(mapped))]);
-}
-
-function makeArchive(
-  library: object,
-  docs: Record<string, object | string>,
-  extra: Record<string, Uint8Array | string> = {},
-): Blob {
-  const entries: Record<string, Uint8Array | string> = {
-    [LIBRARY_PATH]: JSON.stringify(library),
-    ...extra,
-  };
-  for (const [id, content] of Object.entries(docs)) {
-    entries[`innki/${id}.json`] = typeof content === 'string' ? content : JSON.stringify(content);
-  }
-  return makeZip(entries);
-}
-
-const TIGHT_LIMITS: ArchiveLimits = {
+const LIMITS: ArchiveLimits = {
   ...ARCHIVE_LIMITS,
   maxPackedBytes: 512 * 1024,
   maxUnpackedBytes: 256 * 1024,
   maxJsonBytes: 128 * 1024,
-  maxFileBytes: 128 * 1024,
+  maxFileBytes: 1024,
   maxEntries: 50,
   maxFolders: 30,
   maxDocuments: 30,
@@ -58,385 +35,178 @@ const TIGHT_LIMITS: ArchiveLimits = {
   maxElementsPerDocument: 50,
   maxPointsPerStroke: 50,
   maxTotalStrokePoints: 100,
+  maxThreadMessages: 5,
+  maxMessageChars: 100,
 };
 
-beforeEach(async () => {
-  vi.spyOn(console, 'error').mockImplementation(quietly);
-  for (const { id } of await workspace.listDocuments()) await workspace.deleteDocument(id);
-  for (const { id } of await workspace.listFolders()) await workspace.deleteFolder(id);
+let repositories: Repositories;
+
+beforeEach(() => {
+  repositories = createTestRepositories();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
-describe('hostile archive attacks', () => {
-  it('stops a zip bomb whose declared unpacked size exceeds the budget', async () => {
-    // 1 MB of zeros compresses to ~1 KB, exceeding TIGHT_LIMITS.maxUnpackedBytes (256 KB).
-    const bomb = makeZip({
-      [LIBRARY_PATH]: JSON.stringify({
-        format: 'innki',
-        version: 1,
-        folders: [],
-        documents: [],
-        files: [],
-      }),
-      'innki/bomb.json': new Uint8Array(1024 * 1024),
-    });
-    expect(bomb.size).toBeLessThan(10_000);
-    await expect(readArchive(bomb, repositories, { limits: TIGHT_LIMITS })).rejects.toThrow(
-      'too large',
-    );
-  });
+async function expectRefusal(file: Blob, message: string, options?: ReadArchiveOptions) {
+  const put = vi.spyOn(repositories.assets, 'put');
+  const reading = readArchive(file, repositories, { limits: LIMITS, ...options });
+  await expect(reading).rejects.toThrow(message);
+  expect(put).not.toHaveBeenCalled();
+  expect(await repositories.workspace.listFolders()).toEqual([]);
+  expect(await repositories.workspace.listDocuments()).toEqual([]);
+}
 
-  it('stops a liar zip bomb whose header forges a tiny uncompressed size', async () => {
-    // Compress 512 KB of zeros into ~1 KB, then overwrite the central directory uncompressed size
-    // field (offset +24 from PK\x01\x02) to lie and claim only 16 bytes!
-    const raw = zipSync({
-      [LIBRARY_PATH]: new Uint8Array(512 * 1024),
-    });
-    const forged = new Uint8Array(raw);
-    const view = new DataView(forged.buffer, forged.byteOffset, forged.byteLength);
-    let patched = 0;
-    for (let i = 0; i <= forged.byteLength - 46; i += 1) {
-      if (view.getUint32(i, true) === 0x02014b50) {
-        view.setUint32(i + 24, 16, true);
-        patched += 1;
-      }
-      if (view.getUint32(i, true) === 0x04034b50) {
-        view.setUint32(i + 22, 16, true);
-      }
-    }
-    expect(patched).toBe(1);
+/** An archive with one document. */
+function documentOf(content: object | string): Blob {
+  return archiveOf({ documents: [{ id: 'd', title: 'Notes' }] }, { d: content });
+}
 
-    await expect(
-      readArchive(new Blob([forged]), repositories, { limits: TIGHT_LIMITS }),
-    ).rejects.toThrow('too large');
-  });
+const NUMBERS = Array.from({ length: 60 }, (_, index) => index);
+const LONG_STROKE = NUMBERS.flatMap(() => [1, 1, 0.5]);
 
-  it('rejects oversized packed files before reading', async () => {
-    const tooBig = new Blob([new Uint8Array(1024)]);
-    await expect(
-      readArchive(tooBig, repositories, { limits: { ...TIGHT_LIMITS, maxPackedBytes: 512 } }),
-    ).rejects.toThrow('too large');
-  });
+function manyStrokes(): CanvasElement[] {
+  const points = LONG_STROKE.slice(0, 40 * 3);
+  return ['a', 'b', 'c'].map((id) => stroke(id, { points }));
+}
 
-  it('rejects archives with too many entries', async () => {
-    const entries: Record<string, string> = {};
-    for (let i = 0; i < 60; i += 1) entries[`files/f${i}.txt`] = 'x';
-    await expect(
-      readArchive(makeZip(entries), repositories, { limits: TIGHT_LIMITS }),
-    ).rejects.toThrow('too many items');
-  });
+function threadOf(...texts: string[]): DocumentContent {
+  const thread = texts.map((message) => ({
+    id: 'm',
+    role: 'user' as const,
+    text: message,
+    createdAt: '2026-12-23T00:00:00Z',
+  }));
+  return { ...contentOf(), thread };
+}
 
-  it.each([
-    ['../outside.txt'],
-    ['files/../../etc/passwd'],
-    ['/absolute/path.txt'],
-    ['files\\backslash.png'],
-    ['C:/windows/evil.txt'],
-  ])('rejects path traversal entry %s', async (badPath) => {
-    const zip = makeZip({
-      [LIBRARY_PATH]: JSON.stringify({
-        format: 'innki',
-        version: 1,
-        folders: [],
-        documents: [],
-        files: [],
-      }),
-      [badPath]: 'evil',
-    });
-    await expect(readArchive(zip, repositories, { limits: TIGHT_LIMITS })).rejects.toThrow(
-      'invalid path',
-    );
-  });
+it.each([
+  ['a large file', new Blob([new Uint8Array(LIMITS.maxPackedBytes + 1)]), 'too large'],
+  [
+    'a bomb',
+    zipOf({ 'innki/bomb.json': new Uint8Array(LIMITS.maxUnpackedBytes + 1) }),
+    'too large',
+  ],
+  ['a large library', zipOf({ [LIBRARY_PATH]: ' '.repeat(LIMITS.maxJsonBytes + 1) }), 'too large'],
+  ['many entries', zipOf(Object.fromEntries(NUMBERS.map((n) => [`${n}`, 'x']))), 'too many items'],
+  [
+    'many folders',
+    archiveOf({ folders: NUMBERS.map((n) => ({ id: `${n}`, name: 'F' })) }),
+    'too many folders',
+  ],
+  ['many documents', archiveOf({ documents: NUMBERS }), 'too many documents'],
+  [
+    'many elements',
+    documentOf(contentOf(...NUMBERS.map((n) => text(`${n}`, 'a')))),
+    'too many items',
+  ],
+  [
+    'a long stroke',
+    documentOf(contentOf(stroke('s', { points: LONG_STROKE }))),
+    'too many stroke points',
+  ],
+  ['many strokes', documentOf(contentOf(...manyStrokes())), 'too many stroke points'],
+  ['a long conversation', documentOf(threadOf(...'abcdef')), 'too many conversation messages'],
+  ['a long message', documentOf(threadOf('a'.repeat(101))), 'message in this file is too large'],
+  ['deep JSON', documentOf(`${'{"a":'.repeat(12_000)}1${'}'.repeat(12_000)}`), 'nested too deeply'],
+  ['no scene', documentOf({}), 'damaged'],
+  ['broken JSON', documentOf('{'), 'damaged'],
+])('refuses an archive with %s', (_, file, message) => expectRefusal(file, message));
 
-  it('rejects document ids or attachment paths escaping their directory', async () => {
-    const badDocId = makeArchive(
-      {
-        format: 'innki',
-        version: 1,
-        folders: [],
-        documents: [{ id: '../evil', folderId: null, kind: 'draft', title: 'X' }],
-        files: [],
-      },
-      {},
-    );
-    await expect(readArchive(badDocId, repositories, { limits: TIGHT_LIMITS })).rejects.toThrow(
-      'invalid path',
-    );
+it('does not count brackets in a text as levels of JSON', async () => {
+  const file = documentOf(contentOf(text('t', `"\\${'['.repeat(LIMITS.maxJsonDepth + 1)}`)));
+  expect((await readArchive(file, repositories, { limits: LIMITS })).documents).toHaveLength(1);
+});
 
-    const badFilePath = makeArchive(
-      {
-        format: 'innki',
-        version: 1,
-        folders: [],
-        documents: [{ id: 'd1', folderId: null, kind: 'draft', title: 'X' }],
-        files: [{ id: 'f1', path: 'innki/library.json', contentType: 'image/png' }],
-      },
-      { d1: { scene: createEmptyScene(), camera: null, thread: [] } },
-    );
-    await expect(readArchive(badFilePath, repositories, { limits: TIGHT_LIMITS })).rejects.toThrow(
-      'invalid attachment path',
-    );
-  });
+it.each([
+  '../outside.txt',
+  'files/../../etc/passwd',
+  '/absolute/path.txt',
+  'files\\backslash.png',
+  'C:/windows/evil.txt',
+])('refuses an archive with the path %s', (path) =>
+  expectRefusal(zipOf({ [path]: 'evil' }), 'invalid path'),
+);
 
-  it('rejects very deep folder nesting and folder cycles and leaves nothing behind', async () => {
-    const deepFolders = Array.from({ length: 15 }, (_, index) => ({
-      id: `f${index}`,
-      parentId: index === 0 ? null : `f${index - 1}`,
-      name: `Level ${index}`,
-    }));
-    const deep = makeArchive(
-      {
-        format: 'innki',
-        version: 1,
-        folders: deepFolders,
-        documents: [{ id: 'd1', folderId: 'f14', kind: 'draft', title: 'Deep' }],
-        files: [],
-      },
-      { d1: { scene: createEmptyScene(), camera: null, thread: [] } },
-    );
-    await expect(readArchive(deep, repositories, { limits: TIGHT_LIMITS })).rejects.toThrow(
-      'nested too deeply',
-    );
-    expect(await workspace.listFolders()).toEqual([]);
+it('refuses ids and addresses that lead somewhere else', async () => {
+  await expectRefusal(archiveOf({ documents: [{ id: '../evil', title: 'X' }] }), 'invalid path');
+  const files = [{ id: 'f', path: LIBRARY_PATH, contentType: 'image/png' }];
+  await expectRefusal(archiveOf({ files }), 'invalid attachment path');
+});
 
-    const cyclic = makeArchive(
-      {
-        format: 'innki',
-        version: 1,
-        folders: [
-          { id: 'a', parentId: 'b', name: 'A' },
-          { id: 'b', parentId: 'a', name: 'B' },
-        ],
-        documents: [{ id: 'd1', folderId: 'a', kind: 'draft', title: 'Loop' }],
-        files: [],
-      },
-      { d1: { scene: createEmptyScene(), camera: null, thread: [] } },
-    );
-    await expect(readArchive(cyclic, repositories, { limits: TIGHT_LIMITS })).rejects.toThrow(
-      'invalid folders',
-    );
-    expect(await workspace.listFolders()).toEqual([]);
-  });
+it('refuses folders that are nested too deeply or in a circle', async () => {
+  const chain = NUMBERS.slice(0, LIMITS.maxFolderDepth + 1).map((n) => ({
+    id: `${n}`,
+    parentId: `${n + 1}`,
+    name: 'Level',
+  }));
+  await expectRefusal(archiveOf({ folders: chain }), 'nested too deeply');
+  const circle = [
+    { id: 'a', parentId: 'b', name: 'A' },
+    { id: 'b', parentId: 'a', name: 'B' },
+  ];
+  await expectRefusal(archiveOf({ folders: circle }), 'invalid folders');
+});
 
-  it('handles deeply nested JSON without crashing', async () => {
-    const deepJson = `${'{"a":'.repeat(12_000)}1${'}'.repeat(12_000)}`;
-    const archive = makeArchive(
-      {
-        format: 'innki',
-        version: 1,
-        folders: [],
-        documents: [{ id: 'd1', folderId: null, kind: 'draft', title: 'Nested' }],
-        files: [],
-      },
-      { d1: deepJson },
-    );
-    await expect(readArchive(archive, repositories, { limits: TIGHT_LIMITS })).rejects.toThrow(
-      'nested too deeply',
-    );
-    expect(await workspace.listDocuments()).toEqual([]);
-  });
+it('allows as many levels of folders as the limit says, in any order', async () => {
+  // The parent of the last one is missing, so that one is at the top.
+  const folders = NUMBERS.slice(0, LIMITS.maxFolderDepth).map((n) => ({
+    id: `${n}`,
+    parentId: `${n + 1}`,
+    name: 'Level',
+  }));
+  const file = archiveOf({ folders, documents: [{ id: 'd', title: 'X' }] }, { d: contentOf() });
+  await readArchive(file, repositories, { limits: LIMITS });
+  expect(await repositories.workspace.listFolders()).toHaveLength(LIMITS.maxFolderDepth);
+});
 
-  it('rejects a huge number of elements and oversized stroke point arrays', async () => {
-    const elements: Record<string, object> = {};
-    const order: string[] = [];
-    for (let i = 0; i < 60; i += 1) {
-      const id = `e${i}`;
-      order.push(id);
-      elements[id] = {
-        id,
-        type: 'text',
-        author: 'user',
-        createdAt: 0,
-        x: 0,
-        y: i * 20,
-        width: 50,
-        height: 20,
-        text: 'a',
-        fontSize: 16,
-        color: 'ink.default',
-      };
-    }
-    const manyElements = makeArchive(
-      {
-        format: 'innki',
-        version: 1,
-        folders: [],
-        documents: [{ id: 'd1', folderId: null, kind: 'draft', title: 'Huge' }],
-        files: [],
-      },
-      { d1: { scene: { version: 1, paper: 'dots', elements, order }, camera: null, thread: [] } },
-    );
-    await expect(readArchive(manyElements, repositories, { limits: TIGHT_LIMITS })).rejects.toThrow(
-      'too many items',
-    );
-    expect(await workspace.listDocuments()).toEqual([]);
+const SVG = '<svg onload="alert(1)"/>';
+const WEB_PAGE = '<html><script>alert(1)</script></html>';
 
-    const hugeStroke = makeArchive(
-      {
-        format: 'innki',
-        version: 1,
-        folders: [],
-        documents: [{ id: 'd1', folderId: null, kind: 'draft', title: 'BigStroke' }],
-        files: [],
-      },
-      {
-        d1: {
-          scene: {
-            version: 1,
-            paper: 'dots',
-            elements: {
-              s1: {
-                id: 's1',
-                type: 'stroke',
-                author: 'user',
-                createdAt: 0,
-                x: 0,
-                y: 0,
-                width: 100,
-                height: 100,
-                tool: 'pen',
-                color: 'ink.default',
-                size: 3,
-                points: Array.from({ length: 60 * 3 }, () => 1),
-                simulatePressure: false,
-              },
-            },
-            order: ['s1'],
-          },
-          camera: null,
-          thread: [],
-        },
-      },
-    );
-    await expect(readArchive(hugeStroke, repositories, { limits: TIGHT_LIMITS })).rejects.toThrow(
-      'too many stroke points',
-    );
-  });
+it.each([
+  ['an SVG', SVG, 'image/svg+xml', 'unsupported file type'],
+  ['an SVG that is called a PNG', SVG, 'image/png', 'invalid or unsupported'],
+  ['a web page', WEB_PAGE, '', 'invalid or unsupported'],
+  ['a PDF', PDF, 'image/png', 'invalid or unsupported'],
+  ['a file that is too large', new Uint8Array(LIMITS.maxFileBytes + 1), 'image/png', 'too large'],
+])('refuses %s as a picture', async (_, bytes, contentType, message) => {
+  const file = archiveOf(
+    {
+      documents: [{ id: 'd', title: 'Pic' }],
+      files: [{ id: 'f', path: 'files/evil.png', contentType }],
+    },
+    { d: contentOf(image('i', 'f')) },
+    { 'files/evil.png': bytes },
+  );
+  await expectRefusal(file, message);
+});
 
-  it('rejects SVG, HTML and wrong-type attachments without writing them to assets', async () => {
-    const putSpy = vi.spyOn(assets, 'put');
-    const makeImageArchive = (bytes: Uint8Array | string, contentType: string) =>
-      makeArchive(
-        {
-          format: 'innki',
-          version: 1,
-          folders: [],
-          documents: [{ id: 'd1', folderId: null, kind: 'draft', title: 'Pic' }],
-          files: [{ id: 'img1', path: 'files/evil.png', contentType }],
-        },
-        {
-          d1: {
-            scene: {
-              version: 1,
-              paper: 'dots',
-              elements: {
-                im1: {
-                  id: 'im1',
-                  type: 'image',
-                  author: 'user',
-                  createdAt: 0,
-                  x: 0,
-                  y: 0,
-                  width: 100,
-                  height: 100,
-                  assetId: 'img1',
-                },
-              },
-              order: ['im1'],
-            },
-            camera: null,
-            thread: [],
-          },
-        },
-        { 'files/evil.png': bytes },
-      );
+function pdfArchive(bytes: Uint8Array | string, contentType = 'application/pdf'): Blob {
+  const page = element('page', 'pdf-page', { assetId: 'f', pageNumber: 1 });
+  return archiveOf(
+    {
+      documents: [{ id: 'd', kind: 'pdf', title: 'Sheet', assetId: 'f' }],
+      files: [{ id: 'f', path: 'files/f.pdf', contentType }],
+    },
+    { d: contentOf(page) },
+    { 'files/f.pdf': bytes },
+  );
+}
 
-    await expect(
-      readArchive(makeImageArchive('<svg onload="alert(1)"/>', 'image/svg+xml'), repositories),
-    ).rejects.toThrow('unsupported file type');
-    await expect(
-      readArchive(makeImageArchive('<script>alert(1)</script>', 'image/png'), repositories),
-    ).rejects.toThrow('invalid or unsupported');
-    await expect(
-      readArchive(makeImageArchive(MINIMAL_PDF, 'image/png'), repositories),
-    ).rejects.toThrow('invalid or unsupported');
+it.each([
+  ['a web page', WEB_PAGE, undefined, 'PDF in this file is invalid'],
+  ['a web page with a PDF in it', new Uint8Array([...strToU8(WEB_PAGE), ...PDF]), '', 'is invalid'],
+  ['a picture', PNG, '', 'PDF in this file is invalid'],
+  ['a PDF without an end', PDF.subarray(0, -8), '', 'PDF in this file is invalid'],
+  ['a PDF of another type', PDF, 'text/html', 'invalid file type'],
+])('refuses %s as a PDF', (_, bytes, contentType, message) =>
+  expectRefusal(pdfArchive(bytes, contentType), message),
+);
 
-    expect(putSpy).not.toHaveBeenCalled();
-    expect(await workspace.listDocuments()).toEqual([]);
-  });
+it('refuses a PDF that cannot be opened', () =>
+  expectRefusal(pdfArchive(PDF), 'PDF in this file is invalid', {
+    verifyPdf: () => Promise.reject(new Error('InvalidPDFException')),
+  }));
 
-  it('rejects false PDFs (HTML, polyglot, PNG, and parser-failing PDFs) without storing assets', async () => {
-    const putSpy = vi.spyOn(assets, 'put');
-    const makePdfArchive = (bytes: Uint8Array | string, contentType = 'application/pdf') =>
-      makeArchive(
-        {
-          format: 'innki',
-          version: 1,
-          folders: [],
-          documents: [
-            {
-              id: 'p1',
-              folderId: null,
-              kind: 'pdf',
-              title: 'Fake PDF',
-              assetId: 'pdf1',
-              pageCount: 1,
-            },
-          ],
-          files: [{ id: 'pdf1', path: 'files/fake.pdf', contentType }],
-        },
-        {
-          p1: {
-            scene: {
-              version: 1,
-              paper: 'blank',
-              elements: {
-                page1: {
-                  id: 'page1',
-                  type: 'pdf-page',
-                  author: 'user',
-                  createdAt: 0,
-                  x: 0,
-                  y: 0,
-                  width: 600,
-                  height: 800,
-                  assetId: 'pdf1',
-                  pageNumber: 1,
-                  locked: true,
-                },
-              },
-              order: ['page1'],
-            },
-            camera: null,
-            thread: [],
-          },
-        },
-        { 'files/fake.pdf': bytes },
-      );
-
-    await expect(
-      readArchive(makePdfArchive('<html><script>alert(1)</script></html>'), repositories),
-    ).rejects.toThrow('PDF in this file is invalid');
-
-    await expect(
-      readArchive(
-        makePdfArchive('<html><script>x</script>%PDF-1.4\n1 0 obj\nendobj\n%%EOF'),
-        repositories,
-      ),
-    ).rejects.toThrow('PDF in this file is invalid');
-
-    await expect(readArchive(makePdfArchive(PNG_BYTES), repositories)).rejects.toThrow(
-      'PDF in this file is invalid',
-    );
-
-    await expect(
-      readArchive(makePdfArchive(MINIMAL_PDF), repositories, {
-        verifyPdf: async () => {
-          throw new Error('InvalidPDFException');
-        },
-      }),
-    ).rejects.toThrow('PDF in this file is invalid');
-
-    expect(putSpy).not.toHaveBeenCalled();
-    expect(await workspace.listDocuments()).toEqual([]);
-  });
+it('refuses a file that is a picture and a PDF at once', () => {
+  const page = element('page', 'pdf-page', { assetId: 'f', pageNumber: 1 });
+  return expectRefusal(documentOf(contentOf(page, image('i', 'f'))), 'conflicting types');
 });

@@ -145,3 +145,12 @@ export async function expectRows(page: Page, ...rows: string[]): Promise<void> {
     );
   await expect.poll(readRows).toEqual(rows);
 }
+
+/** Chooses from the menu above the documents that brings files in. */
+export async function addFiles(
+  page: Page,
+  action: 'Upload PDF' | 'Import from OneNote' | 'Open file',
+): Promise<void> {
+  await page.getByRole('button', { name: 'Add files' }).click();
+  await page.getByRole('menuitem', { name: action }).click();
+}

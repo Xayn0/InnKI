@@ -17,8 +17,9 @@ import {
   rectUnion,
   type Rect,
   type SceneData,
+  letterHeights,
+  median,
 } from '@/features/canvas';
-import { letterHeights, median } from '../page/writingSize';
 import { LIMITS, type CanvasContext } from '../protocol';
 import type { CanvasRegion } from './findRegions';
 
@@ -63,13 +64,14 @@ export function legibleSide(scene: SceneData): number {
 
 /**
  * `maxSide` is how much paper fits into one picture, see `legibleSide`. With the scope `visible`,
- * there are only those of the screen or the selection.
+ * there are only those of the screen or the selection. At most `maxMore` follow the first one.
  */
 export function planImages(
   regions: readonly CanvasRegion[],
   viewport: Rect,
   maxSide: number,
   scope: CanvasContext['scope'],
+  maxMore: number = LIMITS.moreSnapshots,
 ): ImagePlan {
   const subject = chooseSubject(regions, viewport);
   const main = chooseMainImage(subject, regions, viewport, maxSide);
@@ -80,8 +82,9 @@ export function planImages(
     scope === 'document' ? missing : missing.filter((region) => !isPaper(region)),
     main,
     maxSide,
+    maxMore,
   );
-  const others = inReadingOrder(sheets.slice(0, LIMITS.moreSnapshots));
+  const others = inReadingOrder(sheets.slice(0, maxMore));
 
   const imageOf = new Map<CanvasRegion, number>();
   others.forEach((sheet, index) => {
@@ -166,7 +169,12 @@ interface Sheet {
 const REACHES = [1 / 8, 1 / 4, 1 / 2, 1];
 
 /** Groups regions into sheets that fit into one picture each, the nearest to `from` first. */
-function coverWithSheets(regions: readonly CanvasRegion[], from: Rect, maxSide: number): Sheet[] {
+function coverWithSheets(
+  regions: readonly CanvasRegion[],
+  from: Rect,
+  maxSide: number,
+  maxSheets: number = LIMITS.moreSnapshots,
+): Sheet[] {
   const distance = ({ bounds }: { bounds: Rect }) => rectDistance(bounds, from);
   const nearestFirst = regions.toSorted(
     // Pages and pasted images come before the rest, so that what is written on them joins them.
@@ -178,7 +186,7 @@ function coverWithSheets(regions: readonly CanvasRegion[], from: Rect, maxSide: 
     sheets = groupNearby(nearestFirst, maxSide, reach * maxSide);
     // Scattered notes make many small sheets. Then it is better to show the paper between them than
     // to leave some of them out.
-    if (sheets.length <= LIMITS.moreSnapshots) break;
+    if (sheets.length <= maxSheets) break;
   }
   return sheets.toSorted((a, b) => distance(a) - distance(b));
 }

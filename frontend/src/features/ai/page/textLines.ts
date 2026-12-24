@@ -1,13 +1,12 @@
 /** How the lines of a block of writing are arranged, so that more of them can be added to it. Pure. */
 import {
-  groupIntoRows,
+  median,
   rectBottom,
   rectCenter,
-  rectUnion,
+  writingLines,
   type Rect,
   type StrokeElement,
 } from '@/features/canvas';
-import { capitalHeight, median } from './writingSize';
 
 export interface TextLines {
   /** Where most of the lines start. Some are indented, and the first one can be a title. */
@@ -20,7 +19,7 @@ export interface TextLines {
 
 /** Null when nothing is written. */
 export function readLines(strokes: readonly StrokeElement[]): TextLines | null {
-  const lines = linesOf(strokes);
+  const lines = writingLines(strokes).map(({ bounds }) => bounds);
   const starts = lines.map(({ x }) => x).toSorted((a, b) => a - b);
   const leftEdge = starts[Math.floor(starts.length / 4)];
   if (leftEdge === undefined) return null;
@@ -33,24 +32,4 @@ export function readLines(strokes: readonly StrokeElement[]): TextLines | null {
     distance: between((upper, lower) => rectCenter(lower).y - rectCenter(upper).y),
     gap: between((upper, lower) => Math.max(0, lower.y - rectBottom(upper))),
   };
-}
-
-/**
- * Exponents, or letters that are a little too high or low, come out as rows of their own. No two lines
- * are closer to each other than the height of a capital, so such a row belongs to the one before.
- */
-function linesOf(strokes: readonly StrokeElement[]): Rect[] {
-  const letter = capitalHeight(strokes) ?? 0;
-  const lines: Rect[] = [];
-  for (const row of groupIntoRows(strokes, (stroke) => stroke)) {
-    const bounds = rectUnion(row);
-    if (!bounds) continue;
-    const before = lines.at(-1);
-    if (before && rectCenter(bounds).y - rectCenter(before).y < letter) {
-      lines[lines.length - 1] = rectUnion([before, bounds]) ?? before;
-    } else {
-      lines.push(bounds);
-    }
-  }
-  return lines;
 }

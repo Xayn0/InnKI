@@ -107,3 +107,13 @@ describe('pasting at the corner of the paper', () => {
     ]);
   });
 });
+
+it('pastes although the browser has no room left for settings', () => {
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+  });
+  const store = createSceneStore(sceneOf());
+  pasteElements(store, createViewStore({ x: 0, y: 0, zoom: 1 }), [stroke]);
+  expect(store.getState().scene.order).toHaveLength(1);
+  vi.restoreAllMocks();
+});
