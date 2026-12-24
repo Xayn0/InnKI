@@ -25,15 +25,45 @@ describe('mergeContent', () => {
     expect(Object.keys(scene.elements)).toEqual(['b']);
   });
 
-  it('prefers my edit of an element, and takes theirs when I left it alone', () => {
+  it('takes an edit from whichever side made it', () => {
     const seen = contentWith([textElement('a', 'old'), textElement('b', 'old')]);
     const mine = contentWith([textElement('a', 'mine'), textElement('b', 'old')]);
-    const stored = contentWith([textElement('a', 'theirs'), textElement('b', 'theirs')]);
+    const stored = contentWith([textElement('a', 'old'), textElement('b', 'theirs')]);
 
     const { elements } = mergeContent(seen, mine, stored).scene;
 
-    expect(elements.a).toMatchObject({ text: 'mine' });
-    expect(elements.b).toMatchObject({ text: 'theirs' });
+    expect(elements).toMatchObject({ a: { text: 'mine' }, b: { text: 'theirs' } });
+    expect(Object.keys(elements)).toHaveLength(2);
+  });
+
+  it('keeps both versions of what was edited on both sides, theirs below mine', () => {
+    const seen = contentWith([textElement('a', 'old')]);
+    const mine = contentWith([textElement('a', 'mine')]);
+    const stored = contentWith([textElement('a', 'theirs')]);
+
+    const { scene } = mergeContent(seen, mine, stored);
+
+    expect(scene.order.map((id) => scene.elements[id])).toMatchObject([
+      { id: 'a', text: 'mine', y: 0 },
+      { text: 'theirs', y: 34 },
+    ]);
+  });
+
+  it('makes no copy of what is only somewhere else', () => {
+    const seen = contentWith([textElement('a')]);
+    const mine = contentWith([{ ...textElement('a'), x: 50 }]);
+    const stored = contentWith([{ ...textElement('a'), x: 90 }]);
+    expect(mergeContent(seen, mine, stored).scene.elements).toEqual(mine.scene.elements);
+  });
+
+  it('keeps an edit of what the other side has removed', () => {
+    const seen = contentWith([textElement('a', 'old'), textElement('b', 'old')]);
+    const mine = contentWith([textElement('a', 'mine')]);
+    const stored = contentWith([textElement('b', 'theirs')]);
+
+    const { elements } = mergeContent(seen, mine, stored).scene;
+
+    expect(elements).toMatchObject({ a: { text: 'mine' }, b: { text: 'theirs' } });
   });
 
   it('keeps chat messages of both sides in chronological order', () => {

@@ -16,7 +16,8 @@ import {
 import {
   canBelongTo,
   forgetNote,
-  listNotes,
+  getRepositories,
+  listLeftNotes,
   nextSaveMark,
   unfinishedWork,
   writeNote,
@@ -68,7 +69,8 @@ export class DocumentSession {
     onStatusChange: AutosaveOptions['onStatusChange'],
   ): Promise<DocumentSession> {
     const content = await repositories.workspace.loadContent(documentId);
-    const session = new DocumentSession(documentId, content, repositories, onStatusChange);
+    const notes = await notesAbout(documentId, repositories);
+    const session = new DocumentSession(documentId, content, notes, repositories, onStatusChange);
     // Otherwise the source of blocks and formulas would flash up first.
     if (hasRichText(session.scene.getState().scene)) await loadRichText();
     return session;
@@ -77,6 +79,7 @@ export class DocumentSession {
   private constructor(
     documentId: string,
     content: DocumentContent,
+    notes: DeviceNote[],
     repositories: Repositories,
     onStatusChange: AutosaveOptions['onStatusChange'],
   ) {
@@ -87,8 +90,8 @@ export class DocumentSession {
     this.loaded = { stored: content.scene, shown };
     this.damagedCount = countElements(content.scene) - countElements(shown);
 
-    this.notes = notesAbout(documentId, repositories);
-    const changes = this.notes.flatMap(({ value }) => readChanges(value) ?? []);
+    this.notes = notes;
+    const changes = notes.flatMap(({ value }) => readChanges(value) ?? []);
     const current = changes.reduce<AppliedChanges>(
       (state, change) => {
         const applied = applyChanges({ ...content, ...state }, change);
@@ -117,7 +120,8 @@ export class DocumentSession {
     ];
     // From a note, or an answer that arrived while the document was closed.
     if (this.hasUnsavedWork()) this.autosave.contentChanged();
-    else this.updateNotes();
+    // Takes the notes over, so that no other window applies them as well.
+    this.updateNotes();
   }
 
   getContent(): DocumentContent {
@@ -167,6 +171,8 @@ export class DocumentSession {
   noteUnsaved(): void {
     if (!this.hasUnsavedWork()) return;
     const owner = this.repositories.accountId ?? null;
+    // Once an account is signed out, nothing of it may be left in this browser.
+    if (owner !== (getRepositories().accountId ?? null)) return;
     const note = writeNote('unsaved', this.documentId, owner, this.describeUnsaved());
     // Without room for the new note, the ones that it replaces are better than nothing.
     if (!note) return;
@@ -184,8 +190,12 @@ export class DocumentSession {
     const content = this.getContent();
     const mark = nextSaveMark();
     const state = { ...this.currentState(), mark };
+    const isRetry = this.sent.length > 0;
     // Trying again with the same content makes no difference to what can have arrived.
     if (!isSameState(this.sent.at(-1) ?? this.saved, state)) this.sent.push(state);
+    // A note has to know of every save that may arrive. While saving fails, there is one in any case,
+    // because the page may crash.
+    if (isRetry || this.notes.length > 0) this.noteUnsaved();
     await this.repositories.workspace.saveContent(this.documentId, { ...content, saves: [mark] });
     this.saved = state;
     this.sent = [];
@@ -213,8 +223,8 @@ export class DocumentSession {
 }
 
 /** What closed pages have left for this document. */
-function notesAbout(documentId: string, { accountId }: Repositories): DeviceNote[] {
-  return listNotes('unsaved').filter(
+async function notesAbout(documentId: string, { accountId }: Repositories): Promise<DeviceNote[]> {
+  return (await listLeftNotes()).filter(
     (note) => note.documentId === documentId && canBelongTo(note, accountId ?? null),
   );
 }

@@ -6,6 +6,7 @@ import {
   UpdateElementsCommand,
   type SceneData,
 } from '@/features/canvas';
+import { createEmptyScene } from '@/features/canvas/model/types';
 import { trackWork, type DocumentContent, type StoredChatMessage } from '@/services/persistence';
 import { forgetDocument, hydrateThread } from '@/features/ai';
 import { stroke } from '../testing/fixtures';
@@ -216,6 +217,74 @@ describe('a page that closes while a save is on its way', () => {
     await reopened.flush();
     expect(stored()?.order).toEqual(['old', 'last']);
   });
+});
+
+describe('a page that disappears without a word', () => {
+  /** As after a crash: nothing runs any more, not even what a closing page does. */
+  const crash = (session: DocumentSession) => session.dispose();
+
+  it('has noted what it could not save', async () => {
+    seed('old');
+    const session = await load();
+    repositories.isOffline = true;
+    draw(session, 'first');
+    await session.flush();
+    draw(session, 'second');
+    await session.flush();
+    crash(session);
+
+    repositories.isOffline = false;
+    expect(shown(await load())).toEqual(['old', 'first', 'second']);
+  });
+
+  it('has noted which saves may have arrived', async () => {
+    seed('old');
+    const session = await load();
+    draw(session, 'last');
+    vi.spyOn(repositories.workspace, 'saveContent').mockImplementationOnce((_, content) => {
+      repositories.contents.set(DOC, content);
+      return new Promise(() => {});
+    });
+    // The user goes to another app, and the tablet ends the page before the server has answered.
+    session.noteUnsaved();
+    void session.flush();
+    crash(session);
+
+    const elsewhere = repositories.contents.get(DOC);
+    if (!elsewhere) throw new Error('Nothing was sent.');
+    repositories.contents.set(DOC, { ...elsewhere, scene: createEmptyScene() });
+    expect(shown(await load())).toEqual([]);
+  });
+
+  it('is not confused with one that is still open, which saves its notes itself', async () => {
+    seed('old');
+    const note = {
+      steps: [
+        { elements: [{ id: 'last', after: stroke('last') }], newMessages: [], removedMessages: [] },
+      ],
+      camera: null,
+    };
+    localStorage.setItem(
+      `innki.unsaved.${DOC}.other`,
+      JSON.stringify({ owner: null, value: note }),
+    );
+    const held = [{ name: 'innki.page.other' }];
+    vi.stubGlobal('navigator', { locks: { query: async () => ({ held }) } });
+    expect(shown(await load())).toEqual(['old']);
+
+    held.pop();
+    expect(shown(await load())).toEqual(['old', 'last']);
+    vi.unstubAllGlobals();
+  });
+});
+
+it('leaves no note of an account that is not signed in here any more', async () => {
+  seed('old');
+  const session = await load();
+  Object.assign(repositories, { accountId: 'ada' });
+  draw(session, 'last');
+  session.noteUnsaved();
+  expect(localStorage).toHaveLength(0);
 });
 
 describe('the conversation of a document', () => {

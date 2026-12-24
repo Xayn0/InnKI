@@ -4,7 +4,7 @@
  * its results and saving before the page goes away.
  */
 import { onChangePlaced, setDocumentCreator } from '@/features/ai';
-import { subscribeToRepositories } from '@/services/persistence';
+import { holdPageOpen, subscribeToRepositories } from '@/services/persistence';
 import { createProposedDraft } from '../actions/createProposedDraft';
 import { hasOpenOffers } from '../sessions/leftovers';
 import { answerOtherWindows } from '../sessions/otherWindows';
@@ -30,6 +30,7 @@ export function startWorkspace(): void {
   if (started) return;
   started = true;
 
+  holdPageOpen();
   void connectWorkspace();
   watchLaunchedFiles();
   subscribeToRepositories(() => void connectWorkspace());
