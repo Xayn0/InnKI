@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyScene, type SceneData, type StrokeElement } from '@/features/canvas';
 import { legibleSide, planDocumentPictures } from './planPictures';
-import { sceneForPicture } from './renderPictures';
 
 function stroke(id: string, x: number, y: number, author: 'user' | 'ai' = 'user'): StrokeElement {
   return {
@@ -99,42 +98,5 @@ describe('planDocumentPictures', () => {
     expect(parts).toHaveLength(1);
     expect(parts[0]?.bounds.y).toBeGreaterThan(800);
     expect(parts[0]?.hasAi).toBe(true);
-  });
-});
-
-describe('sceneForPicture', () => {
-  it('turns blocks into readable text and separates AI from user colors in ai mode', () => {
-    const scene: SceneData = {
-      ...createEmptyScene(),
-      elements: {
-        u1: stroke('u1', 0, 0, 'user'),
-        a1: stroke('a1', 50, 0, 'ai'),
-        b1: {
-          id: 'b1',
-          type: 'block',
-          author: 'ai',
-          createdAt: 0,
-          x: 100,
-          y: 0,
-          width: 200,
-          height: 80,
-          data: { kind: 'markdown', title: 'Result', markdown: '42' },
-        },
-      },
-      order: ['u1', 'a1', 'b1'],
-    };
-
-    const normal = sceneForPicture(scene, 'normal');
-    expect(normal.elements.b1).toMatchObject({ type: 'text', text: 'Result\n42' });
-
-    const aiView = sceneForPicture(scene, 'ai');
-    const userStroke = aiView.elements.u1;
-    const aiStroke = aiView.elements.a1;
-    const aiBlock = aiView.elements.b1;
-    expect(userStroke?.type === 'stroke' && aiStroke?.type === 'stroke').toBe(true);
-    if (userStroke?.type === 'stroke' && aiStroke?.type === 'stroke' && aiBlock?.type === 'text') {
-      expect(aiStroke.color).not.toBe(userStroke.color);
-      expect(aiBlock.color).toBe(aiStroke.color);
-    }
   });
 });

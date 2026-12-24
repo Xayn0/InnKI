@@ -1,179 +1,133 @@
-import { describe, expect, it } from 'vitest';
-import { createEmptyScene, type SceneData } from '@/features/canvas';
+import { expect, it } from 'vitest';
 import type { DocumentContent, DocumentMeta } from '@/services/persistence';
-import { documentMarkdown, findDocumentRegions } from './documentMarkdown';
+import { documentMarkdown, type MarkdownSources } from './documentMarkdown';
+import { contentOf, element, image, stroke, text } from './testFixtures';
 
-const BASE = { createdAt: 0, width: 120, height: 30 };
+const DOCUMENT: DocumentMeta = {
+  id: 'd1',
+  folderId: null,
+  kind: 'draft',
+  title: 'Linear algebra',
+  createdAt: '2026-12-22T09:00:00Z',
+  updatedAt: '2026-12-23T10:00:00Z',
+};
+const SOURCES: MarkdownSources = {
+  exportedAt: '2026-12-23T12:00:00Z',
+  pictures: [],
+  fileAddress: (assetId) => `../files/${assetId}`,
+};
 
-function doc(overrides: Partial<DocumentMeta> = {}): DocumentMeta {
-  return {
-    id: 'd1',
-    folderId: null,
-    kind: 'draft',
-    title: 'Linear algebra',
-    createdAt: '2026-12-22T09:00:00Z',
-    updatedAt: '2026-12-23T10:00:00Z',
-    ...overrides,
+it('describes a draft, its regions in reading order and its conversations', () => {
+  const proof = { kind: 'markdown', title: 'Proof', markdown: 'Hence:\n\n$x = 0$' } as const;
+  const content: DocumentContent = {
+    ...contentOf(
+      // Not in reading order.
+      element('block', 'block', { data: proof, author: 'ai', y: 200 }),
+      stroke('user', { width: 40, height: 20 }),
+      // Next to the writing of the user, but not the same region.
+      stroke('ai-1', { author: 'ai', groupId: 'answer', x: 45, width: 20, height: 20 }),
+      stroke('ai-2', { author: 'ai', groupId: 'answer', x: 500, width: 20, height: 20 }),
+      element('mark', 'annotation', {
+        style: 'circle',
+        color: 'ink.ai',
+        note: 'Check',
+        author: 'ai',
+        y: 350,
+      }),
+      image('picture', 'sheet.png'),
+    ),
+    camera: { x: -40, y: 12.54, zoom: 1.254 },
+    thread: [
+      { id: 'm1', role: 'user', text: 'Check it', createdAt: '2026-12-23T10:01:00Z' },
+      { id: 'm2', role: 'user', text: 'Other', createdAt: '2026-12-23T10:02:00Z', threadId: 't2' },
+      { id: 'm3', role: 'assistant', text: 'Fine', createdAt: '2026-12-23T10:03:00Z' },
+    ],
   };
-}
+  const pictures = [
+    { path: 'a.png', aiPath: 'a%20-%20ai.png', bounds: { x: 0, y: 0, width: 400, height: 400 } },
+  ];
+  // The circle is a little larger than what it marks.
+  expect(documentMarkdown(DOCUMENT, content, { ...SOURCES, pictures })).toBe(`# Linear algebra
 
-describe('documentMarkdown', () => {
-  it('describes document metadata, regions in reading order with author, and conversations', () => {
-    const scene: SceneData = {
-      ...createEmptyScene('dots'),
-      elements: {
-        // Placed lower down, should come after top row in reading order.
-        aiBlock: {
-          ...BASE,
-          id: 'aiBlock',
-          author: 'ai',
-          type: 'block',
-          x: 20,
-          y: 200,
-          width: 300,
-          height: 100,
-          data: { kind: 'markdown', title: 'Proof', markdown: 'Hence $\\det(A) = 0$.' },
-        },
-        userStroke1: {
-          ...BASE,
-          id: 'userStroke1',
-          author: 'user',
-          type: 'stroke',
-          x: 20,
-          y: 20,
-          width: 40,
-          height: 20,
-          tool: 'pen',
-          color: 'ink.default',
-          size: 3,
-          points: [0, 0, 0.5, 40, 20, 0.5],
-          simulatePressure: false,
-        },
-        // Adjacent AI handwriting must stay separate from user handwriting.
-        aiStroke1: {
-          ...BASE,
-          id: 'aiStroke1',
-          author: 'ai',
-          groupId: 'ai-answer-1',
-          type: 'stroke',
-          x: 70,
-          y: 20,
-          width: 50,
-          height: 20,
-          tool: 'pen',
-          color: 'ink.ai',
-          size: 3,
-          points: [0, 0, 0.5, 50, 20, 0.5],
-          simulatePressure: false,
-        },
-        typed: {
-          ...BASE,
-          id: 'typed',
-          author: 'user',
-          type: 'text',
-          x: 200,
-          y: 20,
-          width: 180,
-          height: 24,
-          text: 'Let $A \\in \\mathbb{R}^{2\\times 2}$',
-          fontSize: 18,
-          color: 'ink.blue',
-        },
-        mark: {
-          ...BASE,
-          id: 'mark',
-          author: 'ai',
-          type: 'annotation',
-          x: 20,
-          y: 350,
-          width: 60,
-          height: 30,
-          style: 'circle',
-          color: 'ink.ai',
-          note: 'Check sign',
-        },
-      },
-      order: ['aiBlock', 'userStroke1', 'aiStroke1', 'typed', 'mark'],
-    };
+- Kind: draft
+- Paper: dots
+- Size: 538.6 × 416.1 canvas units (x: -18.6, y: 0)
+- Camera: x: -40, y: 12.5, zoom: 1.25
+- Last changed: 2026-12-23T10:00:00Z
+- Exported: 2026-12-23T12:00:00Z (InnKI 1.1)
+- Pictures:
+  - Canvas (x: 0, y: 0, 400 × 400 canvas units): [normal](a.png), [AI highlighted](a%20-%20ai.png)
 
-    const content: DocumentContent = {
-      scene,
-      camera: { x: -40, y: 12.5, zoom: 1.25 },
-      thread: [
-        { id: 'm1', role: 'user', text: 'Check my proof', createdAt: '2026-12-23T10:01:00Z' },
-        {
-          id: 'm2',
-          role: 'assistant',
-          text: 'Sign error on line 2.',
-          createdAt: '2026-12-23T10:01:05Z',
-        },
-        {
-          id: 'm3',
-          role: 'user',
-          text: 'Second thread',
-          createdAt: '2026-12-23T11:00:00Z',
-          threadId: 't2',
-        },
-      ],
-    };
+## Regions
 
-    const regions = findDocumentRegions(scene);
-    expect(regions.map(({ kind, author }) => `${kind}:${author}`)).toEqual([
-      'handwriting:user',
-      'handwriting:ai',
-      'text:user',
-      'block (markdown):ai',
-      'annotation (circle):ai',
-    ]);
+### 1. handwriting
+- Author: user
+- Place: x: 0, y: 0, 40 × 20 canvas units
 
-    const md = documentMarkdown(doc(), content, scene, {
-      appVersion: '1.1',
-      exportedAt: '2026-12-23T12:00:00Z',
-      fileAddress: () => null,
-      pictures: [
-        {
-          path: 'Linear%20algebra.png',
-          aiPath: 'Linear%20algebra%20-%20ai.png',
-          bounds: { x: 0, y: 0, width: 400, height: 400 },
-        },
-      ],
-    });
+### 2. handwriting
+- Author: ai
+- Place: x: 45, y: 0, 475 × 20 canvas units
 
-    expect(md).toContain('# Linear algebra');
-    expect(md).toContain('- Kind: draft');
-    expect(md).toContain('- Camera: x: -40, y: 12.5, zoom: 1.25');
-    expect(md).toContain('- Exported: 2026-12-23T12:00:00Z (InnKI 1.1)');
-    expect(md).toContain('Linear%20algebra%20-%20ai.png');
-    expect(md).toContain('### 1. handwriting');
-    expect(md).toContain('- Author: user');
-    expect(md).toContain('### 2. handwriting');
-    expect(md).toContain('- Author: ai');
-    expect(md).toContain('Let $A \\in \\mathbb{R}^{2\\times 2}$');
-    expect(md).toContain('Hence $\\det(A) = 0$.');
-    expect(md).toContain('Check sign');
-    expect(md).toContain('## Conversations');
-    expect(md).toContain('### Conversation 1');
-    expect(md).toContain('### Conversation 2');
-    expect(md).toContain('Sign error on line 2.');
-  });
+### 3. image
+- Author: user
+- Place: x: 0, y: 0, 100 × 50 canvas units
+- File: [../files/sheet.png](../files/sheet.png)
 
-  it('notes PDF kind and page count and empty drafts cleanly', () => {
-    const scene = createEmptyScene('blank');
-    const md = documentMarkdown(
-      doc({ kind: 'pdf', pageCount: 3, assetId: 'pdf-1' }),
-      { scene, camera: null, thread: [] },
-      scene,
-      {
-        appVersion: '1.1',
-        exportedAt: '2026-12-23T12:00:00Z',
-        fileAddress: () => '../files/Sheet.pdf',
-        pictures: [],
-      },
-    );
-    expect(md).toContain('- Kind: pdf (3 pages)');
-    expect(md).toContain('- Size: empty');
-    expect(md).toContain('- Camera: default (fit content)');
-    expect(md).toContain('../files/Sheet.pdf');
-    expect(md).toContain('Nothing is drawn or written here.');
-  });
+### 4. block (markdown)
+- Author: ai
+- Place: x: 0, y: 200, 100 × 50 canvas units
+- Title: Proof
+
+> Hence:
+>
+> $x = 0$
+
+### 5. annotation (circle)
+- Author: ai
+- Place: x: 0, y: 350, 100 × 50 canvas units
+
+> Check
+
+## Conversations
+
+### Conversation 1
+
+**User** (2026-12-23T10:01:00Z):
+
+> Check it
+
+**Assistant** (2026-12-23T10:03:00Z):
+
+> Fine
+
+### Conversation 2
+
+**User** (2026-12-23T10:02:00Z):
+
+> Other
+`);
+});
+
+it('says how many pages a PDF has, and where the original is', () => {
+  const pdf: DocumentMeta = { ...DOCUMENT, kind: 'pdf', pageCount: 3, assetId: 'Sheet.pdf' };
+  const markdown = documentMarkdown(pdf, contentOf(), SOURCES);
+  expect(markdown).toContain('- Kind: pdf (3 pages)');
+  expect(markdown).toContain('- Original PDF: [../files/Sheet.pdf](../files/Sheet.pdf)');
+});
+
+it('is short for an empty draft', () => {
+  const markdown = documentMarkdown(DOCUMENT, contentOf(), SOURCES);
+  expect(markdown).toContain('- Size: empty\n- Camera: default (fit content)');
+  expect(markdown.endsWith('## Regions\n\nNothing is drawn or written here.\n')).toBe(true);
+});
+
+it('numbers the parts of a large canvas, and leaves out highlights that are not there', () => {
+  const bounds = { x: 0, y: 0, width: 10, height: 10 };
+  const pictures = [
+    { path: '1.png', bounds },
+    { path: '2.png', bounds },
+  ];
+  const content = contentOf(text('t', 'Text'));
+  const markdown = documentMarkdown(DOCUMENT, content, { ...SOURCES, pictures });
+  expect(markdown).toContain('  - Part 2 (x: 0, y: 0, 10 × 10 canvas units): [normal](2.png)\n');
 });

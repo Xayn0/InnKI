@@ -1,7 +1,7 @@
 /**
- * Plans which PNG pictures to render for a document so every letter stays legible at the size of
- * the writing. Small drafts produce one picture; large drafts split into reading-order parts that
- * follow the content instead of cutting through lines. Pure.
+ * Decides which pictures an archive has of a document, so that people can read every letter in them. A small
+ * draft is one picture. A large one becomes several parts, which follow the content instead of cutting
+ * through lines. Pure.
  */
 import {
   clusterStrokes,
@@ -24,24 +24,44 @@ import {
 import type { DocumentKind } from '@/services/persistence';
 import { clamp } from '@/shared/lib/clamp';
 
-/** Longest side of each exported PNG in pixels. */
+/** The longest side of a picture. */
 export const PICTURE_SIDE_PX = 1600;
-/** Minimum pixel height per typical letter so handwriting stays readable. */
 const MIN_LETTER_PX = 14;
+/** In units of the canvas, as everything below. */
 const PRINT_HEIGHT = 12;
 const WRITING_HEIGHTS = { min: 8, max: 28 };
 const EDGE_MARGIN = 16;
-/** Keeps export time and tablet memory bounded on very large canvases. */
+/** Limits the time and memory that a very large canvas takes. */
 const MAX_PICTURES = 20;
+/**
+ * How far apart things in the same picture may be, compared to its size. The next one is tried when there
+ * would be too many pictures.
+ */
 const REACHES = [1 / 8, 1 / 4, 1 / 2, 1];
 
 export interface PicturePart {
   bounds: Rect;
-  /** True when at least one AI-authored element appears in this part. */
+  /** Whether the AI made any of its content. */
   hasAi: boolean;
 }
 
-/** How much paper fits into one picture in world units while keeping writing legible. */
+/** `hasFile` tells whether a PDF is there. Without it, its pages would be empty. */
+export function planDocumentPictures(
+  kind: DocumentKind,
+  scene: SceneData,
+  hasFile: (assetId: string) => boolean,
+): PicturePart[] {
+  const elements = sceneElements(scene);
+  const maxSide = legibleSide(scene);
+  const areas = kind === 'pdf' ? planPdf(elements, hasFile, maxSide) : planDraft(elements, maxSide);
+  const aiAreas = elements.filter(({ author }) => author === 'ai').flatMap(occupiedAreas);
+  return areas.slice(0, MAX_PICTURES).map((bounds) => ({
+    bounds,
+    hasAi: aiAreas.some((area) => rectsIntersect(area, bounds)),
+  }));
+}
+
+/** How much of the canvas fits into one picture with letters that are large enough. */
 export function legibleSide(scene: SceneData): number {
   const elements = sceneElements(scene);
   const heights = elements
@@ -50,159 +70,120 @@ export function legibleSide(scene: SceneData): number {
     .toSorted((a, b) => a - b);
   const typical = heights[Math.floor(heights.length / 2)] ?? WRITING_HEIGHTS.max;
   const hasPrint = elements.some(({ type }) => type === 'pdf-page' || type === 'image');
-  const letterHeight = clamp(
-    hasPrint ? Math.min(typical, PRINT_HEIGHT) : typical,
-    WRITING_HEIGHTS.min,
-    WRITING_HEIGHTS.max,
-  );
-  return (PICTURE_SIDE_PX / MIN_LETTER_PX) * letterHeight;
+  const letterHeight = hasPrint ? Math.min(typical, PRINT_HEIGHT) : typical;
+  const { min, max } = WRITING_HEIGHTS;
+  return (PICTURE_SIDE_PX / MIN_LETTER_PX) * clamp(letterHeight, min, max);
 }
 
-/**
- * Decides the world rectangles to render as PNGs. Drafts cover all content; PDFs cover annotated
- * pages (plus any stray notes outside pages) since the original PDF is already in `files/`.
- */
-export function planDocumentPictures(
-  kind: DocumentKind,
-  scene: SceneData,
+/** The pages that something is written on. The others can be read in the original. */
+export function findAnnotatedPages(
+  elements: readonly CanvasElement[],
   hasFile: (assetId: string) => boolean,
-): PicturePart[] {
-  const elements = sceneElements(scene);
-  if (elements.length === 0) return [];
-
-  const rects =
-    kind === 'pdf'
-      ? planPdfParts(elements, hasFile, legibleSide(scene))
-      : planDraftParts(elements, legibleSide(scene));
-
-  return rects.slice(0, MAX_PICTURES).map((bounds) => ({
-    bounds,
-    hasAi: elements.some(
-      (element) =>
-        element.author === 'ai' &&
-        occupiedAreas(element).some((area) => rectsIntersect(area, bounds)),
-    ),
-  }));
+): PdfPageElement[] {
+  const notes = elements.filter(({ type }) => type !== 'pdf-page');
+  return elements
+    .filter((element) => element.type === 'pdf-page')
+    .filter((page) => hasFile(page.assetId) && notes.some((note) => rectsIntersect(note, page)));
 }
 
-function planDraftParts(elements: readonly CanvasElement[], maxSide: number): Rect[] {
+function planDraft(elements: readonly CanvasElement[], maxSide: number): Rect[] {
   const content = rectUnion(elements.flatMap(occupiedAreas));
   if (!content) return [];
-  const singleLimit = Math.max(maxSide, PICTURE_SIDE_PX);
-  if (longestSide(content) <= singleLimit) return [inflateRect(content, EDGE_MARGIN)];
-
-  const pieces = collectPieces(elements, maxSide);
-  const sheets = coverWithSheets(pieces, maxSide);
-  return inReadingOrder(sheets).map(({ bounds }) => inflateRect(bounds, EDGE_MARGIN));
+  if (longestSide(content) <= Math.max(maxSide, PICTURE_SIDE_PX)) {
+    return [inflateRect(content, EDGE_MARGIN)];
+  }
+  const pieces = divideContent(elements, maxSide);
+  return sortForReading(joinPieces(pieces, maxSide)).map((sheet) =>
+    inflateRect(sheet, EDGE_MARGIN),
+  );
 }
 
-function planPdfParts(
+function planPdf(
   elements: readonly CanvasElement[],
   hasFile: (assetId: string) => boolean,
   maxSide: number,
 ): Rect[] {
-  const notes = elements.filter(({ type }) => type !== 'pdf-page');
-  if (notes.length === 0) return [];
-
-  const annotatedPages = elements.filter(
-    (element): element is PdfPageElement =>
-      element.type === 'pdf-page' &&
-      hasFile(element.assetId) &&
-      notes.some((note) => rectsIntersect(note, element)),
+  const pages = findAnnotatedPages(elements, hasFile);
+  const besidePages = elements.filter(
+    (element) =>
+      element.type !== 'pdf-page' && !pages.some((page) => rectsIntersect(element, page)),
   );
-  const strayNotes = notes.filter(
-    (note) => !annotatedPages.some((page) => rectsIntersect(note, page)),
-  );
-  const strayRects = strayNotes.length > 0 ? planDraftParts(strayNotes, maxSide) : [];
-  const pageRects = annotatedPages.map((page) => inflateRect(page, EDGE_MARGIN));
-  return inReadingOrder([...pageRects, ...strayRects].map((bounds) => ({ bounds }))).map(
-    ({ bounds }) => bounds,
-  );
+  return sortForReading([
+    ...pages.map((page) => inflateRect(page, EDGE_MARGIN)),
+    ...planDraft(besidePages, maxSide),
+  ]);
 }
 
-/** Splits elements into indivisible content pieces that fit within `maxSide` vertically. */
-function collectPieces(elements: readonly CanvasElement[], maxSide: number): Rect[] {
-  const strokes = elements.filter((element): element is StrokeElement => element.type === 'stroke');
-  const writing = clusterStrokes(strokes).flatMap((cluster) => {
-    if (cluster.bounds.height <= maxSide) return [cluster.bounds];
-    const ids = new Set(cluster.elementIds);
-    return splitBetweenLines(
-      strokes.filter((stroke) => ids.has(stroke.id)),
+/** Pieces that belong into one picture each, and are not higher than one. */
+function divideContent(elements: readonly CanvasElement[], maxSide: number): Rect[] {
+  const strokes = elements.filter((element) => element.type === 'stroke');
+  const writing = clusterStrokes(strokes).flatMap(({ bounds, elementIds }) => {
+    if (bounds.height <= maxSide) return [bounds];
+    const ids = new Set(elementIds);
+    return divideBetweenLines(
+      strokes.filter(({ id }) => ids.has(id)),
       maxSide,
     );
   });
-
-  const others = elements.flatMap((element) => {
-    if (element.type === 'stroke') return [];
-    const bounds = rectUnion(occupiedAreas(element));
-    if (!bounds) return [];
-    return bounds.height > maxSide ? sliceVertically(bounds, maxSide) : [bounds];
-  });
-
-  return inReadingOrder([...writing, ...others].map((bounds) => ({ bounds }))).map(
-    ({ bounds }) => bounds,
-  );
+  const others = elements
+    .filter(({ type }) => type !== 'stroke')
+    .flatMap((element) => rectUnion(occupiedAreas(element)) ?? [])
+    .flatMap((bounds) => cutIntoSlices(bounds, maxSide));
+  return sortForReading([...writing, ...others]);
 }
 
-function splitBetweenLines(strokes: StrokeElement[], maxHeight: number): Rect[] {
-  const groups: StrokeElement[][] = [];
-  let top = -Infinity;
-  for (const line of groupIntoRows(strokes, (stroke) => stroke)) {
-    const bounds = rectUnion(line);
-    if (bounds && rectBottom(bounds) - top <= maxHeight) {
-      groups.at(-1)?.push(...line);
-    } else {
-      groups.push(line);
-      top = bounds?.y ?? top;
-    }
+function divideBetweenLines(strokes: StrokeElement[], maxHeight: number): Rect[] {
+  const lines = groupIntoRows(strokes, (stroke) => stroke);
+  const pieces: Rect[] = [];
+  for (const line of lines.flatMap((members) => rectUnion(members) ?? [])) {
+    const last = pieces.at(-1);
+    const joined = last ? rectUnion([last, line]) : null;
+    if (joined && joined.height <= maxHeight) pieces[pieces.length - 1] = joined;
+    else pieces.push(line);
   }
-  return groups.flatMap((group) => {
-    const bounds = rectUnion(group);
-    return bounds ? [bounds] : [];
-  });
+  return pieces;
 }
 
-function sliceVertically(rect: Rect, maxHeight: number): Rect[] {
+/** For a long text, whose lines are not known here. */
+function cutIntoSlices(rect: Rect, maxHeight: number): Rect[] {
+  if (rect.height <= maxHeight) return [rect];
   const slices: Rect[] = [];
-  for (let y = rect.y; y < rectBottom(rect); y += maxHeight) {
-    slices.push({
-      x: rect.x,
-      y,
-      width: rect.width,
-      height: Math.min(maxHeight, rectBottom(rect) - y),
-    });
+  for (let { y } = rect; y < rectBottom(rect); y += maxHeight) {
+    slices.push({ ...rect, y, height: Math.min(maxHeight, rectBottom(rect) - y) });
   }
   return slices;
 }
 
-interface Sheet {
-  bounds: Rect;
-}
-
-function coverWithSheets(pieces: readonly Rect[], maxSide: number): Sheet[] {
-  let sheets: Sheet[] = [];
+/** As many pieces in one picture as possible, but no large gaps unless there are too many pictures. */
+function joinPieces(pieces: readonly Rect[], maxSide: number): Rect[] {
+  let sheets: Rect[] = [];
   for (const reach of REACHES) {
-    sheets = groupNearby(pieces, maxSide, reach * maxSide);
+    sheets = joinNearby(pieces, maxSide, reach * maxSide);
     if (sheets.length <= MAX_PICTURES) break;
   }
   return sheets;
 }
 
-function groupNearby(pieces: readonly Rect[], maxSide: number, reach: number): Sheet[] {
-  const sheets: Sheet[] = [];
+/** Adds each piece to the sheet that grows the least by it, or begins a new one. */
+function joinNearby(pieces: readonly Rect[], maxSide: number, reach: number): Rect[] {
+  const sheets: Rect[] = [];
   for (const piece of pieces) {
-    let best: { sheet: Sheet; joined: Rect; growth: number } | null = null;
-    for (const sheet of sheets) {
-      const joined = rectUnion([sheet.bounds, piece]);
-      const isTooFar = rectDistance(sheet.bounds, piece) > reach;
-      if (!joined || isTooFar || longestSide(joined) > maxSide) continue;
-      const growth = rectArea(joined) - rectArea(sheet.bounds);
-      if (!best || growth < best.growth) best = { sheet, joined, growth };
-    }
-    if (best) best.sheet.bounds = best.joined;
-    else sheets.push({ bounds: piece });
+    const [best] = sheets
+      .map((sheet, index) => {
+        const joined = rectUnion([sheet, piece]) ?? sheet;
+        const distance = rectDistance(sheet, piece);
+        return { index, joined, distance, growth: rectArea(joined) - rectArea(sheet) };
+      })
+      .filter(({ joined, distance }) => distance <= reach && longestSide(joined) <= maxSide)
+      .toSorted((a, b) => a.growth - b.growth);
+    if (best) sheets[best.index] = best.joined;
+    else sheets.push(piece);
   }
   return sheets;
+}
+
+function sortForReading(rects: readonly Rect[]): Rect[] {
+  return inReadingOrder(rects.map((bounds) => ({ bounds }))).map(({ bounds }) => bounds);
 }
 
 function longestSide({ width, height }: Rect): number {
