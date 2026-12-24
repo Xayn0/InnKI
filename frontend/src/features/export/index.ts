@@ -4,12 +4,12 @@
  */
 import type { ElementId } from '@/features/canvas';
 import { toast } from '@/shared/ui';
-import type { ExportSource } from './actions';
+import type { ExportSource } from './runExport';
 
 export type { ExportSource };
 
 export async function exportAsPdf(source: ExportSource): Promise<void> {
-  const { exportPdf } = await import('./actions');
+  const { exportPdf } = await import('./runExport');
   return exportPdf(source);
 }
 
@@ -17,7 +17,7 @@ export async function exportAsPicture(
   source: ExportSource,
   selection?: readonly ElementId[],
 ): Promise<void> {
-  const { exportPicture } = await import('./actions');
+  const { exportPicture } = await import('./runExport');
   return exportPicture(source, selection);
 }
 
@@ -30,7 +30,7 @@ export async function copyAsPicture(
   source: ExportSource,
   selection: readonly ElementId[],
 ): Promise<void> {
-  const picture = import('./actions').then(({ renderForClipboard }) =>
+  const picture = import('./runExport').then(({ renderForClipboard }) =>
     renderForClipboard(source, selection),
   );
   try {

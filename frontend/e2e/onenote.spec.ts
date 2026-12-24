@@ -49,7 +49,7 @@ test('opens the Import from OneNote dialog from the sidebar, folder menu, and co
 
   // 3. Folder "More" menu next to Upload PDF here.
   await page.getByRole('button', { name: 'New folder' }).click();
-  await page.keyboard.press('Enter');
+  await page.getByRole('textbox', { name: 'Name' }).press('Enter');
   const folderRow = page.getByRole('treeitem', { name: 'New folder' });
   await folderRow.hover();
   await page.getByRole('button', { name: 'More for New folder' }).click();
