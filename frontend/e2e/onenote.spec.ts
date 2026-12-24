@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
 import { strToU8, zipSync } from 'fflate';
 import { openEmptyDraft, tab } from './support/app.ts';
-import { row } from './support/explorer.ts';
+import { addFiles, row } from './support/explorer.ts';
 import { dropFile } from './support/files.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
@@ -23,7 +23,7 @@ test('is offered in the sidebar, the menu of a folder and the command palette', 
   page.on('request', (request) => requests.push(request.url()));
   await openEmptyDraft(page);
 
-  await page.getByRole('button', { name: 'Import from OneNote' }).click();
+  await addFiles(page, 'Import from OneNote');
   await expect(importDialog(page)).toContainText('File → Export');
   await expect(importDialog(page)).toContainText('Export notebook');
   await expect(importDialog(page)).toContainText('Upload PDF');
@@ -51,7 +51,7 @@ test('imports a section with ink, text, a table and a picture, to go on writing'
   page,
 }) => {
   await openEmptyDraft(page);
-  await page.getByRole('button', { name: 'Import from OneNote' }).click();
+  await addFiles(page, 'Import from OneNote');
   const choosing = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Choose OneNote file…' }).click();
   await (await choosing).setFiles(`${FIXTURES}onenote_desktop.one`);

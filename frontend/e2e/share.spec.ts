@@ -4,7 +4,14 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { run, stubAgent } from './support/agentApi.ts';
 import { block, expectInk, expectSavedElements, openEmptyDraft, tab } from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
-import { besideName, expectRows, openLibrary, row, type Library } from './support/explorer.ts';
+import {
+  addFiles,
+  besideName,
+  expectRows,
+  openLibrary,
+  row,
+  type Library,
+} from './support/explorer.ts';
 import { downloadedFile, dropFile } from './support/files.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
@@ -180,7 +187,7 @@ test('shares several documents, and opens a file from anywhere without replacing
 
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   const choosing = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Open file' }).click();
+  await addFiles(page, 'Open file');
   const file = { name: filename, mimeType: INNKI_TYPE, buffer: Buffer.from(bytes) };
   await (await choosing).setFiles(file);
   await expect(page.getByText('Added “Essay 3”')).toBeVisible();
@@ -189,7 +196,7 @@ test('shares several documents, and opens a file from anywhere without replacing
 test('shares a PDF with its pages and the ink on them', async ({ page }) => {
   await openEmptyDraft(page);
   const choosing = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload PDF' }).click();
+  await addFiles(page, 'Upload PDF');
   const buffer = createPdf([['Problem 1']]);
   await (await choosing).setFiles({ name: 'Worksheet.pdf', mimeType: 'application/pdf', buffer });
   await expect(tab(page, 'Worksheet')).toHaveAttribute('aria-selected', 'true');
