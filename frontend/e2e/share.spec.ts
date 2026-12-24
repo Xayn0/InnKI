@@ -8,7 +8,14 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { run, stubAgent } from './support/agentApi.ts';
 import { block, expectInk, expectSavedElements, openEmptyDraft, tab } from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
-import { besideName, expectRows, openLibrary, row, type Library } from './support/explorer.ts';
+import {
+  addFiles,
+  besideName,
+  expectRows,
+  openLibrary,
+  row,
+  type Library,
+} from './support/explorer.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
@@ -224,7 +231,7 @@ test('shares a folder and multiple selected items, and drops them into folders o
   // Also test "Open file" button in the sidebar header.
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   const choosing = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Open file' }).click();
+  await addFiles(page, 'Open file');
   await (
     await choosing
   ).setFiles({
@@ -240,7 +247,7 @@ test('shares an annotated PDF and opens it again with its pages and ink intact',
 }) => {
   await openEmptyDraft(page);
   const choosing = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload PDF' }).click();
+  await addFiles(page, 'Upload PDF');
   await (
     await choosing
   ).setFiles({

@@ -4,6 +4,7 @@ import { PDFDocument } from '@cantoo/pdf-lib';
 import { expect, type Page } from '@playwright/test';
 import { expectSavedElements, openEmptyDraft, tool } from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
+import { addFiles } from './support/explorer.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
@@ -48,7 +49,7 @@ async function readPdf(bytes: Buffer) {
 
 async function uploadPdf(page: Page, buffer: Buffer): Promise<void> {
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload PDF' }).click();
+  await addFiles(page, 'Upload PDF');
   await (await chooser).setFiles({ name: 'Sheet.pdf', mimeType: 'application/pdf', buffer });
   await expect(page.getByRole('tab', { name: 'Sheet', exact: true })).toBeVisible();
 }

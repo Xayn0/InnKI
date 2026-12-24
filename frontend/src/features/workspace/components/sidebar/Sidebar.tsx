@@ -1,13 +1,5 @@
 /** The left panel: search, the document tree and the account. */
-import {
-  FileInput,
-  FilePlus2,
-  FileUp,
-  FolderPlus,
-  NotebookPen,
-  Search,
-  type LucideIcon,
-} from 'lucide-react';
+import { FilePlus2, FolderPlus, Search, type LucideIcon } from 'lucide-react';
 import { RecentlyDeletedEntry } from '@/features/history';
 import { IconButton, Kbd } from '@/shared/ui';
 import { getWorkspaceAction, type WorkspaceActionId } from '../../actions/workspaceActions';
@@ -16,6 +8,7 @@ import { useUiStore } from '../../state/uiStore';
 import { ChoosingBar } from '../explorer/ChoosingBar';
 import { Explorer } from '../explorer/Explorer';
 import { AccountEntry } from './AccountEntry';
+import { AddFilesMenu } from './AddFilesMenu';
 
 export function Sidebar() {
   const quickOpen = getWorkspaceAction('quick-open');
@@ -56,9 +49,7 @@ export function Sidebar() {
           <>
             <h2 className="flex-1 text-xs font-medium text-fg-muted">Documents</h2>
             <ActionButton id="new-draft" icon={FilePlus2} />
-            <ActionButton id="upload-pdf" icon={FileUp} />
-            <ActionButton id="import-onenote" icon={NotebookPen} />
-            <ActionButton id="open-file" icon={FileInput} />
+            <AddFilesMenu />
             <ActionButton id="new-folder" icon={FolderPlus} />
           </>
         )}

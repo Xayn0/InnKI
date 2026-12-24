@@ -3,7 +3,7 @@ import { expect, type Page } from '@playwright/test';
 import { run, stubAgent, type RunRequest } from './support/agentApi.ts';
 import { createDraft, expectSavedElements, openEmptyDraft, tab, tool } from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
-import { openFolders, openLibrary, row } from './support/explorer.ts';
+import { addFiles, openFolders, openLibrary, row } from './support/explorer.ts';
 import { circle, drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
@@ -169,7 +169,7 @@ test('a PDF brings its words and the page that the user saw last', async ({ page
   const requests = await stubAgent(page, answerAll, PROTOCOL_VERSION);
   await openEmptyDraft(page);
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload PDF' }).click();
+  await addFiles(page, 'Upload PDF');
   await (
     await chooser
   ).setFiles({

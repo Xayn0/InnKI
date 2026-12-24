@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
 import { zipSync } from 'fflate';
 import { openEmptyDraft, tab } from './support/app.ts';
+import { addFiles } from './support/explorer.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
@@ -30,8 +31,8 @@ test('opens the Import from OneNote dialog from the sidebar, folder menu, and co
 }) => {
   await openEmptyDraft(page);
 
-  // 1. Explorer sidebar toolbar button next to Upload PDF.
-  await page.getByRole('button', { name: 'Import from OneNote' }).click();
+  // 1. The menu above the documents.
+  await addFiles(page, 'Import from OneNote');
   const dialog = page.getByRole('dialog', { name: 'Import from OneNote' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('File → Export');
@@ -62,7 +63,7 @@ test('imports a real .one file with editable ink, tables, text, and images, and 
 }) => {
   await openEmptyDraft(page);
 
-  await page.getByRole('button', { name: 'Import from OneNote' }).click();
+  await addFiles(page, 'Import from OneNote');
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Choose OneNote file…' }).click();
   await (await chooser).setFiles(ONENOTE_DESKTOP_PATH);
