@@ -81,6 +81,7 @@ select throws_ok(
     values ('00000000-0000-0000-0000-00000000000b', 'Forged', 'pomodoro', now())
   $$,
   '42501',
+  null,
   'Users cannot insert study sessions for others'
 );
 

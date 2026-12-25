@@ -97,7 +97,9 @@ describe('booking a session', () => {
 describe('looking back', () => {
   const goals = ['Sheet 3', 'Sheet 4'].map((text) => ({ text, isReached: null, note: '' }));
   const linesFor = (outcome: 'good' | 'bad') =>
-    [...PLAYFUL[outcome], ...DEEP[outcome]].map(({ text }) => text);
+    [...PLAYFUL[outcome], ...DEEP[outcome]].map(({ text, author }) =>
+      author ? `“${text}”` : text,
+    );
   const line = () => screen.getByRole('figure').querySelector('blockquote')?.textContent ?? '';
 
   it('asks about one goal after the other and has a comment', async () => {
@@ -113,7 +115,7 @@ describe('looking back', () => {
     await user.click(screen.getByRole('button', { name: 'Finish' }));
 
     expect(screen.getByRole('heading', { name: '1 of 2 goals reached' })).toBeInTheDocument();
-    expect(linesFor('good')).toContain(line().replace(/^“|”$/g, ''));
+    expect(linesFor('good')).toContain(line());
     expect(sessions()[0]?.reviewedAt).not.toBeNull();
     expect(sessions()[0]?.goals).toEqual([
       { text: 'Sheet 3', isReached: true, note: 'Easy' },
@@ -127,6 +129,6 @@ describe('looking back', () => {
     openStudyDialog({ type: 'review', sessionId: session.id });
     await user.click(await screen.findByRole('radio', { name: 'Not this time' }));
     await user.click(screen.getByRole('button', { name: 'Finish' }));
-    expect(linesFor('bad')).toContain(line().replace(/^“|”$/g, ''));
+    expect(linesFor('bad')).toContain(line());
   });
 });
