@@ -304,6 +304,8 @@ export interface DocumentSection {
 export interface ModelRef {
   id: string;
   label: string;
+  /** Provider label that served the run (e.g. "Google", "Cloudflare"). */
+  service?: string;
 }
 
 /** Why a run failed. The panel offers a different next step for some of them. */

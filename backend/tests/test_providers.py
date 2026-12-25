@@ -282,6 +282,7 @@ def tool_fragment(index: int, arguments: str, **first: str) -> dict:
             None,
             "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
         ),
+        ("nvidia", None, "https://integrate.api.nvidia.com/v1/chat/completions"),
     ],
 )
 async def test_the_servers_own_free_services_are_asked_at_their_address(account, address, url):

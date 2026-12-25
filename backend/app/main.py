@@ -117,6 +117,7 @@ def server_keys(settings: Settings) -> dict[Account | ServerService, AccountKey]
         "vercel": settings.vercel_ai_gateway_api_key,
         "zai": settings.zai_api_key,
         "google": settings.google_api_key,
+        "nvidia": settings.nvidia_api_key,
     }
     keys = {a: AccountKey(secret.get_secret_value()) for a, secret in secrets.items() if secret}
     account_id, token = settings.cloudflare_account_id, settings.cloudflare_api_token

@@ -295,6 +295,7 @@ def test_auto_starts_at_haiku_on_the_servers_keys():
             vercel_ai_gateway_api_key="v",
             zai_api_key="z",
             google_api_key="go",
+            nvidia_api_key="n",
             cloudflare_account_id="id",
             cloudflare_api_token="c",
         )
@@ -306,16 +307,17 @@ def test_auto_starts_at_haiku_on_the_servers_keys():
     assert [route.model.id for route in routes] == [
         "claude-haiku-5-5",
         "claude-haiku-5-5",
-        *["free"] * 12,
+        *["free"] * 11,
     ]
     assert [route.spec.account for route in routes[2:]] == [
         *["google"] * 3,
         "cloudflare",
         "requesty",
         "vercel",
-        *["openrouter"] * 4,
-        "zai",
+        "openrouter",
         "groq",
+        "zai",
+        *["nvidia"] * 2,
     ]
 
 

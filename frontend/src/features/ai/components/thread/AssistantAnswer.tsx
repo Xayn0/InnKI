@@ -26,7 +26,13 @@ export function AssistantAnswer({ answer, explainsSubstitute, onRetry }: Assista
       {status === 'done' && !text && <p className="text-fg-muted">{describeResult(answer)}</p>}
       {status === 'stopped' && <p className="text-fg-muted">Stopped.</p>}
       {answer.status === 'failed' && <FailureNotice failure={answer.failure} onRetry={onRetry} />}
-      {isFromSubstitute(answer) && <ModelNotice isBrief={!explainsSubstitute} />}
+      {answer.model && (
+        <ModelNotice
+          model={answer.model}
+          isSubstitute={isFromSubstitute(answer)}
+          isBrief={!explainsSubstitute}
+        />
+      )}
     </div>
   );
 }

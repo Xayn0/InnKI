@@ -61,41 +61,44 @@ describe('ModelPicker', () => {
     expect(useSettingsStore.getState().model).toBe('free');
   });
 
-  it('shows free models that are not set up yet, and lets the user choose them', async () => {
+  it('hides free models that are not set up yet and locked paid models', async () => {
     render(<ModelPicker onConnect={vi.fn()} />);
     await openMenu();
-    expect(item(/Gemma/)).toHaveTextContent('Cloudflare, not set up yet');
-    await userEvent.click(item(/Gemma/));
-    expect(useSettingsStore.getState().model).toBe('free-gemma');
+    expect(screen.queryByRole('menuitemradio', { name: /Gemma/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitemradio', { name: /Claude Opus/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Connect your account')).toBeInTheDocument();
   });
 
-  it('notices on opening that the server has got a key', async () => {
+  it('shows a model with its provider and allowance once the server has a key', async () => {
     fetchModels.mockResolvedValue({ models: [CLAUDE, FREE, { ...GEMMA, available: true }] });
     render(<ModelPicker onConnect={vi.fn()} />);
     await openMenu();
-    await waitFor(() =>
-      expect(item(/Gemma/)).toHaveTextContent('Cloudflare, about 50 answers a day'),
-    );
+    await waitFor(() => {
+      const option = item(/Gemma/);
+      expect(option).toHaveTextContent('Cloudflare');
+      expect(option).toHaveTextContent('about 50 answers a day');
+    });
+    await userEvent.click(item(/Gemma/));
+    expect(useSettingsStore.getState().model).toBe('free-gemma');
+    expect(screen.getByRole('button', { name: 'Model: Gemma · Cloudflare' })).toBeInTheDocument();
+  });
+
+  it('keeps the selected model visible even if it becomes unavailable', async () => {
+    useSettingsStore.setState({ model: 'free-gemma' });
+    render(<ModelPicker onConnect={vi.fn()} />);
+    await openMenu();
+    expect(item(/Gemma/)).toHaveTextContent('not set up yet');
   });
 
   it('keeps the list when the server cannot be asked again', async () => {
+    useModelStore.setState({ models: [CLAUDE, FREE, { ...GEMMA, available: true }] });
     fetchModels.mockRejectedValue(new Error('offline'));
     render(<ModelPicker onConnect={vi.fn()} />);
     await openMenu();
     expect(item(/Gemma/)).toBeInTheDocument();
   });
 
-  it('leads from a model that needs an account to connecting one', async () => {
-    const onConnect = vi.fn();
-    render(<ModelPicker onConnect={onConnect} />);
-    await openMenu();
-    expect(item(/Claude Opus/)).toHaveTextContent('Needs your own AI account');
-    await userEvent.click(item(/Claude Opus/));
-    expect(onConnect).toHaveBeenCalledTimes(1);
-    expect(useSettingsStore.getState().model).toBe(AUTO_MODEL);
-  });
-
-  it('offers that model once an account is connected', async () => {
+  it('offers Claude once an account is connected', async () => {
     useConnectionStore.setState({ stored: ['openrouter'] });
     render(<ModelPicker onConnect={vi.fn()} />);
     await openMenu();
