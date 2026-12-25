@@ -1,7 +1,7 @@
 /** The assistant on a phone, used with one finger: from writing something down to the result. */
 import { devices, expect } from '@playwright/test';
 import { proposeCleanVersion, proposeSummary, stubAgent } from './support/agentApi.ts';
-import { block, createDraft, expectInk, openEmptyDraft, tab } from './support/app.ts';
+import { block, createDraft, expectInk, openEmptyDraft, tab, tool } from './support/app.ts';
 import { drawWithFinger, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
@@ -76,6 +76,7 @@ test('a first-time visitor can write right away, next to the example', async ({ 
   await page.goto('./');
   await page.getByRole('button', { name: 'See an example' }).tap();
   await expect(tab(page, 'Subsets of S')).toBeVisible();
+  await expect(tool(page, 'Undo')).toBeDisabled();
   await drawWithFinger(page, line({ x: 60, y: 620 }, { x: 260, y: 622 }));
   await expectInk(page, { x: 160, y: 621 });
   await createDraft(page, 'Untitled');
