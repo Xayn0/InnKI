@@ -1,17 +1,24 @@
 /** Shown when no tab is open: the way back to recent work, or to a fresh page. */
 import { useMemo } from 'react';
 import { Button, Kbd } from '@/shared/ui';
-import { openInEditor } from '../../actions/libraryActions';
 import { getWorkspaceAction } from '../../actions/workspaceActions';
 import { recentDocuments } from '../../model/library';
+import { documentsIn } from '../../model/notebooks';
 import { useLibraryStore } from '../../state/libraryStore';
+import { openInEditor } from '../../state/navigation';
+import { usePlaceStore } from '../../state/placeStore';
 import { DocumentIcon } from '../DocumentIcon';
 
 const RECENT_COUNT = 5;
 
 export function NoOpenDocument() {
   const documents = useLibraryStore((s) => s.documents);
-  const recent = useMemo(() => recentDocuments(documents).slice(0, RECENT_COUNT), [documents]);
+  const folders = useLibraryStore((s) => s.folders);
+  const notebookId = usePlaceStore((s) => s.notebookId);
+  const recent = useMemo(() => {
+    const own = notebookId === null ? [] : documentsIn(notebookId, folders, documents);
+    return recentDocuments(own).slice(0, RECENT_COUNT);
+  }, [notebookId, folders, documents]);
   const newDraft = getWorkspaceAction('new-draft');
   const uploadPdf = getWorkspaceAction('upload-pdf');
 

@@ -15,6 +15,8 @@ import {
 } from '../sessions/sessionStore';
 import { useEditorStore } from '../state/editorStore';
 import { useLibraryStore } from '../state/libraryStore';
+import { openNotebook } from '../state/navigation';
+import { usePlaceStore } from '../state/placeStore';
 import { createMemoryRepositories, type MemoryRepositories } from '../testing/memoryRepositories';
 import { connectWorkspace, refreshLibrary } from './connectWorkspace';
 
@@ -32,12 +34,6 @@ vi.mock('@/services/persistence', async (importOriginal) => ({
 
 vi.mock('@/features/auth', () => ({
   supabase: { auth: { getSession: async () => active.session } },
-}));
-
-// jsdom has no layout to measure.
-vi.mock('@/features/blocks', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/blocks')>()),
-  sizeBlock: async () => ({ width: 320, height: 200 }),
 }));
 
 const STROKE: StrokeElement = {
@@ -105,7 +101,8 @@ const isStrokeSaved = (repositories: MemoryRepositories, documentId: string) =>
 
 beforeEach(async () => {
   localStorage.clear();
-  localStorage.setItem('innki.welcomed', 'true');
+  sessionStorage.clear();
+  usePlaceStore.setState({ notebookId: null, homeView: 'notebooks' });
   active.session = { data: { session: null }, error: null };
   guest = createMemoryRepositories('local');
   account = accountOf('ada');
@@ -261,21 +258,28 @@ describe('connectWorkspace', () => {
     expect(useLibraryStore.getState().status).toBe('ready');
   });
 
-  it('starts a first-time visitor in the example, and only once', async () => {
-    localStorage.clear();
+  it('begins on the dashboard, with nothing opened or created', async () => {
     const empty = createMemoryRepositories('local');
     await use(empty);
-    expect(useLibraryStore.getState().documents.map(({ title }) => title)).toEqual([
-      'Subsets of S',
-    ]);
-    expect(openDocumentIds(useEditorStore.getState().layout).size).toBe(1);
+    expect(usePlaceStore.getState().notebookId).toBeNull();
+    expect(useLibraryStore.getState()).toMatchObject({ documents: [], folders: [] });
+  });
 
+  it('leaves the notebook of the user before', async () => {
+    const math = await guest.workspace.createFolder({ name: 'Math', parentId: null });
+    await refreshLibrary(0);
+    openNotebook(math.id);
     await use(account);
-    await use(empty);
-    expect(openDocumentIds(useEditorStore.getState().layout).size).toBe(1);
+    expect(usePlaceStore.getState().notebookId).toBeNull();
+  });
 
-    await use(createMemoryRepositories('local'));
-    expect(useLibraryStore.getState().documents).toEqual([]);
+  it('goes to the dashboard when the open notebook was deleted elsewhere', async () => {
+    const math = await guest.workspace.createFolder({ name: 'Math', parentId: null });
+    await refreshLibrary(0);
+    openNotebook(math.id);
+    await guest.workspace.deleteFolder(math.id);
+    await refreshLibrary(0);
+    expect(usePlaceStore.getState().notebookId).toBeNull();
   });
 });
 

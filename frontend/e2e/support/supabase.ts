@@ -54,6 +54,7 @@ export class FakeSupabase {
   readonly documentVersions: Row[] = [];
   readonly deletedDocuments: Row[] = [];
   readonly deletedFolders: Row[] = [];
+  readonly studySessions: Row[] = [];
   /** While true, there is no version history and no Recently deleted, as before their migration. */
   isHistoryMissing = false;
   /** While true, nothing more fits into Recently deleted. */
@@ -246,6 +247,8 @@ export class FakeSupabase {
         return { rows: this.deletedDocuments, ownerColumn: 'owner_id' };
       case 'deleted_folders':
         return { rows: this.deletedFolders, ownerColumn: 'owner_id' };
+      case 'study_sessions':
+        return { rows: this.studySessions, ownerColumn: 'owner_id' };
       case 'reading_permissions':
         return { rows: this.readingPermissions, ownerColumn: 'user_id' };
       case 'pro_waitlist':
@@ -276,7 +279,14 @@ export class FakeSupabase {
       if (prefer.includes('merge-duplicates')) {
         for (const old of result) rows.splice(rows.indexOf(old), 1);
       }
-      if (prefer.includes('ignore-duplicates') && rows.some((old) => isSameVersion(old, row))) {
+      if (
+        prefer.includes('ignore-duplicates') &&
+        rows.some((old) =>
+          table === 'document_versions'
+            ? isSameVersion(old, row)
+            : row.id !== undefined && old.id === row.id,
+        )
+      ) {
         return json(route, 201, null);
       }
       const times = {
@@ -366,10 +376,11 @@ export class FakeSupabase {
   }
 }
 
-/** Knows `eq` and `in`. */
+/** Knows `eq`, `lt`, and `in`. */
 function matchesFilters(row: Row, params: URLSearchParams): boolean {
   return [...params].every(([column, condition]) => {
     if (condition.startsWith('eq.')) return `${row[column]}` === condition.slice(3);
+    if (condition.startsWith('lt.')) return Number(row[column]) < Number(condition.slice(3));
     if (!condition.startsWith('in.(')) return true;
     return condition.slice(4, -1).split(',').includes(`${row[column]}`);
   });

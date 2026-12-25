@@ -19,8 +19,9 @@ import {
 import { toast } from '@/shared/ui';
 import { errorMessage } from '../lib/errorMessage';
 import { isStillHere } from '../lib/isStillHere';
-import { useEditorStore } from '../state/editorStore';
 import { useLibraryStore } from '../state/libraryStore';
+import { openInEditor } from '../state/navigation';
+import { currentRoot } from '../state/placeStore';
 import type { UnsavedChanges } from './unsavedChanges';
 
 export interface Leftover {
@@ -131,13 +132,13 @@ async function keepCopy(
   const copy = await useLibraryStore.getState().createDocument({
     kind,
     title,
-    folderId: null,
+    folderId: currentRoot(),
     assetId,
     pageCount,
     content,
     accountId: owner !== (repositories.accountId ?? null) ? (owner ?? undefined) : undefined,
   });
-  useEditorStore.getState().open(copy.id);
+  openInEditor(copy.id);
   if (missing.length > 0) {
     toast.info(`The files of “${title}” are missing`, {
       description: changes

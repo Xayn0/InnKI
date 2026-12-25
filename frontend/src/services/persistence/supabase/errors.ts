@@ -27,6 +27,7 @@ const REFUSALS: ReadonlyArray<[part: string, code: PersistenceErrorCode, message
     'unexpected',
     'This document is too large for your account. Continue in a new draft, or delete parts of it.',
   ],
+  ['study_limit', 'unexpected', 'Your account has no room for more study sessions.'],
   [
     'documents_limit',
     'unexpected',

@@ -34,6 +34,7 @@ PRIVATE_TABLES = (
     "document_versions",
     "deleted_documents",
     "deleted_folders",
+    "study_sessions",
     "provider_credentials",
     "reading_permissions",
     "pro_waitlist",
@@ -55,6 +56,7 @@ CONTENT_TABLES = (
     "document_versions",
     "deleted_documents",
     "deleted_folders",
+    "study_sessions",
     "provider_credentials",
     "reading_permissions",
     "pro_waitlist",
@@ -65,6 +67,7 @@ PDF = {"Content-Type": "application/pdf"}
 LONG_AGO = "2000-01-01T00:00:00Z"
 FAR_FUTURE = "2099-01-01T00:00:00Z"
 UPSERT = {"Prefer": "resolution=merge-duplicates"}
+STUDY_SESSION = {"title": "Sets", "plan": "pomodoro", "starts_at": LONG_AGO}
 AGREED = {"is_granted": True, "text_version": 1}
 # The limits from supabase/migrations.
 MAX_FOLDERS = 2_000
@@ -281,6 +284,12 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
                     "deleted_at": FAR_FUTURE,
                 },
             ),
+            "book a study session for others": rest.post(
+                "/rest/v1/study_sessions", json={**STUDY_SESSION, "owner_id": victim.id}
+            ),
+            "put a fake created_at on a study session": rest.post(
+                "/rest/v1/study_sessions", json={**STUDY_SESSION, "created_at": LONG_AGO}
+            ),
             "let the developer read the notes of others": rest.post(
                 "/rest/v1/reading_permissions",
                 json={**AGREED, "user_id": victim.id},
@@ -330,7 +339,12 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
             "delete the documents of others",
             rest.delete("/rest/v1/documents", params={"owner_id": f"eq.{victim.id}"}),
         )
-        for table in ("document_versions", "deleted_documents", "deleted_folders"):
+        for table in (
+            "document_versions",
+            "deleted_documents",
+            "deleted_folders",
+            "study_sessions",
+        ):
             report.no_rows(
                 f"delete the {table} of others",
                 rest.delete(f"/rest/v1/{table}", params={"owner_id": f"eq.{victim.id}"}),
@@ -426,6 +440,23 @@ def check_tampering(project: Project, attacker: User, victim: User, report: Repo
         report.refused("give a document to others", given)
         filed = rest.post("/rest/v1/documents", json={**draft, "folder_id": folder_id})
         report.check("put a document into a folder of others", filed.status_code == 409, filed)
+        report.no_rows(
+            "change the study sessions of others",
+            rest.patch(
+                "/rest/v1/study_sessions",
+                params={"owner_id": f"eq.{victim.id}"},
+                json={"title": "Hacked"},
+            ),
+        )
+        own_session = (
+            rest.post("/rest/v1/study_sessions", json=STUDY_SESSION).raise_for_status().json()[0]
+        )
+        given_session = rest.patch(
+            "/rest/v1/study_sessions",
+            params={"id": f"eq.{own_session['id']}"},
+            json={"owner_id": victim.id},
+        )
+        report.refused("give a study session to others", given_session)
 
     with project.as_visitor() as rest:
         public = rest.get(f"/storage/v1/object/public/assets/{path}")
@@ -587,6 +618,10 @@ def fill_account(project: Project, user: User) -> None:
         rest.post("/rest/v1/provider_credentials", json=credential).raise_for_status()
         rest.post("/rest/v1/reading_permissions", json=AGREED).raise_for_status()
         rest.post("/rest/v1/pro_waitlist", json={"user_id": user.id}).raise_for_status()
+        rest.post(
+            "/rest/v1/study_sessions",
+            json={**STUDY_SESSION, "notebook_id": folder.json()[0]["id"]},
+        ).raise_for_status()
         for name in FILES:
             _upload(rest, user.id, name).raise_for_status()
     with project.as_server() as server:

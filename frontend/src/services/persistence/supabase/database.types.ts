@@ -371,6 +371,49 @@ export type Database = {
         };
         Relationships: [];
       };
+      study_sessions: {
+        Row: {
+          created_at: string;
+          goals: NonNullable<Json>;
+          id: string;
+          notebook_id: string | null;
+          owner_id: string;
+          plan: string;
+          planned_minutes: number | null;
+          reviewed_at: string | null;
+          starts_at: string;
+          studied_seconds: number;
+          title: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          goals?: NonNullable<Json>;
+          id?: string;
+          notebook_id?: string | null;
+          owner_id?: string;
+          plan: string;
+          planned_minutes?: number | null;
+          reviewed_at?: string | null;
+          starts_at: string;
+          studied_seconds?: number;
+          title: string;
+        };
+        Update: {
+          created_at?: string;
+          goals?: NonNullable<Json>;
+          id?: string;
+          notebook_id?: string | null;
+          owner_id?: string;
+          plan?: string;
+          planned_minutes?: number | null;
+          reviewed_at?: string | null;
+          starts_at?: string;
+          studied_seconds?: number;
+          title?: string;
+        };
+        Relationships: [];
+      };
       subscriptions: {
         Row: {
           cancel_at_period_end: boolean;

@@ -13,12 +13,13 @@ import { errorMessage } from '../lib/errorMessage';
 import { isStillHere } from '../lib/isStillHere';
 import { uniqueName, type LibraryItem } from '../model/library';
 import { ensureSession } from '../sessions/sessionStore';
-import { useEditorStore } from '../state/editorStore';
 import { useLibraryStore } from '../state/libraryStore';
+import { openInEditor } from '../state/navigation';
 import { usePanelStore } from '../state/panelStore';
+import { currentRoot } from '../state/placeStore';
 import { useUiStore } from '../state/uiStore';
 
-export async function createDraft(folderId: string | null = null): Promise<void> {
+export async function createDraft(folderId = currentRoot()): Promise<void> {
   const draft = await addDraft('Untitled', folderId, async () => createEmptyScene());
   if (draft) openInEditor(draft.id);
 }
@@ -48,7 +49,7 @@ export async function addDraft(
 }
 
 /** Creates a folder and lets the user type its name right away. */
-export async function createFolder(parentId: string | null = null): Promise<void> {
+export async function createFolder(parentId = currentRoot()): Promise<void> {
   const siblings = useLibraryStore.getState().folders.filter((f) => f.parentId === parentId);
   const name = uniqueName(
     'New folder',
@@ -63,7 +64,7 @@ export async function createFolder(parentId: string | null = null): Promise<void
 }
 
 /** Imports the files one after the other and opens each as soon as it is ready. */
-export async function uploadPdfs(files: File[], folderId: string | null = null): Promise<void> {
+export async function uploadPdfs(files: File[], folderId = currentRoot()): Promise<void> {
   for (const file of files) await uploadPdf(file, folderId);
 }
 
@@ -155,12 +156,6 @@ export async function openVersionAsNewDraft(
   revealFolder(source.folderId);
   openInEditor(created.id);
   toast.success(`Opened “${created.title}”`);
-}
-
-/** Opens a document and, on narrow screens, closes the drawer that covers it. */
-export function openInEditor(documentId: string): void {
-  useEditorStore.getState().open(documentId);
-  usePanelStore.setState({ drawer: null });
 }
 
 function newContent(scene: SceneData): DocumentContent {

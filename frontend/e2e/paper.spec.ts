@@ -43,6 +43,26 @@ async function openStored(
 ): Promise<void> {
   await openEmptyDraft(page);
   await expectSavedElements(page, 0);
+  // Closing the tab flushes the initial camera so reloading cannot overwrite the seeded scene.
+  await page.getByRole('button', { name: 'Close Untitled' }).click();
+  await expect(tab(page, 'Untitled')).toBeHidden();
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const settle = <T>(request: IDBRequest<T>) =>
+          new Promise<T>((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+        const database = await settle(indexedDB.open('innki'));
+        const [stored] = await settle(
+          database.transaction('contents').objectStore('contents').getAll(),
+        );
+        database.close();
+        return stored?.content?.camera !== null;
+      }),
+    )
+    .toBe(true);
   await page.evaluate(
     async ([elements, view]) => {
       const settle = <T>(request: IDBRequest<T>) =>
@@ -51,18 +71,21 @@ async function openStored(
           request.onerror = () => reject(request.error);
         });
       const database = await settle(indexedDB.open('innki'));
-      const store = database.transaction('contents', 'readwrite').objectStore('contents');
+      const tx = database.transaction('contents', 'readwrite');
+      const store = tx.objectStore('contents');
       const [stored] = await settle(store.getAll());
       stored.content.camera = view;
       stored.content.scene.elements = Object.fromEntries(elements.map((item) => [item.id, item]));
       stored.content.scene.order = elements.map(({ id }) => id);
-      await settle(store.put(stored));
+      store.put(stored);
+      await new Promise((resolve) => (tx.oncomplete = resolve));
       database.close();
     },
     [notes, camera] as const,
   );
-  await page.reload();
+  await page.getByRole('treeitem', { name: 'Untitled', exact: true }).click();
   await expect(canvasOf(page)).toBeVisible();
+  await canvasOf(page).focus();
 }
 
 /** The stored positions of all elements, in the order in which they were made. */
@@ -249,6 +272,7 @@ test.describe('on a phone', () => {
 
   test('the example and a new draft start at the corner', async ({ page }) => {
     await page.goto('./');
+    await page.getByRole('button', { name: 'See an example' }).click();
     await expect(tab(page, 'Subsets of S')).toBeVisible();
     await expect(block(page, 'All subsets of S')).toBeInViewport({ ratio: 1 });
 

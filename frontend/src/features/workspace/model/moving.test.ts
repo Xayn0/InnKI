@@ -61,12 +61,13 @@ describe('checkMove', () => {
 });
 
 describe('dropFolderId', () => {
-  it('goes into folders, beside documents, and otherwise to the top level', () => {
+  it('goes into folders, beside documents, and otherwise to the first level', () => {
     const row = (id: string) => rows.find(({ item }) => item.id === id) ?? null;
-    expect(dropFolderId(row('code'))).toBe('code');
-    expect(dropFolderId(row('subsets'))).toBe('sets');
-    expect(dropFolderId(row('loose'))).toBeNull();
-    expect(dropFolderId(null)).toBeNull();
+    expect(dropFolderId(row('code'), null)).toBe('code');
+    expect(dropFolderId(row('subsets'), null)).toBe('sets');
+    expect(dropFolderId(row('loose'), null)).toBeNull();
+    expect(dropFolderId(null, null)).toBeNull();
+    expect(dropFolderId(null, 'notebook')).toBe('notebook');
   });
 });
 

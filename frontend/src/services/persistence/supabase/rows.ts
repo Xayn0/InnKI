@@ -11,21 +11,28 @@ import type {
   DocumentVersionMeta,
   FolderRecord,
   NewVersion,
+  StudyGoal,
+  StudyPlanId,
+  StudySession,
+  StudySessionPatch,
   VersionReason,
 } from '../types';
-import type { Json, Tables, TablesInsert } from './database.types';
+import type { Json, Tables, TablesInsert, TablesUpdate } from './database.types';
 
 type FolderRow = Tables<'folders'>;
 type DocumentRow = Tables<'documents'>;
 type VersionRow = Tables<'document_versions'>;
 type DeletedFolderRow = Tables<'deleted_folders'>;
 type DeletedDocumentRow = Tables<'deleted_documents'>;
+type StudyRow = Tables<'study_sessions'>;
 
 export const FOLDER_COLUMNS = 'id, parent_id, name, created_at, updated_at';
 export const DOCUMENT_META_COLUMNS =
   'id, folder_id, kind, title, asset_id, page_count, created_at, updated_at';
 export const ASSET_REFERENCE_COLUMNS = 'id, folder_id, asset_id, scene_asset_ids';
 export const VERSION_META_COLUMNS = 'id, document_id, reason, scene_hash, saved_at';
+export const STUDY_COLUMNS =
+  'id, notebook_id, title, plan, starts_at, planned_minutes, goals, studied_seconds, reviewed_at';
 export const DELETED_FOLDER_COLUMNS = 'id, root_folder_id, name, deleted_at';
 export const DELETED_DOCUMENT_COLUMNS = 'id, folder_id, root_folder_id, kind, title, deleted_at';
 
@@ -139,6 +146,32 @@ export function toDeletedDocument(
     kind: row.kind as DocumentKind, // Guaranteed by a check constraint.
     title: row.title,
     deletedAt: toIsoUtc(row.deleted_at),
+  };
+}
+
+export function toStudySession(row: Omit<StudyRow, 'owner_id' | 'created_at'>): StudySession {
+  return {
+    id: row.id,
+    notebookId: row.notebook_id,
+    title: row.title,
+    plan: row.plan as StudyPlanId, // Guaranteed by a check constraint.
+    startsAt: toIsoUtc(row.starts_at),
+    plannedMinutes: row.planned_minutes,
+    goals: row.goals as unknown as StudyGoal[], // Written only by this app, like the contents.
+    studiedSeconds: row.studied_seconds,
+    reviewedAt: row.reviewed_at && toIsoUtc(row.reviewed_at),
+  };
+}
+
+export function toStudyUpdate(patch: StudySessionPatch): TablesUpdate<'study_sessions'> {
+  return {
+    notebook_id: patch.notebookId,
+    title: patch.title,
+    plan: patch.plan,
+    starts_at: patch.startsAt,
+    planned_minutes: patch.plannedMinutes,
+    goals: patch.goals as unknown as NonNullable<Json> | undefined,
+    reviewed_at: patch.reviewedAt,
   };
 }
 

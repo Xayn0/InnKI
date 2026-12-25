@@ -74,6 +74,7 @@ function innkiFile(
 test('shares a draft with everything in it, and nothing else', async ({ page }) => {
   await stubAgent(page, () => run('Every subset has $2^n$ choices.'));
   await page.goto('./');
+  await page.getByRole('button', { name: 'See an example' }).click();
   await expect(block(page, 'All subsets of S')).toBeVisible();
   await page.getByRole('button', { name: 'New folder' }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Private Journal');

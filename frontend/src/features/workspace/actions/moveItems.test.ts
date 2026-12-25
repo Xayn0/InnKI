@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FolderRecord } from '@/services/persistence';
 import { useToastStore } from '@/shared/ui/toastStore';
+import { openDocumentIds } from '../model/editorLayout';
 import type { LibraryItem } from '../model/library';
+import { useEditorStore } from '../state/editorStore';
 import { useExplorerStore, visibleRows } from '../state/explorerStore';
 import { useLibraryStore } from '../state/libraryStore';
 import { usePanelStore } from '../state/panelStore';
+import { usePlaceStore } from '../state/placeStore';
 import { createMemoryRepositories, type MemoryRepositories } from '../testing/memoryRepositories';
 import { moveItems } from './moveItems';
 
@@ -14,20 +17,24 @@ vi.mock('@/services/persistence', async (importOriginal) => ({
   getRepositories: () => persistence.active,
 }));
 
+let math: FolderRecord;
 let algebra: FolderRecord;
 let archive: FolderRecord;
 
-/** Algebra (Matrices), Archive, Loose */
+/** The notebook Math: Algebra (Matrices), Archive, Loose */
 beforeEach(async () => {
   persistence.active = createMemoryRepositories('local');
   const { workspace } = persistence.active;
-  algebra = await workspace.createFolder({ name: 'Algebra', parentId: null });
-  archive = await workspace.createFolder({ name: 'Archive', parentId: null });
+  math = await workspace.createFolder({ name: 'Math', parentId: null });
+  algebra = await workspace.createFolder({ name: 'Algebra', parentId: math.id });
+  archive = await workspace.createFolder({ name: 'Archive', parentId: math.id });
   persistence.active.seed('Matrices');
   persistence.active.seed('Loose');
   await workspace.updateDocumentMeta('Matrices', { folderId: algebra.id });
+  await workspace.updateDocumentMeta('Loose', { folderId: math.id });
   await useLibraryStore.getState().reload();
   usePanelStore.setState({ expandedFolders: [algebra.id] });
+  usePlaceStore.setState({ notebookId: math.id });
 });
 
 afterEach(() => {
@@ -62,7 +69,7 @@ describe('moveItems', () => {
 
     lastToast()?.action?.onClick();
     await vi.waitFor(() => expect(lastToast()?.message).toBe('Moved 2 items back'));
-    expect(await places()).toEqual({ Matrices: algebra.id, Loose: null });
+    expect(await places()).toEqual({ Matrices: algebra.id, Loose: math.id });
   });
 
   it('says what did not move, and offers to undo the rest', async () => {
@@ -74,26 +81,34 @@ describe('moveItems', () => {
     });
 
     await moveItems(items('Matrices', 'Loose'), archive.id);
-    expect(await places()).toEqual({ Matrices: archive.id, Loose: null });
+    expect(await places()).toEqual({ Matrices: archive.id, Loose: math.id });
     expect(lastToast()).toMatchObject({ tone: 'error', message: 'Could not move 1 of 2 items' });
     expect(lastToast()?.description).toContain('Not moved: “Loose”.');
 
     lastToast()?.action?.onClick();
     await vi.waitFor(() => expect(lastToast()?.message).toBe('Moved “Matrices” back'));
-    expect(await places()).toEqual({ Matrices: algebra.id, Loose: null });
+    expect(await places()).toEqual({ Matrices: algebra.id, Loose: math.id });
   });
 
   it('puts everything back and offers no undo when nothing could be saved', async () => {
     persistence.active.isOffline = true;
-    await moveItems(items('Matrices'), null);
+    await moveItems(items('Matrices'), math.id);
     persistence.active.isOffline = false;
-    expect(await places()).toEqual({ Matrices: algebra.id, Loose: null });
+    expect(await places()).toEqual({ Matrices: algebra.id, Loose: math.id });
     expect(lastToast()).toMatchObject({ message: 'Could not move “Matrices”', action: undefined });
   });
 
   it('does nothing where a move makes no sense', async () => {
     await moveItems(items('Algebra'), algebra.id);
-    await moveItems(items('Loose'), null);
+    await moveItems(items('Loose'), math.id);
     expect(lastToast()).toBeUndefined();
+  });
+
+  it('closes the tab of what moves to another notebook', async () => {
+    const physics = await useLibraryStore.getState().createFolder('Physics', null);
+    useEditorStore.getState().open('Matrices');
+    useEditorStore.getState().open('Loose');
+    await moveItems(items('Matrices'), physics.id);
+    expect([...openDocumentIds(useEditorStore.getState().layout)]).toEqual(['Loose']);
   });
 });

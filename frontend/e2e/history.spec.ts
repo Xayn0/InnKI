@@ -6,7 +6,16 @@
 import { expect, type Page } from '@playwright/test';
 import { stubAccountApi } from './support/accountApi.ts';
 import { run, stubAgent } from './support/agentApi.ts';
-import { createDraft, expectInk, expectSavedElements, openEmptyDraft, tab } from './support/app.ts';
+import {
+  createDraft,
+  createNotebook,
+  expectInk,
+  expectSavedElements,
+  NOTEBOOK,
+  openEmptyDraft,
+  openNotebook,
+  tab,
+} from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { FakeSupabase } from './support/supabase.ts';
@@ -43,18 +52,12 @@ async function signIn(page: Page, supabase: FakeSupabase): Promise<void> {
   await stubAccountApi(page);
   await supabase.serve(page);
   await page.goto('./');
-  // Signing in while the example is still being made would put it into the account.
-  await expect(tab(page, 'Subsets of S')).toBeVisible();
-  await page.getByRole('button', { name: 'Sign in to sync' }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByLabel('Email', { exact: true }).fill(EMAIL);
   await page.getByLabel('Password', { exact: true }).fill('correct horse');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: EMAIL })).toBeVisible();
-  // The editor comes back, with the account's own tabs, once its documents are there.
-  await expect(tab(page, 'Subsets of S')).toBeHidden();
-  await expect(
-    page.getByRole('main').getByRole('button', { name: 'New draft' }).first(),
-  ).toBeVisible();
+  await createNotebook(page, NOTEBOOK);
 }
 
 /** Uploads a PDF into a new folder. */
@@ -275,10 +278,14 @@ test('Recently deleted restores folders, falls back to top level when parent is 
   await page.keyboard.press('Escape');
 
   await expect(page.getByRole('treeitem', { name: 'Sheet' })).toHaveAttribute('aria-level', '1');
-  await expect(page.getByRole('treeitem', { name: 'Physics' })).toBeVisible();
   await expectInk(page, heading);
+  await page.getByRole('button', { name: 'All notebooks' }).click();
+  await openNotebook(page);
+  await expect(page.getByRole('treeitem', { name: 'Physics' })).toBeVisible();
 
   // Delete Sheet again and remove it permanently: now its PDF asset MUST be removed.
+  await page.getByRole('button', { name: 'All notebooks' }).click();
+  await openNotebook(page, 'Loose notes');
   await page.getByRole('treeitem', { name: 'Sheet', exact: true }).focus();
   await page.keyboard.press('Delete');
   await dialog(page, 'Delete “Sheet”?').getByRole('button', { name: 'Delete PDF' }).click();
@@ -323,9 +330,11 @@ test('signed-in accounts sync history and trash, isolate sign-out, and degrade c
 
   await page.getByRole('button', { name: EMAIL }).click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Sign in to sync' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 
   // Guest Recently deleted must not show anything from the signed-out account.
+  await expect(page.getByRole('button', { name: /Recently deleted/ })).toHaveCount(0);
+  await createNotebook(page, 'Guest');
   const trash = await openRecentlyDeleted(page);
   await expect(trash).toContainText('Nothing in Recently deleted');
 });
@@ -382,6 +391,7 @@ test('two windows keep concurrent saves and history consistent without losing wo
   // Open a second window on the same document; both windows edit independently.
   const second = await context.newPage();
   await second.goto('./');
+  await openNotebook(second);
   await expectInk(second, ON_FIRST);
 
   await drawWithPen(page, SECOND_STROKE);

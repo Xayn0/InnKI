@@ -1,15 +1,21 @@
 import { useMemo } from 'react';
-import { explorerRows, type ExplorerRow } from '../../model/library';
+import type { ExplorerRow } from '../../model/library';
+import { notebookRows } from '../../model/notebooks';
 import { useLibraryStore } from '../../state/libraryStore';
 import { usePanelStore } from '../../state/panelStore';
+import { usePlaceStore } from '../../state/placeStore';
 
 /** The visible rows of the explorer. Outside of React, use `visibleRows`. */
 export function useExplorerRows(): ExplorerRow[] {
+  const notebookId = usePlaceStore((s) => s.notebookId);
   const folders = useLibraryStore((s) => s.folders);
   const documents = useLibraryStore((s) => s.documents);
   const expandedFolders = usePanelStore((s) => s.expandedFolders);
   return useMemo(
-    () => explorerRows(folders, documents, new Set(expandedFolders)),
-    [folders, documents, expandedFolders],
+    () =>
+      notebookId === null
+        ? []
+        : notebookRows(notebookId, folders, documents, new Set(expandedFolders)),
+    [notebookId, folders, documents, expandedFolders],
   );
 }

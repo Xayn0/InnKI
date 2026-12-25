@@ -1,6 +1,7 @@
 # InnKI
 
-InnKI is a scratchpad with an AI next to it. You write by hand on a page that grows with you, ask for
+InnKI is a free app for studying: a scratchpad with an AI next to it, a timer, and an honest look at whether
+you showed up. You write by hand on a page that grows with you, ask for
 something, and the answer appears on the paper beside your work. You then accept or reject it.
 
 It is made for tablets with a pen, and also works with a drawing tablet or a mouse.
@@ -12,6 +13,8 @@ Try it at <https://xayn0.github.io/InnKI/>. You do not need an account.
 
 ## What it does
 
+- **Notebooks**: one for each subject, with folders, drafts and PDFs. Only the open one is in sight.
+- **Studying**: book a session, set goals, start a timer, and see in green and red whether you kept it.
 - **Writing**: pen with pressure, highlighter, eraser, lasso, clean shapes, typed text with math, undo by
   two-finger tap.
 - **Asking**: lists, tables, matrices, function plots, graphs, the next step, or a check of your work. A math

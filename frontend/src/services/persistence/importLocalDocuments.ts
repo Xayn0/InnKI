@@ -1,5 +1,6 @@
 /**
- * Moves guest data from this browser into the user's account.
+ * Moves guest data from this browser into the user's account: documents, and the study sessions along
+ * with them.
  *
  * Safe to interrupt and run again: every step first looks at what already arrived. A local
  * document is deleted only after the account confirmed the same content, and only if it did not
@@ -46,7 +47,18 @@ export async function importLocalDocuments(
   onProgress(documents.length, documents.length);
 
   await local.workspace.deleteEmptyFolders(folderIds);
+  // They come second to the notes. What does not get across stays here for the next import.
+  await moveStudySessions(local, cloud).catch((error: unknown) => {
+    console.warn('The study sessions could not be moved', error);
+  });
   return result;
+}
+
+async function moveStudySessions(local: LocalRepositories, cloud: Repositories): Promise<void> {
+  for (const session of await local.study.listSessions()) {
+    await cloud.study.addSession(session);
+    await local.study.deleteSession(session.id);
+  }
 }
 
 /** Returns the ids of the local folders, all of which exist in the account afterwards. */

@@ -28,6 +28,7 @@ export { IconButton, type IconButtonProps } from './IconButton';
 export { Input } from './Input';
 export { Kbd } from './Kbd';
 export { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './Popover';
+export { Select } from './Select';
 export { SegmentedControl, type SegmentedOption } from './SegmentedControl';
 export { Separator } from './Separator';
 export { SettingsRow } from './SettingsRow';

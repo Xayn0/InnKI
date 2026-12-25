@@ -65,8 +65,8 @@ beforeEach(() => {
   active.repositories = repositories;
   useLibraryStore.setState({
     status: 'ready',
-    folders: [folder('Analysis')],
-    documents: [draft('notes', 'Analysis')],
+    folders: [folder('Analysis'), folder('Sheets', 'Analysis')],
+    documents: [draft('notes', 'Sheets')],
   });
   useToastStore.setState({ toasts: [] });
 });
@@ -78,7 +78,7 @@ it('creates a draft in the same folder, one section below the other, and opens i
   expect(isCreated).toBe(true);
   const [document] = created();
   if (!document) throw new Error('There is no new document.');
-  expect(document).toMatchObject({ title: 'Summary', folderId: 'Analysis', kind: 'draft' });
+  expect(document).toMatchObject({ title: 'Summary', folderId: 'Sheets', kind: 'draft' });
   expect(openIds()).toEqual([document.id]);
 
   const { scene } = await repositories.workspace.loadContent(document.id);
@@ -130,7 +130,7 @@ it('leaves the user where they are with auto-accept, and says where the draft is
   expect(openIds()).toEqual([]);
   const [toast] = toasts();
   expect(toast?.message).toBe('Created “Summary”');
-  expect(toast?.description).toContain('Analysis');
+  expect(toast?.description).toContain('Sheets');
   toast?.action?.onClick();
   expect(openIds()).toEqual([created()[0]?.id]);
 });

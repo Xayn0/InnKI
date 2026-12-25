@@ -43,7 +43,7 @@ async function openLaunched(handles: readonly LaunchFileHandle[]): Promise<void>
       console.error('Could not read a launched file', error);
     }
   }
-  if (files.length > 0) await openFiles(files, null);
+  if (files.length > 0) await openFiles(files);
 }
 
 function waitUntilLibraryReady(): Promise<boolean> {

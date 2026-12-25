@@ -191,10 +191,50 @@ export interface TrashRepository {
 /** Where these cannot be stored, all methods reject with `unavailable`. */
 export type HistoryRepository = VersionRepository & TrashRepository;
 
+/** How a study session is divided into work and breaks. See features/study/model/plans.ts. */
+export type StudyPlanId = 'pomodoro' | 'deep-work' | 'on-and-off' | 'freestyle';
+
+/** What a session should lead to. The answer comes after the session. */
+export interface StudyGoal {
+  text: string;
+  /** Null until the user has answered. */
+  isReached: boolean | null;
+  note: string;
+}
+
+/** Time to study: booked in advance, or measured by a timer that somebody just started. */
+export interface StudySession {
+  id: string;
+  /** The top-level folder it was for. It can be gone by now. Null when it was for none. */
+  notebookId: string | null;
+  title: string;
+  plan: StudyPlanId;
+  startsAt: string;
+  /** Null when it was not booked. */
+  plannedMinutes: number | null;
+  goals: StudyGoal[];
+  studiedSeconds: number;
+  /** When the user said how it went. */
+  reviewedAt: string | null;
+}
+
+export type StudySessionPatch = Partial<Omit<StudySession, 'id' | 'studiedSeconds'>>;
+
+export interface StudyRepository {
+  listSessions(): Promise<StudySession[]>;
+  /** Does nothing if there is a session with this id already. */
+  addSession(session: StudySession): Promise<void>;
+  updateSession(id: string, patch: StudySessionPatch): Promise<void>;
+  /** The time in total. A smaller number than the stored one is ignored: another device counted more. */
+  recordStudied(id: string, seconds: number): Promise<void>;
+  deleteSession(id: string): Promise<void>;
+}
+
 export interface Repositories {
   workspace: WorkspaceRepository;
   assets: AssetStore;
   history: HistoryRepository;
+  study: StudyRepository;
   /** "local" for guests (IndexedDB), "cloud" for signed-in users (Supabase). */
   mode: 'local' | 'cloud';
   /** The user whose account it is. Missing for guests. */

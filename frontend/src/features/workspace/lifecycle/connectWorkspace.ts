@@ -6,17 +6,11 @@
  * only copied if the user wants that, and nobody but that account is ever offered the copy.
  */
 import { clearTrash, refreshTrash } from '@/features/history';
+import { leaveStudy, loadStudy } from '@/features/study';
 import { getRepositories, type Repositories } from '@/services/persistence';
-import { readStorage, writeStorage } from '@/shared/lib/storage';
 import { toast } from '@/shared/ui';
 import { useToastStore } from '@/shared/ui/toastStore';
-import {
-  createEditorLayout,
-  openDocument,
-  openDocumentIds,
-  parseEditorLayout,
-  retainDocuments,
-} from '../model/editorLayout';
+import { openDocumentIds } from '../model/editorLayout';
 import { forgetNotesOfOthers, saveLeftNotes, takeNotesOfAccount } from '../sessions/leftNotes';
 import {
   handBackUnsavedWork,
@@ -29,10 +23,9 @@ import { closeDeletedDocuments, leaveSessions } from '../sessions/sessionStore';
 import { useEditorStore } from '../state/editorStore';
 import { useExplorerStore } from '../state/explorerStore';
 import { useLibraryStore } from '../state/libraryStore';
+import { leaveMissingNotebook, restorePlace, saveOpenTabs } from '../state/navigation';
 import { useUiStore } from '../state/uiStore';
-import { createExampleDraft } from '../example/exampleDraft';
 
-const WELCOMED_KEY = 'innki.welcomed';
 /** Returning to the app fires several events at once, and quick switching should cost nothing. */
 const MIN_REFRESH_INTERVAL_MS = 5000;
 
@@ -63,13 +56,6 @@ export function refreshLibrary(minIntervalMs = MIN_REFRESH_INTERVAL_MS): Promise
   return queue;
 }
 
-/** Remembers the open tabs, separately for guest and account. Call it on every tab change. */
-export function saveOpenTabs(): void {
-  if (useLibraryStore.getState().status !== 'ready') return;
-  const { layout } = useEditorStore.getState();
-  writeStorage(tabsKey(getRepositories()), JSON.stringify(layout));
-}
-
 async function connect(repositories: Repositories): Promise<void> {
   // After an import the account stays the same and only has more documents.
   if (isLoaded && repositories.workspace === connected?.workspace) return refresh();
@@ -83,7 +69,8 @@ async function connect(repositories: Repositories): Promise<void> {
   const owner = repositories.accountId ?? null;
   // Messages can name documents of the account, or show an answer about them.
   if (connected?.accountId) useToastStore.getState().toasts.forEach(({ id }) => toast.dismiss(id));
-  const unsaved = await leaveDocuments(connected, owner);
+  const [unsaved] = await Promise.all([leaveDocuments(connected, owner), leaveStudy()]);
+  const isSameUser = connected === null || (connected.accountId ?? null) === owner;
   connected = repositories;
   isLoaded = false;
   withdrawOffers();
@@ -100,8 +87,7 @@ async function connect(repositories: Repositories): Promise<void> {
     offerUnsavedWork(unsaved.filter(isOffered));
     return;
   }
-  if (isFirstVisit(repositories)) await openExample();
-  else restoreOpenTabs(repositories);
+  restorePlace({ isSameUser });
   isLoaded = true;
   useLibraryStore.setState({ status: 'ready' });
   saveOpenTabs();
@@ -113,6 +99,7 @@ async function connect(repositories: Repositories): Promise<void> {
     console.warn('Expired versions and deleted documents could not be removed', error);
   });
   void refreshTrash();
+  void loadStudy();
 }
 
 async function refresh(): Promise<void> {
@@ -132,7 +119,9 @@ async function reloadLibrary(): Promise<void> {
   await useLibraryStore.getState().reload();
   const known = knownDocumentIds();
   closeDeletedDocuments(shown.filter(({ id }) => !known.has(id)));
+  leaveMissingNotebook();
   void refreshTrash();
+  void loadStudy();
 }
 
 /** Saves and closes all documents. Returns what could not be saved, also by windows closed since. */
@@ -147,32 +136,6 @@ async function leaveDocuments(
   return [...unsaved, ...noted];
 }
 
-function restoreOpenTabs(repositories: Repositories): void {
-  const saved = parseEditorLayout(readStorage(tabsKey(repositories)));
-  useEditorStore.getState().setLayout(retainDocuments(saved, knownDocumentIds()));
-}
-
-function isFirstVisit({ mode }: Repositories): boolean {
-  const { folders, documents } = useLibraryStore.getState();
-  const isEmpty = folders.length === 0 && documents.length === 0;
-  return mode === 'local' && isEmpty && readStorage(WELCOMED_KEY) === null;
-}
-
-async function openExample(): Promise<void> {
-  try {
-    const draft = await useLibraryStore.getState().createDocument(await createExampleDraft());
-    writeStorage(WELCOMED_KEY, 'true');
-    useEditorStore.getState().setLayout(openDocument(createEditorLayout(), draft.id));
-  } catch (error) {
-    // Nice to have. The empty workspace offers a new draft just as well.
-    console.error('Could not create the example draft', error);
-  }
-}
-
 function knownDocumentIds(): Set<string> {
   return new Set(useLibraryStore.getState().documents.map(({ id }) => id));
-}
-
-function tabsKey({ mode }: Repositories): string {
-  return `innki.tabs.${mode}`;
 }

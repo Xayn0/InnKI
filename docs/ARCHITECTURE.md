@@ -13,7 +13,8 @@ app does; this file is about *how*. Coding conventions live in [CONVENTIONS.md](
 ```
 ┌───────────────────────────── Browser (PWA, GitHub Pages) ─────────────────────────────┐
 │                                                                                        │
-│  Workspace shell ── Explorer · Tabs · Split editor groups · Command palette            │
+│  Dashboard ── Notebooks · Study plan and progress                                      │
+│  Notebook ── Explorer · Tabs · Split editor groups · Command palette · Timer           │
 │        │                                                                               │
 │        ├── Canvas (per open document)          AI assistant panel                      │
 │        │     scene store + undo history  ◀──── proposals → ghost previews → accept     │
@@ -63,7 +64,8 @@ InnKI/
 │  │  │  ├─ blocks/              Rich blocks (Markdown + KaTeX, graph, plot) and measuring them
 │  │  │  ├─ handwriting/         Writes Markdown, LaTeX and graphs as ordinary ink strokes
 │  │  │  ├─ ai/                  Assistant panel, agent client (SSE), context builder, proposals
-│  │  │  ├─ workspace/           Explorer, tabs, editor groups, sessions, autosave, settings
+│  │  │  ├─ workspace/           Dashboard, notebooks, explorer, tabs, sessions, autosave, settings
+│  │  │  ├─ study/               Booking study sessions, the timer, counting time, the study page
 │  │  │  ├─ history/             Earlier versions with previews, Recently deleted, restore command
 │  │  │  ├─ pdf/                 pdf.js import, page rasterizing, text extraction
 │  │  │  ├─ onenote/             Lazy Web Worker + WASM import from OneNote (.one, .onepkg, .zip)
@@ -101,6 +103,8 @@ InnKI/
 | What the AI can do and how it behaves | `backend/app/agent/tools/`, `backend/app/agent/prompts.py` |
 | Which models exist and who pays | `backend/app/llm/catalog.py`, `backend/app/llm/gateway.py` |
 | What is sent between app and API | `features/ai/protocol.ts` and `backend/app/agent/protocol.py`, always together |
+| Where the user is, and what belongs to a notebook | `features/workspace/state/navigation.ts`, `features/workspace/model/notebooks.ts` |
+| What counts as studied | `features/study/state/studyClock.ts`, `features/study/model/sessions.ts` |
 | Commands, shortcuts and tabs | `features/workspace/actions/`, `features/workspace/model/editorLayout.ts` |
 | How documents are stored | `services/persistence/types.ts`, then `local/` or `supabase/` next to it |
 | How people sign in and come back from an email | `features/auth/state/authStore.ts`, `features/auth/lib/completeAuthReturn.ts` |
@@ -458,13 +462,21 @@ State is split by how it changes and how long it lives (`state/`):
 | Store | Holds | Kept |
 |---|---|---|
 | `libraryStore` | folders and document metadata, mirrored from the active repository | in the repository |
-| `editorStore` | one or two editor groups with their tabs, and the focused group | in the browser, per guest/account |
+| `placeStore` | the dashboard, or which notebook is open | in this tab, for a reload |
+| `editorStore` | one or two editor groups with their tabs, and the focused group | in the browser, per guest/account and notebook |
 | `panelStore` | which side panels are open, their widths, expanded folders | in the browser |
 | `themeStore` | light, dark or system | in the browser |
 | `uiStore`, `tabDragStore` | the open dialog, renaming, a tab being dragged | not at all |
 | `explorerStore`, `explorerDragStore` | what is selected in the explorer, and what the pointer is doing there | not at all |
 | `sessionStore` (`sessions/`) | the open document sessions and their save status | not at all |
 
+- **Notebooks** (`model/notebooks.ts`): a notebook is a folder at the top level, and nothing else in the
+  database knows the word. So version 1.3 needed no migration of anybody's notes, and older versions still show
+  everything. Documents without a folder belong to the "loose notes" (`LOOSE_NOTES`), which have no folder of
+  their own. Everything that creates something asks `currentRoot()` for the place.
+- **Getting around** (`state/navigation.ts`): entering a notebook sets the place first and then its tabs,
+  because every change of the tabs is saved for the notebook of the moment. Leaving closes all tabs, which ends
+  and saves their sessions. `openInEditor` first goes to the notebook of the document, wherever it is called.
 - **Document sessions**: opening a document loads its content through the repository and creates a
   scene store. It hydrates the AI thread and restores the camera. Each document has exactly one
   session, even when it is shown in both groups, and it saves to the repository it was loaded from. It
@@ -530,9 +542,10 @@ State is split by how it changes and how long it lives (`state/`):
 ### 3.5 Persistence (`services/persistence`)
 
 Repository pattern (`types.ts`): `WorkspaceRepository` (folders, documents, content), `AssetStore`
-(binary files), and `history`, which is a `VersionRepository` and a `TrashRepository` (Recently deleted).
+(binary files), `history`, which is a `VersionRepository` and a `TrashRepository` (Recently deleted), and
+`StudyRepository` (study sessions).
 - `local/` uses IndexedDB via `idb` and is for guests. History is in a database of its own
-  (`innki-history`), because a new version of `innki` would lock out tabs that still run version 1.0. So
+  (`innki-history`), and so are study sessions (`innki-study`), because a new version of `innki` would lock out tabs that still run version 1.0. So
   nothing moves between the two in one transaction: it is stored in the new place before it is deleted in the
   old one.
 - `supabase/` uses `@supabase/supabase-js`, with RLS-protected tables and Storage, and is for signed-in
@@ -764,6 +777,25 @@ or what is stored for a closed document. Pending proposals are not part of a sce
   picture of the selection and passes a promise to the clipboard, which Safari needs.
 - **Delivery**: the share sheet where it takes files, else a download (`shared/lib/shareFiles.ts`, which
   `.innki` sharing uses, too). After a long export the share sheet needs a new click, so the toast offers it.
+
+### 3.11 Studying (`features/study`)
+
+Books study sessions, times them and shows what became of them. It does not know folders or documents: the
+workspace tells it the notebooks and how to open one (`provideNotebooks`), and mounts its parts.
+
+- **One kind of record** (`StudySession`): time that was booked has `plannedMinutes`, time from a timer that
+  somebody just started has none. Hours are the sum over both, and the tracker looks only at what was booked.
+- **Pure rules** in `model/`: `plans.ts` (the four rhythms with their sources), `timer.ts` (a timer as a value
+  that `advance` moves forward), `sessions.ts` (done from half of the booked time on, partly, missed; a day by
+  its sessions), `insights.ts` (a pattern needs four sessions on each side and a clear difference), `quotes.ts`.
+- **Counting** (`state/studyClock.ts`): one tick a second. Of several windows, the one that holds the Web Lock
+  `innki.study` counts, and all show the same timer through localStorage. A gap of more than five minutes means
+  that the device slept, and pauses the timer instead of counting it.
+- **Nothing gets lost** (`lib/countedTime.ts`): the total goes to localStorage every five seconds and to the
+  repository every minute, and what did not arrive is sent at the next start. The repository only takes larger
+  totals, so two devices cannot set each other back. At a sign-out all of it is stored and then forgotten.
+- **Messages, not dialogs**: when a session begins or ends, a toast says so, because somebody may be in the
+  middle of a line. Only what the user clicks opens a dialog.
 
 **Privacy and terms** are `privacy.html` and `terms.html` next to `index.html`, plain pages without scripts.
 They say what the code does, so they change together with what is stored, sent, recorded or read. They
@@ -1120,6 +1152,10 @@ deleted_folders   (id uuid, owner_id uuid → auth.users, parent_id uuid,
 deleted_documents (id uuid, owner_id uuid → auth.users, folder_id uuid, root_folder_id uuid,
            kind, title, content, asset_id, page_count, scene_asset_ids, deleted_at,
            primary key (owner_id, id))
+study_sessions (id uuid pk, owner_id uuid → auth.users, notebook_id uuid,   -- a top-level folder, also a deleted one
+           title, plan, starts_at, planned_minutes int,   -- null: not booked
+           goals jsonb,              -- StudyGoal[]
+           studied_seconds int, reviewed_at, created_at)
 provider_credentials (owner_id uuid → auth.users, provider text check in ('openrouter', …, 'custom'),
            ciphertext text,          -- Fernet token; only the backend holds the key
            base_url text,            -- only for 'custom'; checked again whenever it is used
@@ -1158,6 +1194,7 @@ not give.
 - `document_versions`, `deleted_folders` and `deleted_documents` belong to their owner as well. Rows cannot
   be changed, and their times come from the database, so nobody can keep one for longer. A nightly job
   (`private.tidy_records`) removes what is older than 30 days, and versions whose document is gone for good.
+- `study_sessions` belong to their owner, at most 5000 of them. The views in `admin` do not show them.
 - `move_to_trash`, `restore_from_trash` and `delete_from_trash` take the id of a document or a folder and do all
   of their work or nothing. They run with the rights of the caller, so RLS applies.
 - An account can have 500 versions with 25 MB, and the oldest make room for new ones. Recently deleted takes
@@ -1213,7 +1250,7 @@ not give.
 | Pattern | Where | Why |
 |---|---|---|
 | Command | `canvas/commands` | Uniform undo/redo for drawing, edits and accepted AI changes |
-| Strategy | `canvas/tools`, `llm/*_provider.py`, `agent/tools` | Swap behavior behind one interface |
+| Strategy | `canvas/tools`, `llm/*_provider.py`, `agent/tools`, `study/model/plans.ts` | Swap behavior behind one interface |
 | Chain of Responsibility | `llm/chain.py` | Ordered provider fallback |
 | Adapter | `llm/anthropic_provider.py`, `llm/openai_provider.py` | Translate neutral messages to each API |
 | Repository | `services/persistence` | Local vs cloud storage behind one interface |
@@ -1221,6 +1258,7 @@ not give.
 | Registry | canvas handles, raster providers, workspace actions, agent tool registry | Look up implementations by key |
 | Observer | zustand stores, canvas `subscribe` | Decoupled change notification |
 | Dependency inversion | `RasterProvider` | The canvas renders PDFs without depending on pdf.js |
+| Dependency inversion | `NotebookAccess` | Study sessions belong to notebooks without depending on the workspace |
 | Dependency inversion | `NoteLibrary` | The assistant reads other documents without depending on the workspace |
 
 ---
@@ -1246,7 +1284,7 @@ is the opposite: it bypasses RLS and exists only on Railway (4.7). The auth sett
   proposal materialization, how results fit into written pages (`pagePlacement.test.ts`), repositories (with `fake-indexeddb`), components with logic of their own.
 - **Frontend e2e** (Playwright, `frontend/e2e`): drawing with an emulated pen and touch, undo, eraser,
   lasso, tabs, split view, reload, PDF, AI proposals (accept, reject, failure), inline ask, offline start,
-  damaged data, accounts, the question about reading notes, the waitlist, the notice before the first
+  damaged data, notebooks, booking and timing a session with a clock that the test sets, accounts, the question about reading notes, the waitlist, the notice before the first
   question and the security policy. The notice counts as read and the question as answered in all other
   tests. The tests run in Chromium against the production build under `/InnKI/`, with a stand-in for the
   agent API and for Supabase. `npm run e2e` builds and serves the app by itself.

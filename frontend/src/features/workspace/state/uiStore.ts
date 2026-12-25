@@ -15,6 +15,8 @@ export type WorkspaceDialog =
   /** `whyForGood` says why the items cannot go to Recently deleted, if that is so. */
   | { type: 'delete'; items: LibraryItem[]; whyForGood?: string }
   | { type: 'move'; items: LibraryItem[] }
+  /** Without an id for a new notebook, otherwise to rename one. */
+  | { type: 'name-notebook'; notebookId?: string }
   | { type: 'version-history'; documentId: string }
   | { type: 'recently-deleted' }
   | { type: 'import-onenote'; folderId: string | null }

@@ -2,11 +2,33 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { Point } from './input.ts';
 
-/** Opens the app for the first time and clears the example, which leaves an empty draft. */
+/** The notebook that the tests work in, unless they are about notebooks. */
+export const NOTEBOOK = 'Notebook';
+
+/** Opens the app for the first time and creates a notebook with an empty draft. */
 export async function openEmptyDraft(page: Page): Promise<void> {
   await page.goto('./');
-  await page.getByRole('button', { name: 'Clear and start' }).click();
+  await createNotebook(page, NOTEBOOK);
+  await page.getByRole('main').getByRole('button', { name: 'New draft' }).last().click();
   await expect(tab(page, 'Untitled')).toBeVisible();
+  await expect(tool(page, 'Undo')).toBeDisabled();
+}
+
+/** From the dashboard. */
+export async function createNotebook(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'New notebook' }).click();
+  await page.getByRole('textbox', { name: 'Name of the notebook' }).fill(name);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Start with a blank page' })).toBeVisible();
+}
+
+/** From the dashboard. */
+export async function openNotebook(page: Page, name = NOTEBOOK): Promise<void> {
+  await page
+    .getByRole('listitem')
+    .getByRole('button', { name: new RegExp(`^${name}`) })
+    .click();
+  await expect(page.getByRole('region', { name: /ditor$/ }).first()).toBeVisible();
 }
 
 /** Creates a draft in the focused editor and waits until it can be drawn on. */

@@ -5,16 +5,14 @@ import { RecentlyDeletedDialog, VersionHistoryDialog } from '@/features/history'
 import { loadOneNoteImportDialog } from '@/features/onenote';
 import { assertNever } from '@/shared/lib/assert';
 import { dismissDeleteMessage } from '../../actions/deleteItems';
-import {
-  openInEditor,
-  openVersionAsNewDraft,
-  restoreDocumentVersion,
-} from '../../actions/libraryActions';
+import { openVersionAsNewDraft, restoreDocumentVersion } from '../../actions/libraryActions';
 import { finishOneNoteImport } from '../../actions/shareActions';
 import { flushSessions, getReadySession } from '../../sessions/sessionStore';
 import { useLibraryStore } from '../../state/libraryStore';
+import { openInEditor } from '../../state/navigation';
 import { useUiStore, type WorkspaceDialog } from '../../state/uiStore';
 import { DeleteDialog } from './DeleteDialog';
+import { NotebookNameDialog } from './NotebookNameDialog';
 import { SignOutUnsavedDialog } from './SignOutUnsavedDialog';
 
 const CommandPalette = lazy(async () => ({
@@ -51,6 +49,8 @@ function renderDialog(dialog: WorkspaceDialog, onClose: () => void) {
       return <DeleteDialog {...dialog} onClose={onClose} />;
     case 'move':
       return <MoveDialog items={dialog.items} onClose={onClose} />;
+    case 'name-notebook':
+      return <NotebookNameDialog notebookId={dialog.notebookId} onClose={onClose} />;
     case 'version-history':
       return <DocumentVersionHistory documentId={dialog.documentId} onClose={onClose} />;
     case 'recently-deleted':

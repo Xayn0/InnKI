@@ -19,6 +19,7 @@ const EXAMPLE_ELEMENTS = 20;
 
 test('the installed app starts and saves without a network', async ({ page, context }) => {
   await page.goto('./');
+  await page.getByRole('button', { name: 'See an example' }).click();
   await expect(block(page, 'All subsets of S')).toBeVisible();
   await page.evaluate(() => navigator.serviceWorker.ready);
 

@@ -30,9 +30,12 @@ export function checkMove(
     : { type: 'blocked', reason: 'already-there' };
 }
 
-/** What is dropped on a folder goes into it, and what is dropped on a document goes beside it. */
-export function dropFolderId(row: ExplorerRow | null): string | null {
-  if (!row) return null;
+/**
+ * What is dropped on a folder goes into it, and what is dropped on a document goes beside it. Beside all
+ * rows is `rootId`, the first level of the notebook.
+ */
+export function dropFolderId(row: ExplorerRow | null, rootId: string | null): string | null {
+  if (!row) return rootId;
   return row.item.type === 'folder' ? row.item.id : row.item.parentId;
 }
 

@@ -158,6 +158,27 @@ describe('importLocalDocuments', () => {
     expect(await (await cloud.assets.get(image)).text()).toBe('image');
   });
 
+  it('takes the study sessions along, once', async () => {
+    await createDraft('Sets');
+    const session = {
+      id: 'session',
+      notebookId: 'math',
+      title: 'Sets',
+      plan: 'pomodoro' as const,
+      startsAt: '2026-12-23T09:00:00.000Z',
+      plannedMinutes: 60,
+      goals: [{ text: 'Sheet 3', isReached: true, note: 'Easy' }],
+      studiedSeconds: 3000,
+      reviewedAt: null,
+    };
+    await local.study.addSession(session);
+    // It arrived before, but the import was interrupted.
+    await cloud.study.addSession(session);
+    await importAll();
+    expect(await cloud.study.listSessions()).toEqual([session]);
+    expect(await local.study.listSessions()).toEqual([]);
+  });
+
   it('reports progress', async () => {
     await createDraft('One');
     await createDraft('Two');

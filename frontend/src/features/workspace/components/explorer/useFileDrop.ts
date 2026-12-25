@@ -3,6 +3,7 @@ import { openFiles } from '../../actions/shareActions';
 import type { ExplorerRow } from '../../model/library';
 import { dropFolderId } from '../../model/moving';
 import { useExplorerDragStore } from '../../state/explorerDragStore';
+import { currentRoot } from '../../state/placeStore';
 import { createFolderOpener } from './createFolderOpener';
 
 /**
@@ -25,7 +26,7 @@ export function useFileDrop(findRow: (y: number) => ExplorerRow | null) {
       event.dataTransfer.dropEffect = 'copy';
       const row = findRow(event.clientY);
       folderOpener.hover(row);
-      const folderId = dropFolderId(row);
+      const folderId = dropFolderId(row, currentRoot());
       const { fileTarget } = useExplorerDragStore.getState();
       if (fileTarget?.folderId !== folderId) {
         useExplorerDragStore.setState({ fileTarget: { folderId } });
@@ -39,9 +40,8 @@ export function useFileDrop(findRow: (y: number) => ExplorerRow | null) {
       if (!carriesFiles(event.nativeEvent)) return;
       event.preventDefault();
       end();
-      void openFiles([...event.dataTransfer.files], dropFolderId(findRow(event.clientY)), {
-        includePdfs: true,
-      });
+      const folderId = dropFolderId(findRow(event.clientY), currentRoot());
+      void openFiles([...event.dataTransfer.files], folderId, { includePdfs: true });
     },
   };
 }
@@ -76,7 +76,7 @@ export function useWindowFileDrop(isReady: boolean): boolean {
       event.preventDefault();
       if (!isReady) return;
       const files = [...(event.dataTransfer?.files ?? [])];
-      if (files.length > 0) void openFiles(files, null);
+      if (files.length > 0) void openFiles(files);
     };
 
     const handleDragLeave = (event: globalThis.DragEvent) => {

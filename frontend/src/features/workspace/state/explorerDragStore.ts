@@ -5,7 +5,7 @@ import type { LibraryItem } from '../model/library';
 import type { MoveCheck } from '../model/moving';
 
 export interface ItemDropTarget {
-  /** Null for the top level. */
+  /** Null for the first level of the loose notes. */
   folderId: string | null;
   check: MoveCheck;
 }
@@ -32,7 +32,7 @@ export const useExplorerDragStore = create<ExplorerDragState>(() => ({
 }));
 
 /**
- * The folder that would take what is being dropped: null for the top level, undefined for none.
+ * The folder that would take what is being dropped: null for the loose notes, undefined for none.
  */
 export function selectDropFolderId({ drag, fileTarget }: ExplorerDragState) {
   if (fileTarget) return fileTarget.folderId;

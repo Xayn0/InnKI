@@ -4,6 +4,8 @@
  */
 import {
   ArrowLeftRight,
+  CalendarPlus,
+  ChartNoAxesColumn,
   Columns2,
   FileDown,
   FileInput,
@@ -12,7 +14,9 @@ import {
   FolderPlus,
   History,
   ImageDown,
+  LayoutGrid,
   Moon,
+  Notebook,
   NotebookPen,
   PanelLeft,
   PanelRight,
@@ -27,10 +31,13 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { openStudyDialog } from '@/features/study';
 import { pickPdfFiles } from '../lib/pickPdfFiles';
 import { focusedGroup, isSameTab, mergedTabs, type TabRef } from '../model/editorLayout';
 import { useEditorStore } from '../state/editorStore';
+import { goHome } from '../state/navigation';
 import { isCompactScreen, usePanelStore } from '../state/panelStore';
+import { currentRoot, isInNotebook } from '../state/placeStore';
 import { useThemeStore } from '../state/themeStore';
 import { useUiStore } from '../state/uiStore';
 import { exportDocumentAsPdf, exportDocumentAsPicture, isDraft } from './exportActions';
@@ -65,24 +72,62 @@ const ACTIONS = [
     run: () => useUiStore.getState().openDialog({ type: 'quick-open' }),
   },
   {
+    id: 'home',
+    label: 'All notebooks',
+    icon: LayoutGrid,
+    shortcut: 'Alt+H',
+    run: () => goHome('notebooks'),
+  },
+  {
+    id: 'new-notebook',
+    label: 'New notebook',
+    icon: Notebook,
+    run: () => useUiStore.getState().openDialog({ type: 'name-notebook' }),
+  },
+  {
+    id: 'study',
+    label: 'Study plan and progress',
+    icon: ChartNoAxesColumn,
+    run: () => goHome('study'),
+  },
+  {
+    id: 'book-session',
+    label: 'Book a study session',
+    icon: CalendarPlus,
+    run: () => {
+      const notebookId = currentRoot() ?? undefined;
+      openStudyDialog({ type: 'book', notebookId });
+    },
+  },
+  {
     id: 'new-draft',
     label: 'New draft',
     icon: FilePlus2,
     shortcut: 'Alt+N',
+    isAvailable: isInNotebook,
     run: () => void createDraft(),
   },
-  { id: 'new-folder', label: 'New folder', icon: FolderPlus, run: () => void createFolder() },
+  {
+    id: 'new-folder',
+    label: 'New folder',
+    icon: FolderPlus,
+    // A folder next to the loose notes would be a notebook.
+    isAvailable: () => currentRoot() !== null,
+    run: () => void createFolder(),
+  },
   {
     id: 'upload-pdf',
     label: 'Upload PDF',
     icon: FileUp,
+    isAvailable: isInNotebook,
     run: () => pickPdfFiles((files) => void uploadPdfs(files)),
   },
   {
     id: 'import-onenote',
     label: 'Import from OneNote',
     icon: NotebookPen,
-    run: () => useUiStore.getState().openDialog({ type: 'import-onenote', folderId: null }),
+    run: () =>
+      useUiStore.getState().openDialog({ type: 'import-onenote', folderId: currentRoot() }),
   },
   {
     id: 'open-file',
@@ -116,6 +161,7 @@ const ACTIONS = [
     label: 'Show or hide sidebar',
     icon: PanelLeft,
     shortcut: 'Mod+B',
+    isAvailable: isInNotebook,
     run: () => usePanelStore.getState().togglePanel('sidebar'),
   },
   {
@@ -124,6 +170,7 @@ const ACTIONS = [
     icon: PanelRight,
     shortcut: 'Mod+Alt+B',
     shortcutAlias: 'Mod+J',
+    isAvailable: isInNotebook,
     run: () => usePanelStore.getState().togglePanel('assistant'),
   },
   {

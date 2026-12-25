@@ -78,6 +78,17 @@ describe('a download of everything', () => {
     const folderId = await createFolder('Algebra: 1/2');
     await createDocument('Sets', folderId, richContent(await storePicture()));
     const account = { email: 'a@b.co' };
+    await repositories.study.addSession({
+      id: 'session',
+      notebookId: folderId,
+      title: 'Exam in January',
+      plan: 'freestyle',
+      startsAt: '2026-12-23T09:00:00.000Z',
+      plannedMinutes: null,
+      goals: [],
+      studiedSeconds: 600,
+      reviewedAt: null,
+    });
     const { file, incomplete } = await writeArchive(repositories, { kind: 'backup', account });
     vi.useRealTimers();
 
@@ -103,6 +114,7 @@ describe('a download of everything', () => {
 
     expect(read('README.txt')).toContain(`InnKI ${env.appVersion}, downloaded on 2026-12-23`);
     expect(read('account.json')).toContain('a@b.co');
+    expect(read('study.json')).toContain('Exam in January');
     expect(allText(entries)).not.toContain('secret-page');
   });
 
@@ -152,6 +164,7 @@ describe('a shared file', () => {
     expect(Object.keys(entries)).toContain('documents/Eigenvalues.md');
     expect(Object.keys(entries)).toContain('files/Eigenvalues.png');
     expect(Object.keys(entries)).not.toContain('account.json');
+    expect(Object.keys(entries)).not.toContain('study.json');
     const everything = allText(entries);
     expect(everything).toContain('x < 1');
     for (const hidden of [
