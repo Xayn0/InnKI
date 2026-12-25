@@ -49,6 +49,7 @@ They need no secrets. Actions are pinned to a commit; update them by hand now an
 | `REQUESTY_API_KEY` | <https://app.requesty.ai/api-keys>. Free model, 200 calls a day, no card. Optional, not set in production yet | **yes** |
 | `VERCEL_AI_GATEWAY_API_KEY` | <https://vercel.com/dashboard/ai-gateway>. Free models for 5 dollars a month, which end with the first purchase of credit. Wants a card. Optional, not set in production yet | **yes** |
 | `ZAI_API_KEY` | <https://z.ai/manage-apikey/apikey-list>. Free model. Optional, not set in production yet | **yes** |
+| `GOOGLE_API_KEY` | <https://aistudio.google.com/apikey>. Free prototyping tier (3 high-quota Flash-Lite/Gemma buckets); trains on prompts, unset or attach billing before public EEA launch | **yes** |
 | `DAILY_BUDGET_USD` | Not set, so the default applies: `1.00`. See section 5 | no |
 
 Railway supplies `PORT`; do not set it. The `Dockerfile` sets `CLIENT_IP_HEADER=X-Real-IP`, the

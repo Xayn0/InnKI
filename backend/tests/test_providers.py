@@ -277,6 +277,11 @@ def tool_fragment(index: int, arguments: str, **first: str) -> dict:
         ("requesty", None, "https://router.requesty.ai/v1/chat/completions"),
         ("vercel", None, "https://ai-gateway.vercel.sh/v1/chat/completions"),
         ("zai", None, "https://api.z.ai/api/paas/v4/chat/completions"),
+        (
+            "google",
+            None,
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        ),
     ],
 )
 async def test_the_servers_own_free_services_are_asked_at_their_address(account, address, url):

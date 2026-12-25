@@ -148,8 +148,35 @@ def _free(
 # - openrouter/free, which picks a model at random
 # - nvidia/nemotron-3-nano-omni, which sent nothing in 60 seconds
 # - OVHcloud, which accepts no more than 1,000 characters without a paid account
-# - services whose free plan excludes users in the EU (Google), or anything but trying the models
-#   out (NVIDIA, SambaNova, Cohere, Cerebras)
+# - services whose free plan forbids anything but trying the models out (NVIDIA, SambaNova, Cohere,
+#   Cerebras)
+#
+# Google AI Studio's free tier is included for prototyping; it trains on prompts and requires paid
+# billing before opening to public users in the EEA/Switzerland/UK.
+
+# High-quota Google AI Studio free-tier models (probed 2026-12-26). Each has its own daily bucket:
+# Flash-Lite ~500 RPD / 15 RPM, Gemma 4 26B ~1,500 RPD / 30 RPM (regular Flash is ~20 RPD).
+GOOGLE_FLASH_LITE_35 = _free(
+    "google-gemini-3.5-flash-lite",
+    "Gemini 3.5 Flash-Lite",
+    "google",
+    "gemini-3.5-flash-lite",
+    "about 500 answers a day",
+)
+GOOGLE_FLASH_LITE_31 = _free(
+    "google-gemini-3.1-flash-lite",
+    "Gemini 3.1 Flash-Lite",
+    "google",
+    "gemini-3.1-flash-lite",
+    "about 500 answers a day",
+)
+GOOGLE_GEMMA_26B = _free(
+    "google-gemma-4-26b",
+    "Gemma 4 26B",
+    "google",
+    "gemma-4-26b-a4b-it",
+    "about 1,500 answers a day",
+)
 
 # 10,000 neurons a day for all models at Cloudflare. Nothing sent there is kept or trained on.
 CLOUDFLARE_GEMMA = _free(
@@ -261,6 +288,9 @@ GROQ_QWEN = CatalogModel(
 
 # Each can be chosen by name. In the order of the list that users see.
 FREE_MODELS = (
+    GOOGLE_FLASH_LITE_35,
+    GOOGLE_FLASH_LITE_31,
+    GOOGLE_GEMMA_26B,
     CLOUDFLARE_GEMMA,
     CLOUDFLARE_LLAMA,
     CLOUDFLARE_QWEN,
@@ -281,13 +311,17 @@ FREE = CatalogModel(
     id="free",
     label="Free model",
     tier="fast",
-    # In the order they are asked: first those whose allowance belongs to this server alone, by how
-    # far it goes and what happens to the data. Those that share an allowance with a better one are
-    # left out. The busy ones refuse in under a second, so they stay for the hours when they have
-    # room. Groq is last because it gets the short prompt.
+    # In the order they are asked: Google AI Studio's three independent high-quota free buckets
+    # first (for prototyping), then those whose allowance belongs to this server alone, by how far
+    # it goes and what happens to the data. Those that share an allowance with a better one are left
+    # out. The busy ones refuse in under a second, so they stay for the hours when they have room.
+    # Groq is last because it gets the short prompt.
     routes=tuple(
         route
         for model in (
+            GOOGLE_FLASH_LITE_35,
+            GOOGLE_FLASH_LITE_31,
+            GOOGLE_GEMMA_26B,
             CLOUDFLARE_GEMMA,
             REQUESTY_GEMMA,
             VERCEL_QWEN,
