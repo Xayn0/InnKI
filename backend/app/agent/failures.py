@@ -6,7 +6,7 @@ from app.agent.protocol import ErrorInfo
 from app.core.durations import describe_seconds
 from app.llm.accounts import ALL_SERVICES, SERVICES, Account
 from app.llm.base import FailureReason, LLMError
-from app.llm.catalog import FREE, FREE_MODELS
+from app.llm.catalog import FREE, FREE_MODELS, model_for_route
 from app.llm.chain import FailedRoute, NoRouteAvailable, Route
 from app.llm.types import StopReason
 
@@ -55,6 +55,7 @@ def explain_no_route(error: NoRouteAvailable) -> ErrorInfo:
         return _explain_free_model(failures[-1])
 
     busy = [failure for failure in failures if failure.error.reason == "rate_limited"]
+    tried = _tried_services(failures)
     if busy:
         model = busy[-1].route.model
         who = "All free AI models are" if model.id == FREE.id else f"{model.label} is"
@@ -62,7 +63,7 @@ def explain_no_route(error: NoRouteAvailable) -> ErrorInfo:
         return ErrorInfo(
             code="rate_limited",
             message=f"{who} busy right now. {when}, or connect your own AI account in the "
-            "settings.",
+            f"settings.{tried}",
         )
     reasons = {failure.error.reason for failure in failures}
     if reasons <= {"no_credit", "bad_key"}:
@@ -74,7 +75,7 @@ def explain_no_route(error: NoRouteAvailable) -> ErrorInfo:
     return ErrorInfo(
         code="model_unavailable",
         message="No AI model answered. Try again in a moment, or connect your own AI account in "
-        "the settings.",
+        f"the settings.{tried}",
     )
 
 
@@ -100,14 +101,29 @@ def _explain_free_model(failure: FailedRoute) -> ErrorInfo:
     return ErrorInfo(code="model_unavailable", message=f"{problem}. Choose another model for now.")
 
 
-def explain_interruption(error: LLMError) -> ErrorInfo:
+def explain_interruption(error: LLMError, route: Route | None = None) -> ErrorInfo:
     """Why the model that had started the run could not finish it."""
+    who = _route_label(route) if route else "The AI"
     if error.reason == "rate_limited":
         when = _when_to_retry([error])
-        message = f"The AI reached its usage limit before it finished. {when}."
+        message = f"{who} reached its usage limit before it finished. {when}."
     else:
-        message = "The AI was cut off before it finished. Please try again."
+        message = f"{who} was cut off before it finished. Please try again."
     return ErrorInfo(code="interrupted", message=f"{message} What it already did is kept.")
+
+
+def _route_label(route: Route) -> str:
+    shown = model_for_route(route.spec) if route.model.id == FREE.id else None
+    label = (shown or route.model).label
+    service = ALL_SERVICES[route.spec.account].label
+    return f"{label} ({service})"
+
+
+def _tried_services(failures: Sequence[FailedRoute]) -> str:
+    names = list(dict.fromkeys(ALL_SERVICES[f.route.spec.account].label for f in failures))
+    if len(names) <= 1:
+        return ""
+    return f" Tried {', '.join(names)}."
 
 
 def _when_to_retry(errors: Sequence[LLMError]) -> str:

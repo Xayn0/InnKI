@@ -238,36 +238,13 @@ VERCEL_GPT = _free(
     "openai/gpt-5-mini",
     "about 20 answers a day",
 )
-# 50 calls a day for all free models at OpenRouter, failed ones included. This one answered half of
-# the samples over half an hour, all pictures read right in 5 to 8 seconds, while gemma and nemotron
-# were full or down every time. A day earlier it answered pictures with random tokens.
+# 50 calls a day for all free models at OpenRouter, failed ones included. Only Particle 1 answers
+# reliably; the Gemma and Nemotron :free routes returned 429/503 on every check and were dropped.
 OPENROUTER_PARTICLE = _free(
     "openrouter-particle-1",
     "Particle 1",
     "openrouter",
     "particle-ai/particle-1:free",
-    "often busy",
-)
-# Full (429) or down (503) at every try.
-OPENROUTER_GEMMA_31B = _free(
-    "openrouter-gemma-4-31b",
-    "Gemma 4 31B",
-    "openrouter",
-    "google/gemma-4-31b-it:free",
-    "often busy",
-)
-OPENROUTER_GEMMA_26B = _free(
-    "openrouter-gemma-4-26b",
-    "Gemma 4 26B",
-    "openrouter",
-    "google/gemma-4-26b-a4b-it:free",
-    "often busy",
-)
-OPENROUTER_NEMOTRON = _free(
-    "openrouter-nemotron-3.5-vl",
-    "Nemotron 3.5 Super VL",
-    "openrouter",
-    "nvidia/nemotron-3.5-super-vl:free",
     "often busy",
 )
 ZAI_GLM = _free(
@@ -285,6 +262,21 @@ GROQ_QWEN = CatalogModel(
     ),
     allowance="about 30 answers a day",
 )
+# Prototyping free quota (up to 40 requests/min; vision screening can return 503 intermittently).
+NVIDIA_QWEN = _free(
+    "nvidia-qwen-4-35b",
+    "Qwen 4 35B",
+    "nvidia",
+    "qwen/qwen4-35b-a3b",
+    "up to 40/min, prototyping",
+)
+NVIDIA_NEMOTRON = _free(
+    "nvidia-nemotron-3.5-vl",
+    "Nemotron 3.5 Super VL",
+    "nvidia",
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "up to 40/min, prototyping",
+)
 
 # Each can be chosen by name. In the order of the list that users see.
 FREE_MODELS = (
@@ -300,11 +292,10 @@ FREE_MODELS = (
     VERCEL_MUSE,
     VERCEL_GPT,
     OPENROUTER_PARTICLE,
-    OPENROUTER_GEMMA_31B,
-    OPENROUTER_GEMMA_26B,
-    OPENROUTER_NEMOTRON,
-    ZAI_GLM,
     GROQ_QWEN,
+    ZAI_GLM,
+    NVIDIA_QWEN,
+    NVIDIA_NEMOTRON,
 )
 
 FREE = CatalogModel(
@@ -313,9 +304,9 @@ FREE = CatalogModel(
     tier="fast",
     # In the order they are asked: Google AI Studio's three independent high-quota free buckets
     # first (for prototyping), then those whose allowance belongs to this server alone, by how far
-    # it goes and what happens to the data. Those that share an allowance with a better one are left
-    # out. The busy ones refuse in under a second, so they stay for the hours when they have room.
-    # Groq is last because it gets the short prompt.
+    # it goes and what happens to the data. Groq runs before Z.ai and NVIDIA because it answers
+    # reliably in under a second (with the short prompt). NVIDIA sits at the end for when its
+    # vision screening endpoint is healthy.
     routes=tuple(
         route
         for model in (
@@ -326,17 +317,31 @@ FREE = CatalogModel(
             REQUESTY_GEMMA,
             VERCEL_QWEN,
             OPENROUTER_PARTICLE,
-            OPENROUTER_GEMMA_31B,
-            OPENROUTER_GEMMA_26B,
-            OPENROUTER_NEMOTRON,
-            ZAI_GLM,
             GROQ_QWEN,
+            ZAI_GLM,
+            NVIDIA_QWEN,
+            NVIDIA_NEMOTRON,
         )
         for route in model.routes
     ),
 )
 
 MODELS = (OPUS, SONNET, HAIKU, FABLE, FREE, *FREE_MODELS)
+
+
+def model_for_route(spec: RouteSpec) -> CatalogModel | None:
+    """The concrete free model behind `spec`, when `FREE` picked one of its routes."""
+    return next(
+        (
+            model
+            for model in FREE_MODELS
+            if any(
+                (route.endpoint, route.model) == (spec.endpoint, spec.model)
+                for route in model.routes
+            )
+        ),
+        None,
+    )
 
 
 def _at_low_effort(model: CatalogModel) -> CatalogModel:

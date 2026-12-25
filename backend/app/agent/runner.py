@@ -37,7 +37,9 @@ from app.agent.tools.base import ToolContext, ToolInputError
 from app.agent.tools.notes import OpenNotes
 from app.agent.tools.registry import ToolRegistry
 from app.core.durations import describe_seconds
+from app.llm.accounts import ALL_SERVICES
 from app.llm.base import LLMError
+from app.llm.catalog import FREE, model_for_route
 from app.llm.chain import FallbackChain, NoRouteAvailable
 from app.llm.types import (
     Message,
@@ -316,12 +318,15 @@ class _Run:
             logger.warning("Run %s lost its model: %s", self._id, error)
             if self._is_marked_done:
                 return
-            raise _Stopped(failures.explain_interruption(error)) from error
+            raise _Stopped(failures.explain_interruption(error, self._chain.pinned)) from error
 
     def _opening_events(self) -> list[AgentEvent]:
         route = self._chain.pinned
         assert route is not None, "the chain pins a route before its first event"
-        model = ModelRef(id=route.model.id, label=route.model.label)
+        shown = model_for_route(route.spec) if route.model.id == FREE.id else None
+        target = shown or route.model
+        service = ALL_SERVICES[route.spec.account].label
+        model = ModelRef(id=target.id, label=target.label, service=service)
         events: list[AgentEvent] = [RunStarted(run_id=self._id, model=model)]
         if route.uses_own_key:
             notice = failures.missing_abilities_notice(route)

@@ -345,6 +345,7 @@ CanvasProposal = Annotated[
 class ModelRef(WireModel):
     id: str
     label: str
+    service: str | None = None
 
 
 class RunStarted(WireModel):

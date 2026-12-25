@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     zai_api_key: SecretStr | None = None
     # Prototyping free tier (trains on prompts; unset or switch to paid before public EEA launch).
     google_api_key: SecretStr | None = None
+    # Prototyping free tier (up to 40 requests/min).
+    nvidia_api_key: SecretStr | None = None
     # What all callers together may spend on those accounts per day (UTC), at catalog prices. After
     # that, `auto` uses free models only. Counted in memory: a restart or deployment resets it, so
     # also set a spending limit at the provider.

@@ -4,11 +4,22 @@ import { modelLabel } from './modelLabel';
 
 const MODELS: ModelInfo[] = [
   { id: 'claude-opus', label: 'Claude Opus', tier: 'deep', available: true },
+  {
+    id: 'free-google-gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash-Lite',
+    tier: 'fast',
+    available: true,
+    isFree: true,
+    service: 'Google',
+  },
 ];
 
 describe('modelLabel', () => {
-  it('uses the label of a model that the server offers', () => {
+  it('uses the label of a model that the server offers, with its provider when present', () => {
     expect(modelLabel('claude-opus', MODELS)).toBe('Claude Opus');
+    expect(modelLabel('free-google-gemini-3.5-flash-lite', MODELS)).toBe(
+      'Gemini 3.5 Flash-Lite · Google',
+    );
   });
 
   it('shortens the name of a model from the user’s own account', () => {

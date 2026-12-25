@@ -46,6 +46,7 @@ VARIABLES: dict[Account | ServerService, str] = {
     "vercel": "VERCEL_AI_GATEWAY_API_KEY",
     "zai": "ZAI_API_KEY",
     "google": "GOOGLE_API_KEY",
+    "nvidia": "NVIDIA_API_KEY",
     "groq": "GROQ_API_KEY",
 }
 

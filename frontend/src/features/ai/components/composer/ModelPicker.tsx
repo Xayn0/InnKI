@@ -15,6 +15,7 @@ import { useConnectedProviders } from '../../hooks/useAssistantAccount';
 import type { ModelInfo } from '../../protocol';
 import { needsOwnAccount, refreshModels, useModelStore } from '../../state/modelStore';
 import { AUTO_MODEL, useSettingsStore } from '../../state/settingsStore';
+import { CompanyIcon } from './CompanyIcon';
 import { ModelHint, ModelItem } from './ModelItem';
 import { modelLabel, ownModelName } from './modelLabel';
 
@@ -58,8 +59,11 @@ export function ModelPicker({ onConnect }: ModelPickerProps) {
         isDisabled={isLocked(model) && !onConnect}
       />
     ));
-  const free = models.filter(({ isFree }) => isFree);
-  const others = models.filter(({ isFree }) => !isFree);
+  const free = models.filter((model) => model.isFree && (model.available || model.id === selected));
+  const others = models.filter(
+    (model) => !model.isFree && (!isLocked(model) || model.id === selected),
+  );
+  const current = models.find((model) => model.id === selected);
 
   return (
     <DropdownMenu onOpenChange={onOpenChange}>
@@ -70,22 +74,33 @@ export function ModelPicker({ onConnect }: ModelPickerProps) {
           aria-label={`Model: ${label}`}
           className="min-w-0 shrink font-normal text-fg-muted pointer-coarse:px-2"
         >
+          <CompanyIcon
+            modelId={selected}
+            label={current?.label ?? ownModel ?? 'Auto'}
+            service={current?.service}
+          />
           <span className="truncate">{label}</span>
           <ChevronDown aria-hidden className="size-3.5! shrink-0" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         ref={menu}
-        className="max-h-[min(30rem,var(--radix-dropdown-menu-content-available-height))] w-64"
+        className="max-h-[min(30rem,var(--radix-dropdown-menu-content-available-height))] w-72"
       >
         <DropdownMenuRadioGroup value={selected} onValueChange={choose}>
           <DropdownMenuRadioItem value={AUTO_MODEL}>
-            Auto
+            <span className="flex items-center gap-1.5">
+              <CompanyIcon modelId={AUTO_MODEL} />
+              Auto
+            </span>
             <ModelHint>The best model available</ModelHint>
           </DropdownMenuRadioItem>
           {ownModel && (
             <DropdownMenuRadioItem value={selected}>
-              <span className="wrap-anywhere">{ownModel}</span>
+              <span className="flex items-center gap-1.5">
+                <CompanyIcon modelId={selected} label={ownModel} />
+                <span className="wrap-anywhere">{ownModel}</span>
+              </span>
               <ModelHint>From your own account</ModelHint>
             </DropdownMenuRadioItem>
           )}

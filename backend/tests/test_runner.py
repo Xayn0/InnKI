@@ -18,7 +18,7 @@ from app.agent.runner import MISSING_NOTES_ACTIVITY, AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
 from app.core.errors import InvalidRequest
 from app.llm.base import LLMError
-from app.llm.catalog import CLOUDFLARE_GEMMA
+from app.llm.catalog import CLOUDFLARE_GEMMA, FREE, GOOGLE_FLASH_LITE_35
 from app.llm.chain import FallbackChain, Route
 from app.llm.types import ImagePart, TextDelta, ToolResultsMessage, TurnStarted
 from tests.fakes import (
@@ -389,6 +389,30 @@ async def test_a_free_model_chosen_by_name_says_what_is_wrong_with_it(error, cod
 
     assert failed.error.code == code
     assert told in failed.error.message
+
+
+async def test_free_chain_names_the_concrete_model_and_provider():
+    [spec] = GOOGLE_FLASH_LITE_35.routes
+    provider = ScriptedProvider(turn("Hello"))
+    route = Route(FREE, spec, provider, uses_own_key=False)
+
+    events = await collect(FallbackChain([route]))
+
+    assert events[0].model.id == GOOGLE_FLASH_LITE_35.id
+    assert events[0].model.label == GOOGLE_FLASH_LITE_35.label
+    assert events[0].model.service == "Google"
+
+
+async def test_interruption_names_the_model_and_provider():
+    [spec] = GOOGLE_FLASH_LITE_35.routes
+    provider = ScriptedProvider([TurnStarted(), TextDelta("Hi"), LLMError("rate_limited", 429, 60)])
+    route = Route(FREE, spec, provider, uses_own_key=False)
+
+    events = await collect(FallbackChain([route]))
+
+    failed = events[-1]
+    assert failed.error.code == "interrupted"
+    assert "Gemini 3.5 Flash-Lite (Google) reached its usage limit" in failed.error.message
 
 
 async def test_ask_mode_offers_no_way_to_touch_the_canvas():
