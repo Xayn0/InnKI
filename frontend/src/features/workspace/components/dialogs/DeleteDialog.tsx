@@ -55,7 +55,7 @@ export function DeleteDialog({ items, whyForGood, onClose }: DeleteDialogProps) 
 function describeKind(items: LibraryItem[]): string {
   const [item] = items;
   if (!item || items.length > 1) return `${items.length} items`;
-  if (item.type === 'folder') return 'folder';
+  if (item.type === 'folder') return item.parentId === null ? 'notebook' : 'folder';
   return item.kind === 'pdf' ? 'PDF' : 'draft';
 }
 

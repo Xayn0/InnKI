@@ -143,7 +143,11 @@ test('a crafted download with 400 nested quotes opens and reloads without crashi
   });
   await expect(page.getByText(/^1 document is in “Download opened on/)).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).first().click();
-  await page.getByRole('treeitem', { name: /^Download opened on/ }).click();
+  await page.getByRole('button', { name: 'All notebooks' }).click();
+  await page
+    .getByRole('listitem')
+    .getByRole('button', { name: /^Download opened on/ })
+    .click();
   await page.getByRole('treeitem', { name: 'Crafted' }).click();
   await expect(page.getByText('deep')).toBeVisible();
 

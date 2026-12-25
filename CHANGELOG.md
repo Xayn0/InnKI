@@ -3,6 +3,22 @@
 What changes for the people who use InnKI. The version is set in `frontend/package.json` and
 `backend/pyproject.toml`, and the settings show it.
 
+## 1.3.0
+
+### New
+- **Notebooks.** InnKI opens on a dashboard with one notebook for each subject. Inside of one, you see only what
+  belongs to it. Your folders have become notebooks, and drafts without a folder are under "Loose notes".
+- **Book a study session.** Say what, when and how long, choose how you want to work, and set goals if you like.
+- **A study timer** in the header, with Pomodoro, deep work, on and off, and freestyle. Each says what research
+  knows about it.
+- **A study page** with your week, a green or red box for every day you booked something, where your hours went,
+  and at which time of the day you really show up.
+- **Looking back.** After a session, InnKI asks whether you reached your goals, and has a comment.
+
+### Changed
+- "Go to document" searches the open notebook. On the dashboard, it searches all of them.
+- The example no longer opens by itself. You find it on the empty dashboard.
+
 ## 1.2.0
 
 ### New

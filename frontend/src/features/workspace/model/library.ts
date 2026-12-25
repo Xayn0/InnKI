@@ -34,11 +34,14 @@ export function documentItem(document: DocumentMeta): LibraryItem {
   return { type: 'document', id, name: title, parentId: folderId, kind };
 }
 
-/** The visible rows of the folder tree, top to bottom: folders first, both sorted by name. */
+/**
+ * The visible rows of the folder tree below `rootId`, top to bottom: folders first, both sorted by name.
+ */
 export function explorerRows(
   folders: FolderRecord[],
   documents: DocumentMeta[],
   expandedFolders: ReadonlySet<string>,
+  rootId: string | null = null,
 ): ExplorerRow[] {
   const items = [
     ...sortByName(folders.map(folderItem)),
@@ -53,7 +56,7 @@ export function explorerRows(
       return expanded ? [row, ...rowsIn(item.id, level + 1)] : [row];
     });
   };
-  return rowsIn(null, 1);
+  return rowsIn(rootId, 1);
 }
 
 /** Folder names from the top level down to `folderId`; empty for the top level. */

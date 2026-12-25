@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { contentWith } from '../testFixtures';
-import { toAssetReferences, toDocumentInsert, toDocumentMeta, toFolder } from './rows';
+import {
+  toAssetReferences,
+  toDocumentInsert,
+  toDocumentMeta,
+  toFolder,
+  toStudySession,
+  toStudyUpdate,
+} from './rows';
 
 const timestamps = {
   created_at: '2026-01-02T03:04:05.123456+00:00',
@@ -42,6 +49,26 @@ describe('row mapping', () => {
       page_count: 3,
       content,
     });
+  });
+
+  it('maps a study session there and back', () => {
+    const row = {
+      id: 's',
+      notebook_id: 'f',
+      title: 'Sets',
+      plan: 'pomodoro',
+      starts_at: '2026-01-02T03:04:05+00:00',
+      planned_minutes: 60,
+      goals: [{ text: 'Sheet 3', isReached: null, note: '' }],
+      studied_seconds: 90,
+      reviewed_at: null,
+    };
+    const session = toStudySession(row);
+    expect(session).toMatchObject({ notebookId: 'f', plannedMinutes: 60, studiedSeconds: 90 });
+    const { id: _id, studied_seconds: _seconds, ...columns } = row;
+    expect(toStudyUpdate(session)).toEqual({ ...columns, starts_at: '2026-01-02T03:04:05.000Z' });
+    // What is not in a patch must not be overwritten.
+    expect(JSON.stringify(toStudyUpdate({ reviewedAt: null }))).toBe('{"reviewed_at":null}');
   });
 
   it('maps asset references', () => {

@@ -26,5 +26,6 @@ files       Your PDFs and pictures.
 innki       The same documents in the format of the app. Drop this file on InnKI, choose
             "Open file" in the sidebar, or go to Settings > Account > "Open a download".
 account     Your account as InnKI knows it, if you have one.
+study       The study sessions you booked or timed, with your goals, if there are any.
 `;
 }

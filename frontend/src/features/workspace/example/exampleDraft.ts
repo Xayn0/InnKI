@@ -1,5 +1,5 @@
 /**
- * The draft a first-time visitor starts in. It shows what the app is for: a handwritten question
+ * The draft behind "See an example" on the empty dashboard. It shows what the app is for: a handwritten question
  * with the AI's answer next to it. Its elements are recognized by their ids, so the example can be
  * cleared without touching anything the user has written in the meantime.
  */
@@ -33,7 +33,7 @@ const ANSWER = `| Size | Subsets |
 
 $|P(S)| = 2^3 = 8$`;
 
-export async function createExampleDraft(): Promise<CreateDocumentInput> {
+export async function createExampleDraft(): Promise<Omit<CreateDocumentInput, 'folderId'>> {
   const elements: CanvasElement[] = [
     ...EXAMPLE_STROKES.map((points, index) => strokeElement(`${ID_PREFIX}ink-${index}`, points)),
     await answerElement(),
@@ -46,7 +46,6 @@ export async function createExampleDraft(): Promise<CreateDocumentInput> {
   return {
     kind: 'draft',
     title: EXAMPLE_TITLE,
-    folderId: null,
     content: { scene, camera: null, thread: [] },
   };
 }

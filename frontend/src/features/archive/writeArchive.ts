@@ -39,8 +39,11 @@ export async function writeArchive(
     onProgress?.(index, documents.length);
     await writer.addDocument(document);
   }
-  if (!isShared && mode.account) {
-    writer.addText('account.json', JSON.stringify(mode.account, null, 2));
+  if (!isShared) {
+    if (mode.account) writer.addText('account.json', JSON.stringify(mode.account, null, 2));
+    // The documents matter most, so the download does not fail with these.
+    const sessions = await repositories.study.listSessions().catch(() => []);
+    if (sessions.length > 0) writer.addText('study.json', JSON.stringify(sessions, null, 2));
   }
   const file = isShared
     ? writer.finish(sharedReadme, ARCHIVE_MIME_TYPE)

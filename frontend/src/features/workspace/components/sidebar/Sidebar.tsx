@@ -1,9 +1,12 @@
-/** The left panel: search, the document tree and the account. */
-import { FilePlus2, FolderPlus, Search, type LucideIcon } from 'lucide-react';
+/** The left panel of a notebook: the way back to the others, search, its documents and the account. */
+import { ChevronLeft, FilePlus2, FolderPlus, Search, type LucideIcon } from 'lucide-react';
 import { RecentlyDeletedEntry } from '@/features/history';
 import { IconButton, Kbd } from '@/shared/ui';
 import { getWorkspaceAction, type WorkspaceActionId } from '../../actions/workspaceActions';
+import { LOOSE_NOTES, LOOSE_NOTES_NAME } from '../../model/notebooks';
 import { useExplorerStore } from '../../state/explorerStore';
+import { useLibraryStore } from '../../state/libraryStore';
+import { usePlaceStore } from '../../state/placeStore';
 import { useUiStore } from '../../state/uiStore';
 import { ChoosingBar } from '../explorer/ChoosingBar';
 import { Explorer } from '../explorer/Explorer';
@@ -12,22 +15,22 @@ import { AddFilesMenu } from './AddFilesMenu';
 
 export function Sidebar() {
   const quickOpen = getWorkspaceAction('quick-open');
+  const home = getWorkspaceAction('home');
+  const name = useNotebookName();
   const isChoosing = useExplorerStore((s) => s.isChoosing);
 
   return (
     <div className="flex h-full flex-col bg-surface-sidebar select-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       {/* The button that hides the sidebar lies in the corner, see PanelToggle. */}
       <div className="flex h-10 shrink-0 items-center gap-2 pr-1.5 pl-12 pointer-coarse:h-12 pointer-coarse:pl-14">
-        <img
-          src={`${import.meta.env.BASE_URL}logo.svg`}
-          alt=""
-          width={20}
-          height={20}
-          className="rounded-sm"
-        />
-        <span translate="no" className="flex-1 font-semibold">
-          InnKI
-        </span>
+        <button
+          type="button"
+          onClick={home.run}
+          className="pressable -ml-1.5 flex h-7.5 min-w-0 items-center gap-1 rounded-md pr-2 pl-1 text-fg-muted hover:bg-surface-hover hover:text-fg pointer-coarse:h-10"
+        >
+          <ChevronLeft aria-hidden className="size-4 shrink-0" />
+          <span className="truncate">{home.label}</span>
+        </button>
       </div>
 
       <div className="px-2 pt-1 pb-3">
@@ -47,10 +50,12 @@ export function Sidebar() {
           <ChoosingBar />
         ) : (
           <>
-            <h2 className="flex-1 text-xs font-medium text-fg-muted">Documents</h2>
+            <h2 title={name} className="min-w-0 flex-1 truncate font-semibold">
+              {name}
+            </h2>
             <ActionButton id="new-draft" icon={FilePlus2} />
             <AddFilesMenu />
-            <ActionButton id="new-folder" icon={FolderPlus} />
+            {name !== LOOSE_NOTES_NAME && <ActionButton id="new-folder" icon={FolderPlus} />}
           </>
         )}
       </div>
@@ -62,6 +67,12 @@ export function Sidebar() {
       <AccountEntry />
     </div>
   );
+}
+
+function useNotebookName(): string {
+  const notebookId = usePlaceStore((s) => s.notebookId);
+  const folder = useLibraryStore((s) => s.folders.find(({ id }) => id === notebookId));
+  return folder?.name ?? (notebookId === LOOSE_NOTES ? LOOSE_NOTES_NAME : '');
 }
 
 interface ActionButtonProps {

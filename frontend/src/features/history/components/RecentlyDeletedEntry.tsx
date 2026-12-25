@@ -4,11 +4,17 @@ import { useTrashStore } from '../state/trashStore';
 
 interface RecentlyDeletedEntryProps {
   onOpen: () => void;
+  /** Shows nothing at all while there is nothing in it. */
+  hidesWhenEmpty?: boolean;
 }
 
-export function RecentlyDeletedEntry({ onOpen }: RecentlyDeletedEntryProps) {
+export function RecentlyDeletedEntry({
+  onOpen,
+  hidesWhenEmpty = false,
+}: RecentlyDeletedEntryProps) {
   const count = useTrashStore(({ trash }) => (trash.status === 'ready' ? trash.value.length : 0));
 
+  if (hidesWhenEmpty && count === 0) return null;
   return (
     <div className="shrink-0 px-2 py-1">
       <button

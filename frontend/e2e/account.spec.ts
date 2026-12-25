@@ -5,9 +5,12 @@ import { API_URL, stubAgent } from './support/agentApi.ts';
 import {
   block,
   createDraft,
+  createNotebook,
   expectInk,
   expectSavedElements,
+  NOTEBOOK,
   openEmptyDraft,
+  openNotebook,
   tab,
   tool,
 } from './support/app.ts';
@@ -28,7 +31,7 @@ interface StoredContent {
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
 
 async function openSignIn(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Sign in to sync' }).click();
+  await page.getByRole('button', { name: /^Sign in( to sync)?$/ }).click();
   await expect(dialog(page, 'Sign in')).toBeVisible();
 }
 
@@ -48,11 +51,8 @@ async function expectSignedIn(page: Page, email = EMAIL): Promise<void> {
 async function openAccountSettings(page: Page, supabase: FakeSupabase): Promise<void> {
   await supabase.serve(page);
   await page.goto('./');
-  await expect(tab(page, 'Subsets of S')).toBeVisible();
   await openSignIn(page);
   await enter(page, PASSWORD);
-  // The documents of the account replace those of the guest, which also closes dialogs.
-  await expect(tab(page, 'Subsets of S')).toBeHidden();
   await page.getByRole('button', { name: EMAIL }).click();
   await expect(dialog(page, 'Settings')).toBeVisible();
 }
@@ -78,6 +78,7 @@ test.describe('Google', () => {
       .poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth))
       .toBe(192);
 
+    await openNotebook(page);
     await page.getByRole('treeitem', { name: 'Untitled' }).click();
     await expectInk(page, ON_STROKE);
   });
@@ -115,7 +116,7 @@ test('a code from someone else does not sign the visitor in', async ({ page }) =
   await page.goto('./?auth=google&code=from-an-attacker');
   await expect(page.getByText('Signing in with Google did not work.')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Sign in to sync' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 });
 
 test.describe('signing up with an email that has to be confirmed', () => {
@@ -274,7 +275,7 @@ test.describe('the account settings', () => {
     await again.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await again.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByText('Your account is deleted')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Sign in to sync' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
     expect(api.deleted).toEqual([EMAIL]);
   });
 
@@ -310,7 +311,8 @@ test.describe('unsaved work and signing out', () => {
   const drawSignedIn = async (page: Page, supabase: FakeSupabase) => {
     await openAccountSettings(page, supabase);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'New draft' }).first().click();
+    await createNotebook(page, NOTEBOOK);
+    await page.getByRole('main').getByRole('button', { name: 'New draft' }).last().click();
     await expect(tab(page, 'Untitled')).toBeVisible();
     await drawWithPen(page, STROKE);
     await expect.poll(() => strokes(supabase)).toEqual([1]);
@@ -342,15 +344,15 @@ test.describe('unsaved work and signing out', () => {
     // Not saved yet when the second window signs out.
     await drawWithPen(page, SECOND_STROKE);
     await second.getByRole('button', { name: 'Sign out', exact: true }).click();
-    await expect(second.getByRole('button', { name: 'Sign in to sync' })).toBeVisible();
+    await expect(second.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
     expect(strokes(supabase)).toEqual([2]);
 
-    await expect(page.getByRole('button', { name: 'Sign in to sync' })).toBeVisible();
-    await expect(page.getByRole('treeitem')).toHaveText(['Subsets of S']);
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New notebook' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Keep a copy' })).toBeHidden();
     await openSignIn(second);
     await enter(second, PASSWORD, OTHER);
-    await expect(second.getByText('No documents yet')).toBeVisible();
+    await expect(second.getByRole('button', { name: 'New notebook' })).toBeVisible();
     await expectSignedIn(second, OTHER);
     await expect(second.getByRole('dialog')).toBeHidden();
     expect(supabase.documents).toHaveLength(1);
@@ -371,14 +373,14 @@ test.describe('unsaved work and signing out', () => {
     await page.getByRole('button', { name: 'Sign out anyway' }).click();
 
     await expect(page.getByText('“Untitled” has changes that could not be saved')).toBeVisible();
-    await expect(page.getByRole('treeitem')).toHaveText(['Subsets of S']);
+    await expect(page.getByRole('button', { name: 'New notebook' })).toBeVisible();
     await page.getByRole('button', { name: 'Keep a copy' }).click();
     await expect(tab(page, 'Untitled (unsaved copy)')).toBeVisible();
     await expectInk(page, ON_SECOND_STROKE);
 
     await openSignIn(page);
     await enter(page, PASSWORD, OTHER);
-    await expect(page.getByText('No documents yet')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New notebook' })).toBeVisible();
     await expect(page.getByRole('dialog')).toBeHidden();
     await page.getByRole('button', { name: OTHER }).click();
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -438,7 +440,9 @@ test.describe('unsaved work and signing out', () => {
     await stubAccountApi(page);
     await openAccountSettings(page, supabase);
     await page.keyboard.press('Escape');
-    await createDraft(page, 'Untitled');
+    await createNotebook(page, NOTEBOOK);
+    await page.getByRole('main').getByRole('button', { name: 'New draft' }).last().click();
+    await expect(tab(page, 'Untitled')).toBeVisible();
     const texts = () =>
       supabase.documents
         .flatMap((row) => Object.values(contentOf(row).scene.elements))
@@ -455,6 +459,7 @@ test.describe('unsaved work and signing out', () => {
     const second = await context.newPage();
     await supabase.serve(second);
     await second.goto('./');
+    await openNotebook(second);
     await expect(block(second, 'Outline')).toBeVisible();
 
     await writeAt(second, ' and an hour of work');
@@ -486,6 +491,7 @@ test.describe('unsaved work and signing out', () => {
     const reopened = await context.newPage();
     await supabase.serve(reopened);
     await reopened.goto('./');
+    await openNotebook(reopened);
     await expect(tab(reopened, 'Untitled')).toBeVisible();
     const notes = () =>
       reopened.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('unsaved')));
@@ -552,7 +558,8 @@ test.describe('the question whether the developer may read notes', () => {
 
     await page.reload();
     await expectSignedIn(page);
-    await page.getByRole('button', { name: 'New draft' }).first().click();
+    await createNotebook(page, 'After');
+    await page.getByRole('main').getByRole('button', { name: 'New draft' }).last().click();
     await expect(tab(page, 'Untitled')).toBeVisible();
     await expect(question(page)).toBeHidden();
   });
@@ -617,5 +624,5 @@ test('the privacy and terms pages open next to the app', async ({ page }) => {
   await page.getByRole('link', { name: 'Terms' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Terms' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to InnKI' }).click();
-  await expect(tab(page, 'Subsets of S')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New notebook' })).toBeVisible();
 });

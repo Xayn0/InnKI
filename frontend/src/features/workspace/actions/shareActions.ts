@@ -24,8 +24,10 @@ import { topmostItems } from '../model/moving';
 import { saveOpenSessions } from '../sessions/sessionStore';
 import { useExplorerStore } from '../state/explorerStore';
 import { useLibraryStore } from '../state/libraryStore';
+import { openInEditor } from '../state/navigation';
 import { usePanelStore } from '../state/panelStore';
-import { openInEditor, uploadPdfs } from './libraryActions';
+import { currentRoot } from '../state/placeStore';
+import { uploadPdfs } from './libraryActions';
 
 /** Opens the system file picker for `.innki` and `.zip` files. Call directly from a user gesture. */
 export function pickArchiveFiles(onPick: (files: File[]) => void): void {
@@ -83,13 +85,14 @@ export async function finishOneNoteImport(
 }
 
 /**
- * Opens dropped or picked files into `folderId` (null = top level). `.one`, `.onepkg`, and OneNote
+ * Opens dropped or picked files into `folderId`, by default the open notebook. On the dashboard, folders
+ * become notebooks (null = top level). `.one`, `.onepkg`, and OneNote
  * `.zip` exports go to the OneNote importer; `.innki` and InnKI `.zip` files open as archives; when
  * `includePdfs` is true, other files go to `uploadPdfs`.
  */
 export async function openFiles(
   files: File[],
-  folderId: string | null = null,
+  folderId = currentRoot(),
   { includePdfs = false }: { includePdfs?: boolean } = {},
 ): Promise<void> {
   const onenoteFiles: File[] = [];

@@ -4,7 +4,7 @@ import { selectDropFolderId, useExplorerDragStore } from '../../state/explorerDr
 
 /**
  * Outlines the folder that would take what is being dropped, together with what it shows inside. For
- * the top level that is the whole explorer.
+ * the first level of the notebook that is the whole explorer.
  */
 export function DropZone({ rows }: { rows: ExplorerRow[] }) {
   const folderId = useExplorerDragStore(selectDropFolderId);
@@ -14,7 +14,7 @@ export function DropZone({ rows }: { rows: ExplorerRow[] }) {
   return (
     <div
       aria-hidden
-      data-drop-zone={folderId ?? 'top-level'}
+      data-drop-zone={span ? folderId : 'top-level'}
       style={
         span
           ? {

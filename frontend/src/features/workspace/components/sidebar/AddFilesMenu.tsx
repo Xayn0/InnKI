@@ -6,12 +6,17 @@ import {
   DropdownMenuTrigger,
   IconButton,
 } from '@/shared/ui';
-import { getWorkspaceAction, type WorkspaceActionId } from '../../actions/workspaceActions';
+import {
+  getWorkspaceAction,
+  isActionAvailable,
+  type WorkspaceActionId,
+} from '../../actions/workspaceActions';
 
 const ACTIONS: WorkspaceActionId[] = ['upload-pdf', 'import-onenote', 'open-file'];
 
 /** Everything that brings files in. One menu, because the sidebar has no room for a button each. */
 export function AddFilesMenu() {
+  const actions = ACTIONS.map(getWorkspaceAction).filter(isActionAvailable);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -20,7 +25,7 @@ export function AddFilesMenu() {
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {ACTIONS.map(getWorkspaceAction).map(({ id, label, icon: Icon, run }) => (
+        {actions.map(({ id, label, icon: Icon, run }) => (
           <DropdownMenuItem key={id} icon={<Icon />} onSelect={run}>
             {label}
           </DropdownMenuItem>

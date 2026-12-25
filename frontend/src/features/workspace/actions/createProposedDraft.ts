@@ -8,7 +8,8 @@ import { toast } from '@/shared/ui';
 import { layoutSections, type MeasuredSection } from '../lib/layoutSections';
 import { folderPath } from '../model/library';
 import { useLibraryStore } from '../state/libraryStore';
-import { addDraft, openInEditor } from './libraryActions';
+import { openInEditor } from '../state/navigation';
+import { addDraft } from './libraryActions';
 
 /** Matches USUAL_LETTER in features/ai/proposals/handwritingNear.ts. */
 const DEFAULT_LETTER_HEIGHT = 22;
@@ -60,6 +61,7 @@ async function measureSection(
 }
 
 function describeFolder(folderId: string | null): string {
-  const path = folderPath(useLibraryStore.getState().folders, folderId);
+  // Without the notebook, which is open.
+  const path = folderPath(useLibraryStore.getState().folders, folderId).slice(1);
   return path.length > 0 ? `the folder “${path.join(' / ')}”` : 'the sidebar';
 }

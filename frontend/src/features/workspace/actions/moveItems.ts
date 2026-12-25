@@ -6,6 +6,7 @@ import type { LibraryItem } from '../model/library';
 import { checkMove, describeItems, listNames } from '../model/moving';
 import { useExplorerStore } from '../state/explorerStore';
 import { useLibraryStore } from '../state/libraryStore';
+import { closeTabsOfOthers } from '../state/navigation';
 
 interface Move {
   /** As it was before the move, so `parentId` says where it came from. */
@@ -29,7 +30,7 @@ export function dismissMoveMessage(): void {
 }
 
 /**
- * Moves the items into a folder, or to the top level if it is null. A closed folder stays closed, so
+ * Moves the items into a folder, or to the loose notes if it is null. A closed folder stays closed, so
  * that the list does not jump while the user puts away one thing after the other.
  */
 export async function moveItems(items: LibraryItem[], folderId: string | null): Promise<void> {
@@ -40,12 +41,13 @@ export async function moveItems(items: LibraryItem[], folderId: string | null): 
   if (useExplorerStore.getState().isChoosing) useExplorerStore.getState().clear();
   const outcome = await save(check.items.map((item) => ({ item, folderId })));
 
+  closeTabsOfOthers();
   const undoMove = outcome.moved.length > 0 ? () => void undoMoves(outcome.moved) : null;
   useExplorerStore.setState({ undoMove });
   const undo = undoMove ? { label: 'Undo', onClick: undoMove } : undefined;
   if (outcome.failed.length > 0) return reportFailure('move', outcome, undo);
   const folder = folders.find(({ id }) => id === folderId);
-  const place = folder ? `“${folder.name}”` : 'the top level';
+  const place = folder ? `“${folder.name}”` : 'the loose notes';
   toast.success(`Moved ${describeItems(check.items)} to ${place}`, { id: TOAST_ID, action: undo });
 }
 

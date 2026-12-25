@@ -9,6 +9,7 @@ import { importLocalDocuments, type ImportResult } from './importLocalDocuments'
 import { createLocalRepositories } from './local/createLocalRepositories';
 import type { Database } from './supabase/database.types';
 import { SupabaseAssetStore } from './supabase/SupabaseAssetStore';
+import { createSupabaseStudy } from './supabase/supabaseStudy';
 import { createSupabaseTrash } from './supabase/supabaseTrash';
 import { createSupabaseVersions } from './supabase/supabaseVersions';
 import { SupabaseWorkspaceRepository } from './supabase/SupabaseWorkspaceRepository';
@@ -48,7 +49,8 @@ export function connectAccount(client: SupabaseClient<Database>, userId: string)
       ...createSupabaseVersions(client, userId, assets),
       ...createSupabaseTrash(client, assets),
     };
-    return { mode: 'cloud', accountId: userId, assets, workspace, history };
+    const study = createSupabaseStudy(client, userId);
+    return { mode: 'cloud', accountId: userId, assets, workspace, history, study };
   };
   openAgain = open;
   activate(open());

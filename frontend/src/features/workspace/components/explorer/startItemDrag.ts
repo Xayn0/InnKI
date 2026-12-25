@@ -12,6 +12,7 @@ import { checkMove, dropFolderId } from '../../model/moving';
 import { useExplorerDragStore, type ItemDropTarget } from '../../state/explorerDragStore';
 import { selectForAction, useExplorerStore } from '../../state/explorerStore';
 import { useLibraryStore } from '../../state/libraryStore';
+import { currentRoot } from '../../state/placeStore';
 import { createFolderOpener } from './createFolderOpener';
 import { isBeside, isInside, rowAt, type ExplorerSurface } from './explorerSurface';
 
@@ -74,7 +75,7 @@ function findTarget(
   row: ExplorerRow | null,
   previous: ItemDropTarget | null,
 ): ItemDropTarget {
-  const folderId = dropFolderId(row);
+  const folderId = dropFolderId(row, currentRoot());
   if (previous?.folderId === folderId) return previous;
   return { folderId, check: checkMove(items, folderId, useLibraryStore.getState().folders) };
 }

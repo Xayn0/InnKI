@@ -9,8 +9,9 @@ linear algebra or try to make sense of a proof. You write with a pen (iPad, Andr
 Surface, Wacom/XP-Pen drawing tablet) or a mouse, and an AI assistant sits next to the page,
 the way a coding assistant sits next to the editor in VS Code.
 
-It is **not** a notebook. Notes apps are for organized, finished notes. InnKI is for the messy
-middle: drafts, attempts, erasing, trying again.
+It is not made for organized, finished notes. InnKI is for the messy middle: drafts, attempts, erasing,
+trying again. Since version 1.3 it also helps with getting to the desk in the first place: it books study
+sessions, times them and shows honestly what became of them.
 
 ### The core loop
 
@@ -92,6 +93,36 @@ More examples the AI must handle well:
 - **Pen test** in the settings: a box to write in that shows whether the pen arrives as a pen, with its
   pressure and buttons, so that a problem with a tablet driver can be seen at once.
 
+### Dashboard and notebooks
+- **The app opens on the dashboard**, never in the middle of old notes. It shows the notebooks, one for each
+  subject. Somebody new sees one large plus and little else.
+- **A notebook is like a project in a code editor**: open one, and the explorer, tabs, search and "Upload PDF"
+  are only about that one. Each remembers its own tabs. "All notebooks" (Alt+H) and the back button lead out.
+- Notebooks can be renamed, shared as a file and deleted as a whole. Something can be moved to another one with
+  "Move to…". Notes from before that were in no folder are the **loose notes**, which can be put into a new
+  notebook with one tap.
+- A tab that is only reloaded, as tablets do by themselves, comes back to the notebook it was in.
+
+### Studying
+- **Book a study session**: what, in which notebook (a new one unless you choose), when, how long, how, and if
+  you like up to five goals. Two sessions cannot overlap. A booked one can be changed or cancelled until it
+  begins.
+- **Four ways to study**: Pomodoro (25/5), deep work (90/20), on and off (50/10) and freestyle, which counts up.
+  Each says in a sentence what is known about it and links to the source. We make no claim that a study does not
+  make: none shows that one of them suits a subject better.
+- **The timer** is in the header of the dashboard and of every notebook, with or without a booking. A soft bell,
+  which can be turned off, marks the breaks. It pauses itself when the device slept.
+- **What counts**: the work of a timer, also in the background, without its breaks. Without a timer, a booked
+  session counts while InnKI is on the screen.
+- **Looking back**: after a session with goals, InnKI asks about one after the other, with room for a note, and
+  then says something: mostly a joke, about every fifth time something to think about. It never interrupts
+  writing, but waits in a message and on the dashboard. Jokes are about the session, never about the person.
+- **The study page** shows as little as possible. The week lists what is booked, without the empty hours. The
+  tracker has one box per day: green if at least half of what was booked was studied, half green for less, a red
+  dot if nothing, and gray if nothing was booked. Then where the time went, and at which time of the day booked
+  sessions are kept, with one sentence of advice only when the difference is clear.
+- InnKI cannot remind anybody while it is closed. It does not pretend to.
+
 ### Workspace (as calm as Claude Code)
 - **Quiet look**: warm neutrals that lie close together, soft surfaces instead of lines and shadows,
   one accent color. The AI has no color or badge of its own.
@@ -124,7 +155,8 @@ More examples the AI must handle well:
   Always dark ink on white, without the paper pattern. Long exports show progress and can be cancelled.
 - **Tabs**: every opened document is a tab. Switch without closing anything.
 - **Split view**: open two documents side by side, e.g. a PDF on the left and a draft on the right.
-- **Quick open** (Ctrl+P) and a command palette (Ctrl+K).
+- **Quick open** (Ctrl+P) for the open notebook, or for all of them on the dashboard, and a command palette
+  (Ctrl+K).
 - **Version history**: earlier states of a canvas or annotated PDF are kept automatically while you
   work (for up to 30 days). Open it from the document menu, tab menu or command palette to preview
   earlier states, restore one as a single undo step (keeping the AI conversation as it is), or open

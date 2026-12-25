@@ -120,7 +120,7 @@ test('several items from different folders move together, and Undo puts each bac
   await startDrag(page, await nameOf(page, 'Matrices'), await emptySpace(page));
   await expect(dropZone(page, 'top-level')).toBeVisible();
   await page.mouse.up();
-  await expect(page.getByText('Moved 2 items to the top level')).toBeVisible();
+  await expect(page.getByText('Moved 2 items to “Notebook”')).toBeVisible();
   await expect(row(page, 'Matrices')).toHaveAttribute('aria-level', '1');
   await undo(page).click();
   await expect(page.getByText('Moved 2 items back')).toBeVisible();

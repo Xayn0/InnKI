@@ -79,7 +79,7 @@ test('an @ in the question brings another note along, and changes nothing about 
   await expect(picker(page)).toBeVisible();
   await expect(picker(page).getByRole('option')).toHaveCount(2);
   await page.keyboard.type('4');
-  await expect(picker(page).getByRole('option')).toHaveText(['Lecture 4Algebra']);
+  await expect(picker(page).getByRole('option')).toHaveText(['Lecture 4Notebook / Algebra']);
   await page.keyboard.press('Enter');
   await expect(picker(page)).toBeHidden();
   await expect(question(page)).toHaveValue('Solve this as in Lecture 4');
@@ -159,7 +159,7 @@ test('with the switch on, the assistant opens a note by itself', async ({ page }
 
   expect(requests).toHaveLength(3);
   const titles = requests[1]?.library?.map(({ title, folder }) => [title, folder]);
-  expect(titles).toContainEqual(['Lecture 4', 'Algebra']);
+  expect(titles).toContainEqual(['Lecture 4', 'Notebook / Algebra']);
   expect(titles).not.toContainEqual(['Sheet 5', undefined]);
   expect(requests[2]).toMatchObject({ instruction: 'Try again', notes: [{ title: 'Lecture 4' }] });
   expect(requests[2]?.library).toBeUndefined();

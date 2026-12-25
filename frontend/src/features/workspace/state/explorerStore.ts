@@ -12,10 +12,12 @@ import {
   selectOnly,
   type Selection,
 } from '../model/explorerSelection';
-import { explorerRows, type ExplorerRow, type LibraryItem } from '../model/library';
+import type { ExplorerRow, LibraryItem } from '../model/library';
 import { topmostItems } from '../model/moving';
+import { notebookRows } from '../model/notebooks';
 import { useLibraryStore } from './libraryStore';
 import { usePanelStore } from './panelStore';
+import { usePlaceStore } from './placeStore';
 
 interface ExplorerState {
   selection: Selection;
@@ -42,8 +44,11 @@ export const useExplorerStore = create<ExplorerState>()((set) => ({
 
 /** The rows of the explorer, for code outside of React. */
 export function visibleRows(): ExplorerRow[] {
+  const { notebookId } = usePlaceStore.getState();
+  if (notebookId === null) return [];
   const { folders, documents } = useLibraryStore.getState();
-  return explorerRows(folders, documents, new Set(usePanelStore.getState().expandedFolders));
+  const expanded = new Set(usePanelStore.getState().expandedFolders);
+  return notebookRows(notebookId, folders, documents, expanded);
 }
 
 /** What an action on the selection applies to. Folders stand for everything inside them. */

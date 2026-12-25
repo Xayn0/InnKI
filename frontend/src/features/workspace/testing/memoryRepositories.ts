@@ -8,6 +8,7 @@ import {
   type FolderRecord,
   type NewVersion,
   type Repositories,
+  type StudySession,
 } from '@/services/persistence';
 
 export interface MemoryRepositories extends Repositories {
@@ -15,6 +16,7 @@ export interface MemoryRepositories extends Repositories {
   /** Everything that was sent to the version history, oldest first. */
   versions: NewVersion[];
   deleted: DeletedItems;
+  sessions: StudySession[];
   /** While true, every save and every load of the lists is rejected. */
   isOffline: boolean;
   /** While true, the version history and Recently deleted take nothing. */
@@ -44,6 +46,7 @@ export function createMemoryRepositories(mode: Repositories['mode']): MemoryRepo
     contents,
     versions,
     deleted,
+    sessions: [],
     isOffline: false,
     isHistoryUnavailable: false,
 
@@ -107,6 +110,33 @@ export function createMemoryRepositories(mode: Repositories['mode']): MemoryRepo
       put: async () => crypto.randomUUID(),
       get: async () => new Blob(),
       delete: async () => {},
+    },
+
+    study: {
+      async listSessions() {
+        requireConnection();
+        return repositories.sessions;
+      },
+      async addSession(session) {
+        requireConnection();
+        repositories.sessions = [...repositories.sessions, session];
+      },
+      async updateSession(id, patch) {
+        requireConnection();
+        repositories.sessions = repositories.sessions.map((session) =>
+          session.id === id ? { ...session, ...patch } : session,
+        );
+      },
+      async recordStudied(id, studiedSeconds) {
+        requireConnection();
+        repositories.sessions = repositories.sessions.map((session) =>
+          session.id === id ? { ...session, studiedSeconds } : session,
+        );
+      },
+      async deleteSession(id) {
+        requireConnection();
+        repositories.sessions = repositories.sessions.filter((session) => session.id !== id);
+      },
     },
 
     history: {

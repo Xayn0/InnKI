@@ -1,4 +1,4 @@
-/** Explains the example a first-time visitor starts with, for as long as it is on the canvas. */
+/** Explains the example, for as long as it is on the canvas. */
 import { useStore } from 'zustand';
 import { Button } from '@/shared/ui';
 import { clearExample } from '../../example/clearExample';

@@ -4,6 +4,7 @@
  * Inside the ZIP:
  *   README.txt                         what is what, with app version and date
  *   account.json                       only in full downloads, never in shared .innki files
+ *   study.json                         the study sessions, also only in full downloads
  *   documents/<folder>/<title>.html    readable in any browser
  *   documents/<folder>/<title>.md      plain Markdown for people and AI agents
  *   documents/<folder>/<title>.png     pictures of the writing (+ " - ai.png" when AI contributed)

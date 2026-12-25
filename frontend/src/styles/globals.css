@@ -46,6 +46,9 @@
   --danger-soft: rgb(196 57 47 / 0.08);
   --success: #2f7a5f;
   --warning: #a85a0c;
+  /* The boxes of the study tracker. Stronger than --success, which looks gray in such a small area. */
+  --studied: #2f8f5f;
+  --studied-soft: rgb(47 143 95 / 0.2);
   /* Prescribed for the button "Continue with Google", also in the dark theme. */
   --google: #ffffff;
   --google-hover: #f7f8f8;
@@ -116,6 +119,8 @@
   --danger-soft: rgb(242 121 109 / 0.12);
   --success: #6fb498;
   --warning: #e5a356;
+  --studied: #4aa577;
+  --studied-soft: rgb(74 165 119 / 0.22);
   --google: #131314;
   --google-hover: #212124;
   --google-border: #8e918f;
@@ -171,6 +176,7 @@
   --color-danger-soft: var(--danger-soft);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-studied: var(--studied);
   --color-google: var(--google);
   --color-google-hover: var(--google-hover);
   --color-google-border: var(--google-border);

@@ -5,6 +5,7 @@ import {
   expectInk,
   expectSavedElements,
   openEmptyDraft,
+  openNotebook,
   tab,
   tool,
 } from './support/app.ts';
@@ -22,6 +23,7 @@ const question = (page: Page) => page.getByRole('textbox', { name: 'Ask the assi
 async function deleteInOtherWindow(page: Page, title: string, button: string): Promise<void> {
   const other = await page.context().newPage();
   await other.goto('./');
+  await openNotebook(other);
   await other.getByRole('treeitem', { name: title, exact: true }).focus();
   await other.keyboard.press('Delete');
   await other.getByRole('button', { name: button }).click();
@@ -61,6 +63,7 @@ test('a stroke drawn right before the tab closes is not lost', async ({ page, co
 
   const reopened = await context.newPage();
   await reopened.goto('./');
+  await openNotebook(reopened);
   await expectInk(reopened, ON_STROKE);
   await expectSavedElements(reopened, 1);
 });

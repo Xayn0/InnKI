@@ -5,6 +5,7 @@ import { TooltipProvider } from '@/shared/ui';
 import { focusedDocumentId } from '../../model/editorLayout';
 import { useEditorStore } from '../../state/editorStore';
 import { useLibraryStore } from '../../state/libraryStore';
+import { usePlaceStore } from '../../state/placeStore';
 import { useUiStore } from '../../state/uiStore';
 import { draft, folder } from '../../testing/fixtures';
 import { Explorer } from './Explorer';
@@ -16,9 +17,10 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   useLibraryStore.setState({
     status: 'ready',
-    folders: [folder('Algebra')],
-    documents: [draft('Matrices', 'Algebra'), draft('Sets')],
+    folders: [folder('Math'), folder('Algebra', 'Math'), folder('Physics')],
+    documents: [draft('Matrices', 'Algebra'), draft('Sets', 'Math'), draft('Waves', 'Physics')],
   });
+  usePlaceStore.setState({ notebookId: 'Math' });
   render(
     <TooltipProvider>
       <Explorer />
@@ -32,6 +34,12 @@ afterEach(() => {
 });
 
 describe('Explorer keyboard navigation', () => {
+  it('shows nothing of the other notebooks', () => {
+    expect(row('Sets')).toBeInTheDocument();
+    expect(screen.queryByRole('treeitem', { name: 'Physics' })).toBeNull();
+    expect(screen.queryByRole('treeitem', { name: 'Math' })).toBeNull();
+  });
+
   it('expands a folder, opens a document inside and collapses the folder again', async () => {
     const user = userEvent.setup();
     act(() => row('Algebra').focus());

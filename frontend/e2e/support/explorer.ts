@@ -12,7 +12,7 @@ interface Item {
   isFolder: boolean;
 }
 
-/** Opens the app with these folders and drafts. Every folder is closed. */
+/** Opens a notebook with these folders and drafts. Every folder is closed. */
 export async function openLibrary(page: Page, library: Library): Promise<void> {
   await openEmptyDraft(page);
   await expectSavedElements(page, 0);
@@ -28,15 +28,16 @@ export async function openLibrary(page: Page, library: Library): Promise<void> {
     const [folders, documents, contents] = names.map((name) => transaction.objectStore(name));
     if (!folders || !documents || !contents) throw new Error('The database has changed.');
 
-    // The empty draft that is already there serves as the model for all others.
+    // The notebook and the empty draft that are already there. The draft is the model for all others.
+    const [notebook] = await settle(folders.getAll());
     const [draft] = await settle(documents.getAll());
     const [content] = await settle(contents.getAll());
     const dates = { createdAt: draft.createdAt, updatedAt: draft.updatedAt };
     for (const { name, parentId, isFolder } of items) {
       if (isFolder) {
-        folders.put({ id: name, name, parentId, ...dates });
+        folders.put({ id: name, name, parentId: parentId ?? notebook.id, ...dates });
       } else {
-        documents.put({ ...draft, id: name, title: name, folderId: parentId });
+        documents.put({ ...draft, id: name, title: name, folderId: parentId ?? notebook.id });
         contents.put({ ...content, id: name });
       }
     }

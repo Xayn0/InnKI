@@ -1,5 +1,4 @@
 import { useCallback, useEffect, type MouseEvent } from 'react';
-import { openInEditor } from '../../actions/libraryActions';
 import {
   addToSelection,
   followOpenDocument,
@@ -10,6 +9,7 @@ import {
 import type { ExplorerRow } from '../../model/library';
 import { selectFocusedDocumentId, useEditorStore } from '../../state/editorStore';
 import { useExplorerStore } from '../../state/explorerStore';
+import { openInEditor } from '../../state/navigation';
 import { usePanelStore } from '../../state/panelStore';
 
 /** What a click on a row does: opening it, or with Ctrl, Command or Shift changing the selection. */
