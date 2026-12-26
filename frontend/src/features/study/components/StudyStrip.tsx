@@ -1,4 +1,3 @@
-/** One line on the dashboard: the session that goes on, waits for an answer, or comes next. */
 import type { ReactNode } from 'react';
 import { Button } from '@/shared/ui';
 import { useNow } from '../hooks/useNow';

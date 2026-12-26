@@ -1,8 +1,3 @@
-/**
- * Opens a shared `.innki` file or a download. It may come from anybody, so nothing in it is trusted:
- * safeZip.ts bounds its size, readLibrary.ts, documentContent.ts and validateFile.ts check what is in it, and
- * everything gets new ids. How much is too much is in limits.ts.
- */
 import type {
   DocumentContent,
   DocumentMeta,
@@ -20,29 +15,26 @@ import { ArchiveError, SafeZip } from './safeZip';
 import type { FileKind } from './validateFile';
 
 export interface ReadArchiveOptions {
-  /** The folder that receives the archive. Null, the default, is the top level. */
   parentFolderId?: string | null;
-  /** Puts everything into a new folder with this name. */
+
   wrapInFolder?: string;
-  /** Rejects when a PDF cannot be opened. */
+
   verifyPdf?: (file: Blob) => Promise<void>;
-  /** Tests are faster with smaller ones. */
+
   limits?: ArchiveLimits;
   onProgress?: (done: number, total: number) => void;
 }
 
 export interface OpenedArchive {
-  /** All new documents, in the order of the archive. */
   documents: DocumentMeta[];
-  /** The new folders that are not inside of another one of the archive. */
+
   folders: FolderRecord[];
-  /** Titles of documents that could not be opened. */
+
   failed: string[];
-  /** Titles of opened documents that lack a PDF or picture. Everything else is there. */
+
   incomplete: string[];
 }
 
-/** Rejects when nothing could be opened, and leaves nothing behind then. */
 export async function readArchive(
   file: Blob,
   { workspace, assets }: Repositories,
@@ -97,7 +89,6 @@ function readDocument(
   return readForeignContent(readJson(bytes, limits), limits);
 }
 
-/** The document is complete if all of its files are there. */
 async function storeDocument(
   document: ListedDocument,
   content: DocumentContent,
@@ -124,7 +115,6 @@ async function storeDocument(
   return { isComplete };
 }
 
-/** The files of a document, and what it uses them for. */
 function findFiles({ assetId }: ListedDocument, { scene }: DocumentContent): Map<string, FileKind> {
   const kinds = new Map<string, FileKind>();
   if (assetId !== undefined) kinds.set(assetId, 'pdf');
@@ -139,12 +129,10 @@ function findFiles({ assetId }: ListedDocument, { scene }: DocumentContent): Map
   return kinds;
 }
 
-/** Whether there is anything in the document apart from its files. */
 function hasWriting({ scene, thread }: DocumentContent): boolean {
   return thread.length > 0 || Object.values(scene.elements).some((item) => !('assetId' in item));
 }
 
-/** The first reason that is written for users. */
 function reasonOf(errors: unknown[]): ArchiveError {
   return (
     errors.find((error) => error instanceof ArchiveError) ??

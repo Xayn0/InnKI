@@ -1,35 +1,29 @@
-/** Lines of writing: where they break, how far apart they are and how straight they get. */
 import type { Hand } from '../pen/Hand';
 import { looseLine } from '../pen/shapes';
 import { combine, lineArt, type Box, type Placed } from './box';
 import type { Piece } from './pieces';
 
-/** Every line has at least this much room, relative to the height of a capital. */
 const LINE_ASCENT = 1.05;
 const LINE_DESCENT = 0.35;
-/** The space between two lines of the same paragraph. */
+
 export const LINE_GAP = 0.45;
 
-/** Lines taller than this, such as a row of matrices, need more space to look like separate ones. */
 const TALL = 2.6;
 const EXTRA_GAP = 0.45;
 
-/** That space, for lines whose distance is `lineDistance` heights of a capital. */
 export function lineGapFor(lineDistance: number): number {
   return Math.max(0, lineDistance - LINE_ASCENT - LINE_DESCENT);
 }
 
 export interface ParagraphOptions {
-  /** Height of a capital letter. */
   size: number;
   maxWidth: number;
-  /** Relative to the height of a capital. */
+
   lineGap?: number;
-  /** For titles. */
+
   underlined?: boolean;
 }
 
-/** The baseline of the result is that of the first line. */
 export function writeParagraph(
   pieces: readonly Piece[],
   { size, maxWidth, lineGap = LINE_GAP, underlined }: ParagraphOptions,
@@ -46,7 +40,6 @@ export function writeParagraph(
   });
 }
 
-/** Boxes below each other. The baseline of the result is that of the first one. */
 export function stack(boxes: readonly Box[], gapBefore: (index: number) => number): Box {
   let y = 0;
   let previous: Box | undefined;
@@ -77,7 +70,6 @@ function breakLines(pieces: readonly Piece[], maxWidth: number): Piece[][] {
   return lines;
 }
 
-/** Pieces that have to stay together, such as a word and the comma after it. */
 function unbreakableChunks(pieces: readonly Piece[]): Piece[][] {
   const chunks: Piece[][] = [];
   for (const piece of pieces) {
@@ -93,8 +85,6 @@ function widthOf(chunk: readonly Piece[]): number {
 }
 
 function writeLine(line: readonly Piece[], size: number, hand: Hand): Box {
-  // Without ruled paper, a line does not start exactly at the margin, climbs or falls a little and
-  // sways around its direction.
   const slope = hand.vary(0.008);
   let x = hand.vary(0.12 * size);
   let sway = 0;
@@ -113,7 +103,6 @@ function writeLine(line: readonly Piece[], size: number, hand: Hand): Box {
   };
 }
 
-/** From left to right: neighboring words of a right-to-left script swap their places. */
 function inVisualOrder(line: readonly Piece[]): Piece[] {
   const ordered: Piece[] = [];
   let run: Piece[] = [];

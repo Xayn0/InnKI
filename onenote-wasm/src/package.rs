@@ -1,4 +1,4 @@
-//! Safe unpacking of `.onepkg` CAB archives and `.onetoc2` notebook ordering.
+
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Error as IoError, ErrorKind as IoErrorKind, Read};
@@ -11,10 +11,10 @@ use onenote_parser::{FileSystem, Parser};
 use serde::Serialize;
 use typed_path::{TypedPath, TypedPathBuf};
 
-/// Hard limits to defend against CAB/ZIP bombs in untrusted input.
+
 pub const MAX_PACKAGE_ENTRIES: usize = 512;
-pub const MAX_SINGLE_FILE_BYTES: u64 = 100 * 1024 * 1024; // 100 MiB per file
-pub const MAX_TOTAL_PACKAGE_BYTES: u64 = 250 * 1024 * 1024; // 250 MiB total unpacked
+pub const MAX_SINGLE_FILE_BYTES: u64 = 100 * 1024 * 1024; 
+pub const MAX_TOTAL_PACKAGE_BYTES: u64 = 250 * 1024 * 1024; 
 
 #[derive(Debug)]
 pub struct PackageEntry {
@@ -34,7 +34,7 @@ pub struct PackageEntryMeta {
     pub size: usize,
 }
 
-/// Unpack `.one` and `.onetoc2` entries from a `.onepkg` CAB archive with strict size caps.
+
 pub fn unpack_cab(data: &[u8]) -> Result<(Vec<PackageEntry>, usize), String> {
     let mut cabinet =
         cab::Cabinet::new(Cursor::new(data)).map_err(|e| format!("Could not open .onepkg archive: {e}"))?;
@@ -99,7 +99,7 @@ pub fn unpack_cab(data: &[u8]) -> Result<(Vec<PackageEntry>, usize), String> {
     Ok((entries, skipped_entries))
 }
 
-/// Normalize a CAB/ZIP entry path into a clean slash-separated relative path without traversal.
+
 pub fn normalize_rel_path(name: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for part in name.split(['/', '\\']) {
@@ -114,17 +114,17 @@ pub fn normalize_rel_path(name: &str) -> String {
     parts.join("/")
 }
 
-/// A resolved section entry in original notebook order.
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct OrderedSection {
-    /// Original normalized relative path (matching the caller's map).
+    
     pub path: String,
-    /// Section-group folder names above this section (empty for top-level sections).
+    
     pub groups: Vec<String>,
 }
 
-/// The files of a notebook, for a `FileSystem` that only exists in memory. The parser reads the tables of
-/// contents from it, and `ordered` records which sections it asks for next.
+
+
 struct RecordingStore {
     tocs: HashMap<TypedPathBuf, Bytes>,
     sections: HashSet<TypedPathBuf>,
@@ -132,8 +132,8 @@ struct RecordingStore {
     ordered: Mutex<Vec<String>>,
 }
 
-/// Refuses to open a section after recording it: only the order matters here, and each section is
-/// parsed on its own later.
+
+
 #[derive(Clone, Copy)]
 struct RecordingFs<'a> {
     store: &'a RecordingStore,
@@ -215,9 +215,9 @@ impl FileSystem for RecordingFs<'_> {
     }
 }
 
-/// Resolve the original OneNote section order from `.onetoc2` files and `.one` paths.
-/// Any `.one` files not listed in a `.onetoc2` (excluding `OneNote_RecycleBin`) are appended
-/// in case-insensitive alphabetical order so nothing is silently lost.
+
+
+
 pub fn resolve_section_order(
     toc_files: &[(String, Vec<u8>)],
     section_paths: &[String],
@@ -274,7 +274,7 @@ pub fn resolve_section_order(
     let mut result: Vec<OrderedSection> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
 
-    // Determine common notebook prefix (e.g. if the ZIP wraps everything in "My Notebook/").
+    
     let root_prefix = root_toc
         .as_ref()
         .and_then(|(_, toc)| toc.parent())
@@ -305,7 +305,7 @@ pub fn resolve_section_order(
         }
     }
 
-    // Append any .one files not covered by TOC (e.g. ZIP without .onetoc2 or broken TOC).
+    
     let mut remaining: Vec<(&String, String)> = section_paths
         .iter()
         .filter_map(|orig| {
@@ -334,14 +334,14 @@ fn is_recycle_bin(path: &str) -> bool {
         .any(|seg| seg.eq_ignore_ascii_case("OneNote_RecycleBin"))
 }
 
-/// The section groups of a section: its folders below the one with the topmost table of contents.
+
 fn group_parts(vpath: &str, root_prefix: &str) -> Vec<String> {
     let stripped = vpath
         .strip_prefix(root_prefix)
         .map(|s| s.trim_start_matches('/'))
         .unwrap_or(vpath.trim_start_matches("root/"));
     let mut parts: Vec<String> = stripped.split('/').map(ToOwned::to_owned).collect();
-    // Drop the section filename itself.
+    
     parts.pop();
     parts
 }

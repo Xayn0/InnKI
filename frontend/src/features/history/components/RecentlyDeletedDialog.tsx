@@ -1,4 +1,3 @@
-/** Shows what was deleted in the last 30 days, to restore it or to delete it for good. */
 import { useEffect } from 'react';
 import { refreshTrash, useTrashStore } from '../state/trashStore';
 import { Loaded } from './Loaded';
@@ -6,9 +5,8 @@ import { RecentlyDeletedList } from './RecentlyDeletedList';
 import { TallDialog } from './TallDialog';
 
 interface RecentlyDeletedDialogProps {
-  /** The names of the folders that are not deleted, by their ids. */
   folderNames: ReadonlyMap<string, string>;
-  /** Gets the id of a document that was restored on its own. */
+
   onRestored: (documentId?: string) => Promise<void>;
   onClose: () => void;
 }

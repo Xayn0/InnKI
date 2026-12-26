@@ -1,4 +1,3 @@
-/** Where the time of the selected window went, by notebook. */
 import { useMemo } from 'react';
 import type { StudySession } from '@/services/persistence';
 import { formatMinutes } from '../../model/days';

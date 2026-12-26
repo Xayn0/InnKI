@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 
-/** How to get a file out of OneNote, which depends on where people use it. */
 export function ExportHelp() {
   return (
     <div className="space-y-2 rounded-md bg-surface-sidebar p-3 text-xs leading-relaxed text-fg-muted">

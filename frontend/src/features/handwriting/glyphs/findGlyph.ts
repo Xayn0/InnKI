@@ -1,4 +1,3 @@
-/** Looks up how to write a character. Shapes are parsed on first use and then kept. */
 import type { Point } from '@/features/canvas/model/types';
 import { mapLine, type PenLine } from '../pen/line';
 import { GREEK } from './greek';
@@ -9,19 +8,13 @@ import { outlineOf, type Outline } from './outline';
 import { parseGlyph, type GlyphSource } from './parseGlyph';
 import { DOUBLE_STRUCK, MATH_LETTERS, MATH_SYMBOLS, SCRIPT_LETTERS } from './symbols';
 
-/** Height of a capital in the units of the glyph data. */
 export const GLYPH_HEIGHT = 100;
 
-/** One way to write a character, in glyph units and with y pointing down. */
 export interface Glyph {
   lines: PenLine[];
   outline: Outline;
 }
 
-/**
- * math: a single letter in a formula. double-struck: as in the set of real numbers. script: with
- * loops. accent: what goes above or below something else.
- */
 export type LetterStyle = 'text' | 'math' | 'double-struck' | 'script' | 'accent';
 
 const SOURCES: Record<string, GlyphSource> = {
@@ -42,13 +35,11 @@ const STYLED: Record<LetterStyle, Record<string, GlyphSource>> = {
   accent: FORMULA_ACCENTS,
 };
 
-/** Size and position of raised and lowered characters. */
 const SCRIPT_SCALE = 0.62;
 const SCRIPT_SHIFT = { raised: -50, lowered: 22 };
 
 const cache = new Map<string, readonly Glyph[] | null>();
 
-/** The ways to write a character, or null if none is known. */
 export function findGlyph(character: string, style: LetterStyle = 'text'): readonly Glyph[] | null {
   const key = `${style}:${character}`;
   const known = cache.get(key);
@@ -78,7 +69,6 @@ function writeInstead({ character, position }: Lookalike, style: LetterStyle) {
 }
 
 function withMarks(base: string, marks: readonly string[], style: LetterStyle): Glyph[] | null {
-  // An accent takes the place of the dot.
   const letter = { i: 'ı', j: 'ȷ' }[base] ?? base;
   const glyphs = findGlyph(letter, style);
   const isKnown = (mark: string) =>

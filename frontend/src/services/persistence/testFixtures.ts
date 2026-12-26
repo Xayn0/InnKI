@@ -1,4 +1,3 @@
-/** Builders shared by the persistence tests. */
 import { createEmptyScene, type CanvasElement } from '@/features/canvas/model/types';
 import { createLocalRepositories, type LocalRepositories } from './local/createLocalRepositories';
 import type { DocumentContent, StoredChatMessage } from './types';
@@ -32,7 +31,6 @@ export function contentWith(
   };
 }
 
-/** Repositories on an in-memory database. Using a name again opens the same data. */
 export function createTestRepositories(
   name: string = crypto.randomUUID(),
   now?: () => number,

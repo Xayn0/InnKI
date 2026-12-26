@@ -1,36 +1,25 @@
-/**
- * The study timer in the header: an icon while there is none, and the clock while one runs or waits.
- * Auto-opens its popover when a focus block finishes or a break reaches its target (without starting
- * the next phase).
- */
 import { Coffee, Timer as TimerIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { IconButton, Popover, PopoverContent, PopoverTrigger } from '@/shared/ui';
 import { useNow } from '../../hooks/useNow';
 import { formatClock } from '../../model/days';
 import { advance, isBreakWaiting, shownSeconds, type Timer } from '../../model/timer';
-import { useTimerStore } from '../../state/timerStore';
+import { setTimerPopoverOpen, useTimerStore } from '../../state/timerStore';
 import { RunningTimer } from './RunningTimer';
 import { StartTimer } from './StartTimer';
 
 interface TimerButtonProps {
-  /** Opens the Statistics dashboard from inside the timer menu. */
   onOpenStatistics?: () => void;
 }
 
 export function TimerButton({ onOpenStatistics }: TimerButtonProps) {
-  const [isOpen, setIsOpen] = useState(false);
   const timer = useTimerStore((s) => s.timer);
-  const promptVersion = useTimerStore((s) => s.popoverPromptVersion);
-  const close = () => setIsOpen(false);
-
-  useEffect(() => {
-    if (promptVersion > 0) setIsOpen(true);
-  }, [promptVersion]);
+  const isOpen = useTimerStore((s) => s.isPopoverOpen);
+  const close = () => setTimerPopoverOpen(false);
 
   return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
+    <Popover open={isOpen} onOpenChange={setTimerPopoverOpen}>
       {timer ? (
         <RunningTimerParts timer={timer} onDone={close} onOpenStatistics={onOpenStatistics} />
       ) : (
@@ -49,7 +38,6 @@ export function TimerButton({ onOpenStatistics }: TimerButtonProps) {
   );
 }
 
-/** Its own component, so that only this renders every second. */
 function RunningTimerParts({
   timer,
   onDone,
@@ -59,7 +47,6 @@ function RunningTimerParts({
   onDone: () => void;
   onOpenStatistics?: () => void;
 }) {
-  // Another window may be the one that counts, and it reports only now and then.
   const shown = advance(timer, useNow('second').getTime()).timer;
   const waiting = isBreakWaiting(shown);
   const isBreak = shown.phase === 'break';
@@ -103,7 +90,6 @@ function RunningTimerParts({
   );
 }
 
-/** The clock stays in sight while the user is in another tab. */
 function useWindowTitle(title: string): void {
   useEffect(() => {
     document.title = title;

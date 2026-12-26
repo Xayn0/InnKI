@@ -1,14 +1,9 @@
-/**
- * Pure camera math: converting between world and screen space, panning, zooming and framing.
- * Screen points are CSS pixels relative to the canvas's top-left corner.
- */
 import { rectBottom, rectContainsRect, rectRight } from './geometry';
 import type { Camera, Point, Rect, Size } from './types';
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 8;
 
-/** Screen space kept free around framed content, in CSS pixels. */
 export interface Insets {
   top: number;
   right: number;
@@ -16,7 +11,6 @@ export interface Insets {
   left: number;
 }
 
-/** Room for the floating toolbar at the top and a comfortable margin elsewhere. */
 export const FRAME_INSETS: Insets = { top: 76, right: 32, bottom: 32, left: 32 };
 
 export function clampZoom(zoom: number): number {
@@ -36,7 +30,6 @@ export function worldRectToScreen(camera: Camera, rect: Rect): Rect {
   return { x, y, width: rect.width * camera.zoom, height: rect.height * camera.zoom };
 }
 
-/** The part of the world visible in a viewport of the given size. */
 export function visibleWorldRect(camera: Camera, viewport: Size): Rect {
   return {
     x: camera.x,
@@ -46,7 +39,6 @@ export function visibleWorldRect(camera: Camera, viewport: Size): Rect {
   };
 }
 
-/** The part of the visible world that is comfortable to read: clear of the toolbar and the edges. */
 export function readableWorldRect(camera: Camera, viewport: Size): Rect {
   const free = freeArea(viewport, FRAME_INSETS);
   return {
@@ -56,7 +48,6 @@ export function readableWorldRect(camera: Camera, viewport: Size): Rect {
   };
 }
 
-/** Moves the content by a screen-space delta, so it follows the finger exactly. */
 export function panCamera(camera: Camera, delta: Point): Camera {
   return {
     x: camera.x - delta.x / camera.zoom,
@@ -65,7 +56,6 @@ export function panCamera(camera: Camera, delta: Point): Camera {
   };
 }
 
-/** Sets the zoom (clamped) while keeping the world point under `screenPoint` in place. */
 export function zoomCameraAt(camera: Camera, screenPoint: Point, zoom: number): Camera {
   const nextZoom = clampZoom(zoom);
   const fixed = screenToWorld(camera, screenPoint);
@@ -76,7 +66,6 @@ export function zoomCameraAt(camera: Camera, screenPoint: Point, zoom: number): 
   };
 }
 
-/** Centers `rect` in the viewport, zoomed so it fits, but never closer than `maxZoom`. */
 export function fitRect(
   rect: Rect,
   viewport: Size,
@@ -93,10 +82,6 @@ export function fitRect(
   };
 }
 
-/**
- * The smallest camera change that makes `rect` fully visible. Returns the same camera when it
- * already is, pans when it fits at the current zoom, and zooms out only when it does not.
- */
 export function revealCamera(
   camera: Camera,
   rect: Rect,
@@ -107,7 +92,7 @@ export function revealCamera(
   if (rectContainsRect(free, worldRectToScreen(camera, rect))) return camera;
 
   const { zoom } = fitRect(rect, viewport, { insets, maxZoom: camera.zoom });
-  // About the top left corner of the free area, where the writing usually starts.
+
   const zoomed = zoom < camera.zoom ? zoomCameraAt(camera, free, zoom) : camera;
   const onScreen = worldRectToScreen(zoomed, rect);
   return panCamera(zoomed, {

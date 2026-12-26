@@ -1,8 +1,3 @@
-/**
- * Renders a whole scene as an SVG for an HTML page, to be read without InnKI. Ink keeps its shape, and
- * typed content is shown as its source text. The markup is a string, so everything that comes from the
- * document is escaped.
- */
 import { blockSource } from '@/features/blocks';
 import { assertNever } from '@/shared/lib/assert';
 import { escapeHtml } from '@/shared/lib/escapeHtml';
@@ -36,17 +31,15 @@ const MARGIN = 24;
 const FRAME_COLOR = '#c9c5bb';
 const LABEL_COLOR = '#65625a';
 
-/** The address of the picture that an element shows, or null when there is none to show. */
 export type ImageAddress = (element: ImageElement | PdfPageElement) => string | null;
 
-/** Null for an empty scene. */
 export function renderSvg(scene: SceneData, imageAddress: ImageAddress): string | null {
   const elements = sceneElements(scene);
   const content = rectUnion(elements.flatMap(occupiedAreas));
   if (!content) return null;
 
   const { x, y, width, height } = inflateRect(content, MARGIN);
-  // As on the canvas, ink lies on top of everything else and a highlighter below the ink.
+
   const layers = [isBackdrop, isTyped, isHighlighter, isInk].flatMap((belongs) =>
     elements.filter(belongs).map((element) => paint(element, imageAddress)),
   );
@@ -141,13 +134,11 @@ function frame(width: number, height: number): string {
   return `<rect width="${round(width)}" height="${round(height)}" fill="none" stroke="${FRAME_COLOR}"/>`;
 }
 
-/** Text that wraps, which SVG cannot do by itself. The source of a formula can need more room. */
 function html(at: Point, width: number, height: number, style: string, markup: string): string {
   const box = `x="${round(at.x)}" y="${round(at.y)}" width="${round(width)}" height="${round(height)}"`;
   return `<foreignObject ${box} style="overflow:visible"><div xmlns="http://www.w3.org/1999/xhtml" class="typed" style="${escapeHtml(style)}">${markup}</div></foreignObject>`;
 }
 
-/** Pasted elements can have any text as their color, which must not become other styles. */
 function cssColor(color: InkColor): string {
   return inkOnWhite(color.startsWith('ink.') ? color : (parseColorToken(color) ?? 'ink.default'));
 }
@@ -156,7 +147,6 @@ function numbers(...values: number[]): string {
   return values.map(round).join(' ');
 }
 
-/** A tenth of a pixel is finer than anyone can see and keeps the file small. */
 function round(value: number): number {
   return Math.round(value * 10) / 10;
 }

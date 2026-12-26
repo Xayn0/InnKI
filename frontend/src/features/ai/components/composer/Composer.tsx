@@ -1,4 +1,4 @@
-import { useCanvasStatus } from '../../hooks/useCanvasStatus';
+import { useCanvasStatus } from '../../hooks/assistantHooks';
 import { isDocument } from '../../proposals/PendingProposal';
 import type { AgentMode } from '../../protocol';
 import { runAssistant, stopAssistant } from '../../run/runAssistant';
@@ -19,7 +19,6 @@ interface ComposerProps {
   isPdf: boolean;
 }
 
-/** The box to ask in, with what the question is about and how it will be answered. */
 export function Composer({ documentId, documentTitle, isPdf }: ComposerProps) {
   const draft = useSession(documentId, (session) => session.draft);
   const hasPendingBar = useSession(documentId, ({ pending }) => !pending.every(isDocument));
@@ -41,7 +40,6 @@ export function Composer({ documentId, documentTitle, isPdf }: ComposerProps) {
 
   return (
     <div className="flex flex-col gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      {/* Pending changes come first: their bar takes the place of the quick actions. */}
       {!hasPendingBar && (
         <QuickActions
           onRun={runAction}

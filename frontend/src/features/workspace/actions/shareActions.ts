@@ -1,7 +1,3 @@
-/**
- * Workspace actions for sharing documents or folders as a `.innki` file and opening shared files
- * or downloads into the library. Reports everything via toasts and never rejects.
- */
 import {
   ARCHIVE_ACCEPT,
   isArchiveFile,
@@ -29,19 +25,16 @@ import { usePanelStore } from '../state/panelStore';
 import { currentRoot } from '../state/placeStore';
 import { uploadPdfs } from './libraryActions';
 
-/** Opens the system file picker for `.innki` and `.zip` files. Call directly from a user gesture. */
 export function pickArchiveFiles(onPick: (files: File[]) => void): void {
   pickFiles({ accept: ARCHIVE_ACCEPT, multiple: true }, onPick);
 }
 
-/** Shares one open document as `<title>.innki`. */
 export async function shareDocument(documentId: string): Promise<void> {
   const document = useLibraryStore.getState().documents.find(({ id }) => id === documentId);
   if (!document) return;
   await shareItems([documentItem(document)]);
 }
 
-/** Shares one document, one folder, or several selected explorer items as one `.innki` file. */
 export async function shareItems(items: LibraryItem[]): Promise<void> {
   if (items.length === 0) return;
   const { folders, documents } = useLibraryStore.getState();
@@ -61,7 +54,6 @@ export async function shareItems(items: LibraryItem[]): Promise<void> {
     return;
   }
 
-  // Save open tabs first so recent ink, text and conversations are in the repository.
   await saveOpenSessions();
   const selection: ArchiveSelection = { folderIds, documentIds };
   const [single] = topmost;
@@ -71,7 +63,6 @@ export async function shareItems(items: LibraryItem[]): Promise<void> {
   if (useExplorerStore.getState().isChoosing) useExplorerStore.getState().clear();
 }
 
-/** Refreshes the explorer after a OneNote import, expands the imported folder and opens its first draft. */
 export async function finishOneNoteImport(
   summary: ImportSummary,
   parentFolderId: string | null = null,
@@ -84,12 +75,6 @@ export async function finishOneNoteImport(
   if (summary.firstDocumentId !== null) openInEditor(summary.firstDocumentId);
 }
 
-/**
- * Opens dropped or picked files into `folderId`, by default the open notebook. On the dashboard, folders
- * become notebooks (null = top level). `.one`, `.onepkg`, and OneNote
- * `.zip` exports go to the OneNote importer; `.innki` and InnKI `.zip` files open as archives; when
- * `includePdfs` is true, other files go to `uploadPdfs`.
- */
 export async function openFiles(
   files: File[],
   folderId = currentRoot(),

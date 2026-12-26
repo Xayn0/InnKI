@@ -6,12 +6,10 @@ const MAX_GOALS = 5;
 export const MAX_GOAL_LENGTH = 200;
 
 interface GoalFieldsProps {
-  /** Always at least one field. Empty ones do not count. */
   goals: string[];
   onChange: (goals: string[]) => void;
 }
 
-/** What somebody wants to get done. Enter leads to the next one. */
 export function GoalFields({ goals, onChange }: GoalFieldsProps) {
   const listRef = useRef<HTMLUListElement>(null);
   const canAdd = goals.length < MAX_GOALS;
@@ -24,7 +22,7 @@ export function GoalFields({ goals, onChange }: GoalFieldsProps) {
   };
   const handleKeyDown = (event: KeyboardEvent, index: number) => {
     if (event.key !== 'Enter') return;
-    // Not yet the end of the form.
+
     event.preventDefault();
     if (index < goals.length - 1) focusField(index + 1);
     else if (canAdd && goals[index]?.trim()) add();
@@ -34,7 +32,6 @@ export function GoalFields({ goals, onChange }: GoalFieldsProps) {
     <div>
       <ul ref={listRef} className="space-y-1.5">
         {goals.map((goal, index) => (
-          // The fields have no identity besides their place.
           <li key={index} className="flex items-center gap-1">
             <Input
               value={goal}

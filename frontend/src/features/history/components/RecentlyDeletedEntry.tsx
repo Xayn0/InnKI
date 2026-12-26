@@ -1,10 +1,9 @@
-/** Quiet entry at the bottom of the explorer opening "Recently deleted". */
 import { Trash2 } from 'lucide-react';
 import { useTrashStore } from '../state/trashStore';
 
 interface RecentlyDeletedEntryProps {
   onOpen: () => void;
-  /** Shows nothing at all while there is nothing in it. */
+
   hidesWhenEmpty?: boolean;
 }
 

@@ -1,12 +1,8 @@
-/**
- * Chooses which folders and documents go into an archive. Somebody else may read it, so it must not even
- * tell the names of the folders around them, or fields that a storage has added. Pure.
- */
 import { subtreeIds, type DocumentMeta, type FolderRecord } from '@/services/persistence';
 
 export interface ArchiveSelection {
   documentIds?: readonly string[];
-  /** With everything that is in these folders. */
+
   folderIds?: readonly string[];
 }
 
@@ -15,7 +11,6 @@ export interface SelectedItems {
   documents: DocumentMeta[];
 }
 
-/** Without a selection, everything is chosen. What was chosen itself is at the top level afterwards. */
 export function selectForArchive(
   { folders, documents }: SelectedItems,
   selection?: ArchiveSelection,

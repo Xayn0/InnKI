@@ -1,4 +1,3 @@
-/** AssetStore for signed-in users: the private `assets` bucket, one folder per user. */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { rememberFile } from '../recentFiles';
 import type { AssetStore } from '../types';
@@ -18,10 +17,9 @@ export class SupabaseAssetStore implements AssetStore {
 
   async put(file: Blob, options: { contentType: string; id?: string }): Promise<string> {
     const id = options.id ?? crypto.randomUUID();
-    // For a Blob, supabase-js sends the Blob's own type and ignores its `contentType` option.
+
     const typedFile = new Blob([file], { type: options.contentType });
     const { error } = await this.bucket.upload(this.path(id), typedFile, {
-      // Uploading the same id again must succeed, so that an interrupted import can be retried.
       upsert: true,
     });
     if (error) throw toAssetError(error);
@@ -40,7 +38,6 @@ export class SupabaseAssetStore implements AssetStore {
     if (error) throw toAssetError(error);
   }
 
-  /** Lists stored asset ids older than `cutoffMs`, for cleaning up files after DB rows expired. */
   async listOlderThan(cutoffMs: number): Promise<string[]> {
     const { data, error } = await this.bucket.list(this.userId, { limit: 1000 });
     if (error || !data) return [];
@@ -57,7 +54,6 @@ export class SupabaseAssetStore implements AssetStore {
     return this.client.storage.from(BUCKET);
   }
 
-  /** The storage policies only allow access to paths that start with the caller's user id. */
   private path(assetId: string): string {
     return `${this.userId}/${assetId}`;
   }

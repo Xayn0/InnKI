@@ -1,8 +1,3 @@
-/**
- * The user's folders and documents (without content), mirrored from the active repository.
- * Renames and moves show at once and are rolled back if the repository rejects them.
- * Actions reject with the repository's error; `actions/libraryActions` reports it to the user.
- */
 import { create } from 'zustand';
 import {
   getRepositories,
@@ -16,30 +11,24 @@ import {
 import { mergeFetched, type LibraryItem } from '../model/library';
 
 interface LibraryState {
-  /** `loading` covers startup and switching between guest and account. */
   status: 'loading' | 'ready' | 'failed';
   folders: FolderRecord[];
   documents: DocumentMeta[];
 
-  /** Replaces the lists with what the active repository has. */
   reload(): Promise<void>;
   createDocument(input: CreateDocumentInput): Promise<DocumentMeta>;
   createFolder(name: string, parentId: string | null): Promise<FolderRecord>;
   rename(item: LibraryItem, name: string): Promise<void>;
   move(item: LibraryItem, folderId: string | null): Promise<void>;
-  /**
-   * Moves an item to Recently deleted, or deletes it for good. Returns the ids of all documents that went
-   * with it.
-   */
+
   remove(item: LibraryItem, how: 'can-be-restored' | 'for-good'): Promise<string[]>;
-  /** Takes a document off the list that is already gone from the repository. */
+
   forget(documentId: string): void;
-  /** Moves the document to the top of "recently edited" lists. */
+
   noteEdit(documentId: string): void;
 }
 
 export const useLibraryStore = create<LibraryState>()((set, get) => {
-  /** Applies `change` only if the user did not sign in or out while `request` was running. */
   async function whenDone<T>(
     request: (repositories: Repositories) => Promise<T>,
     change: (result: T) => Partial<LibraryState>,
@@ -53,7 +42,6 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
   type FolderChange = Partial<Pick<FolderRecord, 'name' | 'parentId'>>;
   type DocumentChange = Partial<Pick<DocumentMeta, 'title' | 'folderId'>>;
 
-  /** The running save of each item. A later one waits, so that it cannot be overtaken. */
   const saves = new Map<string, Promise<void>>();
   async function saveInOrder(
     id: string,
@@ -180,7 +168,6 @@ function patch<T extends { id: string }>(
   return records.map((record) => (record.id === id ? { ...record, ...changes } : record));
 }
 
-/** Undoes a change, unless the user has changed the same thing again in the meantime. */
 function takeBack<T extends { id: string }>(
   records: T[],
   id: string,

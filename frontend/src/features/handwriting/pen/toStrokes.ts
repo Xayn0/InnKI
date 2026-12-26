@@ -1,4 +1,3 @@
-/** Turns pen lines into the same kind of strokes that the pen tool records. */
 import { nanoid } from 'nanoid';
 import { pressureFor } from '@/features/canvas';
 import type { InkColor, Point, StrokeElement } from '@/features/canvas/model/types';
@@ -10,30 +9,28 @@ export interface Ink {
   color: InkColor;
   size: number;
   pressure?: number;
-  /** Height of a capital letter. Large writing needs no more samples than small writing. */
+
   letterHeight: number;
 }
 
-/** Samples of a straight line, relative to the height of a capital. Curves have more of them. */
 const SAMPLE_DISTANCE = 0.17;
 
-/** Half of the full pressure draws a line that is exactly as wide as the pen. */
 const PRESSURE = 0.46;
-/** Added to that for bold text. */
+
 const FIRMNESS = 0.24;
-/** A thicker line would fill the loops of the letters. Relative to the height of a capital. */
+
 const THICKEST = 0.16;
-/** Pulling the pen towards the wrist presses harder than pushing it away. */
+
 const DOWNSTROKE = 0.13;
-/** The pen lands with some speed and leaves the paper gradually. */
+
 const LANDING = 0.82;
 const LIFTING = 0.55;
-/** How far each sample moves the pressure, as in InkTool. A hand cannot change it abruptly. */
+
 const RESPONSE = 0.5;
 
 export function toStrokes(lines: readonly PenLine[], wanted: Ink, hand: Hand): StrokeElement[] {
   const ink = legible(wanted);
-  // A page has thousands of strokes. Numbering them is much faster than a random id for each.
+
   const id = nanoid();
   const createdAt = Date.now();
   return lines.map((line, index): StrokeElement => {
@@ -54,7 +51,6 @@ export function toStrokes(lines: readonly PenLine[], wanted: Ink, hand: Hand): S
   });
 }
 
-/** Writes with less pressure where the line would be too thick for the letters, or with a finer pen. */
 function legible({ pressure = PRESSURE, ...ink }: Ink) {
   const thickest = THICKEST * ink.letterHeight;
   const highest = pressureFor(thickest, ink.size);
@@ -62,7 +58,6 @@ function legible({ pressure = PRESSURE, ...ink }: Ink) {
   return { ...ink, size: thickest, pressure: 0.5 };
 }
 
-/** Includes the thickness of the ink, as for strokes drawn with the pen tool. */
 function boundsOf(samples: readonly Point[], size: number) {
   let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const { x, y } of samples) {
@@ -79,7 +74,6 @@ function boundsOf(samples: readonly Point[], size: number) {
   };
 }
 
-/** The samples relative to `origin`, as a flat list of x, y and pressure. */
 function withPressure(
   samples: readonly Point[],
   origin: Point,
@@ -93,7 +87,7 @@ function withPressure(
   const points: number[] = [];
   samples.forEach((sample, index) => {
     const down = before ? (sample.y - before.y) / (lengthBetween(before, sample) || 1) : 0;
-    // Only the last bit of a line is written while the pen is already leaving the paper.
+
     const isLifting = last > 4 && index >= last - 1;
     const target = level * (isLifting ? LIFTING : 1) + down * DOWNSTROKE;
     pressure += (target - pressure) * RESPONSE;
@@ -104,7 +98,6 @@ function withPressure(
   return points;
 }
 
-/** Two decimals, as for strokes drawn with the pen tool. */
 function round(value: number): number {
   return Math.round(value * 100) / 100;
 }

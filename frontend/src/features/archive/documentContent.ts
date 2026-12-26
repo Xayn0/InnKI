@@ -1,14 +1,9 @@
-/**
- * The content of a document on its way into an archive and out of it. In both directions, only the fields
- * that we know go along, and files can get other ids.
- */
 import { readScene, type Camera } from '@/features/canvas';
 import type { DocumentContent, StoredChatMessage } from '@/services/persistence';
 import type { ArchiveLimits } from './limits';
 import { isRecord } from './readJson';
 import { ArchiveError } from './safeZip';
 
-/** The valid parts of a content. The marks of its saves only matter where it is stored, so they stay there. */
 export function readContent(value: unknown): DocumentContent {
   const { scene, camera, thread } = isRecord(value) ? value : {};
   return {
@@ -18,7 +13,6 @@ export function readContent(value: unknown): DocumentContent {
   };
 }
 
-/** The same for a content from outside, which may be too much for the app. */
 export function readForeignContent(value: unknown, limits: ArchiveLimits): DocumentContent {
   if (!isRecord(value) || !isRecord(value.scene)) {
     throw new ArchiveError('A document in this file is damaged and cannot be opened.');
@@ -28,7 +22,6 @@ export function readForeignContent(value: unknown, limits: ArchiveLimits): Docum
   return readContent(value);
 }
 
-/** The same content with other ids for its pictures and PDF pages. */
 export function replaceFileIds(
   content: DocumentContent,
   newIdOf: (fileId: string) => string,
@@ -57,7 +50,6 @@ function requireSmallScene(scene: Record<string, unknown>, limits: ArchiveLimits
   }
 }
 
-/** Each point of a stroke has three numbers. */
 function countPoints(element: unknown): number {
   if (!isRecord(element) || element.type !== 'stroke' || !Array.isArray(element.points)) return 0;
   return element.points.length / 3;

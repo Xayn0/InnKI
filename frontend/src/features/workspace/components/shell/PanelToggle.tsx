@@ -12,14 +12,10 @@ import {
 interface PanelToggleProps {
   panel: PanelName;
   side: 'left' | 'right';
-  /** The icon, and what else the button shows. */
+
   children: ReactNode;
 }
 
-/**
- * Opens and closes a side panel. It sits in the corner of the window, above the panel, so it stays in
- * the same place whether the panel is open or not. The header below it leaves that corner free.
- */
 export function PanelToggle({ panel, side, children }: PanelToggleProps) {
   const isOpen = usePanelStore(selectIsPanelOpen(panel, useIsCompactScreen()));
   const { shortcut, run } = getWorkspaceAction(`toggle-${panel}`);

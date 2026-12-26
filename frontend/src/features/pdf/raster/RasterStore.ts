@@ -1,21 +1,17 @@
-/** Bitmaps within a memory budget. The least recently used ones are released first. */
 import { BYTES_PER_PIXEL, releaseRaster, type Raster } from './raster';
 
 export interface StoredRaster {
-  /** Identifies the source. One source can have several bitmaps. */
   key: string;
   raster: Raster;
 }
 
 export class RasterStore<Entry extends StoredRaster> {
-  /** Least recently used first. */
   private readonly entries = new Map<Entry, { usedAt: number }>();
   private readonly entriesByKey = new Map<string, Entry[]>();
   private readonly maxBytes: number;
   private readonly keepMs: number;
   private bytes = 0;
 
-  /** Bitmaps used within the last `keepMs` are never released, even when over budget. */
   constructor(maxBytes: number, keepMs = 0) {
     this.maxBytes = maxBytes;
     this.keepMs = keepMs;
@@ -25,13 +21,11 @@ export class RasterStore<Entry extends StoredRaster> {
     return this.entriesByKey.get(key) ?? [];
   }
 
-  /** Marks an entry as just used. */
   touch(entry: Entry): void {
     this.entries.delete(entry);
     this.entries.set(entry, { usedAt: performance.now() });
   }
 
-  /** Releases older bitmaps to make room. The new one stays, even if it alone is over budget. */
   add(entry: Entry): void {
     this.touch(entry);
     this.entriesByKey.set(entry.key, [...this.entriesFor(entry.key), entry]);

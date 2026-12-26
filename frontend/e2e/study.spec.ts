@@ -1,4 +1,3 @@
-/** Study booking, plan sources, timer + break controls, goal review, quotes, tracker, and Statistics. */
 import { expect, type Page } from '@playwright/test';
 import { openEmptyDraft } from './support/app.ts';
 import { test } from './support/test.ts';
@@ -57,7 +56,7 @@ async function seedStudyHistory(page: Page): Promise<void> {
       studiedSeconds: 0,
       reviewedAt: null,
     };
-    // Morning sessions kept (green), evening sessions missed (red dot) for a clear pattern.
+
     for (let i = 1; i <= 5; i += 1) {
       store.put({
         ...base,
@@ -74,7 +73,7 @@ async function seedStudyHistory(page: Page): Promise<void> {
         studiedSeconds: 0,
       });
     }
-    // One missed-only day so the tracker renders a red dot too.
+
     store.put({
       ...base,
       id: 'missed-only',
@@ -83,7 +82,7 @@ async function seedStudyHistory(page: Page): Promise<void> {
       startsAt: day(-6, 19),
       studiedSeconds: 0,
     });
-    // Just-finished session with two goals waiting for review.
+
     store.put({
       ...base,
       id: 'review-me',
@@ -130,7 +129,6 @@ test('books a session with a new notebook by default, blocks overlaps, edits, an
   await dialog.getByLabel('Start').fill('10:00');
   await dialog.getByLabel('How long').selectOption('60');
 
-  // Plan picker shows honest descriptions and external research links.
   await dialog.getByText('On and off', { exact: true }).click();
   const sourceLink = dialog.locator('a[target="_blank"]').first();
   await expect(sourceLink).toHaveAttribute('href', /^https:\/\//);
@@ -143,7 +141,6 @@ test('books a session with a new notebook by default, blocks overlaps, edits, an
   await expect(page.getByText('Booked. Now you only have to show up.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Linear algebra/ })).toBeVisible();
 
-  // Overlapping session is blocked with an inline alert.
   await page.getByRole('button', { name: 'Book a study session' }).click();
   await dialog.getByLabel('What do you want to study?').fill('Physics');
   await dialog.getByLabel('Day').fill(tomorrow);
@@ -153,13 +150,11 @@ test('books a session with a new notebook by default, blocks overlaps, edits, an
   await expect(dialog.getByRole('alert')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // New notebook was created automatically.
   await page.getByRole('radio', { name: 'Notebooks' }).click();
   await expect(
     page.getByRole('listitem').getByRole('button', { name: /^Linear algebra/ }),
   ).toBeVisible();
 
-  // Edit and then cancel the booked session.
   await page.getByRole('radio', { name: 'Statistics' }).click();
   await page
     .getByRole('button', { name: /Linear algebra/ })
@@ -202,12 +197,11 @@ test('runs, pauses for a break, resumes, and finishes the study timer inside a n
   await timerDialog.getByRole('button', { name: 'Go on' }).click();
   await expect(page.getByRole('button', { name: 'Study timer, focus' })).toBeVisible();
 
-  // Mid-session break pauses studying and counts upward.
   await timerDialog.getByRole('button', { name: 'Break' }).click();
   await expect(page.getByRole('button', { name: 'Study timer, break' })).toBeVisible();
   await expect(timerDialog.getByText(/Mid-session break/)).toBeVisible();
   await timerDialog.getByRole('button', { name: 'End break' }).click();
-  // Ending a break never auto-starts studying.
+
   await expect(page.getByRole('button', { name: 'Study timer, paused' })).toBeVisible();
   await timerDialog.getByRole('button', { name: 'Finish session' }).click();
   await expect(page.getByRole('button', { name: 'Study timer', exact: true })).toBeVisible();
@@ -222,7 +216,6 @@ test('reviews finished goals with a quote and displays Statistics with breaks tr
   await seedStudyHistory(page);
   await page.reload();
 
-  // Review prompt waits on the Notebooks tab of the dashboard.
   await page.getByRole('radio', { name: 'Notebooks' }).click();
   await expect(page.getByText('How did it go?')).toBeVisible();
   await page.getByRole('button', { name: 'Look back' }).click();
@@ -241,11 +234,9 @@ test('reviews finished goals with a quote and displays Statistics with breaks tr
   await expect(quoteDialog.locator('blockquote')).not.toBeEmpty();
   await quoteDialog.getByRole('button', { name: 'Done' }).click();
 
-  // Review state persists across reload.
   await page.reload();
   await expect(page.getByText('How did it go?')).toHaveCount(0);
 
-  // Statistics dashboard renders KPIs, activity chart, breaks tracker, daily heatmap, notebooks, and pattern.
   await page.getByRole('radio', { name: 'Statistics' }).click();
   await expect(page.getByRole('heading', { name: 'Daily focus & breaks' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Breaks tracker' })).toBeVisible();

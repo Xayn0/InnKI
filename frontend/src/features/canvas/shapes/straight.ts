@@ -1,38 +1,30 @@
-/**
- * Recognizes straight single-stroke shapes: lines and arrows (either a backtracked V-head or a
- * closed triangular head). Both share the same straightness test.
- */
 import { clamp } from '@/shared/lib/clamp';
 import { distance, distanceToSegment } from '../model/geometry';
 import type { Point } from '../model/types';
 import { LINE_SNAP_RAD, pathLength, resample, snapEndToAxis } from './geometry';
 import type { CleanShape } from './types';
 
-/** Shorter straight strokes are often minus signs, dashes, short fraction bars or tall "1"s. */
 const MIN_LINE_PX = 75;
-/** Keeps single-stroke arrows larger than letters like "1" or "7". */
+
 const MIN_ARROW_SHAFT_PX = 65;
 
-/** Straightness limits as shares of chord length. */
-const MAX_EXCESS_LENGTH = 0.07; // rejects small-amplitude zigzags along the chord
-const MAX_DEV = 0.055; // rejects corners and hooks
-const MAX_RMS = 0.03; // rejects smooth bows such as tall parentheses "(" or ")"
-const MAX_BACKTRACK = 0.05; // rejects serifs and retraced strokes
+const MAX_EXCESS_LENGTH = 0.07;
+const MAX_DEV = 0.055;
+const MAX_RMS = 0.03;
+const MAX_BACKTRACK = 0.05;
 
-/** How far distance from the tail must drop after the peak before the arrowhead begins. */
 const TIP_DROP_PX = 6;
-/** A peak must reach nearly the furthest point so a mid-shaft wobble is not mistaken for the tip. */
+
 const TIP_PEAK_SHARE = 0.94;
 
-/** Arrowhead barb geometry limits. */
-const MIN_BARB_RAD = (12 * Math.PI) / 180; // narrower looks like a retraced line
-const MAX_BARB_RAD = (68 * Math.PI) / 180; // wider looks like a T-bar
-const MIN_BARB_PX = 8; // pen tremor at the tip must not count as a barb
-const MAX_BARB_SHARE = 0.48; // huge wings belong to a polygon or doodle
-const MIN_BARB_SYMMETRY = 0.45; // rejects half-arrows and hooked digits like "7"
-/** Head samples must stay near the triangle formed by the tip and the two barb tips. */
+const MIN_BARB_RAD = (12 * Math.PI) / 180;
+const MAX_BARB_RAD = (68 * Math.PI) / 180;
+const MIN_BARB_PX = 8;
+const MAX_BARB_SHARE = 0.48;
+const MIN_BARB_SYMMETRY = 0.45;
+
 const HEAD_FIT_TOL = 0.32;
-/** A clean V or triangle head traces ~2x the sum of both barbs; scribbles trace far more. */
+
 const MAX_HEAD_PATH = 4.2;
 
 export function recognizeLine(
@@ -120,7 +112,6 @@ function isStraight(
   to: Point,
   chord: number,
 ): boolean {
-  // Coarse length ignores pen micro-jitter while still catching zigzags.
   if (pathLength(resample(raw, 16)) / chord > 1 + MAX_EXCESS_LENGTH) return false;
 
   const ux = (to.x - from.x) / chord;
@@ -141,10 +132,6 @@ function isStraight(
   return maxDev / chord <= MAX_DEV && Math.sqrt(sumSq / samples.length) / chord <= MAX_RMS;
 }
 
-/**
- * Finds the first peak reaching near the furthest point from `tail`: in a backtracked V-head,
- * retracing back to the tip can overshoot slightly and must not pull the first wing into the shaft.
- */
 function findArrowTip(
   raw: readonly Point[],
   tail: Point,

@@ -1,8 +1,3 @@
-/**
- * The draft behind "See an example" on the empty dashboard. It shows what the app is for: a handwritten question
- * with the AI's answer next to it. Its elements are recognized by their ids, so the example can be
- * cleared without touching anything the user has written in the meantime.
- */
 import { sizeBlock } from '@/features/blocks';
 import {
   createEmptyScene,
@@ -19,9 +14,9 @@ import { EXAMPLE_STROKES } from './exampleInk';
 export const EXAMPLE_TITLE = 'Subsets of S';
 const ID_PREFIX = 'example-';
 const PEN_SIZE = 4;
-/** Where the handwriting starts on the paper. */
+
 const INK_POSITION: Point = { x: 48, y: 56 };
-/** Top-left corner of the answer, to the right of the handwriting. */
+
 const ANSWER_POSITION: Point = { x: 416, y: 40 };
 
 const ANSWER = `| Size | Subsets |
@@ -50,12 +45,10 @@ export async function createExampleDraft(): Promise<Omit<CreateDocumentInput, 'f
   };
 }
 
-/** The ids of example elements that are still in the scene. */
 export function exampleElementIds(scene: SceneData): ElementId[] {
   return scene.order.filter((id) => id.startsWith(ID_PREFIX));
 }
 
-/** False for an empty draft and for the example as long as nobody has added anything to it. */
 export function hasOwnWork({ scene, thread }: DocumentContent): boolean {
   return thread.length > 0 || scene.order.some((id) => !id.startsWith(ID_PREFIX));
 }
@@ -78,7 +71,7 @@ function strokeElement(id: ElementId, points: Point[]): StrokeElement {
     color: 'ink.default',
     size: PEN_SIZE,
     points: points.flatMap(({ x, y }) => [x - left, y - top, 0.5]),
-    // Simulated pressure depends on the speed of the pen, which these points do not have.
+
     simulatePressure: false,
   };
 }

@@ -1,14 +1,3 @@
-"""Asks each model that this server has a key for one tiny question, and says how it went.
-
-Run it in backend/ after adding or changing a key:
-
-    python -m scripts.check_keys          # everything; Claude costs a fraction of a cent
-    python -m scripts.check_keys --free   # only the free models
-
-The question has a picture and a tool, because the assistant needs both. No key is ever printed.
-Each OpenRouter model that is asked counts against its daily limit.
-"""
-
 import argparse
 import asyncio
 import base64
@@ -23,7 +12,7 @@ from app.core.errors import ModelNotSetUp
 from app.llm.accounts import ALL_SERVICES, Account, ServerService
 from app.llm.base import FailureReason, LLMError
 from app.llm.budget import DailyBudget
-from app.llm.catalog import AUTO_MODEL_ID, FREE_MODELS
+from app.llm.catalog import AUTO_MODEL_ID, FREE_MODELS, PAID_MODELS
 from app.llm.chain import Route
 from app.llm.gateway import ModelGateway
 from app.llm.types import (
@@ -43,11 +32,8 @@ VARIABLES: dict[Account | ServerService, str] = {
     "openrouter": "OPENROUTER_API_KEY",
     "cloudflare": "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN",
     "requesty": "REQUESTY_API_KEY",
-    "vercel": "VERCEL_AI_GATEWAY_API_KEY",
     "zai": "ZAI_API_KEY",
     "google": "GOOGLE_API_KEY",
-    "nvidia": "NVIDIA_API_KEY",
-    "groq": "GROQ_API_KEY",
 }
 
 PROBLEMS: dict[FailureReason, str] = {
@@ -87,7 +73,6 @@ QUESTION = UserMessage(
 
 
 async def check(route: Route) -> str:
-    """How the model of one route answers, in plain words."""
     spec = route.spec
     request = ModelRequest(
         spec.model, spec.max_tokens, spec.effort, "Be brief.", (QUESTION,), (TOOL,)
@@ -102,7 +87,6 @@ async def check(route: Route) -> str:
         status = f" (status {error.status})" if error.status else ""
         return PROBLEMS[error.reason] + status
     except Exception as error:
-        # Only its kind: the text of an unknown error could quote a key.
         return f"failed unexpectedly ({type(error).__name__})"
     calls = turns[0].message.tool_calls
     if not calls:
@@ -113,14 +97,12 @@ async def check(route: Route) -> str:
 
 
 def routes_on(gateway: ModelGateway) -> list[Route]:
-    """Everything that the server's keys are used for: what "Auto" asks, and each free model."""
     routes = list(gateway.open_chain(AUTO_MODEL_ID, {}).routes)
-    for model in FREE_MODELS:
+    for model in (*PAID_MODELS, *FREE_MODELS):
         try:
             routes += gateway.open_chain(model.id, {}).routes
         except ModelNotSetUp:
             continue
-    # Most free models are in both.
     return list({(route.spec.endpoint, route.spec.model): route for route in routes}.values())
 
 
@@ -128,7 +110,6 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description="Check the AI keys of this server.")
     parser.add_argument("--free", action="store_true", help="leave out the models that cost money")
     free_only = parser.parse_args().free
-    # The SDKs log every request with its address, which names the Cloudflare account.
     logging.disable(logging.INFO)
 
     settings = Settings()
@@ -143,8 +124,7 @@ async def main() -> None:
         await gateway.aclose()
     for account, variables in VARIABLES.items():
         if account not in keys:
-            name = ALL_SERVICES[account].label
-            print(f"{name:11} not set up: put {variables} in backend/.env")
+            print(f"{ALL_SERVICES[account].label:11} not set up: put {variables} in backend/.env")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,3 @@
-/** The original PDFs and pictures in an archive that is being written. Each of them is in it once. */
 import type { AssetStore } from '@/services/persistence';
 import type { ArchivedFile, PathNames } from './format';
 import type { ZipBuilder } from './ZipBuilder';
@@ -17,7 +16,7 @@ export class OriginalFiles {
   private readonly zip: ZipBuilder;
   private readonly names: PathNames;
   private readonly toArchivedId: (id: string) => string;
-  /** By the ids in the store, not by those in the archive. */
+
   private readonly files = new Map<string, ArchivedFile>();
 
   constructor(
@@ -32,7 +31,6 @@ export class OriginalFiles {
     this.toArchivedId = toArchivedId;
   }
 
-  /** `title` is the one of the document that shows the file. Rejects when the file cannot be read. */
   async add(assetId: string, title: string): Promise<void> {
     if (this.files.has(assetId)) return;
     const file = await this.assets.get(assetId);
@@ -43,7 +41,6 @@ export class OriginalFiles {
 
   readonly has = (assetId: string): boolean => this.files.has(assetId);
 
-  /** The address of a file for a document in `directory`, or null if it is not in the archive. */
   addressFrom(directory: string, assetId: string): string | null {
     const file = this.files.get(assetId);
     if (!file) return null;

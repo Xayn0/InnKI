@@ -1,10 +1,3 @@
-/**
- * Moves opening and closing `$$` of multiline display math onto their own lines before parsing.
- *
- * remark-math drops anything after the opening `$$` as fence metadata and ignores closing `$$`
- * unless it sits alone on its line — swallowing the rest of the document into one red error.
- * Runs in a single O(n) pass with anchored per-line regexes.
- */
 const FENCE_LINE = /^[ \t]{0,3}(`{3,}|~{3,})/;
 const INDENTED_CODE = /^(?: {4}|\t)/;
 const STANDALONE_DOLLARS = /^([ \t]*)\$\$[ \t]*$/;

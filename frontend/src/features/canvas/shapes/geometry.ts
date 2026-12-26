@@ -1,13 +1,11 @@
-/** Pure 2D geometry helpers shared across shape recognition, fitting and adjustment. */
 import { distance } from '../model/geometry';
 import { forEachSample } from '../model/stroke';
 import type { Point } from '../model/types';
 
-/** Lines, arrow shafts and triangle edges within 6° of horizontal or vertical snap level. */
 export const LINE_SNAP_RAD = (6 * Math.PI) / 180;
-/** Rectangles and ellipses within 10° of axis-aligned snap upright. */
+
 export const AXIS_SNAP_RAD = (10 * Math.PI) / 180;
-/** Near-squares and near-circles above this minor/major ratio snap to equal extents. */
+
 export const REGULAR_SNAP_RATIO = 0.86;
 
 export interface ProjectedBounds {
@@ -19,7 +17,6 @@ export interface ProjectedBounds {
   sin: number;
 }
 
-/** Reads flat `[x, y, pressure, ...]` samples, dropping near-duplicates closer than `minStep`. */
 export function extractPoints(flat: readonly number[], minStep: number): Point[] {
   const points: Point[] = [];
   const minStepSq = minStep * minStep;
@@ -46,7 +43,6 @@ export function pathLength(points: readonly Point[]): number {
   return total;
 }
 
-/** Resamples a polyline to `count` evenly spaced points along arc length, keeping both ends exact. */
 export function resample(points: readonly Point[], count: number): Point[] {
   const first = points[0];
   const last = points.at(-1);
@@ -75,7 +71,6 @@ export function resample(points: readonly Point[], count: number): Point[] {
   return out;
 }
 
-/** Visits every edge of a closed polygon, wrapping the last point back to the first. */
 export function forEachEdge(
   points: readonly Point[],
   visit: (a: Point, b: Point, index: number) => void,
@@ -92,7 +87,6 @@ export function forEachEdge(
   visit(prev, first, points.length - 1);
 }
 
-/** Signed shoelace area of a closed polygon (positive for clockwise in y-down coordinates). */
 export function signedArea(points: readonly Point[]): number {
   let sum = 0;
   forEachEdge(points, (a, b) => {
@@ -112,7 +106,6 @@ export function centroid(points: readonly Point[]): Point {
   return { x: x / points.length, y: y / points.length };
 }
 
-/** Wraps an angle into (-π, π]. */
 export function normalizeAngle(angle: number): number {
   let a = angle;
   while (a <= -Math.PI) a += 2 * Math.PI;
@@ -120,7 +113,6 @@ export function normalizeAngle(angle: number): number {
   return a;
 }
 
-/** Andrew's monotone chain convex hull, without repeating the starting vertex. */
 export function convexHull(points: readonly Point[]): Point[] {
   if (points.length <= 2) return points.slice();
   const sorted = points.toSorted((a, b) => a.x - b.x || a.y - b.y);
@@ -141,13 +133,11 @@ export function convexHull(points: readonly Point[]): Point[] {
   return build(sorted).concat(build(sorted.toReversed()));
 }
 
-/** Snaps `angle` to the nearest multiple of `step` when within `tolerance`. */
 export function snapAngle(angle: number, step: number, tolerance: number): number {
   const nearest = Math.round(angle / step) * step;
   return Math.abs(angle - nearest) <= tolerance ? nearest : angle;
 }
 
-/** Projects `to` onto a horizontal or vertical line through `from` when within `tolerance`. */
 export function snapEndToAxis(from: Point, to: Point, tolerance: number): Point {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -161,7 +151,6 @@ export function snapEndToAxis(from: Point, to: Point, tolerance: number): Point 
   };
 }
 
-/** Collapses exact ±90° and 180° rotations to 0°, swapping the two extents on a quarter-turn. */
 export function normalizeAxisRotation(
   rotation: number,
   a: number,
@@ -173,14 +162,12 @@ export function normalizeAxisRotation(
   return { a, b, rotation: norm };
 }
 
-/** Snaps near-equal extents (a near-square or near-circle) to their average. */
 export function snapRegular(a: number, b: number): [number, number] {
   if (Math.min(a, b) / Math.max(a, b) < REGULAR_SNAP_RATIO) return [a, b];
   const avg = (a + b) / 2;
   return [avg, avg];
 }
 
-/** Bounds of `points` in a frame rotated by `angle`. */
 export function projectBounds(points: readonly Point[], angle: number): ProjectedBounds {
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
@@ -199,12 +186,10 @@ export function projectBounds(points: readonly Point[], angle: number): Projecte
   return { minU, maxU, minV, maxV, cos, sin };
 }
 
-/** Maps a vector `(u, v)` from a frame rotated by `(cos, sin)` back to world coordinates. */
 export function unrotate(u: number, v: number, cos: number, sin: number): Point {
   return { x: u * cos - v * sin, y: u * sin + v * cos };
 }
 
-/** Corners of a rotated rectangle in world space: top-left, top-right, bottom-right, bottom-left. */
 export function rectangleCorners(
   center: Point,
   width: number,
@@ -222,7 +207,6 @@ export function rectangleCorners(
   return [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
 }
 
-/** Principal-axis angle of `points` (eigenvector of greatest variance), or null if degenerate. */
 export function principalAngle(points: readonly Point[]): number | null {
   if (points.length < 2) return null;
   const center = centroid(points);

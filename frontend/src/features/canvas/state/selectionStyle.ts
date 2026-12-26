@@ -1,5 +1,4 @@
-/** The color and size of selected ink and text: what they have in common, and how to change them. */
-import { UpdateElementsCommand } from '../commands/UpdateElementsCommand';
+import { UpdateElementsCommand } from '../commands/commands';
 import { pickElements } from '../model/elements';
 import { cutStroke, resizeStroke } from '../model/stroke';
 import type { Point, StrokeElement, TextElement } from '../model/types';
@@ -10,11 +9,9 @@ import { TOOL_CHOICES, type StyledTool, type ToolStyle } from './toolStore';
 type StyledElement = StrokeElement | TextElement;
 
 export interface SelectionStyle extends Partial<ToolStyle> {
-  /** Whose colors and sizes to offer: the tool that made the selection, or the pen for a mixture. */
   tool: StyledTool;
 }
 
-/** What to show for the selection. A color or size is only given if all share it. */
 export function selectionStyle(state: Pick<SceneState, 'scene' | 'selection'>) {
   const elements = selectedStyled(state);
   const [first] = elements;
@@ -28,10 +25,6 @@ export function selectionStyle(state: Pick<SceneState, 'scene' | 'selection'>) {
   } satisfies SelectionStyle;
 }
 
-/**
- * Gives the selection a color or size out of the choices for `tool`, as one undo step. In a mixture,
- * "large" is large for each kind, and what cannot have the color, such as a highlight, keeps its own.
- */
 export function styleSelection(
   store: SceneStore,
   tool: StyledTool,
@@ -74,6 +67,6 @@ function resize(element: StyledElement, size: number, corner: Point | null): Sty
     return { ...element, fontSize: size, ...measureText(element.text, size) };
   }
   const resized = resizeStroke(element, size);
-  // Thicker ink at the edge of the paper must not reach over it.
+
   return (corner && cutStroke(resized, corner)) ?? resized;
 }

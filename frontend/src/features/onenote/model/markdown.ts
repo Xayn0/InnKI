@@ -1,7 +1,5 @@
-/** Formatted text and tables from OneNote as Markdown. */
 import type { ParsedParagraph, TextRun } from './parsedSection';
 
-/** Wide enough for the marker of a numbered item, so that the next level counts as inside of it. */
 const LIST_INDENT = '   ';
 const FORMATS = ['bold', 'italic', 'strikethrough', 'math', 'link'] as const;
 const SAFE_LINK = /^\s*(https?:\/\/|mailto:)/i;
@@ -12,7 +10,7 @@ export function isFormatted(run: TextRun): boolean {
 
 export function paragraphsToMarkdown(paragraphs: readonly ParsedParagraph[]): string {
   const lines: string[] = [];
-  /** The indents of the list items that the current one is inside of. */
+
   let outerItems: number[] = [];
   for (const { runs, heading_level, list_marker, indent } of paragraphs) {
     const content = joinRuns(runs).map(runToMarkdown).join('').trim();
@@ -21,7 +19,6 @@ export function paragraphsToMarkdown(paragraphs: readonly ParsedParagraph[]): st
       outerItems = [];
       lines.push(heading_level === null ? content : `${'#'.repeat(heading_level)} ${content}`);
     } else {
-      // Only lists count: a list in an indented place would become a block of code.
       outerItems = outerItems.filter((outer) => outer < indent);
       lines.push(`${LIST_INDENT.repeat(outerItems.length)}${list_marker} ${content}`);
       outerItems.push(indent);
@@ -30,7 +27,6 @@ export function paragraphsToMarkdown(paragraphs: readonly ParsedParagraph[]): st
   return lines.join('\n\n');
 }
 
-/** OneNote also begins a new run where nobody sees a difference, and "**a****b**" is not bold. */
 function joinRuns(runs: readonly TextRun[]): TextRun[] {
   const joined: TextRun[] = [];
   for (const run of runs) {
@@ -53,12 +49,10 @@ function runToMarkdown({ text, bold, italic, strikethrough, math, link }: TextRu
   return link && SAFE_LINK.test(link) ? `[${markdown}](${link})` : markdown;
 }
 
-/** Spaces at the ends stay outside, because "**a **" is not bold. */
 function surround(text: string, marker: string): string {
   return text.replace(/\S(.*\S)?/s, (words) => marker + words + marker);
 }
 
-/** The first row becomes the header. Empty if the table has no columns. */
 export function tableToMarkdown(rows: readonly (readonly string[])[]): string {
   const columns = Math.max(0, ...rows.map((row) => row.length));
   if (columns === 0) return '';

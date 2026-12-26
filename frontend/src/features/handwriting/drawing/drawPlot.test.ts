@@ -15,7 +15,6 @@ function draw(spec: Partial<PlotSpec>) {
   return drawPlot(plot, [], SIZE, 1000, new Hand('x'));
 }
 
-/** Lines that only the curves add to the axes. */
 function curveCount(spec: Partial<PlotSpec>): number {
   return draw({ yRange: [-2, 2], ...spec }).lines.length - draw({ yRange: [-2, 2] }).lines.length;
 }

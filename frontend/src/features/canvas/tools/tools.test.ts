@@ -1,4 +1,3 @@
-/** Drives the tools the way the PointerRouter does and checks what ends up in the scene. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CameraController } from '../engine/CameraController';
 import { screenToWorld } from '../model/camera';
@@ -52,7 +51,6 @@ function event([x, y]: XY, pointerType: ToolPointerEvent['pointerType'] = 'pen')
   return { pointerType, current, samples: [current] };
 }
 
-/** Presses at the first point, moves through the rest, and returns the tool without releasing. */
 function press(name: ToolName, path: XY[]) {
   const camera = new CameraController(store, view);
   const tool = createTools({ store, view, camera, settings: useToolStore })[name];
@@ -120,7 +118,6 @@ describe('eraser', () => {
   });
 
   it('is more precise when zoomed in', () => {
-    // 6 world units away: within reach at 100%, out of reach at 400%.
     const near = (zoom: number): XY => [150 * zoom, 107 * zoom];
     view.setState({ camera: { x: 0, y: 0, zoom: 4 } });
     drag('eraser', [near(4)]);
@@ -196,7 +193,7 @@ describe('text', () => {
   it('only closes the open editor when tapping elsewhere', () => {
     drag('text', [[400, 400]]);
     const tool = press('text', [[600, 600]]);
-    // The canvas takes focus on press, which closes the editor.
+
     finishText(store, view);
     tool.onPointerUp(event([600, 600]));
     expect(view.getState().editing).toBeNull();
@@ -294,7 +291,6 @@ describe('draw and hold for clean shapes', () => {
     expect(clean).toMatchObject({ type: 'stroke', tool: toolName, simulatePressure: false });
     expect(clean.points[1]).toBeCloseTo(clean.points.at(-2) ?? 0, 2);
 
-    // First undo restores the rough drawing; second removes it completely.
     store.getState().undo();
     const rough = elements().at(-1) as StrokeElement;
     expect(rough.id).toBe(clean.id);
@@ -333,7 +329,7 @@ describe('draw and hold for clean shapes', () => {
     tool.onPointerUp(event(path.at(-1) ?? [0, 0]));
     const stroke = elements().at(-1) as StrokeElement;
     expect(stroke.points.length).toBe(path.length * 3);
-    // One undo step removes it completely because no shape snap happened.
+
     store.getState().undo();
     expect(ids()).toEqual(['top', 'bottom']);
   });
@@ -341,7 +337,7 @@ describe('draw and hold for clean shapes', () => {
   it('tolerates minor tip wobble during the hold, adjusts on drag, and cancels cleanly', () => {
     vi.useFakeTimers();
     const tool = holdPath('pen', roughLine, 'pen', 300);
-    // Small 2 px tremor must not reset the 0.6 s hold timer.
+
     tool.onPointerMove(event([lineEnd[0] + 2, lineEnd[1] - 1]));
     vi.advanceTimersByTime(350);
     expect(view.getState().interaction).toMatchObject({
@@ -349,13 +345,11 @@ describe('draw and hold for clean shapes', () => {
       style: { simulatePressure: false },
     });
 
-    // Moving on without lifting stretches the snapped line to the new end.
     tool.onPointerMove(event([500, 204]));
     tool.onPointerUp(event([500, 204]));
     const stretched = elements().at(-1) as StrokeElement;
     expect(stretched.x + stretched.width).toBeGreaterThan(495);
 
-    // Cancelling clears the pending timer so nothing snaps afterwards.
     holdPath('pen', roughLine, 'pen', 300).onPointerCancel();
     vi.advanceTimersByTime(500);
     expect(view.getState().interaction.kind).toBe('idle');

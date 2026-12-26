@@ -1,4 +1,3 @@
-/** A stand-in for the part of the InnKI API that is about the account. */
 import type { Page } from '@playwright/test';
 import { API_URL } from './agentApi.ts';
 
@@ -12,9 +11,8 @@ const USAGE = {
 };
 
 interface AccountApi {
-  /** Addresses of the accounts that were deleted. */
   deleted: string[];
-  /** While true, the server wants a new sign-in before it deletes anything. */
+
   isSignInTooOld: boolean;
 }
 

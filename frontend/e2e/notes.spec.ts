@@ -1,4 +1,3 @@
-/** Questions about one document that use another one. */
 import { expect, type Page } from '@playwright/test';
 import { run, stubAgent, type RunRequest } from './support/agentApi.ts';
 import { createDraft, expectSavedElements, openEmptyDraft, tab, tool } from './support/app.ts';
@@ -14,13 +13,12 @@ const question = (page: Page) => page.getByRole('textbox', { name: 'Ask the assi
 const picker = (page: Page) => page.getByRole('dialog', { name: 'Use another note' });
 const chips = (page: Page) => page.getByRole('list', { name: 'Other notes for this conversation' });
 
-/** A lecture with a circle on it, which was closed before the exercise with a line was opened. */
 async function openExercise(page: Page): Promise<void> {
   await openLibrary(page, ['Algebra/', ['Lecture 4', 'Lecture 5'], 'Sheet 5']);
   await openFolders(page, 'Algebra');
   await row(page, 'Lecture 4').click();
   await expect(tab(page, 'Lecture 4')).toBeVisible();
-  // Its tab is there before its content.
+
   await expect(page.getByRole('application', { name: 'Canvas' })).toBeVisible();
   await drawWithPen(page, circle({ x: 500, y: 300 }, 60));
   await expectSavedElements(page, 1);
@@ -31,7 +29,6 @@ async function openExercise(page: Page): Promise<void> {
   await expectSavedElements(page, 2);
 }
 
-/** Everything that is stored about a document. */
 function storedDocument(page: Page, id: string): Promise<string> {
   return page.evaluate(async (documentId) => {
     const settle = <T>(request: IDBRequest<T>) =>
@@ -50,7 +47,6 @@ function storedDocument(page: Page, id: string): Promise<string> {
   }, id);
 }
 
-/** The size of a picture and the share of its pixels that are dark. */
 function readPicture(page: Page, base64: string): Promise<{ width: number; ink: number }> {
   return page.evaluate(async (data) => {
     const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
@@ -97,7 +93,6 @@ test('an @ in the question brings another note along, and changes nothing about 
   expect(ink).toBeGreaterThan(0.001);
   expect(await storedDocument(page, 'Lecture 4')).toBe(before);
 
-  // The note stays for the next question, until the user takes it away.
   await question(page).fill('And now?');
   await page.keyboard.press('Enter');
   await expect.poll(() => requests.length).toBe(2);
@@ -119,7 +114,7 @@ test('a question about a selection uses the same notes as the panel', async ({ p
   const popover = page.getByRole('dialog', { name: 'Ask about the selection' });
   await popover.getByRole('button', { name: 'Use another note' }).tap();
   await picker(page).getByRole('option', { name: 'Lecture 4' }).tap();
-  // The dialog had the focus, but the question it was opened from is still there.
+
   await expect(chips(page).getByRole('listitem')).toHaveText(['Lecture 4']);
   await popover.getByRole('button', { name: 'Explain' }).click();
   await expect(popover.getByText('As in Lecture 4.')).toBeVisible();

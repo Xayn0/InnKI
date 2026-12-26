@@ -1,4 +1,3 @@
-/** Turns the sections of a new document into a scene: one section below the other. Pure. */
 import { nanoid } from 'nanoid';
 import {
   createEmptyScene,
@@ -11,9 +10,8 @@ import {
 } from '@/features/canvas/model/types';
 import { assertNever } from '@/shared/lib/assert';
 
-/** Between the first section and the corner of the paper. */
 const MARGIN = 48;
-/** Enough room to add a line by hand between two sections. */
+
 const SECTION_GAP = 48;
 
 export type MeasuredSection =

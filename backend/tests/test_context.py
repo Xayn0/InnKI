@@ -1,18 +1,12 @@
-"""What the model is shown for a request."""
-
-import json
-
 import pytest
 
 from app.agent import context
 from app.agent.context import build_messages, check_request
 from app.agent.prompts import SYSTEM_PROMPTS
-from app.agent.tools.registry import create_registries
 from app.core.errors import InvalidRequest
 from app.llm.types import AssistantMessage, ImagePart, PromptForm, TextPart, UserMessage
 from tests.fakes import (
     PNG_BASE64,
-    FakeMathEngine,
     attached_note,
     divided_canvas,
     document_canvas,
@@ -21,7 +15,6 @@ from tests.fakes import (
 
 
 def texts(prompt_form: PromptForm = "full", **request) -> list[str]:
-    """What the model reads after the main image, except for the answer style."""
     message = build_messages(run_request(**request), prompt_form)[-1]
     parts = [part.text for part in message.parts[1:] if isinstance(part, TextPart)]
     return [part for part in parts if not part.startswith("Answer style:")]
@@ -58,10 +51,8 @@ def test_results_that_wait_for_the_user_are_marked():
 @pytest.mark.parametrize(
     ("request_fields", "told"),
     [
-        ({"version": 2, "answerStyle": "handwriting"}, "written by hand"),
-        ({"version": 2, "answerStyle": "typed"}, "typeset"),
-        # An installed app that is older shows everything typeset, whatever it is sent.
-        ({"answerStyle": "handwriting"}, "old version"),
+        ({"version": 5, "answerStyle": "handwriting"}, "written by hand"),
+        ({"version": 5, "answerStyle": "typed"}, "typeset"),
     ],
 )
 def test_the_model_knows_how_its_results_will_look(request_fields, told):
@@ -117,7 +108,6 @@ def test_a_long_history_loses_its_oldest_turns(monkeypatch):
 
     messages = build_messages(run_request(history=history), "full")
 
-    # The answer "b" would still fit, but means nothing without its question.
     assert messages[:-1] == (
         UserMessage((TextPart("c" * 10),)),
         AssistantMessage("d" * 9),
@@ -146,9 +136,6 @@ def test_history_starts_with_the_user_and_marks_answers_given_on_the_canvas():
     assert messages[0] == UserMessage((TextPart("List the subsets"),))
     assert messages[1] == AssistantMessage("(I answered on the canvas.)")
     assert len(messages) == 3
-
-
-# -------------------------------------- A document in several images -----------------------------
 
 
 def past_change(what: str, state: str) -> dict:
@@ -194,17 +181,31 @@ def test_what_the_model_wrote_cannot_pose_as_the_request():
     assert changes.endswith("</your_changes>")
 
 
-def test_the_short_prompt_remembers_only_the_latest_changes():
-    changes = [past_change(f"wrote result {number}", "accepted") for number in range(9)]
-    history = [
-        {"role": "user", "text": "Go"},
-        {"role": "assistant", "text": "", "changes": changes},
-    ]
-
-    [_, listed, _] = texts("short", version=5, history=history)
-
-    assert "wrote result 8" in listed
-    assert "wrote result 0" not in listed
+def test_frame_containment_is_explicit_in_context():
+    canvas = {
+        "regions": [
+            {
+                "id": "frame-1",
+                "kind": "ink",
+                "rect": {"x": 50, "y": 50, "width": 400, "height": 300},
+                "content": "A frame that the user has drawn around what is in it.",
+            },
+            {
+                "id": "ink-2",
+                "kind": "ink",
+                "rect": {"x": 100, "y": 100, "width": 120, "height": 80},
+            },
+            {
+                "id": "ink-3",
+                "kind": "ink",
+                "rect": {"x": 600, "y": 100, "width": 120, "height": 80},
+            },
+        ]
+    }
+    [described, _] = texts(version=5, canvas=canvas)
+    assert "- frame-1 (drawn box): x 50 to 450, y 50 to 350, contains: ink-2" in described
+    assert "- ink-2 (ink): x 100 to 220, y 100 to 180, inside frame-1" in described
+    assert "inside frame-1" not in described.split("ink-3")[1]
 
 
 def test_every_image_is_numbered_and_its_regions_are_listed_under_it():
@@ -236,12 +237,10 @@ $y = 1$
 @pytest.mark.parametrize(
     ("version", "canvas", "told"),
     [
-        (2, {"isComplete": True}, "There is nothing else"),
-        (2, {"isComplete": False}, 'switching from "Visible area" to "Whole canvas"'),
-        (2, {"isComplete": False, "focus": "selection"}, 'nothing selected and "Whole canvas"'),
-        (2, {"isComplete": False, "scope": "document"}, "INCOMPLETE"),
-        # The first apps send only the screen, so there can always be more, and have no switch.
-        (1, {"isComplete": True}, "INCOMPLETE"),
+        (5, {"isComplete": True}, "There is nothing else"),
+        (5, {"isComplete": False}, 'switching from "Visible area" to "Whole canvas"'),
+        (5, {"isComplete": False, "focus": "selection"}, 'nothing selected and "Whole canvas"'),
+        (5, {"isComplete": False, "scope": "document"}, "INCOMPLETE"),
     ],
 )
 def test_the_model_knows_how_much_it_sees_and_how_the_user_can_show_it_more(version, canvas, told):
@@ -259,16 +258,6 @@ def test_the_switch_has_other_names_on_a_pdf():
     assert 'from "This page" to "Whole PDF"' in described
 
 
-def test_the_short_prompt_shows_the_main_image_and_admits_it():
-    [canvas, request] = texts("short", version=2, canvas=document_canvas())
-
-    assert "INCOMPLETE" in canvas
-    assert "ink-1" in canvas
-    assert "ink-3" not in canvas
-    assert "y = 1" not in canvas
-    assert request.startswith("Request:")
-
-
 def test_regions_are_listed_in_their_sections():
     [canvas, _] = texts(version=4, canvas=divided_canvas())
 
@@ -281,50 +270,6 @@ def test_regions_are_listed_in_their_sections():
     assert "free to the right: 80 px, below: endless" in lines[first]
     assert [line.split(" ")[1] for line in lines[first + 1 : second]] == ["ink-1", "ink-2"]
     assert lines[second + 1].startswith("- ink-3")
-
-
-def test_the_short_profile_stays_short():
-    """About 4,000 tokens. The free service it is for refuses a request that is any longer."""
-    tools = create_registries(FakeMathEngine())["agent-short"].specs
-    schemas = [json.dumps([tool.name, tool.description, tool.input_schema]) for tool in tools]
-
-    assert len(SYSTEM_PROMPTS["agent-short"]) + sum(map(len, schemas)) < 14_500
-
-
-def test_a_crowded_page_fits_the_short_prompt():
-    """The free service refused every question about such a page."""
-    ids = [f"ink-{i}" for i in range(60)]
-    place = {"x": 1234, "y": 1345, "width": 345, "height": 112}
-    canvas = {
-        "regions": [{"id": id_, "kind": "ink", "rect": place} for id_ in ids],
-        "sections": [
-            {"id": f"section-{id_}", "rect": place, "regionIds": [id_], "freeRight": 812}
-            for id_ in ids
-        ],
-        "isComplete": False,
-    }
-    history = [{"role": role, "text": "words " * 60} for role in ("user", "assistant") * 5]
-
-    messages = build_messages(run_request(version=5, canvas=canvas, history=history), "short")
-
-    assert context._rough_tokens(messages) <= context.SHORT_TEXT_TOKENS
-    described = "\n".join(part.text for part in messages[-1].parts if isinstance(part, TextPart))
-    listed = [id_ for id_ in ids if f"- {id_} (" in described]
-    assert listed == ids[: len(listed)] != []
-    # No section is listed without anything in it.
-    assert described.count("section-ink-") == len(listed)
-
-
-def test_the_short_prompt_leaves_out_what_would_be_too_much():
-    """A page with a lot on it, after a long conversation."""
-    regions = [region(f"b{i}", content="x" * 5_000) for i in range(100)]
-    canvas = {"regions": regions, "pdfText": "z" * 50_000}
-    history = [{"role": role, "text": "y" * 300} for role in ("user", "assistant") * 5]
-
-    messages = build_messages(run_request(version=4, canvas=canvas, history=history), "short")
-
-    assert len(messages) == 3, "the latest two turns and the request"
-    assert sum(len(part) for part in texts("short", version=4, canvas=canvas)) < 6_000
 
 
 def test_what_is_in_view_outlives_the_rest_when_text_is_cut(monkeypatch):
@@ -351,9 +296,6 @@ def test_every_image_is_checked():
 
     with pytest.raises(InvalidRequest):
         check_request(run_request(version=2, canvas=canvas))
-
-
-# ----------------------------------------- Other notes -------------------------------------------
 
 
 def test_other_notes_follow_the_canvas_with_their_text_and_pictures():
@@ -397,19 +339,6 @@ def test_a_model_that_cannot_see_gets_the_text_of_other_notes():
 
     assert not any(isinstance(part, ImagePart) for part in message.parts)
     assert any("A lemma" in part.text for part in message.parts)
-
-
-def test_the_short_prompt_leaves_other_notes_out_and_admits_it():
-    library = [{"id": "note-1", "title": "Secret plans"}]
-    notes = [attached_note(text="A lemma")]
-
-    [message] = build_messages(run_request(version=4, notes=notes, library=library), "short")
-
-    assert [type(part) for part in message.parts].count(ImagePart) == 1
-    told = " ".join(part.text for part in message.parts if isinstance(part, TextPart))
-    assert "which you cannot see" in told
-    assert "A lemma" not in told
-    assert "Secret plans" not in told
 
 
 def test_the_library_is_a_list_of_titles_with_one_line_each():

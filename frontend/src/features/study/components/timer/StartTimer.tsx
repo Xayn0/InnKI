@@ -19,7 +19,6 @@ interface StartTimerProps {
   onOpenStatistics?: () => void;
 }
 
-/** Starts a study timer or a counting-up break without any planning. */
 export function StartTimer({ onDone, onOpenStatistics }: StartTimerProps) {
   const booked = useStudyStore((s) => startableSession(s.sessions, Date.now()));
   const isReady = useStudyStore((s) => s.status === 'ready');

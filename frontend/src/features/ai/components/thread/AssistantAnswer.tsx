@@ -8,16 +8,15 @@ import { ModelNotice } from './ModelNotice';
 
 interface AssistantAnswerProps {
   answer: AssistantMessage;
-  /** The first answer of its thread that came from a free model says what that means. */
+
   explainsSubstitute: boolean;
-  /** Only for the latest answer. */
+
   onRetry?: () => void;
 }
 
-/** One answer: what the assistant did, what it said, and what went wrong. */
 export function AssistantAnswer({ answer, explainsSubstitute, onRetry }: AssistantAnswerProps) {
   const { status } = answer;
-  // Rendering math takes a moment. Deferring it keeps the pen smooth while an answer streams in.
+
   const text = useDeferredValue(answer.text);
   return (
     <div className="flex flex-col gap-1.5 text-sm">
@@ -42,6 +41,6 @@ function describeResult({ changeCount, documentCount }: AssistantMessage): strin
   const drafts = documentCount === 1 ? '1 new draft' : `${documentCount} new drafts`;
   if (changeCount > 0 && documentCount > 0) return `${changes} on the canvas and ${drafts}.`;
   if (documentCount > 0) return `${drafts}.`;
-  // Both are zero after reloading a document: only the text of a thread is saved.
+
   return changeCount > 0 ? `${changes} on the canvas.` : 'Answered on the canvas.';
 }

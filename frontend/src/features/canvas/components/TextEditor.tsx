@@ -3,7 +3,6 @@ import { useStore } from 'zustand';
 import { useCanvas } from '../hooks/canvasContext';
 import { TextEditorField } from './TextEditorField';
 
-/** Shows an editor in place while a text element is being typed. */
 export function TextEditor({ surface }: { surface: RefObject<HTMLElement | null> }) {
   const { view } = useCanvas();
   const editing = useStore(view, (state) => state.editing);

@@ -1,7 +1,3 @@
-/**
- * What the preview of a stored canvas shows. A PDF has its pages. A draft is one picture, unless it is so
- * tall that the writing would be too small to read. Then it is cut into parts.
- */
 import {
   inflateRect,
   occupiedAreas,
@@ -21,24 +17,22 @@ export interface PreviewPage {
 }
 
 export interface PreviewPlan {
-  /** Empty if there is nothing on the canvas. */
   pages: PreviewPage[];
-  /** The page to begin with: the first one of a PDF that somebody has written on. */
+
   firstShown: number;
-  /** What there is to see: "2 PDF pages · 1 stroke". */
+
   summary: string;
 }
 
 const DRAFT_MARGIN = 32;
 const PDF_MARGIN = 16;
-/** Notes this close to a page belong to it. */
+
 const PDF_REACH = 80;
-/** Height to width. */
+
 const MAX_ASPECT_RATIO = 2.2;
 const PART_ASPECT_RATIO = 1.4;
 const MIN_PART_HEIGHT = 400;
 
-/** The elements in the order in which they are summed up, and how to call them. */
 const NOUNS: Array<[noun: string, types: Array<CanvasElement['type']>]> = [
   ['PDF page', ['pdf-page']],
   ['stroke', ['stroke']],

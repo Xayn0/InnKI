@@ -1,4 +1,3 @@
-/** The ways a timer begins. What happens to it afterwards is in `timerActions`. */
 import type { StudyPlanId, StudySession } from '@/services/persistence';
 import { toast } from '@/shared/ui';
 import { prepareBell } from '../lib/bell';
@@ -8,10 +7,8 @@ import { notebookName, useNotebookStore } from './notebookStore';
 import { useStudyStore } from './studyStore';
 import { getTimer, setTimer } from './timerStore';
 
-/** The message that a session begins or is over. Only the latest one matters. */
 export const SESSION_TOAST = 'study-session';
 
-/** Starts a timer. During a booked session, the time belongs to that one. */
 export async function startStudying(plan: StudyPlanId, notebookId: string | null): Promise<void> {
   prepareBell();
   toast.dismiss(SESSION_TOAST);
@@ -37,7 +34,6 @@ export async function startStudying(plan: StudyPlanId, notebookId: string | null
   if (!isAdded && getTimer()?.sessionId === session.id) setTimer(null);
 }
 
-/** Opens the notebook of a booked session and starts its timer. */
 export function startSession(session: StudySession): void {
   prepareBell();
   toast.dismiss(SESSION_TOAST);

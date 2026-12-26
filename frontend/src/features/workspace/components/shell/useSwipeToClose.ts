@@ -1,8 +1,3 @@
-/**
- * Lets a finger or pen push a drawer back to the edge it came from. The drawer follows the finger
- * exactly; on release it closes or returns, depending on distance and speed. Styles are written
- * directly, because a React render per move would drop frames.
- */
 import { useEffect, type RefObject } from 'react';
 
 interface SwipeToCloseOptions {
@@ -11,11 +6,10 @@ interface SwipeToCloseOptions {
   onClose: () => void;
 }
 
-/** Movement before a touch counts as a swipe instead of a tap or a scroll. */
 const SLOP_PX = 10;
-/** Share of the drawer's width after which it closes on release. */
+
 const CLOSE_DISTANCE = 0.4;
-/** A flick this fast (px/ms) closes it regardless of the distance. */
+
 const CLOSE_SPEED = 0.5;
 
 export function useSwipeToClose(
@@ -42,7 +36,7 @@ export function useSwipeToClose(
         pointerId: event.pointerId,
         startX: event.clientX,
         startY: event.clientY,
-        // Zero unless the drawer is caught while it is still sliding in.
+
         startOffset: Math.abs(currentTranslation(drawer)),
         isTracking: false,
         offset: 0,
@@ -75,7 +69,7 @@ export function useSwipeToClose(
       const { isTracking, offset, speed } = swipe;
       swipe = null;
       if (!isTracking) return;
-      // Hands the position back to the drawer's classes, whose transition finishes the movement.
+
       drawer.style.transition = '';
       drawer.style.translate = '';
       const isFarEnough = offset > drawer.offsetWidth * CLOSE_DISTANCE;
@@ -97,9 +91,9 @@ interface Swipe {
   startY: number;
   startOffset: number;
   isTracking: boolean;
-  /** How far the drawer is pushed out right now. */
+
   offset: number;
-  /** Outward speed in px/ms. */
+
   speed: number;
   lastX: number;
   lastTime: number;

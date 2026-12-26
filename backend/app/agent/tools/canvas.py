@@ -1,5 +1,3 @@
-"""Tools that propose changes to the canvas. The user accepts or rejects each one."""
-
 import uuid
 from typing import Annotated, Any, Literal, get_args
 
@@ -12,7 +10,6 @@ from pydantic import (
     WrapValidator,
 )
 
-from app.agent.profiles import MOVE_AND_INSIDE_VERSION, SIZE_VERSION
 from app.agent.protocol import (
     MAX_REGIONS,
     NEW_SECTION,
@@ -48,8 +45,6 @@ def new_proposal_id() -> str:
     return f"p-{uuid.uuid4().hex[:12]}"
 
 
-# Every input that proposes something ends with this field. Last, because models fill in fields in
-# order and can only judge this one after writing the others.
 Done = Annotated[
     bool, Field(description="True if nothing is left to do for the request after this.")
 ]
@@ -74,12 +69,11 @@ def proposed(
 
 
 class StyledInput(BaseModel):
-    """Mixin for tools whose result can be written by hand."""
-
     style: AnswerStyle | None = Field(
         default=None,
-        description="Omit this field by default. Set it only when the user explicitly asks for the "
-        "other style (e.g. 'typed'/'printed' or 'by hand'/'handwritten').",
+        description=(
+            "Omit by default. Set only when asked for the other style ('typed' or 'handwriting')."
+        ),
     )
 
     def style_in(self, context: ToolContext) -> AnswerStyle:
@@ -87,28 +81,7 @@ class StyledInput(BaseModel):
 
 
 def shown_title(title: str | None, style: AnswerStyle) -> str | None:
-    """On paper, nobody writes a caption over every result. Its first line says what it is."""
     return title if style == "typed" else None
-
-
-def _cut_title(title: Any) -> Any:
-    return title[:120] if isinstance(title, str) else title
-
-
-Title = Annotated[str | None, BeforeValidator(_cut_title)]
-
-
-def _known_side(side: Any) -> Any:
-    """Something like "bottom right" leaves the choice to the app."""
-    return side if side in get_args(Placement) else "auto"
-
-
-def _known_width(width: Any) -> Any:
-    return width if width in get_args(WidthHint) else "medium"
-
-
-def _known_size(size: Any) -> Any:
-    return size if size in get_args(SizeHint) else None
 
 
 def _drop_invalid(value: Any, validate: ValidatorFunctionWrapHandler) -> Any:
@@ -118,38 +91,39 @@ def _drop_invalid(value: Any, validate: ValidatorFunctionWrapHandler) -> Any:
         return None
 
 
-class SizedInput(BaseModel):
-    """Optional size preference relative to what is on the canvas now."""
+Title = Annotated[str | None, BeforeValidator(lambda t: t[:120] if isinstance(t, str) else t)]
 
-    size: Annotated[SizeHint | None, BeforeValidator(_known_size)] = Field(
+
+class SizedInput(BaseModel):
+    size: Annotated[
+        SizeHint | None,
+        BeforeValidator(lambda v: v if v in get_args(SizeHint) else None),
+    ] = Field(
         default=None,
         description="Only when asked: 'fill' the box or free room, 'larger' or 'smaller'.",
     )
 
-    def resolve_size(self, context: ToolContext) -> SizeHint | None:
-        return self.size if context.protocol_version >= SIZE_VERSION else None
-
 
 class PlacedInput(SizedInput):
-    """Input shared by every tool that adds something new.
-
-    A result in a place that is a little off is worth more than an error, after which the model
-    writes all of it again while the user waits. So whatever is wrong with the place is repaired.
-    """
-
     region: str | None = Field(
         default=None,
         description="Id of the region or section this belongs to, as listed, or 'new-section'.",
     )
     box: Annotated[PixelRect | None, WrapValidator(_drop_invalid)] = Field(
         default=None,
-        description="Only if a part of that region is meant, such as one line: where this part is, "
-        "in pixels of its image. Not where the result goes.",
+        description=(
+            "Only if a part of that region is meant, in pixels of its image. Not the destination."
+        ),
     )
-    side: Annotated[Placement, BeforeValidator(_known_side)] = Field(
+    side: Annotated[
+        Placement,
+        BeforeValidator(lambda v: v if v in get_args(Placement) else "auto"),
+    ] = Field(
         default="auto",
-        description="Where to put it relative to the region: 'inside' for a drawn box, circle or "
-        "blank space; otherwise 'right', 'below', 'left', 'above' or 'auto'.",
+        description=(
+            "'inside' for a drawn box or blank space; "
+            "otherwise 'right', 'below', 'left', 'above', or 'auto'."
+        ),
     )
     title: Title = Field(default=None, description="Plain text, no LaTeX.")
 
@@ -159,10 +133,9 @@ class PlacedInput(SizedInput):
             return Anchor(region_id=section)
         region = regions.find(self.region or "")
         if region and regions.is_gone(region):
-            # Most likely a result of its own that the model has just taken back.
             region = regions.nearest(region.rect, region.image)
         if region is None and self.box:
-            if self.resolve_placement(context) == "inside":
+            if self.side == "inside":
                 return Anchor(rect=self.box)
             region = regions.nearest(self.box)
         candidates = regions.candidates()
@@ -170,18 +143,9 @@ class PlacedInput(SizedInput):
             [region] = candidates
         if region is None:
             is_selected = any(candidate.selected for candidate in candidates)
-            # Without either, the app puts it next to what is selected or in view.
             return Anchor(region_id=None if is_selected else regions.find_section(NEW_SECTION))
         is_part = self.box is not None and regions.is_inside(self.box, region)
         return Anchor(region_id=region.id, rect=self.box if is_part else None)
-
-    def resolve_placement(self, context: ToolContext) -> Placement:
-        if self.side == "inside" and context.protocol_version < MOVE_AND_INSIDE_VERSION:
-            return "auto"
-        return self.side
-
-
-# ------------------------------------------- Write -----------------------------------------------
 
 
 class WriteInput(StyledInput, PlacedInput):
@@ -189,37 +153,34 @@ class WriteInput(StyledInput, PlacedInput):
         max_length=20_000,
         description="The result only. Markdown with tables and $...$ or $$...$$ LaTeX.",
     )
-    width: Annotated[WidthHint, BeforeValidator(_known_width)] = "medium"
+    width: Annotated[
+        WidthHint, BeforeValidator(lambda v: v if v in get_args(WidthHint) else "medium")
+    ] = "medium"
     done: Done = False
 
 
 class WriteOnCanvas(Tool[WriteInput]):
     name = "write_on_canvas"
     description = (
-        "Put a result next to the user's work: a list, table, matrix, value or the next lines of "
-        "a derivation. One call per distinct result. Only for a canvas result the user asked for; "
-        "never for greetings, small talk, or conversational replies."
+        "Put a result on the canvas: a list, table, matrix, value or next lines of a derivation. "
+        "Only for canvas results the user asked for; never for greetings, small talk, or chat."
     )
     input_type = WriteInput
     running_label = "Writing on the canvas"
 
     async def run(self, args: WriteInput, context: ToolContext) -> ToolOutcome:
         style = args.style_in(context)
-        placement = args.resolve_placement(context)
         proposal = WriteProposal(
             id=new_proposal_id(),
             style=style,
             markdown=clean_markdown(args.markdown, style),
             title=shown_title(args.title, style),
             anchor=args.resolve_anchor(context),
-            placement=placement,
+            placement=args.side,
             width=args.width,
-            size=args.resolve_size(context),
+            size=args.size,
         )
         return proposed(proposal, done=args.done, label="Wrote the result", detail=args.title)
-
-
-# ------------------------------------------- Graph -----------------------------------------------
 
 
 class NodeInput(BaseModel):
@@ -247,8 +208,8 @@ class GraphInput(StyledInput, PlacedInput):
 class DrawGraph(Tool[GraphInput]):
     name = "draw_graph"
     description = (
-        "Draw a picture of nodes and edges: a graph, tree or automaton. An adjacency list or "
-        "matrix is text, so it goes through write_on_canvas."
+        "Draw nodes and edges (graph, tree, automaton). "
+        "Use write_on_canvas for adjacency lists or matrices."
     )
     input_type = GraphInput
     running_label = "Drawing a graph"
@@ -260,28 +221,23 @@ class DrawGraph(Tool[GraphInput]):
         unknown = {end for edge in args.edges for end in (edge.from_, edge.to)} - set(ids)
         if unknown:
             raise ToolInputError(f"These edge ends are not in `nodes`: {sorted(unknown)}.")
-
-        graph = GraphSpec(
-            directed=args.directed,
-            nodes=[GraphNode(id=node.id, label=node.label or node.id) for node in args.nodes],
-            edges=[GraphEdge(from_=e.from_, to=e.to, label=e.label) for e in args.edges],
-            layout=args.layout,
-        )
         style = args.style_in(context)
-        placement = args.resolve_placement(context)
         proposal = GraphProposal(
             id=new_proposal_id(),
             style=style,
-            graph=graph,
+            graph=GraphSpec(
+                directed=args.directed,
+                nodes=[GraphNode(id=n.id, label=n.label or n.id) for n in args.nodes],
+                edges=[GraphEdge(from_=e.from_, to=e.to, label=e.label) for e in args.edges],
+                layout=args.layout,
+            ),
             title=shown_title(args.title, style),
             anchor=args.resolve_anchor(context),
-            placement=placement,
-            size=args.resolve_size(context),
+            placement=args.side,
+            size=args.size,
         )
         return proposed(proposal, done=args.done, label="Drew a graph", detail=args.title)
 
-
-# ------------------------------------------ Annotate ---------------------------------------------
 
 ANNOTATION_LABELS: dict[AnnotationStyle, str] = {
     "circle": "Circled a spot",
@@ -295,13 +251,14 @@ ANNOTATION_LABELS: dict[AnnotationStyle, str] = {
 
 class AnnotateInput(RegionTarget):
     style: AnnotationStyle = Field(
-        description="'circle' or 'cross' for a mistake, 'check' for something correct, the "
-        "others to point something out."
+        description=(
+            "'circle' or 'cross' for a mistake, 'check' for correct, others to point something out."
+        )
     )
     note: str | None = Field(
         default=None,
         max_length=200,
-        description="Shown next to the mark, e.g. 'Sign: (-3)(-2) = +6'.",
+        description="Short note next to the mark, e.g. 'Sign: (-3)(-2) = +6'.",
     )
     done: Done = False
 
@@ -309,8 +266,8 @@ class AnnotateInput(RegionTarget):
 class Annotate(Tool[AnnotateInput]):
     name = "annotate"
     description = (
-        "Mark something the user wrote, with a short note: circle a wrong step, tick a right "
-        "one. When the region holds more than the line you mean, give its `box`."
+        "Mark user writing with a short note (circle a mistake, tick a right step). "
+        "Pass `box` when targeting one line."
     )
     input_type = AnnotateInput
     running_label = "Marking up your work"
@@ -322,28 +279,21 @@ class Annotate(Tool[AnnotateInput]):
             style=args.style,
             note=args.note,
         )
-        label = ANNOTATION_LABELS[args.style]
-        return proposed(proposal, done=args.done, label=label, detail=args.note)
-
-
-# --------------------------------------- Edit and erase ------------------------------------------
+        return proposed(
+            proposal, done=args.done, label=ANNOTATION_LABELS[args.style], detail=args.note
+        )
 
 
 class EditInput(BaseModel):
     region: str = Field(description="Id of a region of kind 'block'.")
-    title: Title = Field(
-        default=None, description="New title, plain text. Omit it if the old one still fits."
-    )
+    title: Title = Field(default=None, description="New title, plain text. Omit to keep current.")
     markdown: str = Field(max_length=20_000, description="The complete new content.")
     done: Done = False
 
 
 class EditBlock(Tool[EditInput]):
     name = "edit_block"
-    description = (
-        "Replace the content of a block on the canvas, to correct or extend an earlier result "
-        "instead of adding a second version."
-    )
+    description = "Replace the content of an existing block instead of adding a second version."
     input_type = EditInput
     running_label = "Updating a block"
 
@@ -351,7 +301,7 @@ class EditBlock(Tool[EditInput]):
         region = require_region(context.regions, args.region)
         if region.pending:
             raise ToolInputError(
-                f"'{region.id}' is PENDING. Take it back and put the new version in its place."
+                f"'{region.id}' is PENDING. Use redo_results or erase and write it anew."
             )
         if region.kind != "block":
             raise ToolInputError(
@@ -367,14 +317,21 @@ class EditBlock(Tool[EditInput]):
 
 
 class EraseInput(BaseModel):
-    regions: list[str] = Field(min_length=1, max_length=MAX_REGIONS, description="Region ids.")
+    regions: list[str] = Field(
+        min_length=1,
+        max_length=MAX_REGIONS,
+        description=(
+            "Ids to remove. Never pass a `frame-` id when asked to delete content inside the box."
+        ),
+    )
     done: Done = False
 
 
 class Erase(Tool[EraseInput]):
     name = "erase"
     description = (
-        "Remove regions: what the user wants gone, and PENDING results of yours that you make anew."
+        "Remove regions the user wants gone, or PENDING results being replaced. "
+        "Never pass a `frame-` id unless explicitly asked to delete the box itself."
     )
     input_type = EraseInput
     running_label = "Choosing what to erase"
@@ -383,8 +340,10 @@ class Erase(Tool[EraseInput]):
         found = {id_: require_region(context.regions, id_) for id_ in args.regions}
         context.regions.mark_gone(found.values())
         proposal = EraseProposal(id=new_proposal_id(), region_ids=list(found))
+        count = len(found)
+        noun = "1 item" if count == 1 else f"{count} items"
         if all(region.pending for region in found.values()):
-            label = "Took back 1 result" if len(found) == 1 else f"Took back {len(found)} results"
+            label = "Took back 1 result" if count == 1 else f"Took back {count} results"
         else:
-            label = f"Suggested erasing {'1 item' if len(found) == 1 else f'{len(found)} items'}"
+            label = f"Suggested erasing {noun}"
         return proposed(proposal, done=args.done, label=label)

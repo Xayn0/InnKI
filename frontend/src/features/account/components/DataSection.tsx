@@ -9,12 +9,10 @@ import { useReadingPermission } from '../state/readingPermissionStore';
 import { useWaitlist } from '../state/waitlistStore';
 
 interface DataSectionProps {
-  /** Null for guests, who can download what is in this browser. */
   user: AuthUser | null;
   saveDocuments: () => Promise<unknown>;
 }
 
-/** Everything of the user in one file, and the way back into the app. */
 export function DataSection({ user, saveDocuments }: DataSectionProps) {
   const profile = useProfile();
   const permission = useReadingPermission();
@@ -32,7 +30,7 @@ export function DataSection({ user, saveDocuments }: DataSectionProps) {
 
   const download = async () => {
     await saveDocuments();
-    // The documents matter most, so the download does not fail with the usage.
+
     const usage = user && (await fetchUsage().catch(() => null));
     const answers = {
       developerMayRead: permission.status === 'ready' ? permission.value : null,

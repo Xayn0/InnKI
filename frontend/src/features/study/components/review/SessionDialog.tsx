@@ -1,4 +1,3 @@
-/** Everything about one booked session, and what can be done with it. */
 import { Check, X } from 'lucide-react';
 import type { StudyGoal } from '@/services/persistence';
 import { Button, Dialog, DialogContent, DialogFooter } from '@/shared/ui';

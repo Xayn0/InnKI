@@ -1,4 +1,3 @@
-/** Turns running text with formulas into pieces that can be broken into lines. */
 import type { InkColor } from '@/features/canvas/model/types';
 import { combine, lineArt, type Box } from '../layout/box';
 import type { Piece } from '../layout/pieces';
@@ -8,10 +7,9 @@ import type { Hand } from '../pen/Hand';
 import { looseLine, loosePolyline } from '../pen/shapes';
 
 export interface Writing {
-  /** Height of a capital letter. */
   size: number;
   maxWidth: number;
-  /** The space between two lines, relative to the height of a capital. */
+
   lineGap: number;
   hand: Hand;
   firm?: boolean;
@@ -19,12 +17,10 @@ export interface Writing {
   color?: InkColor;
 }
 
-/** Space between a word and a formula that touch in the source, as in "$x$-axis". */
 const TOUCHING = 0.18;
-/** Formulas that cannot be broken get smaller, down to this share of the size. */
+
 const SMALLEST_FORMULA = 0.6;
 
-/** What comes before the next piece. */
 type Before = 'nothing' | 'space' | 'line';
 
 export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
@@ -93,7 +89,6 @@ export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
 
 const RIGHT_TO_LEFT = /\p{Script=Arabic}|\p{Script=Hebrew}/u;
 
-/** Usually one piece. A word that is longer than a line, such as an address, is cut. */
 function writeWord(word: string, writing: Writing): Piece[] {
   const { size, maxWidth, hand, firm, struck, color } = writing;
   const box = writeText(word, { size, firm, color }, hand);
@@ -119,7 +114,7 @@ function writeWord(word: string, writing: Writing): Piece[] {
 
 function writeFormula(node: Element, display: boolean, writing: Writing): Piece[] {
   const math = node.querySelector('math');
-  // Formulas that KaTeX cannot read are shown as their source.
+
   if (!math) return writeWord(node.textContent, writing);
   const { size, maxWidth, hand, firm, color } = writing;
   const pieces = mathPieces(math, mathStyle(size, display, firm, color), hand);
@@ -138,7 +133,6 @@ function strike(box: Box, size: number, hand: Hand, color?: InkColor): Box {
   return combine([{ box, x: 0, y: 0 }, lineArt([line])], box.width);
 }
 
-/** For task lists. */
 function checkbox(isChecked: boolean, { size, hand }: Writing): Piece {
   const side = 0.62 * size;
   const corners = [

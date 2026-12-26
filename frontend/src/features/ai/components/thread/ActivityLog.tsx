@@ -8,10 +8,8 @@ interface ActivityLogProps {
   isRunning: boolean;
 }
 
-/** What the user has to know stays in view when the other rows are folded. */
 const NOTICES: ReadonlySet<string> = new Set([OWN_KEY_ACTIVITY, MISSING_NOTES_ACTIVITY]);
 
-/** What the assistant is doing, step by step. Folds into one line when the run is over. */
 export function ActivityLog({ activities, isRunning }: ActivityLogProps) {
   if (isRunning) {
     const isBetweenSteps = activities.every((activity) => activity.status !== 'running');

@@ -3,7 +3,6 @@ import type { Rect, StrokeElement } from '@/features/canvas';
 import { rect, sceneOf } from '../testing/fixtures';
 import { enclosingInterior, innerBoxOf } from './innerBox';
 
-/** Builds a stroke element from absolute world points `[x, y, x, y, ...]`. */
 function polyStroke(id: string, coords: Array<[number, number]>, size = 4): StrokeElement {
   const xs = coords.map(([x]) => x);
   const ys = coords.map(([, y]) => y);
@@ -69,12 +68,12 @@ describe('innerBoxOf', () => {
     const outer = rect(100, 100, 500, 260);
     const top = polyStroke('top', linePoints(100, 100, 600, 100));
     const right = polyStroke('right', linePoints(600, 100, 600, 360));
-    // Bottom edge slopes from y=300 on the left down to y=360 on the right.
+
     const bottom = polyStroke('bottom', linePoints(100, 300, 600, 360));
     const left = polyStroke('left', linePoints(100, 100, 100, 300));
     const inner = innerBoxOf(outer, sceneOf(top, right, bottom, left));
     expectStrictlyInside(inner, outer);
-    // At 20% from the left (x=200), the bottom border is at y=312; inner must stay above it.
+
     expect(inner.y + inner.height).toBeLessThan(312);
   });
 
@@ -124,7 +123,6 @@ describe('innerBoxOf', () => {
   });
 
   it('finds the rectangle interior even when tall header content fills the top half', () => {
-    // Top shape fills y=0..200; rectangle sits below it at y=240..420.
     const outer = rect(100, 0, 400, 420);
     const headerTop = polyStroke('h1', linePoints(120, 30, 460, 30), 4);
     const headerMid = polyStroke('h2', linePoints(120, 110, 460, 110), 4);
@@ -216,7 +214,7 @@ describe('enclosingInterior', () => {
     );
     const word = strokes.find(({ id }) => id === 'b2')!;
     const inner = enclosingInterior(word, ['b2'], sceneOf(...strokes));
-    // The gap between c1 and c2 is larger, but it is not where the word was.
+
     if (inner) expect(inner.y).toBeLessThan(160);
   });
 

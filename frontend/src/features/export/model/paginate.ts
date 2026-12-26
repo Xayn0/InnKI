@@ -1,7 +1,3 @@
-/**
- * Cuts a draft into pages. Breaks go between lines of writing and around everything else, never through
- * them. Only what is taller than a page is shrunk or, as a last resort, cut. Pure.
- */
 import {
   occupiedAreas,
   rectBottom,
@@ -14,16 +10,14 @@ import {
 } from '@/features/canvas';
 
 export interface Page {
-  /** World y at the top of the page. */
   top: number;
-  /** World height of what the page shows. More than was asked for when its content has to shrink. */
+
   height: number;
   ids: ElementId[];
-  /** Of `ids`, those that go on beyond the page and have to be cut at its edges. */
+
   cutIds: ElementId[];
 }
 
-/** Something that must not be divided between two pages. */
 interface Atom {
   y: number;
   height: number;
@@ -36,16 +30,14 @@ interface Band {
   atoms: Atom[];
 }
 
-/** Lines whose descenders reach into the next one are still two lines. */
 const MIN_SHARED = 0.35;
-/** A break may move up this far to fall into a wider gap, as a share of the page. */
+
 const MIN_FILL = 0.7;
 const WIDER_GAP = 1.5;
-/** Shrinking down to this looks better than cutting. */
+
 const MIN_SHRINK = 0.75;
 
 export function paginate(elements: readonly CanvasElement[], pageHeight: number): Page[] {
-  // A line drawn down the whole page must not glue everything it passes into one piece.
   const isLong = (element: CanvasElement) =>
     element.type === 'stroke' && element.height > pageHeight;
   const rest = elements.filter((element) => !isLong(element));
@@ -53,7 +45,6 @@ export function paginate(elements: readonly CanvasElement[], pageHeight: number)
   const bands = toBands(atomsOf(rest.length > 0 ? rest : long));
   const pages: Page[] = [];
   for (let start = 0; start < bands.length;) {
-    // In range by the loop condition.
     const first = bands[start]!;
     if (first.bottom - first.top > pageHeight) {
       pages.push(...tallPages(first, pageHeight));
@@ -83,7 +74,6 @@ function atomsOf(elements: readonly CanvasElement[]): Atom[] {
   return [...lines, ...others];
 }
 
-/** Groups what is side by side or on top of each other, such as a picture and the lines beside it. */
 function toBands(atoms: readonly Atom[]): Band[] {
   const bands: Band[] = [];
   for (const atom of atoms.toSorted((a, b) => a.y - b.y)) {
@@ -103,9 +93,7 @@ function toBands(atoms: readonly Atom[]): Band[] {
   return bands;
 }
 
-/** The index of the first band of the next page, for a page that starts with the band at `start`. */
 function breakBefore(bands: readonly Band[], start: number, pageHeight: number): number {
-  // In range: `start` and everything up to `end` are indices of bands.
   const top = bands[start]!.top;
   let end = start + 1;
   while (end < bands.length && bands[end]!.bottom - top <= pageHeight) end += 1;
@@ -120,7 +108,6 @@ function breakBefore(bands: readonly Band[], start: number, pageHeight: number):
   return best;
 }
 
-/** Pages for one band that is taller than a page. */
 function tallPages(band: Band, pageHeight: number): Page[] {
   const idsOf = (atoms: readonly Atom[]) => atoms.flatMap((atom) => atom.ids);
   const height = band.bottom - band.top;
@@ -137,7 +124,6 @@ function tallPages(band: Band, pageHeight: number): Page[] {
   return pages;
 }
 
-/** The lowest place near the end of the page that goes through nothing, or else the very end. */
 function cutAt({ atoms, bottom }: Band, top: number, pageHeight: number): number {
   const limit = top + pageHeight;
   if (limit >= bottom) return bottom;
@@ -149,7 +135,6 @@ function cutAt({ atoms, bottom }: Band, top: number, pageHeight: number): number
   return lowest ?? limit;
 }
 
-/** Puts each long stroke on every page it passes, and adds pages for what is left of it. */
 function withLongStrokes(
   pages: Page[],
   long: readonly CanvasElement[],

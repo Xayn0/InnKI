@@ -1,14 +1,8 @@
-"""Any OpenAI-compatible Chat Completions endpoint (Adapter).
-
-"Compatible" means something else to every service, and users can connect any of them. So a request
-holds only what all of them know, and an answer may have an unexpected form.
-"""
-
 import json
 import uuid
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import openai
 from openai.types import CompletionUsage
@@ -43,11 +37,9 @@ STOP_REASONS: dict[str | None, StopReason] = {
     "content_filter": "refusal",
 }
 
-# The SDK does not check what it receives, so an answer of another form ends in one of these.
 UNEXPECTED_ANSWER = (ValueError, TypeError, AttributeError, LookupError, RecursionError)
 
 
-# Guard against a hostile custom service flooding the runner or copying giant JSON strings.
 MAX_TOOL_CALLS_PER_TURN = 100
 MAX_TOOL_ARGUMENTS_CHARS = 1_000_000
 MAX_TOOL_EXTRA_CHARS = 65_536
@@ -55,8 +47,6 @@ MAX_TOOL_EXTRA_CHARS = 65_536
 
 @dataclass
 class _PartialCall:
-    """A tool call whose arguments are still arriving in fragments."""
-
     id: str
     name: str
     arguments_parts: list[str] = field(default_factory=list)
@@ -66,15 +56,12 @@ class _PartialCall:
 
 @dataclass
 class _CallCollector:
-    """Collects streamed tool call fragments even when a service omits `index` (e.g. Gemini 3.x)."""
-
     calls: list[_PartialCall] = field(default_factory=list)
     by_index: dict[int, _PartialCall] = field(default_factory=dict)
     by_id: dict[str, _PartialCall] = field(default_factory=dict)
     extra_chars: int = 0
 
     def add(self, fragment: ChoiceDeltaToolCall) -> _PartialCall | None:
-        """Merge a fragment. Returns the call when this fragment is its first."""
         function = fragment.function
         fragment_id = fragment.id or ""
         name = (function.name if function else None) or ""
@@ -128,7 +115,6 @@ class _CallCollector:
 
 class OpenAICompatibleProvider:
     def __init__(self, client: openai.AsyncOpenAI, *, asks_for_usage: bool = False) -> None:
-        """Some services refuse a request that asks for the number of tokens used."""
         self._client = client
         self._asks_for_usage = asks_for_usage
 
@@ -199,7 +185,6 @@ class OpenAICompatibleProvider:
                 raw["reasoning_details"] = reasoning_details
         yield TurnFinished(
             message=AssistantMessage(text="".join(text), tool_calls=tool_calls, raw=raw),
-            # Some servers report "stop" even when the turn ended in tool calls.
             stop_reason=STOP_REASONS.get(finish_reason, "tool_calls" if tool_calls else "end"),
             usage=TokenUsage(
                 input_tokens=usage.prompt_tokens if usage else 0,
@@ -219,17 +204,12 @@ class OpenAICompatibleProvider:
 def _read_model_list(answer: Any) -> list[ModelName]:
     names = []
     for model in answer["data"]:
-        # Google puts "models/" in front, and accepts the name without it.
         model_id = str(model["id"]).removeprefix("models/")
         names.append(ModelName(model_id, str(model.get("name") or model_id)))
     return names
 
 
 def _is_at_work(delta: ChoiceDelta) -> bool:
-    """Whether the model wrote anything: words, thoughts or a part of a tool call.
-
-    A service that only accepted the request sends empty deltas. Thoughts have no standard field.
-    """
     extra = delta.model_extra or {}
     thoughts = (
         extra.get("reasoning") or extra.get("reasoning_content") or extra.get("reasoning_details")
@@ -240,7 +220,6 @@ def _is_at_work(delta: ChoiceDelta) -> bool:
 def _to_llm_error(error: openai.APIError) -> LLMError:
     if isinstance(error, openai.APIStatusError):
         return LLMError.from_response(error.status_code, error.response.headers)
-    # An error sent inside a 200 stream. OpenRouter puts the upstream status in `code`.
     status = error.body.get("code") if isinstance(error.body, dict) else None
     return LLMError.from_response(status) if isinstance(status, int) else LLMError("unavailable")
 
@@ -282,7 +261,7 @@ def _to_assistant(
         message: dict[str, Any] = {"role": "assistant", "content": text}
         if reasoning_details:
             message["reasoning_details"] = reasoning_details
-        return message  # type: ignore[return-value]
+        return cast(ChatCompletionMessageParam, message)
     tool_calls: list[dict[str, Any]] = []
     for call in calls:
         item: dict[str, Any] = {
@@ -296,11 +275,10 @@ def _to_assistant(
     message = {"role": "assistant", "content": text, "tool_calls": tool_calls}
     if reasoning_details:
         message["reasoning_details"] = reasoning_details
-    return message  # type: ignore[return-value]
+    return cast(ChatCompletionMessageParam, message)
 
 
 def _valid_json(arguments: str) -> str:
-    """Servers parse replayed arguments, so a broken call must not be sent back verbatim."""
     try:
         json.loads(arguments)
     except ValueError:
@@ -309,7 +287,6 @@ def _valid_json(arguments: str) -> str:
 
 
 def _to_content(parts: tuple[TextPart | ImagePart, ...]) -> Any:
-    """Plain text where it will do: services for text models may accept nothing else."""
     if any(isinstance(part, ImagePart) for part in parts):
         return [_to_part(part) for part in parts]
     return "\n\n".join(part.text for part in parts if isinstance(part, TextPart))

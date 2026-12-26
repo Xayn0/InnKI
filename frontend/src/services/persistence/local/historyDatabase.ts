@@ -1,7 +1,3 @@
-/**
- * IndexedDB schema for the version history and Recently deleted of guests. It is a database of its own,
- * because a new version of `innki` would lock out tabs that still run version 1.0.
- */
 import type { DBSchema } from 'idb';
 import type { SceneData } from '@/features/canvas/model/types';
 import { historyUnavailable } from '../errors';
@@ -30,7 +26,6 @@ export interface LocalDeletedItems {
   documents: LocalDeletedDocument[];
 }
 
-/** Scenes and contents are kept apart, so that nobody has to read them all to list the rest. */
 export interface HistorySchema extends DBSchema {
   versions: { key: string; value: LocalVersion; indexes: { byDocument: string } };
   scenes: { key: string; value: { id: string; scene: SceneData } };

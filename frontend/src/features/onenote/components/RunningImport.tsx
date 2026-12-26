@@ -6,7 +6,6 @@ interface RunningImportProps {
   cancel: () => void;
 }
 
-/** What the import is doing. With several sections, a bar shows how many are done. */
 export function RunningImport({ progress: { message, done, total }, cancel }: RunningImportProps) {
   return (
     <div className="space-y-3 py-2" role="status" aria-live="polite">

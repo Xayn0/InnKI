@@ -1,4 +1,3 @@
-/** Paints PDF pages and images, whose bitmaps come from the registered raster providers. */
 import { intersection, rectBottom, rectCenter, rectRight } from '../model/geometry';
 import type { Rect } from '../model/types';
 import type { DisplayItem } from './displayList';
@@ -7,10 +6,9 @@ import { getRasterProvider, type RasterDetail, type RasterElement } from './rast
 
 type RasterItem = DisplayItem<RasterElement>;
 
-/** Pages are white in every theme, like the PDF itself. */
 const PAGE_COLOR = '#ffffff';
 const PAGE_EDGE_COLOR = 'rgb(128 128 128 / 0.35)';
-/** Gray, so that a page that failed also stands out where its message is too small to read. */
+
 const FAILED_SHEET_COLOR = '#f1f1ef';
 const FAILURE_TEXT_COLOR = '#6b6a66';
 const FAILURE_FONT_SIZE = 20;
@@ -30,7 +28,7 @@ export function paintRasters(
     applyProjection(context, projection, at);
     context.globalAlpha = opacity;
     const raster = provider?.getRaster(element, projection.scale);
-    // Pages always have a sheet of paper underneath; for an image it is only a placeholder.
+
     if (element.type === 'pdf-page' || !raster) paintSheet(context, element, projection.scale);
 
     const visible = visiblePart(context.canvas, projection, item);
@@ -45,7 +43,6 @@ export function paintRasters(
   context.globalAlpha = 1;
 }
 
-/** The part of an element that is on the canvas, relative to the element. */
 function visiblePart(
   canvas: HTMLCanvasElement,
   { originX, originY, scale }: Projection,
@@ -60,10 +57,6 @@ function visiblePart(
   return intersection(onCanvas, { x: 0, y: 0, width: element.width, height: element.height });
 }
 
-/**
- * Aligned to whole device pixels, so that details made for this zoom level are not resampled and
- * adjacent ones have no seam between them.
- */
 function paintDetails(
   context: CanvasRenderingContext2D,
   { originX, originY, scale }: Projection,
@@ -82,10 +75,6 @@ function paintDetails(
   }
 }
 
-/**
- * Tells the user that nothing will appear here; an empty sheet looks like one still loading. The
- * message is centered in the visible part, so it is also seen when zoomed in.
- */
 function paintFailure(
   context: CanvasRenderingContext2D,
   { type, width, height }: RasterElement,

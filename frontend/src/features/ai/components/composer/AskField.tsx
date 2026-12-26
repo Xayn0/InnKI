@@ -14,20 +14,16 @@ interface AskFieldProps {
   onChange: (text: string) => void;
   onSend: () => void;
   onStop: () => void;
-  /** While the assistant works, the send button turns into a stop button. */
+
   isRunning: boolean;
   placeholder: string;
-  /** Shown above the text, with the button for other notes. Without it, that is next to "Send". */
+
   header?: ReactNode;
-  /** Shown left of the send button. Without it, the button sits beside the text. */
+
   footer?: ReactNode;
   ref?: Ref<HTMLTextAreaElement>;
 }
 
-/**
- * Text field and send button in one frame, with the other notes that the question uses. Enter sends,
- * Shift+Enter starts a new line, and @ names another note.
- */
 export function AskField({
   documentId,
   value,
@@ -55,7 +51,6 @@ export function AskField({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // While composing (Chinese, Japanese, handwriting input), Enter confirms a word.
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     if (canSend) onSend();

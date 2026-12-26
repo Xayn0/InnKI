@@ -1,4 +1,3 @@
-/** The model list, and the user's own AI accounts: their keys, and what they offer. */
 import {
   USER_API_KEY_HEADER,
   USER_BASE_URL_HEADER,
@@ -11,15 +10,13 @@ import {
 } from '../protocol';
 import { requestApi } from './requestApi';
 
-/** The key to an AI account of the user. */
 export interface OwnKey {
   provider: ProviderId;
   apiKey: string;
-  /** Only for `custom`: where that service is. */
+
   baseUrl?: string;
 }
 
-/** For requests that need a key which is only in this tab. */
 export function keyHeaders(key: OwnKey | null): Record<string, string> | undefined {
   if (!key) return undefined;
   return {
@@ -29,16 +26,11 @@ export function keyHeaders(key: OwnKey | null): Record<string, string> | undefin
   };
 }
 
-/**
- * The same for everyone: `available` then stands for "without an AI account of your own", and does not
- * get out of date when the user signs in or disconnects one.
- */
 export async function fetchModels(): Promise<ModelsResponse> {
   const response = await requestApi('/api/models', { asGuest: true });
   return (await response.json()) as ModelsResponse;
 }
 
-/** The models of an account of the user. `key` is null when the server has it. */
 export async function fetchOwnModels(
   provider: ProviderId,
   key: OwnKey | null,
@@ -49,7 +41,6 @@ export async function fetchOwnModels(
   return ((await response.json()) as OwnModelsResponse).models;
 }
 
-/** Which providers have a stored key. The keys themselves never come back. */
 export async function fetchStoredProviders(): Promise<ProviderId[]> {
   const response = await requestApi('/api/credentials');
   const { credentials } = (await response.json()) as CredentialsResponse;

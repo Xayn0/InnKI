@@ -1,5 +1,3 @@
-"""Timeouts, crashes, queueing and isolation of the worker processes."""
-
 import asyncio
 import subprocess
 import time
@@ -8,8 +6,7 @@ from typing import Any
 
 import pytest
 
-from app.sandbox import Sandbox
-from app.sandbox.errors import SandboxError
+from app.sandbox import Sandbox, SandboxError
 from app.sandbox.pool import WorkerPool
 
 ENDLESS = "[factorint(2**401 - 1 + 2*k) for k in range(1000)]"

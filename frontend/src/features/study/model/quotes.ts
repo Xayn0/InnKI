@@ -1,11 +1,3 @@
-/**
- * What the app says after a session. Most lines are ours and do not take themselves seriously. About
- * every fifth one is meant to stay with you: too many of those in a row, and nobody reads them.
- *
- * Everything with an author was looked up, and `source` says where it is from. Do not add one without.
- * Jokes are about the session, never about what somebody is worth.
- */
-
 export interface Quote {
   text: string;
   author?: string;
@@ -129,10 +121,6 @@ export const DEEP: Record<Outcome, readonly Quote[]> = {
 
 const DEEP_SHARE = 0.2;
 
-/**
- * Picks a line that was not among the latest ones, and never two deep ones in a row. `recent` are the
- * texts that were shown before, latest first. `random` returns numbers from 0 to 1.
- */
 export function pickQuote(
   outcome: Outcome,
   recent: readonly string[],
@@ -140,10 +128,10 @@ export function pickQuote(
 ): Quote {
   const isDeep = (text: string | undefined) =>
     [...DEEP.good, ...DEEP.bad].some((quote) => quote.text === text);
-  // Raised a little, because a fifth is meant to remain after the ones that may not follow each other.
+
   const chance = DEEP_SHARE / (1 - DEEP_SHARE);
   const pool = !isDeep(recent[0]) && random() < chance ? DEEP[outcome] : PLAYFUL[outcome];
-  // At most half of the pool is out, so there is always a choice.
+
   const used = recent.filter((text) => pool.some((quote) => quote.text === text));
   const blocked = new Set(used.slice(0, Math.floor(pool.length / 2)));
   const fresh = pool.filter(({ text }) => !blocked.has(text));

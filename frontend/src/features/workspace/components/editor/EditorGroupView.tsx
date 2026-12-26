@@ -1,4 +1,3 @@
-/** One editor group: its tab strip with the buttons around it, and the active document below. */
 import { useRef, type CSSProperties } from 'react';
 import type { EditorGroup, TabRef } from '../../model/editorLayout';
 import { centerShift, roomInGroup } from '../../model/panelRoom';
@@ -15,7 +14,7 @@ import { PaneErrorBoundary } from './PaneErrorBoundary';
 interface EditorGroupViewProps {
   group: EditorGroup;
   tabs: TabRef[];
-  /** The outer groups lie partly below the side panels. */
+
   isLeftmost: boolean;
   isRightmost: boolean;
 }
@@ -52,7 +51,7 @@ export function EditorGroupView({ group, tabs, isLeftmost, isRightmost }: Editor
         ref={paneRef}
         data-editor-group={group.id}
         style={paneStyle}
-        // Capturing, because the canvas handles pointer events itself.
+
         onPointerDownCapture={focusThisGroup}
         onFocusCapture={focusThisGroup}
         className="relative min-h-0 flex-1 overflow-clip bg-paper"
@@ -70,7 +69,6 @@ export function EditorGroupView({ group, tabs, isLeftmost, isRightmost }: Editor
   );
 }
 
-/** Shades the area a dragged tab would open in. */
 function DropHint({ groupId }: { groupId: string }) {
   const target = useTabDragStore((s) => s.drag?.target);
   if (target?.type === 'split') {

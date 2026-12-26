@@ -1,8 +1,3 @@
-/**
- * WorkspaceRepository for guests (Repository pattern): everything stays in this browser's
- * IndexedDB. Every method that touches more than one record does so in a single transaction, so
- * a closed tab never leaves half of a change behind.
- */
 import type { IDBPTransaction, StoreNames } from 'idb';
 import { PersistenceError } from '../errors';
 import { collectSceneAssetIds, type AssetReferences } from '../lib/assetReferences';
@@ -22,7 +17,6 @@ type WriteTransaction = IDBPTransaction<LocalSchema, StoreNames<LocalSchema>[], 
 
 const INITIAL_VERSION = 1;
 
-/** The title of unsaved work from an account, from before the document said which account it was. */
 const UNSAVED_COPY_TITLE = / \(unsaved copy\)$/;
 
 export class LocalWorkspaceRepository implements WorkspaceRepository {
@@ -142,12 +136,6 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
     });
   }
 
-  /* Used only by the import into an account (importLocalDocuments.ts). */
-
-  /**
-   * The documents that may be offered to an account: those that were created here without one, and
-   * its own unsaved work. The unsaved work of others must never end up there.
-   */
   async listDocumentsFor(accountId: string | undefined): Promise<DocumentMeta[]> {
     const db = await this.database();
     const documents = await db.getAll('documents');
@@ -158,7 +146,6 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
     return documents.filter(isAllowed).map(toMeta);
   }
 
-  /** Deletes a document unless it changed after `updatedAt`. Returns whether it was deleted. */
   async deleteDocumentIfUnchanged(id: string, updatedAt: string): Promise<boolean> {
     let deleted: AssetReferences[] = [];
     await this.contentSync.remove(id, async () => {
@@ -170,7 +157,6 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
     return deleted.length > 0;
   }
 
-  /** Gives a document a new id and title, so it can live next to another version of itself. */
   async separateDocument(id: string, title: string): Promise<DocumentMeta> {
     return this.transact(async (tx) => {
       const document = await tx.objectStore('documents').get(id);
@@ -186,7 +172,6 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
     });
   }
 
-  /** Deletes those of the given folders that have no document anywhere below them. */
   async deleteEmptyFolders(ids: string[]): Promise<void> {
     await this.transact(async (tx) => {
       const folders = await tx.objectStore('folders').getAll();
@@ -201,7 +186,6 @@ export class LocalWorkspaceRepository implements WorkspaceRepository {
     });
   }
 
-  /** Runs `work` in one transaction. If it throws, none of its changes are kept. */
   private async transact<T>(work: (tx: WriteTransaction) => Promise<T>): Promise<T> {
     const db = await this.database();
     const tx = db.transaction(['folders', 'documents', 'contents'], 'readwrite');
@@ -246,7 +230,6 @@ function createContentBackend(database: DatabaseProvider): ContentBackend {
   };
 }
 
-/** Deletes matching documents and returns what they were, for the sake of their files. */
 async function deleteDocuments(
   tx: WriteTransaction,
   matches: (document: LocalDocument) => boolean,
@@ -259,7 +242,6 @@ async function deleteDocuments(
   return deleted;
 }
 
-/** Null is the top level, which always exists. */
 async function requireFolder(tx: WriteTransaction, id: string): Promise<FolderRecord>;
 async function requireFolder(tx: WriteTransaction, id: string | null): Promise<FolderRecord | null>;
 async function requireFolder(tx: WriteTransaction, id: string | null) {
@@ -270,13 +252,10 @@ async function requireFolder(tx: WriteTransaction, id: string | null) {
 }
 
 function abortQuietly(tx: WriteTransaction): void {
-  // The error that got us here is the one to report, not the abort that follows from it.
   tx.done.catch(() => {});
   try {
     tx.abort();
-  } catch {
-    // Already finished or aborted by the browser.
-  }
+  } catch {}
 }
 
 function toMeta({

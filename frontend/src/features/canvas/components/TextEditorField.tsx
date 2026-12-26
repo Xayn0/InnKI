@@ -11,16 +11,11 @@ import { finishText, typeText } from '../text/textEditing';
 import { textStyle } from '../text/textMarkup';
 
 interface TextEditorFieldProps {
-  /** The text as it was when the editor opened. */
   initial: TextElement;
-  /** Gets the keyboard back when the user is done. */
+
   surface: RefObject<HTMLElement | null>;
 }
 
-/**
- * A textarea exactly where the text will be. An invisible copy of the content in the same grid
- * cell gives it its size, so it grows while typing. Every change goes to the scene at once.
- */
 export function TextEditorField({ initial, surface }: TextEditorFieldProps) {
   const { store, view, camera } = useCanvas();
   const frameRef = useRef<HTMLDivElement>(null);
@@ -28,11 +23,11 @@ export function TextEditorField({ initial, surface }: TextEditorFieldProps) {
   const inScene = useStore(store, ({ scene }) => scene.elements[initial.id]);
   const element = inScene?.type === 'text' ? inScene : { ...initial, text: '' };
   const [input, setInput] = useState(initial.text);
-  // The scene decides, so that an undo shows here too. It just does not have blank space at the end.
+
   const text = input.trimEnd() === element.text ? input : element.text;
   const viewport = useStore(view, (state) => state.viewport);
   const openedIn = useRef(viewport);
-  // Loads KaTeX while the user types, so that a formula is measured as it will be shown.
+
   useRichText();
 
   const { x, y } = element;
@@ -50,7 +45,6 @@ export function TextEditorField({ initial, surface }: TextEditorFieldProps) {
     field?.setSelectionRange(field.value.length, field.value.length);
   }, []);
 
-  // Keeps the text in view while it grows, and when the on-screen keyboard opens.
   useLayoutEffect(() => {
     const frame = frameRef.current;
     const isUnchanged = text === initial.text && viewport === openedIn.current;
@@ -60,7 +54,7 @@ export function TextEditorField({ initial, surface }: TextEditorFieldProps) {
 
   const type = (value: string) => {
     setInput(value);
-    // The size before this letter is close enough while typing, and known without a new layout.
+
     const { offsetWidth: width = 0, offsetHeight: height = 0 } = frameRef.current ?? {};
     typeText(store, view, value, { width, height });
   };
@@ -81,7 +75,6 @@ export function TextEditorField({ initial, surface }: TextEditorFieldProps) {
       className="absolute top-0 left-0 grid origin-top-left"
       style={{ ...textStyle(element.fontSize), color: inkCssColor(element.color, onPage) }}
     >
-      {/* The trailing space keeps the last, still empty line visible. */}
       <div aria-hidden className={`invisible min-w-4 ${cell}`}>{`${text} `}</div>
       <textarea
         ref={fieldRef}

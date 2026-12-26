@@ -1,4 +1,3 @@
-/** Name and picture of the signed-in user. Google supplies both at the first sign-in. */
 import { supabase } from '@/features/auth';
 import { createAccountStore } from './createAccountStore';
 
@@ -18,13 +17,11 @@ const store = createAccountStore<Profile>(async (client, userId) => {
   return { userId, name: data.display_name, avatarUrl: data.avatar_url };
 });
 
-/** Null for guests, and while it is not loaded. The email is always there to show instead. */
 export function useProfile(): Profile | null {
   const loaded = store.useLoaded();
   return loaded.status === 'ready' ? loaded.value : null;
 }
 
-/** An empty name removes it. Returns whether it was saved. */
 export async function saveName(profile: Profile, input: string): Promise<boolean> {
   const name = input.trim() || null;
   const response = await supabase

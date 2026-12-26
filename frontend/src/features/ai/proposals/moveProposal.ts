@@ -1,7 +1,3 @@
-/**
- * Materializes `move` proposals: moving or resizing pending results and accepted canvas elements,
- * including refitting inside drawn frames and scaling in place ("fill", "larger", "smaller").
- */
 import {
   capitalHeight,
   moveElement,
@@ -52,7 +48,6 @@ const SMALLEST_MOVE_SCALE = 0.2;
 const MIN_MOVED_STROKE_SIZE = 1.2;
 const MIN_TEXT_FONT_SIZE = 8;
 
-/** Estimates the current capital height of a pending or accepted result for relative scaling. */
 export function currentLetterOf(
   elements: readonly CanvasElement[],
   storedLetter?: number,
@@ -66,7 +61,6 @@ export function currentLetterOf(
   return strokes.length > 0 ? (capitalHeight(strokes) ?? undefined) : undefined;
 }
 
-/** The same for an original. While a pending result takes its place, that is what the user sees. */
 export function letterOf({ elements, pending }: Original): number | undefined {
   const [shown] = pending;
   if (!shown || !('elements' in shown)) return currentLetterOf(elements);
@@ -149,8 +143,6 @@ export async function materializeMove(
     });
   }
 
-  // If re-moving or re-resizing an earlier pending move, scale from its current ghost state so
-  // repeated "larger" / "smaller" requests compound relative to what the user sees now.
   const previousMove = earlier.length === 1 && onlyPending?.kind === 'move' ? onlyPending : null;
   const currentElements = previousMove ? previousMove.elements : elements;
   const target: TargetElement[] = previousMove ? previousMove.target : targetOf(elements);
@@ -353,7 +345,6 @@ async function moveAcceptedElements(
   if (!currentArea) return null;
   const { fitInside, surroundingLetter } = resolveTargetRoom(currentArea, options);
 
-  // A single accepted typed block carries its source data, so it can rewrap and rescale cleanly.
   const [single] = currentElements;
   if (
     currentElements.length === 1 &&
@@ -441,7 +432,7 @@ function computeMoveScale(
     if (size === 'smaller') {
       return Math.max(SMALLEST_MOVE_SCALE, Math.min(1 / SIZE_STEP, fitScale));
     }
-    // Default move into a drawn frame fills it, capped relative to surrounding user writing.
+
     const currentLetter = currentLetterOf(elements);
     const cap =
       surroundingLetter !== null && currentLetter !== undefined
@@ -455,7 +446,6 @@ function computeMoveScale(
   return 1;
 }
 
-/** Scales an element uniformly around `origin` to `destination`, keeping stroke pressures intact. */
 function scaleElementInto(
   element: CanvasElement,
   origin: Rect,
@@ -472,7 +462,7 @@ function scaleElementInto(
       width: element.width * scale,
       height: element.height * scale,
       size: Math.max(MIN_MOVED_STROKE_SIZE, element.size * scale),
-      // Points are flat [x0, y0, p0, x1, y1, p1, ...]; never scale pressure (index % 3 === 2).
+
       points: element.points.map((value, index) => (index % 3 === 2 ? value : value * scale)),
     };
   }
@@ -493,7 +483,7 @@ function scaleElementInto(
       y,
       width: element.width * scale,
       height: element.height * scale,
-      // Exact, because the width over the scale decides where its lines break.
+
       scale: (element.scale ?? 1) * scale,
     };
   }

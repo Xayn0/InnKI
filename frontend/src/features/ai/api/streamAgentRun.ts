@@ -1,4 +1,3 @@
-/** Starts an agent run and yields its events as they arrive. */
 import type { AgentEvent, AgentEventType, AgentRunRequest } from '../protocol';
 import { keyHeaders, type OwnKey } from './accountApi';
 import { interruptedError } from './AssistantError';
@@ -7,18 +6,16 @@ import { SseParser } from './SseParser';
 
 export interface RunOptions {
   signal: AbortSignal;
-  /** A key that is only in this tab, so the server does not have it. */
+
   ownKey: OwnKey | null;
 }
 
-/** One of these is the last event of every run. */
 const LAST_EVENTS: ReadonlySet<AgentEventType> = new Set([
   'run.completed',
   'run.failed',
   'notes.requested',
 ]);
 
-/** The server pings every 15 seconds, so this much silence means that the connection is dead. */
 const SILENCE_LIMIT_MS = 45_000;
 
 const EVENT_TYPES: Record<AgentEventType, true> = {
@@ -31,10 +28,6 @@ const EVENT_TYPES: Record<AgentEventType, true> = {
   'run.failed': true,
 };
 
-/**
- * The last event is always one of `LAST_EVENTS`. If the stream ends without any of them,
- * this throws an AssistantError. Aborting makes it throw the signal's reason.
- */
 export async function* streamAgentRun(
   request: AgentRunRequest,
   { signal, ownKey }: RunOptions,
@@ -59,7 +52,6 @@ export async function* streamAgentRun(
   throw interruptedError();
 }
 
-/** Decodes the body piece by piece. Leaving the loop early closes the connection. */
 async function* readText(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
@@ -76,7 +68,6 @@ async function* readText(
     signal.throwIfAborted();
     throw interruptedError();
   } finally {
-    // Rejects when the stream already failed, which was handled above.
     reader.cancel().catch(() => undefined);
   }
 }
@@ -89,7 +80,6 @@ function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** Null for event types this version of the app does not know, so the server can add some. */
 function parseEvent(data: string): AgentEvent | null {
   let value: { type?: unknown };
   try {
@@ -98,6 +88,6 @@ function parseEvent(data: string): AgentEvent | null {
     throw interruptedError();
   }
   const isKnown = typeof value?.type === 'string' && value.type in EVENT_TYPES;
-  // Both sides are built from the same protocol, so the type decides the shape.
+
   return isKnown ? (value as AgentEvent) : null;
 }

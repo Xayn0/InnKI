@@ -1,9 +1,3 @@
-/**
- * WorkspaceRepository for signed-in users (Repository pattern), on Supabase Postgres. Row-level
- * security limits every query to the caller's rows, so no query here filters by owner. The client can
- * belong to somebody else by the time a slow task gets here, though. New rows therefore say whose they
- * are, and the database refuses them if that is not the caller.
- */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PersistenceError } from '../errors';
 import { discardAssets, unusedAssetIds } from '../lib/assetReferences';
@@ -99,7 +93,7 @@ export class SupabaseWorkspaceRepository implements WorkspaceRepository {
     await this.deleteWithAssets(
       documents,
       ({ folder_id }) => folder_id !== null && folderIds.has(folder_id),
-      // Subfolders and documents go with it (on delete cascade).
+
       async () => {
         unwrap(await this.client.from('folders').delete().eq('id', id).select('id'));
       },
@@ -162,10 +156,6 @@ export class SupabaseWorkspaceRepository implements WorkspaceRepository {
     );
   }
 
-  /**
-   * Rows go first: a file without a document is harmless, a document without its file is not. The
-   * database keeps files that version history or Recently deleted still need.
-   */
   private async deleteWithAssets(
     documents: AssetReferenceRow[],
     isDeleted: (document: AssetReferenceRow) => boolean,
@@ -178,7 +168,6 @@ export class SupabaseWorkspaceRepository implements WorkspaceRepository {
   }
 }
 
-/** Uses `updated_at`, which a trigger changes on every update, as the content version. */
 function createContentBackend(client: Client): ContentBackend {
   return {
     async read(id) {

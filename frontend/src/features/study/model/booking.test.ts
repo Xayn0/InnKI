@@ -34,7 +34,7 @@ describe('checkForm', () => {
 
   it('accepts a complete one', () => {
     expect(check({})).toEqual({ isValid: true, startsAt: at(12, 30) });
-    // A few minutes late is fine.
+
     expect(check({ time: '11:55' }).isValid).toBe(true);
   });
 

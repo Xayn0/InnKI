@@ -1,5 +1,3 @@
-"""What the caller's own AI account offers, to choose a model from."""
-
 from fastapi import APIRouter, Depends
 
 from app.agent.failures import describe_own_account

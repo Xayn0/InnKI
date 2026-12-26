@@ -1,5 +1,3 @@
-"""Liveness check for the platform."""
-
 from fastapi import APIRouter
 
 router = APIRouter()

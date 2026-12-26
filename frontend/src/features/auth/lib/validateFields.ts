@@ -1,7 +1,5 @@
-/** Checks the fields of the account forms before anything is sent. Null means that a value is fine. */
 import { MIN_PASSWORD_LENGTH } from './authFailure';
 
-/** Only catches slips. Whether the address exists is for the server to say. */
 export function emailProblem(email: string): string | null {
   return /^\S+@\S+\.\S+$/.test(email) ? null : 'Enter an email address like name@example.com.';
 }

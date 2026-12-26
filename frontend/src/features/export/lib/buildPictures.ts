@@ -1,4 +1,3 @@
-/** Draws elements into PNG pictures on white, as planned in model/planPictures.ts. */
 import { paintMarksOnWhite, prepareStrokePaths, type CanvasElement } from '@/features/canvas';
 import type { AssetStore } from '@/services/persistence';
 import { planPictures, type PicturePlan } from '../model/planPictures';
@@ -9,7 +8,7 @@ import type { Step } from './step';
 
 export interface BuiltPictures {
   pictures: Blob[];
-  /** How many pictures of the document could not be loaded and are missing. */
+
   missing: number;
 }
 
@@ -37,7 +36,6 @@ export async function buildPictures(
   }
 }
 
-/** Returns how many images were missing. */
 async function paintPicture(
   built: BuiltPictures,
   { area, scale }: PicturePlan,
@@ -55,7 +53,6 @@ async function paintPicture(
   const toWorld = () => context.setTransform(scale, 0, 0, scale, -area.x * scale, -area.y * scale);
   let missing = 0;
 
-  // As on the canvas: pictures lie below typed content, and ink on top of both.
   for (const element of elements) {
     if (element.type !== 'image') continue;
     const picture = await loadPicture(assets, element.assetId);

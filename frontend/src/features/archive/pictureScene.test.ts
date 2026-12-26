@@ -35,7 +35,7 @@ it('colors everything by its author to highlight the AI', () => {
   expect(colorOf(elements.ai)).toBe(AI_COLOR);
   expect(colorOf(elements.block)).toBe(AI_COLOR);
   expect(colorOf(elements.user)).not.toBe(AI_COLOR);
-  // Still transparent.
+
   expect(colorOf(elements.marker)).toContain('/ 0.28');
   expect(elements.image).toEqual(image('image', 'file'));
 });

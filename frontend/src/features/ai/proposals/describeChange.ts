@@ -1,7 +1,3 @@
-/**
- * Says in words what a proposal does, for the AI's own memory: without this, all that it knows of its
- * earlier answers is their text, and it makes up what it has done on the canvas. Pure.
- */
 import type { RunContext } from '../context/buildRunContext';
 import { isFrameRegion } from '../page/readPage';
 import { NEW_SECTION, type Anchor, type CanvasProposal, type Placement } from '../protocol';

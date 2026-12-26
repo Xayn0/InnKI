@@ -1,16 +1,14 @@
-/** Asks right where the button was, because these buttons are in a dialog already. */
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/shared/ui';
 
 interface ConfirmInPlaceProps {
-  /** Names the action: "Delete permanently". */
   confirmLabel: string;
-  /** Whether this action is running. */
+
   isRunning: boolean;
-  /** Whether this or another action is. */
+
   isDisabled: boolean;
   onConfirm: () => void;
-  /** What is there before. Call `ask` to put the question in its place. */
+
   children: (ask: () => void) => ReactNode;
 }
 

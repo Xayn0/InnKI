@@ -1,4 +1,3 @@
-/** The user's own words have to survive a reload, sent or not. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as AssistantStore from './assistantStore';
 import type * as Thread from './thread';
@@ -9,7 +8,6 @@ const request = { mode: 'agent' as const, model: 'auto' };
 let store: typeof AssistantStore;
 let thread: typeof Thread;
 
-/** Everything in memory is gone. */
 async function reload() {
   vi.resetModules();
   store = await import('./assistantStore');
@@ -51,7 +49,7 @@ describe('after a reload', () => {
     await reload();
     store.hydrateThread(DOC, []);
     expect(typed()).toBe('List the subsets\n\nAnd how many?');
-    // The unfinished exchange itself is not part of the conversation.
+
     expect(store.getSession(DOC).thread).toEqual([]);
   });
 

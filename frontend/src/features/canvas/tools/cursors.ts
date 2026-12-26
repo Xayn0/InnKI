@@ -1,12 +1,5 @@
-/** Cursors drawn as SVG. All of them are visible on light and on dark paper. */
-
-/**
- * For writing: a small dot where the ink will be. A crosshair is much larger than the line of a pen,
- * and as the system moves it ahead of the ink, it would flicker over what is being written.
- */
 export const DOT_CURSOR = circleCursor(2.5, 'fill="gray" stroke="white"');
 
-/** The size of the eraser. */
 export function ringCursor(radius: number): string {
   return circleCursor(radius, 'fill="white" fill-opacity=".5" stroke="gray"');
 }

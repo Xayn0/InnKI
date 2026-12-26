@@ -1,14 +1,27 @@
-"""Keys that signed-in users stored for their own AI accounts."""
-
 import logging
+
+from cryptography.fernet import Fernet, InvalidToken
 
 from app.core.auth import AuthenticatedUser
 from app.core.errors import InvalidRequest, ServiceUnavailable
-from app.credentials.cipher import KeyCipher
 from app.credentials.store import CredentialStore, StoredCredential
 from app.llm.accounts import SERVICES, Account, AccountKey, OwnKeys, account_key
 
 logger = logging.getLogger(__name__)
+
+
+class KeyCipher:
+    def __init__(self, encryption_key: str) -> None:
+        self._fernet = Fernet(encryption_key)
+
+    def encrypt(self, api_key: str) -> str:
+        return self._fernet.encrypt(api_key.encode()).decode()
+
+    def decrypt(self, ciphertext: str) -> str | None:
+        try:
+            return self._fernet.decrypt(ciphertext).decode()
+        except InvalidToken:
+            return None
 
 
 class CredentialVault:
@@ -30,7 +43,6 @@ class CredentialVault:
         await self._store.delete(user, provider)
 
     async def keys_for_run(self, user: AuthenticatedUser) -> OwnKeys:
-        """The user's usable keys. A run can go on without them, so trouble here is not raised."""
         try:
             stored = await self._store.find_all(user)
         except ServiceUnavailable:
@@ -43,7 +55,6 @@ class CredentialVault:
             if row is None:
                 continue
             try:
-                # Checked again, because users can change their rows without this server.
                 api_key = self._cipher.decrypt(row.ciphertext) or ""
                 keys[account] = account_key(account, api_key, row.base_url)
             except InvalidRequest:

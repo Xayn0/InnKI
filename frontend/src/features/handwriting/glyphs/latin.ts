@@ -1,4 +1,3 @@
-/** Latin letters, digits and punctuation. Drawn for this app; see parseGlyph.ts for the notation. */
 import type { GlyphSource } from './parseGlyph';
 
 export const LOWERCASE: Record<string, GlyphSource> = {
@@ -153,7 +152,6 @@ export const PUNCTUATION: Record<string, GlyphSource> = {
   '™': '0,99 26,100 | 14,99 13,62 | 34,62 36,99 / 46,76 / 57,99 / 59,62',
 };
 
-/** Letters that are not a base letter with a mark. */
 export const LATIN_EXTRAS: Record<string, GlyphSource> = {
   ß: '4,-6 6,40 8,82 22,101 36,90 32,70 20,56 / 38,42 42,18 30,2 14,4',
   ẞ: '6,0 6,50 10,86 28,100 50,92 / 30,60 / 48,42 52,18 38,2 20,4',

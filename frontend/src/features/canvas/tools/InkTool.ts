@@ -1,6 +1,8 @@
-import { AddElementsCommand } from '../commands/AddElementsCommand';
-import { RemoveElementsCommand } from '../commands/RemoveElementsCommand';
-import { UpdateElementsCommand } from '../commands/UpdateElementsCommand';
+import {
+  AddElementsCommand,
+  RemoveElementsCommand,
+  UpdateElementsCommand,
+} from '../commands/commands';
 import { createStrokeElement, cutStroke, type StrokeStyle } from '../model/stroke';
 import type { InkTool as InkToolName, StrokeElement } from '../model/types';
 import { ShapeHold } from '../shapes/ShapeHold';
@@ -9,18 +11,8 @@ import { noteWriting } from '../state/writing';
 import { DOT_CURSOR } from './cursors';
 import type { PointerSample, Tool, ToolContext, ToolPointerEvent } from './Tool';
 
-/**
- * How far each pressure reading moves the current one. Sensors are noisy, which would show as a
- * line that changes its thickness all the time.
- */
 const PRESSURE_RESPONSE = 0.3;
 
-/**
- * Draws a stroke: the pen and the highlighter differ only in the style they start with.
- *
- * Only real samples are shown. Browsers can also predict where the pen will go next, but in fast
- * handwriting the prediction is wrong at every turn, and thin tails flicker around the tip.
- */
 export class InkTool implements Tool {
   readonly cursor = DOT_CURSOR;
   private readonly name: InkToolName;
@@ -52,7 +44,7 @@ export class InkTool implements Tool {
     this.style = {
       ...this.context.settings.getState().styles[this.name],
       tool: this.name,
-      // Mice and fingers report no real pressure; speed stands in for it.
+
       simulatePressure: event.pointerType !== 'pen',
     };
     this.show();
@@ -67,7 +59,6 @@ export class InkTool implements Tool {
   }
 
   onPointerUp(): void {
-    // The release event repeats the last position with zero pressure, so it is not recorded.
     if (this.style) {
       noteWriting();
       this.commit();
@@ -75,7 +66,6 @@ export class InkTool implements Tool {
     this.onPointerCancel();
   }
 
-  /** What has been written stays, however the stroke ended. */
   onPointerInterrupted(): void {
     this.onPointerUp();
   }
@@ -109,7 +99,7 @@ export class InkTool implements Tool {
     if (!this.hold.stroke) return;
     const clean = this.buildStroke(this.hold.stroke.points, this.hold.stroke.style);
     const { scene } = this.context.store.getState();
-    // Separate step so the first undo restores the rough drawing.
+
     if (rough && clean) {
       execute(
         UpdateElementsCommand.fromScene(scene, [{ ...clean, id: rough.id }], 'Clean up shape'),

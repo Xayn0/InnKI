@@ -1,4 +1,3 @@
-/** Stores the pictures of a page. One that the browser cannot show, or that is refused, is left out. */
 import type { Size } from '@/features/canvas';
 import type { AssetStore } from '@/services/persistence';
 import type { StoredPicture } from '../model/mapPicture';
@@ -19,7 +18,6 @@ export function imagesOnPage({ images, outlines }: ParsedPage): ParsedImage[] {
   return [...images, ...inOutlines];
 }
 
-/** `files` are those of the whole section. The result has the pictures by their `image_index`. */
 export async function storePictures(
   images: readonly ParsedImage[],
   files: readonly ArrayBuffer[],

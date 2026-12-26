@@ -1,5 +1,3 @@
-"""The provider adapters against recorded-style HTTP streams, using the real SDK clients."""
-
 import asyncio
 import json
 from collections.abc import Callable
@@ -40,8 +38,6 @@ TOOL = ToolSpec("compute", "Computes.", {"type": "object", "properties": {}})
 
 
 class Upstream:
-    """Answers each HTTP request with the next scripted response and keeps the requests."""
-
     def __init__(self, *responses: httpx2.Response) -> None:
         self._responses = list(responses)
         self.requests: list[httpx2.Request] = []
@@ -64,8 +60,6 @@ async def collect(chain: FallbackChain, messages: list[Message]) -> list[StreamE
     return [event async for event in chain.stream(prompts(*messages, tools=[TOOL]))]
 
 
-# ------------------------------------------- Claude ----------------------------------------------
-
 THINKING = {"type": "thinking", "thinking": "", "signature": "sig-abc"}
 
 
@@ -77,7 +71,6 @@ def sse(*events: dict) -> httpx2.Response:
 def claude_stream(
     tool: str = "compute", arguments: str = '{"expression": "1 + 1"}'
 ) -> httpx2.Response:
-    """Thinking, a sentence and a tool call, the way the Messages API streams them."""
     message = {
         "id": "msg_1",
         "type": "message",
@@ -157,7 +150,6 @@ async def test_claude_gets_its_thinking_back_unchanged_in_the_next_step():
     assert replayed["content"][2]["input"] == {"expression": "1 + 1"}
     assert tool_results["content"][0]["tool_use_id"] == "toolu_1"
     assert question["content"][0]["source"]["data"] == "aW1n"
-    # Everything the thinking block is bound to must be identical in both requests.
     assert upstream.body(0)["system"] == upstream.body(1)["system"]
     assert upstream.body(0)["tools"] == upstream.body(1)["tools"]
 
@@ -199,13 +191,11 @@ async def test_several_images_are_cached_together_for_the_next_step():
     assert [block["type"] for block in first[0]["content"]].count("image") == 3
     marked = [i for i, block in enumerate(first[0]["content"]) if "cache_control" in block]
     assert marked == [len(first[0]["content"]) - 1]
-    # The marks move on, and everything the first request cached comes again unchanged.
     first[0]["content"][-1].pop("cache_control")
     assert second[0] == first[0]
 
 
 async def test_a_whole_run_on_claude():
-    """From request to proposal. Only the network and the math engine are not real."""
     compute = '{"expression": "2 + 2", "purpose": "the sum"}'
     write = '{"markdown": "$4$", "region": "ink-1", "title": "Sum", "done": true}'
     upstream = Upstream(claude_stream("compute", compute), claude_stream("write_on_canvas", write))
@@ -242,9 +232,6 @@ async def test_claude_requests_ignore_credentials_in_the_environment(monkeypatch
     assert "wrong-key" not in str(request.headers.raw)
 
 
-# ------------------------------------- OpenAI-compatible -----------------------------------------
-
-
 def chat_stream(*chunks: dict) -> httpx2.Response:
     base = {"id": "c1", "object": "chat.completion.chunk", "created": 1, "model": "m"}
     lines = [": OPENROUTER PROCESSING"]
@@ -275,14 +262,12 @@ def tool_fragment(index: int, arguments: str, **first: str) -> dict:
             "https://api.cloudflare.com/client/v4/accounts/abc/ai/v1/chat/completions",
         ),
         ("requesty", None, "https://router.requesty.ai/v1/chat/completions"),
-        ("vercel", None, "https://ai-gateway.vercel.sh/v1/chat/completions"),
         ("zai", None, "https://api.z.ai/api/paas/v4/chat/completions"),
         (
             "google",
             None,
             "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
         ),
-        ("nvidia", None, "https://integrate.api.nvidia.com/v1/chat/completions"),
     ],
 )
 async def test_the_servers_own_free_services_are_asked_at_their_address(account, address, url):
@@ -309,7 +294,6 @@ async def test_thoughts_count_as_work_and_stay_out_of_the_answer(field):
 
     events = [event async for event in route.provider.stream(request)]
 
-    # The empty delta of a service that only accepted the request is no work.
     assert events[:-1] == [TurnStarted(), StreamProgress(), TextDelta("Two."), StreamProgress()]
 
 
@@ -482,12 +466,7 @@ async def test_reasoning_details_are_replayed_when_present():
     assert replayed["reasoning_details"] == details
 
 
-# ------------------------------------------ Stopping ---------------------------------------------
-
-
 class EndlessBody(httpx2.AsyncByteStream):
-    """A response that keeps going until the connection is closed."""
-
     def __init__(self, first: str) -> None:
         self._first = first.encode()
         self.is_closed = False
@@ -517,9 +496,6 @@ async def test_closing_the_stream_closes_the_connection(model_id: str, answer: h
     await events.aclose()
 
     assert body.is_closed
-
-
-# ------------------------------------------- Errors ----------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -552,7 +528,6 @@ async def test_retry_after_is_kept():
 
 
 async def test_an_error_inside_a_successful_stream_counts_as_a_failure():
-    """OpenRouter answers 200 and then reports the upstream's error as a chunk."""
     stream = chat_stream({"error": {"code": 429, "message": "Provider returned error"}})
 
     error = await first_failure(Upstream(stream).chain("own:groq:qwen", "groq"))
@@ -606,7 +581,6 @@ async def test_an_answer_that_just_stops_counts_as_a_failure(model_id: str, answ
 
 
 async def first_failure(chain: FallbackChain) -> LLMError:
-    """The error of the chain's first provider, before the chain deals with it."""
     route = chain.routes[0]
     request = ModelRequest(route.spec.model, 100, None, "Be exact.", (QUESTION,), (TOOL,))
     with pytest.raises(LLMError) as caught:

@@ -1,6 +1,5 @@
-/** Moves folders and documents, and offers to put them back. Failures are reported here. */
 import { toast } from '@/shared/ui';
-import { errorMessage } from '../lib/errorMessage';
+import { errorMessage } from '../lib/workspaceUtils';
 import { refreshLibrary } from '../lifecycle/connectWorkspace';
 import type { LibraryItem } from '../model/library';
 import { checkMove, describeItems, listNames } from '../model/moving';
@@ -9,7 +8,6 @@ import { useLibraryStore } from '../state/libraryStore';
 import { closeTabsOfOthers } from '../state/navigation';
 
 interface Move {
-  /** As it was before the move, so `parentId` says where it came from. */
   item: LibraryItem;
   folderId: string | null;
 }
@@ -17,22 +15,16 @@ interface Move {
 interface Outcome {
   moved: Move[];
   failed: LibraryItem[];
-  /** Why the first of them failed. */
+
   error?: unknown;
 }
 
-/** Only the latest move can be undone, so its message takes the place of the one before. */
 const TOAST_ID = 'move-items';
 
-/** Takes the message about the latest move off the screen, where it covers folders and questions. */
 export function dismissMoveMessage(): void {
   toast.dismiss(TOAST_ID);
 }
 
-/**
- * Moves the items into a folder, or to the loose notes if it is null. A closed folder stays closed, so
- * that the list does not jump while the user puts away one thing after the other.
- */
 export async function moveItems(items: LibraryItem[], folderId: string | null): Promise<void> {
   const { folders } = useLibraryStore.getState();
   const check = checkMove(items, folderId, folders);
@@ -62,7 +54,6 @@ async function undoMoves(moves: Move[]): Promise<void> {
   toast.success(`Moved ${describeItems(moves.map(({ item }) => item))} back`, { id: TOAST_ID });
 }
 
-/** The explorer shows all moves at once, and takes back those that could not be saved. */
 async function save(moves: Move[]): Promise<Outcome> {
   const { move } = useLibraryStore.getState();
   const results = await Promise.allSettled(moves.map(({ item, folderId }) => move(item, folderId)));
@@ -91,6 +82,6 @@ function reportFailure(
       action,
     },
   );
-  // Something may have been deleted elsewhere, or have been saved before the connection broke.
+
   void refreshLibrary(0);
 }

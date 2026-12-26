@@ -7,7 +7,6 @@ vi.mock('@/config/env', () => ({
 const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
-  // The answer is remembered for as long as the app runs.
   vi.resetModules();
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);

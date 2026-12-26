@@ -1,11 +1,3 @@
-"""Evaluates one expression by walking its syntax tree.
-
-Nothing is compiled or passed to ``eval``. The source is parsed with ``ast`` and each supported node
-type has one branch in :meth:`Interpreter._evaluate`; everything else, attribute access above all,
-is rejected there. Names come from the expression's own lambdas and comprehensions, then from the
-curated namespace, and unknown single letters become symbols.
-"""
-
 import ast
 import re
 from collections.abc import Iterator, Mapping, Sequence
@@ -16,10 +8,18 @@ import sympy
 from sympy.matrices import MatrixBase
 
 from . import operators
-from .errors import ExpressionError
 from .functions import CONSTANTS, FUNCTIONS, math_function
-from .limits import MAX_ITEMS, MAX_TOTAL_ITEMS
-from .values import Function, describe, freeze, from_quoted, items, simplify_integer
+from .values import (
+    MAX_ITEMS,
+    MAX_TOTAL_ITEMS,
+    ExpressionError,
+    Function,
+    describe,
+    freeze,
+    from_quoted,
+    items,
+    simplify_integer,
+)
 
 type Scope = Mapping[str, Any]
 
@@ -29,7 +29,6 @@ GREEK = (
 )
 SYMBOL_NAME = re.compile(rf"(?:[A-Za-z]|{GREEK})(?:_?[0-9]{{1,3}}|_[A-Za-z0-9]{{1,3}})?")
 
-# Names models reach for out of habit, with what to write instead.
 HINTS = {
     "symbols": "Single letters already are symbols.",
     "Symbol": "Single letters already are symbols.",
@@ -49,7 +48,6 @@ UNSUPPORTED = {
 
 
 def parse(source: str) -> ast.expr:
-    """Parse one expression, or explain why the text is not one."""
     text = source.strip()
     if not text:
         raise ExpressionError("The expression is empty.")
@@ -76,8 +74,6 @@ def _is_program(text: str) -> bool:
 
 
 class Interpreter:
-    """Evaluates a single expression and counts the elements it produces along the way."""
-
     def __init__(self) -> None:
         self._produced_items = 0
 
@@ -141,8 +137,6 @@ class Interpreter:
             case _:
                 raise ExpressionError(UNSUPPORTED.get(type(node), "This syntax is not supported."))
 
-    # Leaves ---------------------------------------------------------------------------------
-
     def _constant(self, value: object) -> Any:
         match value:
             case None | bool() | int():
@@ -161,14 +155,11 @@ class Interpreter:
             return scope[name]
         if name in CONSTANTS:
             return CONSTANTS[name]
-        # N, beta or gamma are functions when called and symbols otherwise.
         if SYMBOL_NAME.fullmatch(name):
             return sympy.Symbol(name)
         if name in FUNCTIONS:
             return FUNCTIONS[name]
         raise _unknown_name(name)
-
-    # Calls ----------------------------------------------------------------------------------
 
     def _call(self, node: ast.Call, scope: Scope) -> Any:
         function = self._callee(node.func, scope)
@@ -187,10 +178,10 @@ class Interpreter:
                 f"{function.name} knows no exact method for this. "
                 "Try a numeric one, such as nsolve(equation, x, guess)."
             ) from None
-        except AttributeError:  # SymPy called a method that this kind of value does not have.
+        except AttributeError:
             given = ", ".join(describe(argument) for argument in arguments)
             raise ExpressionError(f"{function.name} does not accept {given}.") from None
-        except Exception as error:  # SymPy raises many unrelated types for unsuitable input.
+        except Exception as error:
             reason = str(error).strip().split("\n")[0] or type(error).__name__
             raise ExpressionError(f"{function.name} failed: {reason}") from None
 
@@ -222,8 +213,6 @@ class Interpreter:
 
         return Function("lambda", call)
 
-    # Conditions -----------------------------------------------------------------------------
-
     def _bool_op(self, op: ast.boolop, operands: Sequence[ast.expr], scope: Scope) -> Any:
         decided_by = isinstance(op, ast.Or)
         value: Any = not decided_by
@@ -246,8 +235,6 @@ class Interpreter:
         symbolic = [result for result in results if result is not True]
         return sympy.And(*symbolic) if symbolic else True
 
-    # Collections ----------------------------------------------------------------------------
-
     def _elements(self, nodes: Sequence[ast.expr], scope: Scope) -> list[Any]:
         elements: list[Any] = []
         for node in nodes:
@@ -268,7 +255,6 @@ class Interpreter:
         return result
 
     def _iterate(self, generators: Sequence[ast.comprehension], scope: Scope) -> Iterator[Scope]:
-        """Yield one scope per combination of the ``for`` clauses that passes the ``if`` clauses."""
         if not generators:
             yield scope
             return
@@ -319,8 +305,6 @@ class Interpreter:
             raise ExpressionError("That key is not in the dict.") from None
         except (TypeError, ValueError):
             raise ExpressionError(f"Invalid index for {describe(value)}.") from None
-
-    # Accounting -----------------------------------------------------------------------------
 
     def _counted(self, value: Any) -> Any:
         if isinstance(value, list | tuple | set | frozenset | dict):

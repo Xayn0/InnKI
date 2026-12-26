@@ -1,24 +1,18 @@
-/**
- * The ways to divide a study session into work and breaks (Strategy pattern, as data).
- *
- * Every plan links to where it comes from, and `evidence` says no more than that source does. No source
- * shows that one plan suits a subject better than another, so nothing here may claim it.
- */
 import type { StudyPlanId } from '@/services/persistence';
 
 export interface StudyPlan {
   id: StudyPlanId;
   name: string;
-  /** The rhythm in a few words. */
+
   rhythm: string;
-  /** When somebody would pick it. */
+
   goodFor: string;
   evidence: string;
   sources: ReadonlyArray<{ label: string; url: string }>;
-  /** Null for work without an end, which counts up and has no breaks. */
+
   focusMinutes: number | null;
   breakMinutes: number;
-  /** After every `longBreakEvery`-th round, the break is this long instead. */
+
   longBreakMinutes?: number;
   longBreakEvery?: number;
 }
@@ -81,7 +75,6 @@ export function getPlan(id: StudyPlanId): StudyPlan {
   return plan;
 }
 
-/** In seconds. `round` counts from 1. */
 export function breakSeconds(plan: StudyPlan, round: number): number {
   const isLong = plan.longBreakEvery !== undefined && round % plan.longBreakEvery === 0;
   return 60 * ((isLong ? plan.longBreakMinutes : undefined) ?? plan.breakMinutes);

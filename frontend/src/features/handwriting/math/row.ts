@@ -1,4 +1,3 @@
-/** Symbols in a row: how much space there is between them, and how tall the brackets get. */
 import { EMPTY_BOX, type Box } from '../layout/box';
 import type { Piece } from '../layout/pieces';
 import { WORD_SPACE } from '../layout/writeText';
@@ -6,12 +5,11 @@ import type { Hand } from '../pen/Hand';
 import { gapBetween, isSign, type AtomClass } from './operators';
 import { startAfter, type Reach } from './parts';
 
-/** One symbol or structure in a row. What it is decides about the space around it. */
 export interface Atom {
   kind: AtomClass;
-  /** Brackets and integrals grow with what is next to them. */
+
   grows?: 'open' | 'close' | 'integral';
-  /** For explicit gaps. */
+
   width?: number;
   write(reach?: Reach): Box;
 }
@@ -22,15 +20,14 @@ export function gapAtom(width: number): Atom {
   return { kind: 'space', width, write: () => EMPTY_BOX };
 }
 
-/** `size` is the height of a capital letter. */
 export function writeRow(symbols: readonly Atom[], size: number, hand: Hand): Piece[] {
   const atoms = withSigns(symbols);
   const boxes = writeAtoms(atoms);
   const pieces: Piece[] = [];
   let previous: { kind: AtomClass; box: Box } | null = null;
-  /** Explicit gaps since the last symbol. */
+
   let extra = 0;
-  /** Inside of brackets, a line does not break. */
+
   let depth = 0;
   atoms.forEach((atom, index) => {
     if (atom.kind === 'space') {
@@ -56,7 +53,6 @@ export function writeRow(symbols: readonly Atom[], size: number, hand: Hand): Pi
   return pieces;
 }
 
-/** Brackets and integrals come last, because their size depends on the rest. */
 function writeAtoms(atoms: readonly Atom[]): Box[] {
   const boxes = atoms.map((atom) => (atom.grows ? EMPTY_BOX : atom.write()));
   const writeTogether = (indices: readonly number[], from: number, to: number) => {
@@ -73,7 +69,7 @@ function writeAtoms(atoms: readonly Atom[]): Box[] {
     if (grows === 'open') open.push(index);
     if (grows !== 'close') return;
     const start = open.pop();
-    // Without a partner, as in f|ₓ₌₀, it belongs to everything before it.
+
     if (start === undefined) writeTogether([index], 0, index);
     else writeTogether([start, index], start + 1, index);
   });
@@ -86,7 +82,6 @@ function writeAtoms(atoms: readonly Atom[]): Box[] {
   return boxes;
 }
 
-/** A minus at the start of a row or after an operator is a sign, which stays close to its number. */
 function withSigns(atoms: readonly Atom[]): Atom[] {
   let before: AtomClass | null = null;
   return atoms.map((atom) => {

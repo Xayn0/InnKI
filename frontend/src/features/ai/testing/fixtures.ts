@@ -1,4 +1,3 @@
-/** Builders shared by the tests of this feature: elements, scenes and a canvas without a view. */
 import {
   createSceneStore,
   registerCanvas,
@@ -19,13 +18,11 @@ export function rect(x: number, y: number, width: number, height: number): Rect 
   return { x, y, width, height };
 }
 
-/** A result as one block, for a proposal that waits for a decision. */
 export function typedResult(id: string, bounds: Rect, markdown = id): Result {
   const element: BlockElement = { ...block(id, bounds, markdown), author: 'ai' };
   return { data: element.data, elements: [element] };
 }
 
-/** A pen stroke that fills `bounds` diagonally. */
 export function stroke(id: string, bounds: Rect): StrokeElement {
   return {
     ...BASE,
@@ -57,7 +54,6 @@ export function sceneOf(...elements: CanvasElement[]): SceneData {
   };
 }
 
-/** A context whose image shows the world 1:1 from (0, 0), with one ink region per entry. */
 export function contextWith(regions: Array<Partial<ShownRegion> & { id: string; bounds: Rect }>) {
   const full = regions.map((region): ShownRegion => ({
     kind: 'ink',
@@ -84,7 +80,6 @@ export function contextWith(regions: Array<Partial<ShownRegion> & { id: string; 
   return context;
 }
 
-/** An open canvas: a real scene store behind a handle, without rendering. */
 export function openCanvas(documentId: string, store: SceneStore, viewport: Rect) {
   const revealed: Rect[] = [];
   const handle: CanvasHandle = {

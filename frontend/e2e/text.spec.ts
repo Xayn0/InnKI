@@ -1,4 +1,3 @@
-/** Typed text, and the canvas without a pointer: typing, pasting and moving with the keyboard. */
 import { expect, type Page } from '@playwright/test';
 import { block, createDraft, expectSavedElements, openEmptyDraft, tool } from './support/app.ts';
 import { test } from './support/test.ts';
@@ -6,7 +5,6 @@ import { test } from './support/test.ts';
 const canvas = (page: Page) => page.getByRole('application', { name: 'Canvas' });
 const field = (page: Page) => page.getByRole('textbox', { name: 'Text', exact: true });
 
-/** Pastes as Ctrl+V does, without the clipboard of the computer the tests run on. */
 async function paste(page: Page, text: string): Promise<void> {
   await canvas(page).evaluate((element, value) => {
     const clipboardData = new DataTransfer();
@@ -92,7 +90,6 @@ test('text can be written and moved with the keyboard alone', async ({ page }) =
   await expect.poll(async () => (await boxOf(first)).x).toBe(before.x + 20);
   expect((await boxOf(first)).y).toBe(before.y + 50);
 
-  // However often a key was pressed, it was one move.
   await page.keyboard.press('Control+z');
   await expect.poll(() => boxOf(first)).toEqual(before);
 });

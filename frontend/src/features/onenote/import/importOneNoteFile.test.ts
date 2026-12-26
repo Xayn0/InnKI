@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sizeBlock } from '@/features/blocks';
 import { createTestRepositories } from '@/services/persistence/testFixtures';
 import type { Repositories } from '@/services/persistence';
-import { ONENOTE_LIMITS } from '../model/limits';
+import { ONENOTE_LIMITS } from '../model/oneNoteHelpers';
 import type { ParsedPage } from '../model/parsedSection';
 import { parsedImage, parsedPage, parsedParagraph } from '../testFixtures';
 import type { ReadingMessage } from '../worker/protocol';
@@ -10,7 +10,7 @@ import { readInWorker } from '../worker/readInWorker';
 import { importOneNoteFile } from './importOneNoteFile';
 
 vi.mock('../worker/readInWorker', () => ({ readInWorker: vi.fn() }));
-// Measuring needs a browser.
+
 vi.mock('@/features/blocks', async (original) => ({
   ...(await original<object>()),
   sizeBlock: vi.fn(),
@@ -38,7 +38,6 @@ function section(name: string, pages: ParsedPage[], groups: string[] = []): Read
   return { type: 'section', index: 0, total: 2, groups, section: parsed, images: [] };
 }
 
-/** Imports a file in which the worker finds the given things. An error ends its work. */
 function importFile(news: Array<ReadingMessage | Error>, name = 'Maths.onepkg') {
   vi.mocked(readInWorker).mockImplementation(async function* () {
     for (const message of news) {
@@ -53,7 +52,6 @@ function importFile(news: Array<ReadingMessage | Error>, name = 'Maths.onepkg') 
   });
 }
 
-/** "folder/folder/document" for every document, in no particular order. */
 async function documentPaths(): Promise<string[]> {
   const folders = new Map((await repositories.workspace.listFolders()).map((f) => [f.id, f]));
   const pathOf = (id: string | null): string => {

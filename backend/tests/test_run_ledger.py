@@ -1,6 +1,3 @@
-"""Recording AI runs, and the monthly allowance of a plan. The counting itself happens in the
-database and is checked against the real one by scripts/check_access.py."""
-
 import asyncio
 
 import httpx
@@ -27,16 +24,12 @@ async def run(client: httpx.AsyncClient, headers: dict | None = None, **override
     response = await client.post(
         "/api/agent/runs", json=run_payload(**overrides), headers=headers or {}
     )
-    # Runs are recorded in the background.
     await asyncio.sleep(0.01)
     return response
 
 
 def use_chain(monkeypatch: pytest.MonkeyPatch, gateway, chain: FallbackChain) -> None:
     monkeypatch.setattr(gateway, "open_chain", lambda *args, **kwargs: chain)
-
-
-# ------------------------------------------- Records ---------------------------------------------
 
 
 async def test_a_run_of_a_user_is_recorded_without_its_content(client, supabase, gateway):
@@ -156,7 +149,7 @@ async def test_runs_go_on_when_they_cannot_be_recorded(
 ):
     client = make_client(has_server_key=has_server_key)
     user = signed_in(supabase)
-    await run(client, user)  # caches the signing keys
+    await run(client, user)
     supabase.runs.clear()
     supabase.is_down = True
 
@@ -177,14 +170,11 @@ async def test_a_slow_database_does_not_delay_the_end_of_a_run(supabase):
     ledger = _ledger(supabase, answer_late)
     record = ledger.open(chain_of(ScriptedProvider()), None)
 
-    record.finish(RunReport("completed", None, TokenUsage(), 1.0))  # returns at once
+    record.finish(RunReport("completed", None, TokenUsage(), 1.0))
 
     asyncio.get_running_loop().call_later(0.05, answered.set)
     await ledger.aclose()
     assert answered.is_set(), "a shutdown waits for the last records"
-
-
-# ------------------------------------------ Allowance --------------------------------------------
 
 
 async def test_a_used_up_allowance_refuses_the_run_and_says_when_it_renews(
@@ -294,9 +284,6 @@ async def test_reserve_ignores_extra_columns(supabase):
 async def test_reserve_treats_unreadable_answers_as_unknown(supabase, body):
     ledger = _ledger(supabase, lambda _: httpx.Response(200, content=body))
     assert await ledger.reserve("r1", "user-1") is None
-
-
-# ------------------------------------------- Helpers ---------------------------------------------
 
 
 def _ledger(supabase: FakeSupabase, handler=None) -> RunLedger:

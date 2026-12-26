@@ -5,7 +5,6 @@ interface DefinitionTableProps {
   rows: ReadonlyArray<{ label: string; value: ReactNode }>;
 }
 
-/** Two-column reference list, e.g. gestures or shortcuts and what they do. */
 export function DefinitionTable({ title, rows }: DefinitionTableProps) {
   return (
     <section className="py-3">

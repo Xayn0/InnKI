@@ -1,7 +1,3 @@
-/**
- * What the regions stand for that a proposal wants to replace or erase: things on the canvas, or
- * results of earlier answers that the user has not decided about yet.
- */
 import {
   pickElements,
   rectUnion,
@@ -16,14 +12,12 @@ import { proposalArea } from './footprint';
 import type { PendingProposal, TargetElement } from './PendingProposal';
 
 export interface Original {
-  /** What is on the canvas. */
   elements: CanvasElement[];
-  /** Pending results of earlier answers. What those would replace is among the elements. */
+
   pending: PendingProposal[];
   area: Rect | null;
 }
 
-/** What some regions stand for right now. */
 export function findOriginal(
   regionIds: readonly string[],
   context: RunContext,
@@ -41,7 +35,6 @@ export function findOriginal(
   return { elements, pending: earlier, area: rectUnion(elements) ?? rectUnion(areas) };
 }
 
-/** The proposals that some regions stand for, unless the user has decided about them since. */
 export function pendingAmong(
   regionIds: readonly string[],
   context: RunContext,
@@ -51,10 +44,6 @@ export function pendingAmong(
   return pending.filter(({ id }) => ids.includes(id));
 }
 
-/**
- * What is still there of some regions, without the pages of a PDF, which are not the AI's to remove.
- * A region that stands for one of the `pending` proposals has nothing on the canvas yet.
- */
 export function removableElements(
   regionIds: readonly string[],
   context: RunContext,

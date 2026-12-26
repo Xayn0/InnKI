@@ -3,7 +3,6 @@ import type { CameraController } from '../engine/CameraController';
 import type { SceneStore } from '../state/sceneStore';
 import type { ViewStore } from '../state/viewStore';
 
-/** What the parts of one CanvasView share. All three keep their identity while it is mounted. */
 export interface CanvasContextValue {
   store: SceneStore;
   view: ViewStore;

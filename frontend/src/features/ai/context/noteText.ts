@@ -1,4 +1,3 @@
-/** The text of a note: what is typed on it, and the words of its PDF pages. */
 import { blockSource } from '@/features/blocks';
 import {
   inReadingOrder,
@@ -18,7 +17,6 @@ export interface NoteText {
   isComplete: boolean;
 }
 
-/** At most `max` characters. The pages of a PDF that are in `lastView` come first. */
 export async function readNoteText(
   scene: SceneData,
   lastView: Rect | null,
@@ -34,7 +32,6 @@ export async function readNoteText(
   };
 }
 
-/** Blocks and typed text in reading order, formulas as LaTeX. */
 export function typedText(scene: SceneData): string {
   const texts = sceneElements(scene).flatMap((element) => {
     const text = textOf(element);
@@ -53,11 +50,10 @@ function textOf(element: CanvasElement): string {
   return title ? `${title}\n${source}` : source;
 }
 
-/** Definitions are at the start, and what the user worked on last is at the end. */
 export function keepBothEnds(text: string, max: number): string {
   if (text.length <= max) return text;
   const half = Math.floor((max - CUT.length) / 2);
-  // As in truncate: half of an emoji or a math letter is not valid Unicode.
+
   const end = text.slice(-half).replace(/^[\uDC00-\uDFFF]/, '');
   return `${truncate(text, half)}${CUT}${end}`;
 }

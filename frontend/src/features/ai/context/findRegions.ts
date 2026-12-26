@@ -1,4 +1,3 @@
-/** Lists what the AI can refer to: clusters of handwriting, blocks, text, marks, pages, images. */
 import {
   clusterStrokes,
   groupIntoRows,
@@ -13,24 +12,18 @@ import {
 import type { ContextRegionKind } from '../protocol';
 import { describeElement } from './describeElement';
 
-/** A region in world coordinates, with the elements it consists of. */
 export interface CanvasRegion {
   id: string;
   kind: ContextRegionKind;
   elementIds: ElementId[];
   bounds: Rect;
   selected: boolean;
-  /** Source text. Absent for handwriting and images, which the AI reads from the picture. */
+
   content?: string;
-  /** The proposal that it belongs to, when the user has not decided about it yet. */
+
   proposalId?: string;
 }
 
-/**
- * The regions of a part of a page, handwriting in reading order. Handwriting that is taller than
- * `maxHeight` becomes several regions, so that each of them fits into one picture. The first piece of
- * handwriting gets the number `firstNumber`.
- */
 export function findRegions(
   elements: readonly CanvasElement[],
   selection: readonly ElementId[],
@@ -40,8 +33,6 @@ export function findRegions(
   const selectedIds = new Set(selection);
   const isSelected = (element: CanvasElement) => selectedIds.has(element.id);
 
-  // Selected strokes are clustered on their own: "this" is exactly what the user lassoed, even
-  // when it is one line out of a dense paragraph.
   const strokes = elements.filter((element) => element.type === 'stroke');
   const writing = [
     strokes.filter(isSelected),
@@ -105,7 +96,6 @@ function findWriting(strokes: StrokeElement[], maxHeight: number): Writing[] {
   return inReadingOrder([...groupWritings, ...clusteredWritings]);
 }
 
-/** Divides a long text into pieces no taller than `maxHeight`, and never within a line. */
 function splitBetweenLines(strokes: StrokeElement[], maxHeight: number): Writing[] {
   const pieces: StrokeElement[][] = [];
   let top = -Infinity;

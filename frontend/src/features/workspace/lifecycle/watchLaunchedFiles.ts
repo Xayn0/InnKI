@@ -1,7 +1,3 @@
-/**
- * Consumes `.innki` files handed to the installed PWA by the operating system (`file_handlers` in
- * `pwa.config.ts`). Waits until the workspace library is ready before opening them.
- */
 import { openFiles } from '../actions/shareActions';
 import { useLibraryStore } from '../state/libraryStore';
 
@@ -23,7 +19,6 @@ declare global {
   }
 }
 
-/** Registers the PWA file-launch consumer when the browser supports the File Handling API. */
 export function watchLaunchedFiles(): void {
   window.launchQueue?.setConsumer((params) => {
     const handles = params.files ?? [];

@@ -5,7 +5,6 @@ import { useLibraryStore } from '../../state/libraryStore';
 import { usePanelStore } from '../../state/panelStore';
 import { usePlaceStore } from '../../state/placeStore';
 
-/** The visible rows of the explorer. Outside of React, use `visibleRows`. */
 export function useExplorerRows(): ExplorerRow[] {
   const notebookId = usePlaceStore((s) => s.notebookId);
   const folders = useLibraryStore((s) => s.folders);

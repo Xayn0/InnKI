@@ -10,10 +10,6 @@ interface MarkdownErrorBoundaryState {
   lastSource: string;
 }
 
-/**
- * Catches rendering errors from untrusted Markdown or KaTeX (for example parser stack overflows)
- * so one bad answer cannot blank the whole app. Resets automatically when `source` changes.
- */
 export class MarkdownErrorBoundary extends Component<
   MarkdownErrorBoundaryProps,
   MarkdownErrorBoundaryState

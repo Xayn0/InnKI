@@ -1,8 +1,3 @@
-/**
- * Turns what the AI wants to write into elements of a known size, either typeset in a block or by
- * hand. Fits surrounding writing on free paper, fills drawn frames cleanly via `fitResult`, and
- * applies explicit "fill", "larger" or "smaller" size requests.
- */
 import { nanoid } from 'nanoid';
 import { BLOCK_WIDTHS, sizeBlock, sizeBlockAt } from '@/features/blocks';
 import {
@@ -31,7 +26,6 @@ import type { PagePlace } from './pagePlace';
 import type { Result } from './PendingProposal';
 import { hasExplicitLines, keepVerseLines } from './verseLines';
 
-/** The two ways to produce content. Replaced in tests, where nothing is rendered. */
 export interface Writers {
   size: (data: BlockData, hint?: WidthHint) => Promise<Size>;
   sizeAt?: (data: BlockData, maxWidths: readonly number[]) => Promise<Size[]>;
@@ -46,7 +40,6 @@ export const WRITERS: Writers = {
   measure: measureByHand,
 };
 
-/** Content that still needs a position. */
 export interface Composed {
   size: Size;
   placeAt: (position: Point) => Result;
@@ -55,31 +48,30 @@ export interface Composed {
 export interface CompositionOptions {
   style: AnswerStyle;
   width?: WidthHint;
-  /** Explicit size preference from the model ("fill", "larger", "smaller"). */
+
   size?: SizeHint;
-  /** Current capital height of a result being resized or redone, for relative scaling. */
+
   currentLetter?: number;
-  /** How wide the original was that the result takes the place of. It then says how wide it gets. */
+
   originalWidth?: number;
-  /** The work that the result belongs to, and the writing there. Null on an empty page. */
+
   place: Pick<PagePlace, 'anchor' | 'strokes' | 'lines'> | null;
-  /** The room that there is for it beside or below the work. */
+
   maxWidth?: number;
-  /** When set, wraps and scales the result to fit inside this interior rectangle. */
+
   fitInside?: Rect;
-  /** Height of surrounding user writing to cap default frame filling, or null if none. */
+
   surroundingLetter?: number | null;
   surroundings: Surroundings;
 }
 
-/** Width of a handwritten line in heights of a capital letter. */
 const LINE_WIDTHS: Record<WidthHint, number> = { narrow: 16, medium: 26, wide: 40 };
-/** A result may take up this much of the width of the screen on free paper. */
+
 const MAX_SHARE_OF_SCREEN = 0.85;
-/** What does not fit into the width, such as a large table, is written smaller, but only a little. */
+
 const SMALLEST_SCALE = 0.7;
 const SMALLEST_INSIDE_LETTER = 10;
-/** Closer or wider lines are hard to read, in heights of a capital letter. */
+
 const LINE_DISTANCES = { min: 1.6, max: 2.4 };
 const TYPED_HINTS: readonly WidthHint[] = ['narrow', 'medium', 'wide'];
 
@@ -96,29 +88,23 @@ export async function composeResult(
   return byHand ?? typeset(content, options, writers);
 }
 
-/** In a frame, the lines of a poem decide how large it gets, so Markdown must not join them. */
 function withOwnLines(data: BlockData): BlockData {
   return data.kind === 'markdown' ? { ...data, markdown: keepVerseLines(data.markdown) } : data;
 }
 
-/** How much paper a result may take up. Inside a frame, the frame interior is the room. */
 export function roomFor({ viewport }: Surroundings, fitInside?: Rect): Size {
   if (fitInside) return { width: fitInside.width, height: fitInside.height };
   return { width: viewport.width * MAX_SHARE_OF_SCREEN, height: Infinity };
 }
 
-/** The hint for a result that is as wide as the original. */
 function widthOf({ width, originalWidth }: CompositionOptions, scale: number) {
   return originalWidth === undefined ? width : widthWithin(originalWidth / scale);
 }
 
-/** The widest block that takes no more room than there is. */
 function widthWithin(available: number): WidthHint {
   if (available >= BLOCK_WIDTHS.wide) return 'wide';
   return available >= BLOCK_WIDTHS.medium ? 'medium' : 'narrow';
 }
-
-/* ------------------------------------------- Typeset ------------------------------------------- */
 
 async function typeset(
   data: BlockData,
@@ -185,7 +171,7 @@ async function typesetInside(
       placeAt: (position) => ({ data, elements: [newBlock(data, size, scale, position)] }),
     };
   }
-  // Floor to two decimals so rounding never pushes a block past the drawn frame border.
+
   const scale = Math.max(0.1, Math.floor(choice.scale * 100) / 100);
   const { width, height } = choice.natural;
   const size: Size = { width: width * scale, height: height * scale };
@@ -195,7 +181,6 @@ async function typesetInside(
   };
 }
 
-/** A block may be wider or narrower than asked for, so what counts is the width it really has. */
 async function typedCandidates(data: BlockData, writers: Writers): Promise<FitCandidate[]> {
   if (writers.sizeAt) {
     const sizes = await writers.sizeAt(data, BLOCK_CANDIDATE_WIDTHS);
@@ -209,7 +194,6 @@ async function typedCandidates(data: BlockData, writers: Writers): Promise<FitCa
   return results;
 }
 
-/** The size of a block at the `wanted` scale, or a little smaller if there is not enough room. */
 export async function sizeTyped(
   data: BlockData,
   hint: WidthHint | undefined,
@@ -244,9 +228,6 @@ export function newBlock(
   };
 }
 
-/* ------------------------------------------- By hand ------------------------------------------- */
-
-/** How the user writes at a place, for the lines that are added there. */
 function handAt(place: CompositionOptions['place'], surroundings: Surroundings): HandwritingStyle {
   const { pen } = useToolStore.getState().styles;
   const { anchor, strokes } = place ?? { anchor: surroundings.viewport, strokes: [] };
@@ -270,7 +251,6 @@ function countMatrices(data: BlockData): number {
     : 0;
 }
 
-/** Null when it cannot be written by hand. It is typeset then, which is better than nothing. */
 async function write(
   data: BlockData,
   options: CompositionOptions,
@@ -341,8 +321,7 @@ async function writeInside(
       lineEm * letterHeight,
     );
     if (output.strokes.length === 0) return null;
-    // Pen thickness or curve sway can overshoot the unit-scale estimate by a few percent; shrink
-    // with the exact same lineEm so line breaks stay put and nothing crosses the border.
+
     for (let pass = 0; pass < 2; pass += 1) {
       const fit = Math.min(
         1,
@@ -358,7 +337,6 @@ async function writeInside(
     return { ...output, letterHeight };
   }
 
-  // Fallback for mocked writers in unit tests without `measure`.
   const width = widthOf(options, scaleFor(hand.letterHeight)) ?? 'medium';
   const lineWidth = LINE_WIDTHS[countMatrices(data) > 1 ? 'wide' : width];
   const initial =
@@ -418,7 +396,7 @@ async function writeFree(
   const writeAt = (scale: number) => {
     const letterHeight = baseHeight * scale;
     const style = styleForLetter(hand, letterHeight);
-    // There is room for about four matrices next to each other, which the model joins with arrows.
+
     const lineWidth = LINE_WIDTHS[countMatrices(data) > 1 ? 'wide' : width];
     const line = Math.max(lineWidth * letterHeight, originalWidth ?? 0);
     return writers.write(data, style, Math.min(line, limitWidth));

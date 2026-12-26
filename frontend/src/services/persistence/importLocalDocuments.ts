@@ -1,11 +1,3 @@
-/**
- * Moves guest data from this browser into the user's account: documents, and the study sessions along
- * with them.
- *
- * Safe to interrupt and run again: every step first looks at what already arrived. A local
- * document is deleted only after the account confirmed the same content, and only if it did not
- * change in the meantime.
- */
 import { PersistenceError } from './errors';
 import { referencedAssetIds, collectSceneAssetIds } from './lib/assetReferences';
 import { deepEqual } from './lib/deepEqual';
@@ -15,11 +7,10 @@ import type { AssetStore, DocumentContent, DocumentMeta, Repositories } from './
 
 export interface ImportResult {
   imported: number;
-  /** Documents that are still only on this device. */
+
   failed: Array<{ title: string; error: unknown }>;
 }
 
-/** Rejects if the folders cannot be created; nothing is deleted in that case. */
 export async function importLocalDocuments(
   local: LocalRepositories,
   cloud: Repositories,
@@ -33,7 +24,7 @@ export async function importLocalDocuments(
   const cloudIds = new Set((await cloud.workspace.listDocuments()).map((document) => document.id));
 
   const result: ImportResult = { imported: 0, failed: [] };
-  // Oldest first, so the most recently edited draft is also the most recent one in the account.
+
   documents.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
   for (const [index, document] of documents.entries()) {
     onProgress(index, documents.length);
@@ -47,7 +38,7 @@ export async function importLocalDocuments(
   onProgress(documents.length, documents.length);
 
   await local.workspace.deleteEmptyFolders(folderIds);
-  // They come second to the notes. What does not get across stays here for the next import.
+
   await moveStudySessions(local, cloud).catch((error: unknown) => {
     console.warn('The study sessions could not be moved', error);
   });
@@ -71,7 +62,6 @@ async function moveStudyBreaks(local: LocalRepositories, cloud: Repositories): P
   }
 }
 
-/** Returns the ids of the local folders, all of which exist in the account afterwards. */
 async function copyFolders(local: LocalRepositories, cloud: Repositories): Promise<string[]> {
   const folders = parentsFirst(await local.workspace.listFolders());
   const cloudIds = new Set((await cloud.workspace.listFolders()).map((folder) => folder.id));
@@ -92,7 +82,6 @@ async function moveDocument(
   if (!cloudIds.has(document.id)) {
     await uploadDocument(document, content, local.assets, cloud);
   } else if (!deepEqual(content, await cloud.workspace.loadContent(document.id))) {
-    // An earlier import copied this document, and one of the two was edited since. Keep both.
     document = await local.workspace.separateDocument(
       document.id,
       `${document.title} (from this device)`,
@@ -105,7 +94,6 @@ async function moveDocument(
   await local.history.deleteDocumentVersions(document.id).catch(() => {});
 }
 
-/** Files go first, so the account never lists a document whose PDF is missing. */
 async function uploadDocument(
   document: DocumentMeta,
   content: DocumentContent,
@@ -133,10 +121,6 @@ async function uploadDocument(
   });
 }
 
-/**
- * A file that is gone must not hold up the writing around it. Unsaved work of an account can also refer
- * to files that are only in the account, where it finds them again.
- */
 function nullIfMissing(error: unknown): null {
   if (error instanceof PersistenceError && error.code === 'not-found') return null;
   throw error;

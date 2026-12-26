@@ -1,5 +1,3 @@
-"""The daily spending limit on the server's own AI keys."""
-
 from datetime import UTC, datetime
 
 import pytest
@@ -18,8 +16,6 @@ from app.llm.types import (
 )
 from tests.fakes import ScriptedProvider, turn
 
-# A scripted turn uses 100 + 10 tokens, so it costs 110 of these dollars. The estimate charged at
-# its start is far higher.
 PRICE = Price(input=1e6, cache_write=1e6, cache_read=1e6, output=1e6)
 REQUEST = ModelRequest("m", 100, None, "system", (UserMessage((TextPart("Hi"),)),), ())
 
@@ -27,9 +23,6 @@ REQUEST = ModelRequest("m", 100, None, "system", (UserMessage((TextPart("Hi"),))
 async def play(provider: MeteredProvider) -> None:
     async for _ in provider.stream(REQUEST):
         pass
-
-
-# -------------------------------------------- Costs ----------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -47,9 +40,6 @@ async def play(provider: MeteredProvider) -> None:
 )
 def test_a_turn_costs_what_the_provider_charges(price, usage, dollars):
     assert cost_usd(price, usage) == pytest.approx(dollars)
-
-
-# -------------------------------------------- Budget ---------------------------------------------
 
 
 async def test_a_finished_turn_is_charged_at_its_real_cost():

@@ -1,8 +1,3 @@
-/**
- * Public API of the archive feature: sharing documents/folders as `.innki` files, downloading full
- * backups, opening either one, and pictures of documents that are not open. Heavy ZIP and rendering
- * code is loaded lazily on first use.
- */
 import type { CanvasSnapshot, Rect, SceneData } from '@/features/canvas';
 import type { OpenArchiveFileOptions } from './archiveActions';
 import type { OpenedArchive } from './readArchive';
@@ -37,7 +32,6 @@ export async function openArchiveFile(
   return run(file, options);
 }
 
-/** A picture of a part of a document, which need not be open. Blocks appear as readable text. */
 export async function renderPart(
   scene: SceneData,
   area: Rect,

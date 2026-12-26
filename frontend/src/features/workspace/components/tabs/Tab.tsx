@@ -16,12 +16,12 @@ import { TabContextMenu } from './TabContextMenu';
 interface TabProps {
   document: DocumentMeta;
   tab: TabRef;
-  /** Position within its group, for drops. */
+
   index: number;
   isActive: boolean;
-  /** Whether the tab's group is the one the user works in. */
+
   isGroupFocused: boolean;
-  /** In a split, a line on the active tab shows which side the assistant works on. */
+
   marksFocus: boolean;
 }
 
@@ -44,7 +44,7 @@ export function Tab({ document, tab, index, isActive, isGroupFocused, marksFocus
         data-tab-group={tab.groupId}
         data-tab-index={index}
         onPointerDown={(event) => startTabDrag(event, tab)}
-        // A middle click closes the tab. Its press would otherwise start autoscrolling on Windows.
+
         onMouseDown={(event) => {
           if (event.button === 1) event.preventDefault();
         }}
@@ -78,7 +78,7 @@ export function Tab({ document, tab, index, isActive, isGroupFocused, marksFocus
             className={cn(
               'flex h-full min-w-0 flex-1 cursor-default items-center gap-2 pl-3 text-left select-none focus-visible:-outline-offset-2',
               isActive && isGroupFocused ? 'text-fg' : 'text-fg-muted',
-              // Keeps the title clear of the close button that appears on hover.
+
               isActive ? 'pr-1' : 'pr-3 group-hover/tab:pr-1',
             )}
           >

@@ -19,7 +19,6 @@ const ON_STROKE = { x: 470, y: 400 };
 
 const question = (page: Page) => page.getByRole('textbox', { name: 'Ask the assistant' });
 
-/** Deletes a document in a second window, while the first one still shows it. */
 async function deleteInOtherWindow(page: Page, title: string, button: string): Promise<void> {
   const other = await page.context().newPage();
   await other.goto('./');
@@ -99,7 +98,6 @@ test('two documents are open side by side', async ({ page }) => {
   const start = { x: canvas.x + 80, y: 500 };
   await drawWithPen(page, line(start, { x: start.x + 150, y: 500 }));
 
-  // Each document keeps its own ink.
   await expectInk(page, { x: start.x + 70, y: 500 });
   await expectInk(page, { x: start.x + 70, y: 400 }, false);
   await expectInk(page, ON_STROKE);
@@ -153,7 +151,6 @@ test('a question is still in the field after a reload, sent or not', async ({ pa
   await page.reload();
   await expect(question(page)).toHaveValue('How many subsets?');
 
-  // The page goes away before the answer is there.
   await page.route(`${API_URL}/api/agent/runs`, () => {});
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(question(page)).toHaveValue('');
@@ -206,7 +203,7 @@ test('a copied picture outlives the document it was copied from', async ({ page 
     element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
   });
   await expectSavedElements(page, 1);
-  // What Ctrl+C puts into the clipboard, without the clipboard of the computer the tests run on.
+
   await page.keyboard.press('Control+a');
   const format = 'application/x-innki-elements+json';
   const copied = await canvas.evaluate((element, type) => {
@@ -234,6 +231,6 @@ test('a copied picture outlives the document it was copied from', async ({ page 
   await expect(tool(page, 'Pen')).toBeVisible();
   const box = await canvas.boundingBox();
   if (!box) throw new Error('The canvas is not on the page.');
-  // The picture is black. Without its file, it would be an empty frame.
+
   await expectInk(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
 });

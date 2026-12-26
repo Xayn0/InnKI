@@ -11,7 +11,6 @@ interface ActivityChartProps {
   now: Date;
 }
 
-/** Interactive daily Focus vs. Break bar chart (7 days for '7d', 14 days for '30d'/'all'). */
 export function ActivityChart({ sessions, breaks, range, now }: ActivityChartProps) {
   const daysCount = range === '7d' ? 7 : 14;
   const points = useMemo(

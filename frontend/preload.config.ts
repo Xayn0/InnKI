@@ -1,17 +1,7 @@
-/**
- * Lets the very first visit load everything it needs at once. It opens the example, which cannot be
- * shown before the math renderers and their fonts are there. By itself, the browser finds out about
- * the renderers only when the app runs, and about the fonts only when a formula is shown. On a phone,
- * each of them then costs another round trip, and the toolbar waits for all of them.
- *
- * The low priority keeps them out of the way of the app itself, so the window does not show up later.
- * Later visits have the files from the service worker, if they need them at all.
- */
 import type { Plugin } from 'vite';
 
-/** The entry of the chunk that `loadRichText` loads. */
 const RENDERERS = 'src/features/blocks/richText/renderers.ts';
-/** The fonts of the formulas in the example. Without one of them here, it only loads later. */
+
 const EXAMPLE_FONTS = /KaTeX_(AMS-Regular|Main-Regular|Math-Italic)-[^/]*\.woff2$/;
 const APP_SCRIPT = '<script type="module"';
 
@@ -47,14 +37,13 @@ export function preloadFirstVisit(): Plugin {
             href: base + name,
           })),
         ]);
-        // In front of the stylesheet, which would hold the script back.
+
         return html.replace(APP_SCRIPT, `<script>${script}</script>\n    ${APP_SCRIPT}`);
       },
     },
   };
 }
 
-/** The key is the one that src/features/workspace/lifecycle/connectWorkspace.ts sets. */
 function preloadScript(links: Preload[]): string {
   return `
       // On the first visit only, see preload.config.ts.

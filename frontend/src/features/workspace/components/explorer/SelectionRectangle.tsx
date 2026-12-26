@@ -1,6 +1,5 @@
 import { useExplorerDragStore } from '../../state/explorerDragStore';
 
-/** The rectangle the user is drawing. Lies in the tree, so it scrolls along with the rows. */
 export function SelectionRectangle() {
   const rectangle = useExplorerDragStore((s) => s.rectangle);
   if (!rectangle) return null;

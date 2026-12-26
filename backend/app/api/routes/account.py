@@ -1,5 +1,3 @@
-"""The account of a signed-in user: its plan and usage, and deleting it."""
-
 from fastapi import APIRouter, status
 from pydantic import Field
 
@@ -15,15 +13,12 @@ class Plan(WireModel):
 
 
 class Period(WireModel):
-    """The time for which the AI runs are counted, as ISO 8601 timestamps."""
-
     start: str
     end: str
 
 
 class AiRuns(WireModel):
     used: int
-    # None: unlimited. The same goes for the limit below.
     limit: int | None
 
 
@@ -40,7 +35,6 @@ class AccountResponse(WireModel):
 
 
 class DeleteAccountRequest(WireModel):
-    # The longest address there can be.
     email: str = Field(max_length=320)
 
 

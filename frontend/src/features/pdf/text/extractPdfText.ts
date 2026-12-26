@@ -1,4 +1,3 @@
-/** Text of the PDF pages in view, for the AI context. */
 import type { PDFPageProxy } from 'pdfjs-dist';
 import { rectFromPoints, rectsIntersect } from '@/features/canvas/model/geometry';
 import type { PdfPageElement, Rect, SceneData } from '@/features/canvas/model/types';
@@ -11,14 +10,8 @@ type TextItem = Extract<
   { str: string }
 >;
 
-/** Keeps the AI prompt affordable: about ten dense pages. */
 const MAX_CHARACTERS = 20_000;
 
-/**
- * The full text of every page that intersects `worldRect`, top page first, each under a
- * "[Page n]" heading and cut off at 20,000 characters. Pages without text (scans) or that cannot be
- * read are left out: the AI still sees them in the canvas image.
- */
 export async function extractPdfText(scene: SceneData, worldRect: Rect): Promise<string> {
   let text = '';
   for (const element of pagesInView(scene, worldRect)) {
@@ -52,11 +45,6 @@ async function readPageText({ assetId, pageNumber }: PdfPageElement): Promise<st
   }
 }
 
-/**
- * Where a text item appears on the page as displayed. `transform` maps the glyph space of the item
- * to PDF space: its columns are the writing direction, the upward direction (one font size long)
- * and the baseline start. Going through the viewport applies the page rotation.
- */
 function itemBounds(
   item: TextItem,
   viewport: { convertToViewportPoint(x: number, y: number): number[] },

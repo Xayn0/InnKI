@@ -7,7 +7,6 @@ import { deleteSelection } from '../state/selectionActions';
 import { pasteText } from '../text/placeText';
 import type { CanvasContextValue } from './canvasContext';
 
-/** Copy, cut and paste for canvas elements, and pasting images such as screenshots, and text. */
 export function useClipboard(
   rootRef: RefObject<HTMLElement | null>,
   { store, view, camera }: CanvasContextValue,
@@ -20,7 +19,7 @@ export function useClipboard(
 
     const onCopy = (event: ClipboardEvent) => {
       if (!event.clipboardData || !isForThisCanvas(event)) return;
-      // Text the user marked elsewhere on the page, e.g. in the chat, takes precedence.
+
       if (document.getSelection()?.isCollapsed === false) return;
       if (!copySelection(store, event.clipboardData)) return;
       event.preventDefault();
@@ -32,7 +31,7 @@ export function useClipboard(
       const elements = readElements(event.clipboardData);
       const files = [...event.clipboardData.files];
       const image = files.find((file) => file.type.startsWith('image/'));
-      // With a file, the text is only its name.
+
       const text = files.length === 0 ? readText(event.clipboardData) : '';
       if (elements.length > 0) {
         event.preventDefault();
@@ -58,7 +57,6 @@ export function useClipboard(
   }, [rootRef, store, view, camera]);
 }
 
-/** Without the line endings of Windows and blank space at the end. */
 function readText(clipboard: DataTransfer): string {
   return clipboard.getData('text/plain').replaceAll('\r\n', '\n').trimEnd();
 }

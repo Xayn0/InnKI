@@ -1,7 +1,3 @@
-/**
- * Offers to move the documents of guest mode into the account, once after sign-in. Mount it once
- * in the app shell; it shows nothing of its own unless there is something to import.
- */
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   listDocumentsOnDevice,
@@ -15,22 +11,20 @@ import { useAuthReturnStore } from '../state/authReturnStore';
 import { useAuth } from '../useAuth';
 
 interface ImportOfferProps {
-  /** Whether a document holds anything of the user's own. Must not change between renders. */
   isWorthMoving: (content: DocumentContent) => boolean;
-  /** Shown when there is nothing to decide here, or not any more, so that dialogs do not pile up. */
+
   next?: ReactNode;
 }
 
 export function ImportOffer(props: ImportOfferProps) {
   const { user } = useAuth();
-  // One dialog at a time: after a reset link, the new password comes first.
+
   const isBusy = useAuthReturnStore((s) => s.followUp !== null);
-  // The key discards an open offer when another user signs in.
+
   return user && !isBusy && <ImportOfferDialog key={user.id} userId={user.id} {...props} />;
 }
 
 function ImportOfferDialog({ userId, isWorthMoving, next }: ImportOfferProps & { userId: string }) {
-  /** Null until the search is over. */
   const [documentIds, setDocumentIds] = useState<string[] | null>(null);
 
   useEffect(() => {
@@ -43,7 +37,7 @@ function ImportOfferDialog({ userId, isWorthMoving, next }: ImportOfferProps & {
       }
       if (isCurrent) setDocumentIds(found);
     };
-    // Browsers can block IndexedDB, for example in private windows. Then there are no documents.
+
     findDocuments().catch(() => {
       if (isCurrent) setDocumentIds([]);
     });

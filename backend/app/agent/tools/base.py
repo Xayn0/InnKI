@@ -1,55 +1,32 @@
-"""What a tool is: a name, typed input, and an effect (Strategy).
-
-Tools never touch the canvas. They return a ToolOutcome that may carry a proposal, which the
-runner streams to the client.
-"""
-
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from pydantic import BaseModel, Field
 
-from app.agent.protocol import (
-    PROTOCOL_VERSION,
-    Anchor,
-    AnswerStyle,
-    CanvasProposal,
-    ContextRegion,
-    PixelRect,
-)
+from app.agent.protocol import Anchor, AnswerStyle, CanvasProposal, ContextRegion, PixelRect
 from app.agent.regions import RegionIndex
 
 
 class ToolInputError(Exception):
-    """The model called a tool wrongly. The message goes back to it, so it says how to fix it."""
+    pass
 
 
 @dataclass(frozen=True)
 class ToolContext:
-    """What tools know about the request."""
-
     regions: RegionIndex
-    # How results look unless the model chooses the other style.
     answer_style: AnswerStyle
-    protocol_version: int = PROTOCOL_VERSION
-    # Ids of the other notes that the model may ask for.
     library: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class ToolOutcome:
-    # What the model reads next.
     reply: str
-    # What the user reads in the activity log.
     label: str
     detail: str | None = None
     proposal: CanvasProposal | None = None
-    # What the user should know about it. Goes to the chat.
     remark: str | None = None
-    # The model declared the request complete, so the run can end without asking it again.
     completes_request: bool = False
-    # Notes that the model has to read before it can go on, which ends the run.
     requested_notes: tuple[str, ...] = ()
 
 
@@ -57,27 +34,24 @@ class Tool[InputT: BaseModel](ABC):
     name: ClassVar[str]
     description: str
     input_type: type[InputT]
-    # Activity label shown while the model is still writing the call.
     running_label: ClassVar[str]
-    # Whether calls occupy a worker of the math engine, which all users share.
     uses_math_engine: ClassVar[bool] = False
 
     @abstractmethod
     async def run(self, args: InputT, context: ToolContext) -> ToolOutcome:
-        """Raise ToolInputError when the arguments make no sense on this canvas."""
+        pass
 
 
 class RegionTarget(BaseModel):
-    """Mixin for tools that refer to a place on the canvas."""
-
     region: str | None = Field(
         default=None,
         description="Id of the region this belongs to, as listed. Omit if image 1 has none.",
     )
     box: PixelRect | None = Field(
         default=None,
-        description="The part of it that is meant, such as one line or one exercise, in pixels of "
-        "its image. Omit for the whole region.",
+        description=(
+            "The part of it that is meant, in pixels of its image. Omit for the whole region."
+        ),
     )
 
     def resolve(self, regions: RegionIndex, *, allow_free_box: bool = False) -> Anchor:
@@ -115,8 +89,6 @@ def require_region(regions: RegionIndex, region_id: str) -> ContextRegion:
     return region
 
 
-# Checked on our side only. Groq enforces `maxLength` with a pattern that cannot match a line
-# break, which silently squeezed every table and list into one line.
 _UNSENT_LIMITS = {
     "maxLength",
     "minLength",
@@ -128,11 +100,6 @@ _UNSENT_LIMITS = {
 
 
 def input_schema(model: type[BaseModel]) -> dict[str, Any]:
-    """The model's JSON Schema in its simplest form.
-
-    Pydantic spells out references, generated titles and `null` alternatives. Small models fill in
-    plain schemas far more reliably, and optional fields may simply be left out.
-    """
     schema = model.model_json_schema()
     definitions = schema.pop("$defs", {})
 
@@ -147,7 +114,6 @@ def input_schema(model: type[BaseModel]) -> dict[str, Any]:
         if "anyOf" in node:
             [only_type] = [option for option in node.pop("anyOf") if option != {"type": "null"}]
             return simplify({**only_type, **node})
-        # A generated title is a string. A property that is *named* title is a schema.
         if isinstance(node.get("title"), str):
             del node["title"]
         if node.get("default", ...) is None:

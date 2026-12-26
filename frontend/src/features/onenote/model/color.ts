@@ -1,25 +1,17 @@
-/**
- * The colors of OneNote as ink colors. Those that are close to one of ours become that one, so that black
- * and dark writing gets light in dark mode. All others stay as they are.
- */
 import type { InkColor } from '@/features/canvas';
 import { clamp } from '@/shared/lib/clamp';
 import type { ParsedStroke } from './parsedSection';
 
-/** 0 to 255 each. */
 export type Rgb = [red: number, green: number, blue: number];
 
-/** How Windows mixes the ink of a highlighter with what is below it (R2_MASKPEN). */
 const HIGHLIGHTER_OPERATION = 9;
-/** From 0 (opaque) to 255. Highlighters have about 127. */
+
 const MIN_HIGHLIGHTER_TRANSPARENCY = 20;
 const USUAL_HIGHLIGHTER_OPACITY = 0.36;
 
-/** As bright as this at most, and as colorful, black ink can be. The usual pen of OneNote is #404040. */
 const MAX_BLACK_BRIGHTNESS = 80;
 const MAX_BLACK_SATURATION = 28;
 
-/** Our colors in light mode, as in styles/globals.css, and the usual ones of OneNote. */
 const PEN_COLORS: ReadonlyArray<{ ink: InkColor; rgb: Rgb }> = [
   { ink: 'ink.blue', rgb: [31, 95, 191] },
   { ink: 'ink.blue', rgb: [0, 79, 139] },
@@ -30,10 +22,9 @@ const PEN_COLORS: ReadonlyArray<{ ink: InkColor; rgb: Rgb }> = [
   { ink: 'ink.green', rgb: [0, 128, 0] },
   { ink: 'ink.orange', rgb: [224, 123, 18] },
 ];
-/** Up to this far away in the RGB cube, a color counts as one of them. */
+
 const MAX_PEN_COLOR_DISTANCE = 58;
 
-/** Windows stores colors as 0x00BBGGRR. */
 export function decodeColorRef(colorRef: number): Rgb {
   return [colorRef & 0xff, (colorRef >> 8) & 0xff, (colorRef >> 16) & 0xff];
 }
@@ -47,7 +38,6 @@ export function isHighlighterStroke({
   );
 }
 
-/** For pens and text. Null is the usual color of OneNote. */
 export function mapPenColor(rgb: Rgb | null): InkColor {
   if (!rgb || isAlmostBlack(rgb)) return 'ink.default';
   const [closest] = PEN_COLORS.map((color) => ({
@@ -68,7 +58,6 @@ export function mapHighlighterColor(rgb: Rgb | null, transparency: number | null
   return `rgb(${red} ${green} ${blue} / ${highlighterOpacity(transparency)})`;
 }
 
-/** Strong enough to be seen, and light enough to read what is below. */
 function highlighterOpacity(transparency: number | null): number {
   if (!transparency) return USUAL_HIGHLIGHTER_OPACITY;
   const opacity = clamp((1 - transparency / 255) * 0.72, 0.22, 0.45);

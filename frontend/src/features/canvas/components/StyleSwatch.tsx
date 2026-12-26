@@ -6,13 +6,12 @@ interface StyleSwatchProps {
   label: string;
   selected: boolean;
   onSelect: () => void;
-  /** CSS color of the dot. */
+
   fill: string;
-  /** Diameter of the dot in pixels; the touch target around it stays the same. */
+
   diameter: number;
 }
 
-/** A dot that stands for a color, ringed when selected, or for a size, shaded when selected. */
 export function StyleSwatch({ kind, label, selected, onSelect, fill, diameter }: StyleSwatchProps) {
   return (
     <Tooltip content={label}>
@@ -23,7 +22,7 @@ export function StyleSwatch({ kind, label, selected, onSelect, fill, diameter }:
         onClick={onSelect}
         className={cn(
           'pressable flex size-8 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover pointer-coarse:size-10',
-          // A ring around the smallest dot would look like a radio button.
+
           kind === 'size' && selected && 'bg-surface-active text-fg',
         )}
       >

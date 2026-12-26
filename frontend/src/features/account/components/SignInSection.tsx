@@ -7,7 +7,6 @@ interface SignInSectionProps {
   saveDocuments: () => Promise<unknown>;
 }
 
-/** How the user signs in, and their password. */
 export function SignInSection({ user, saveDocuments }: SignInSectionProps) {
   const [isChanging, setIsChanging] = useState(false);
   return (

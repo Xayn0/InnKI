@@ -1,17 +1,12 @@
-/**
- * The worker that reads a OneNote file and sends its sections one by one. Reading takes a while and may
- * hang on a broken file. Here, it does not block the app, which can end it at any time.
- */
-import { ONENOTE_LIMITS } from '../model/limits';
+import { ONENOTE_LIMITS } from '../model/oneNoteHelpers';
 import type { ParsedSection } from '../model/parsedSection';
 import { openNotebook, type Notebook } from './openNotebook';
 import { isEncryptedError, loadParser, type OneNoteParser } from './parser';
 import type { StartMessage, WorkerMessage } from './protocol';
 
-/** Where a section is in the notebook. */
 interface SectionPlace {
   path: string;
-  /** The section groups around it, from the outside in. */
+
   groups: string[];
 }
 
@@ -45,7 +40,6 @@ async function readFile({ kind, fileName, bytes, baseUrl }: StartMessage): Promi
   }
 }
 
-/** All sections in the order of the notebook. Those that it does not mention come last. */
 function findPlaces(parser: OneNoteParser, { sectionPaths, tocs }: Notebook): SectionPlace[] {
   const resolver = new parser.TocResolver();
   for (const { path, data } of tocs) resolver.add_toc(path, data);
@@ -81,7 +75,6 @@ function postProgress(message: string, done = 0, total = 1): void {
   post({ type: 'progress', progress: { message, done, total } });
 }
 
-/** What is in `transfer` is handed over instead of copied. */
 function post(message: WorkerMessage, transfer: Transferable[] = []): void {
   self.postMessage(message, { transfer });
 }

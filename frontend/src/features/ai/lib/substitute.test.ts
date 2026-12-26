@@ -8,19 +8,25 @@ function answer(requested: string, used: string): AssistantMessage {
 }
 
 describe('isFromSubstitute', () => {
-  it('is true only when the user could expect Claude', () => {
-    expect(isFromSubstitute(answer('auto', 'gemma'))).toBe(true);
-    expect(isFromSubstitute(answer('auto', 'claude-haiku-5-5'))).toBe(false);
+  it('is true only when a requested Claude model fell back to another model', () => {
+    expect(isFromSubstitute(answer('auto', 'gemma'))).toBe(false);
+    expect(isFromSubstitute(answer('claude-opus-5-6', 'gemma'))).toBe(true);
+    expect(isFromSubstitute(answer('claude-opus-5-6', 'claude-haiku-5-5'))).toBe(false);
     expect(isFromSubstitute(answer('free', 'gemma'))).toBe(false);
   });
 
   it('waits for the end of the run', () => {
-    const [, running] = newExchange('q', { mode: 'agent', model: 'auto' });
+    const [, running] = newExchange('q', { mode: 'agent', model: 'claude-opus-5-6' });
     expect(isFromSubstitute({ ...running, model: { id: 'gemma', label: 'Gemma' } })).toBe(false);
   });
 });
 
 it('finds the first such answer of a thread', () => {
-  const thread = [answer('auto', 'claude-haiku-5-5'), answer('auto', 'gemma'), answer('auto', 'x')];
-  expect(firstSubstituteId(thread)).toBe(thread[1]?.id);
+  const thread = [
+    answer('auto', 'gemma'),
+    answer('claude-opus-5-6', 'claude-haiku-5-5'),
+    answer('claude-opus-5-6', 'gemma'),
+    answer('claude-opus-5-6', 'x'),
+  ];
+  expect(firstSubstituteId(thread)).toBe(thread[2]?.id);
 });

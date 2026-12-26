@@ -1,5 +1,3 @@
-"""What people ask InnKI to work out, checked against known answers."""
-
 import pytest
 
 from app.sandbox import Sandbox
@@ -41,7 +39,6 @@ async def test_lays_out_results_as_a_table(sandbox: Sandbox) -> None:
 @pytest.mark.parametrize(
     ("expression", "expected"),
     [
-        # Exact arithmetic
         ("1/3 + 1/6", "1/2"),
         ("2**-1", "1/2"),
         ("0.1 + 0.2", "0.3"),
@@ -49,7 +46,6 @@ async def test_lays_out_results_as_a_table(sandbox: Sandbox) -> None:
         ("N(pi, 20)", "3.1415926535897932385"),
         ("N(exp(-100), 3)", "3.72e-44"),
         ("2 ^ 3", "1"),
-        # Calculus
         ("diff(x**2*sin(x), x)", "x**2*cos(x) + 2*x*sin(x)"),
         ("integrate(1/(x**2 + 1), (x, -oo, oo))", "pi ≈ 3.141592654"),
         ("integrate(1/x, (x, 0, 1))", "oo"),
@@ -59,7 +55,6 @@ async def test_lays_out_results_as_a_table(sandbox: Sandbox) -> None:
         ("limit((1 + 1/n)**n, n, oo)", "E ≈ 2.718281828"),
         ("summation(k, (k, 1, n))", "n**2/2 + n/2"),
         ("series(exp(x), x, 0, 3)", "1 + x + x**2/2 + O(x**3)"),
-        # Equations
         ("solve(x**2 == 4, x)", "[-2, 2]"),
         ("solve([x + y == 3, x - y == 1], [x, y])", "{x: 2, y: 1}"),
         ("solveset(x**2 - 1, x)", "{-1, 1}"),
@@ -67,7 +62,6 @@ async def test_lays_out_results_as_a_table(sandbox: Sandbox) -> None:
         ("dsolve(diff(f(x), x) == f(x), f(x))", "f(x) = C1*exp(x)"),
         ("N(solve(x**3 - 3*x + 1, x), 4)", "[0.3473, 1.532, -1.879]"),
         ("0 < x < 5", "(x > 0) & (x < 5)"),
-        # Matrices
         ("det([[1, 2], [3, 4]])", "-2"),
         ("inverse([[1, 2], [3, 4]])", "[[-2, 1], [3/2, -1/2]]"),
         ("rref([[1, 2, 3], [4, 5, 6]])", "[[1, 0, -1], [0, 1, 2]]"),
@@ -75,13 +69,11 @@ async def test_lays_out_results_as_a_table(sandbox: Sandbox) -> None:
         ("Matrix([[1, 2], [3, 4]]) * Matrix([1, 1])", "[[3], [7]]"),
         ("Matrix(2, 2, lambda i, j: i + j)", "[[0, 1], [1, 2]]"),
         ("Matrix([[1, 2], [3, 4]])[0, 1]", "2"),
-        # Number theory
         ("factorint(360)", "{2: 3, 3: 2, 5: 1}"),
         ("pow(2, 10**9, 7)", "2"),
         ("crt([3, 5, 7], [2, 3, 2])", "(23, 105)"),
         ("to_base(10, 2)", "1010"),
         ("[k for k in range(20) if isprime(k)]", "[2, 3, 5, 7, 11, 13, 17, 19]"),
-        # Collections
         ("combinations({3, 1, 2}, 2)", "[(1, 2), (1, 3), (2, 3)]"),
         ("len(permutations('abc'))", "6"),
         ("cartesian({1, 2}, {A, B})", "[(1, A), (1, B), (2, A), (2, B)]"),
@@ -91,7 +83,6 @@ async def test_lays_out_results_as_a_table(sandbox: Sandbox) -> None:
         ("compose(lambda x: x + 1, lambda x: 2*x)(5)", "11"),
         ("sorted({3, 1, 2}, reverse=True)", "[3, 2, 1]"),
         ("max([3, 1/2, sqrt(2)])", "3"),
-        # Equality
         ("is_equal((x + 1)**2, x**2 + 2*x + 1)", "True"),
         ("is_equal((x + 1)**2, x**2 + 1)", "False"),
         ("a == 'a'", "True"),

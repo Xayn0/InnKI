@@ -31,21 +31,20 @@ describe('addSample', () => {
         { pressure: 0, buttons: 1, timeStamp: 30 },
       ).isEraserUsed,
     ).toBe(true);
-    // A brief zero-pressure dropout mid-stroke keeps writing, like PointerRouter.
+
     const dropout = [0.2, 0.6, 0.6, 0, 0, 0, 0, 0.5, 0.5, 0.5].map((pressure, index) => ({
       pressure,
       buttons: 1,
       timeStamp: index * 10,
     }));
     expect(report(...dropout).isEraserUsed).toBe(false);
-    // Lifted, or a pen without any pressure.
+
     const lifted = report({ pressure: 0.2 }, { pressure: 0.6 }, { pressure: 0, buttons: 0 });
     expect(lifted.isEraserUsed).toBe(false);
     expect(report({ pressure: 0 }).isEraserUsed).toBe(false);
   });
 
   it('keeps the silent eraser latched when pressing down on the pad after hovering', () => {
-    // Continuous hover-to-touch with the eraser button held.
     const continuous = report(
       { pressure: 0.2, timeStamp: 0 },
       { pressure: 0.6, timeStamp: 20 },
@@ -56,7 +55,6 @@ describe('addSample', () => {
     );
     expect(continuous.isEraserUsed).toBe(true);
 
-    // Brief lift (< 80 ms) while moving from hovering to touching.
     const acrossGap = addSample(continuous, {
       pointerType: 'pen',
       pressure: 0,
@@ -72,7 +70,6 @@ describe('addSample', () => {
     });
     expect(touchedAgain.isEraserUsed).toBe(true);
 
-    // Lifting and waiting > 80 ms returns to normal writing.
     const liftedLong = addSample(touchedAgain, {
       pointerType: 'pen',
       pressure: 0,
@@ -90,7 +87,7 @@ describe('addSample', () => {
 
   it('recognizes real pressure by its changes, and remembers it after the pen is lifted', () => {
     expect(report({ pressure: 0.5 }, { pressure: 0.5 }).hasRealPressure).toBe(false);
-    // Hovering reports no pressure, which is not a change.
+
     expect(report({ pressure: 0 }, { pressure: 0.5 }).hasRealPressure).toBe(false);
     expect(report({ pressure: 0.2 }, { pressure: 0.6 }, { pressure: 0 })).toMatchObject({
       hasRealPressure: true,

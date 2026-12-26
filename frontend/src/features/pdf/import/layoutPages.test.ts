@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutPages } from './layoutPages';
+import { layoutPages } from './importPdf';
 
 describe('layoutPages', () => {
   const scene = layoutPages('asset-1', [

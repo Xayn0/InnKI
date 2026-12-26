@@ -1,4 +1,3 @@
-/** Makes sure the user notices results: on the canvas, and in the chat. */
 import {
   getCanvas,
   intersection,
@@ -12,26 +11,24 @@ import { toast } from '@/shared/ui';
 import { getSession } from '../state/assistantStore';
 import type { AssistantMessage } from '../state/thread';
 import { openThread } from '../state/threads';
-import { isAnswerVisible } from './answerViews';
+import { isAnswerVisible } from './runBridge';
 import { acceptPending, undecidedDocument } from './pendingChanges';
 
-/** Content counts as seen when at least this share of it is on screen. */
 const MIN_VISIBLE = 0.95;
-/** Zoomed out farther than this, handwriting and formulas are hard to read. */
+
 const MIN_ZOOM = 0.5;
 const MAX_TOAST_LENGTH = 240;
-/** For notices that have to be read before the user can act on them. */
+
 const LONG_TOAST_MS = 12_000;
-/** Up to this length, the text next to changes on the canvas is a remark about them. */
+
 const MAX_REMARK_LENGTH = 160;
 
 export interface PlacedResult {
   area: Rect;
-  /** The work it belongs to. */
+
   anchor: Rect | null;
 }
 
-/** Brings the results of a run into view. While the user is busy, it only offers to. */
 export function showOnCanvas(
   canvas: CanvasHandle,
   results: readonly PlacedResult[],
@@ -46,7 +43,7 @@ export function showOnCanvas(
   }
   toast.info('The result is outside the visible area', {
     id: `assistant-offscreen-${canvas.documentId}`,
-    // The view may have been replaced since, for example by switching tabs.
+
     action: {
       label: 'Show',
       onClick: () => getCanvas(canvas.documentId)?.revealRect(view),
@@ -54,7 +51,6 @@ export function showOnCanvas(
   });
 }
 
-/** All results with the work they belong to, so that both can be compared, or as much as fits. */
 function chooseArea(canvas: CanvasHandle, results: readonly PlacedResult[]): Rect | null {
   const [first] = results;
   if (!first) return null;
@@ -63,7 +59,6 @@ function chooseArea(canvas: CanvasHandle, results: readonly PlacedResult[]): Rec
   return choices.find((area) => area !== null && isReadable(canvas, area)) ?? first.area;
 }
 
-/** Whether an area can be shown without zooming out too far, or farther than the user already has. */
 function isReadable(canvas: CanvasHandle, area: Rect): boolean {
   const visible = canvas.getReadableWorldRect();
   const zoom = canvas.getZoom();
@@ -79,15 +74,11 @@ function isOnScreen(canvas: CanvasHandle, area: Rect): boolean {
 interface FinishedAnswer {
   documentId: string;
   documentTitle: string;
-  /** The conversation that the answer belongs to. */
+
   threadId: string;
   answer: AssistantMessage;
 }
 
-/**
- * Announces a finished answer that would otherwise go unnoticed, because the panel is closed or
- * the user has moved on to another document or conversation.
- */
 export function announceAnswer({
   documentId,
   documentTitle,
@@ -98,8 +89,7 @@ export function announceAnswer({
   if (isOpen && isAnswerVisible(documentId)) return;
   const { text, changeCount, documentCount } = answer;
   const id = `assistant-answer-${documentId}`;
-  // Next to a result, the model only says what the user has to know, such as a mistake that it left
-  // in while cleaning up.
+
   const isRemark =
     changeCount + documentCount > 0 && text !== '' && text.length <= MAX_REMARK_LENGTH;
   const document = undecidedDocument(documentId);

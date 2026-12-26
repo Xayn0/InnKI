@@ -13,7 +13,6 @@ export function SignOutSection() {
   const openDialog = useUiStore((s) => s.openDialog);
   const [leaving, setLeaving] = useState<Place | null>(null);
 
-  // Everything is saved first: without the account, nothing can be written to it any more.
   const saveAndSignOut = async (place: Place) => {
     setLeaving(place);
     try {

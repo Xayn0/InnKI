@@ -1,7 +1,3 @@
-/**
- * Puts an archive together, document by document: each in the format of the app, together with its files
- * and copies that people can read. A document that cannot be read does not stop the others.
- */
 import { env } from '@/config/env';
 import {
   collectSceneAssetIds,
@@ -26,7 +22,6 @@ import { ZipBuilder } from './ZipBuilder';
 const TOP_DIRECTORY = 'documents/';
 
 export class ArchiveWriter {
-  /** Titles of documents that are missing, completely or with one of their files. */
   readonly incomplete = new Set<string>();
   private readonly workspace: Repositories['workspace'];
   private readonly folders: FolderRecord[];
@@ -36,10 +31,9 @@ export class ArchiveWriter {
   private readonly zip = new ZipBuilder();
   private readonly names = new PathNames();
   private readonly files: OriginalFiles;
-  /** Where the readable copies of the documents in each folder go. */
+
   private readonly directories: ReadonlyMap<string, string>;
 
-  /** `toArchivedId` returns the id that a folder, document or file has in the archive. */
   constructor(
     { workspace, assets }: Repositories,
     folders: FolderRecord[],
@@ -57,7 +51,6 @@ export class ArchiveWriter {
       const content = readContent(await this.workspace.loadContent(document.id));
       const sceneAssetIds = collectSceneAssetIds(content.scene);
       for (const fileId of referencedAssetIds({ assetId: document.assetId, sceneAssetIds })) {
-        // Without one of its files, the rest of the document is still worth having.
         await this.files
           .add(fileId, document.title)
           .catch((error: unknown) => this.reportIncomplete(document, error));

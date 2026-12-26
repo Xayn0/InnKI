@@ -1,14 +1,7 @@
-/**
- * Safe color parsing and CSS resolution shared by Markdown blocks and handwriting.
- *
- * All colors coming from model output pass through `parseColorToken` so raw CSS strings can never
- * reach a style attribute or canvas stroke.
- */
 import type { InkColor } from '@/features/canvas/model/types';
 
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/;
 
-/** Theme-aware palette keys and common aliases (Map prevents Object.prototype hits like `constructor`). */
 const PALETTE_ALIASES: ReadonlyMap<string, InkColor> = new Map([
   ['black', 'ink.default'],
   ['default', 'ink.default'],
@@ -24,7 +17,6 @@ const PALETTE_ALIASES: ReadonlyMap<string, InkColor> = new Map([
   ['ink.ai', 'ink.ai'],
 ]);
 
-/** Friendly color names frequently picked by models that are not standard CSS keywords. */
 const FRIENDLY_COLORS: ReadonlyMap<string, string> = new Map([
   ['amber', '#f59e0b'],
   ['emerald', '#10b981'],
@@ -35,7 +27,6 @@ const FRIENDLY_COLORS: ReadonlyMap<string, string> = new Map([
   ['lilac', '#c084fc'],
 ]);
 
-/** All 148 standard CSS named colors (CSS Color Module Level 4). */
 const CSS_NAMED_COLORS: ReadonlySet<string> = new Set([
   'aliceblue',
   'antiquewhite',
@@ -187,7 +178,6 @@ const CSS_NAMED_COLORS: ReadonlySet<string> = new Set([
   'yellowgreen',
 ]);
 
-/** Validates a color token from Markdown or MathML, returning null for anything unsafe or unknown. */
 export function parseColorToken(raw: string): InkColor | null {
   const token = raw.trim().toLowerCase();
   if (!token) return null;
@@ -200,7 +190,6 @@ export function parseColorToken(raw: string): InkColor | null {
   return null;
 }
 
-/** Resolves a validated `InkColor` to a CSS color value for HTML rendering. */
 export function cssColorOf(color: InkColor): string {
   if (color.startsWith('ink.')) {
     return `var(--ink-${color.slice(4)}, var(--ink-default))`;

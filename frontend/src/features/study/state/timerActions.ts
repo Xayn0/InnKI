@@ -1,4 +1,3 @@
-/** What users do with a running or waiting study/break timer. */
 import type { StudyBreak, StudyBreakKind } from '@/services/persistence';
 import { toast } from '@/shared/ui';
 import { prepareBell } from '../lib/bell';
@@ -24,9 +23,8 @@ import { openStudyDialog } from './studyDialogStore';
 import { findBreak, findSession, useStudyStore } from './studyStore';
 import { getTimer, setTimer } from './timerStore';
 
-/** A timer that was started by mistake leaves no session behind. */
 const MIN_SECONDS = 60;
-/** Accidental taps under 5 seconds are dropped from break stats. */
+
 const MIN_BREAK_SECONDS = 5;
 
 export function pauseTimer(): void {
@@ -38,12 +36,10 @@ export function resumeTimer(): void {
   change((timer) => setRunning(timer, true, Date.now()));
 }
 
-/** Moves to a waiting break (or next waiting focus round) without auto-starting it. */
 export function skipPhase(): void {
   change((timer) => nextPhase(timer));
 }
 
-/** Starts counting up a break: standalone, mid-session (pausing focus), or planned (after focus). */
 export async function startBreakNow(targetSeconds = DEFAULT_BREAK_SECONDS): Promise<void> {
   prepareBell();
   tick();
@@ -97,10 +93,6 @@ export async function startBreakNow(targetSeconds = DEFAULT_BREAK_SECONDS): Prom
   }
 }
 
-/**
- * Stops the active break and persists (or drops <5s accidental taps). Never starts studying unless
- * `startFocus` is explicitly true (from clicking "Continue studying" / "Start round N").
- */
 export async function endBreak({ startFocus }: { startFocus: boolean }): Promise<void> {
   if (startFocus) prepareBell();
   tick();
@@ -112,13 +104,11 @@ export async function endBreak({ startFocus }: { startFocus: boolean }): Promise
   await settleBreak(breakId);
 }
 
-/** Dismisses a waiting break prompt when no session is attached. */
 export function dismissReadyBreak(): void {
   const timer = getTimer();
   if (timer && isBreakWaiting(timer) && timer.sessionId === null) setTimer(null);
 }
 
-/** Updates the target duration of the active or waiting break (re-baselines half-break beeps). */
 export function changeBreakTarget(seconds: number): void {
   tick();
   const timer = getTimer();
@@ -130,7 +120,6 @@ export function changeBreakTarget(seconds: number): void {
 }
 
 function change(update: (timer: Timer) => Timer): void {
-  // Counts up to this moment first.
   tick();
   const timer = getTimer();
   if (timer) setTimer(update(timer));
@@ -147,7 +136,6 @@ async function settleBreak(breakId: string | null | undefined): Promise<void> {
   saveStudyTime();
 }
 
-/** Ends the session of the timer, commits any active break, and says something about it. */
 export async function finishTimer(): Promise<void> {
   tick();
   const timer = getTimer();

@@ -14,7 +14,7 @@ const SHEET = {
     ['Problem 2', 'Prove that the sum of two even numbers is even.'],
   ]),
 };
-/** Blank paper on the first page, well below its text. */
+
 const STROKE = line({ x: 600, y: 600 }, { x: 750, y: 600 });
 const ON_STROKE = { x: 670, y: 600 };
 
@@ -26,7 +26,6 @@ test('a PDF opens, takes ink and keeps it', async ({ page }) => {
   await (await chooser).setFiles(SHEET);
   await expect(tab(page, 'Problem sheet')).toHaveAttribute('aria-selected', 'true');
 
-  // The heading of the first page, painted by pdf.js.
   const canvas = page.getByRole('application', { name: 'Canvas' });
   await expect(canvas).toBeVisible();
   await expectInk(page, { x: 395, y: 220 });

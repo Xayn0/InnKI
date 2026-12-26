@@ -1,4 +1,3 @@
-/** Public API of the history feature: earlier versions of documents, and Recently deleted. */
 import { lazy } from 'react';
 
 export const RecentlyDeletedDialog = lazy(async () => ({

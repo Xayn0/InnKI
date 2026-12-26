@@ -17,7 +17,6 @@ import {
 const MINUTE = 60 * 1000;
 const pomodoro = () => startTimer('session', 'pomodoro', 0);
 
-/** As the app does it: in small steps. */
 function run(timer: ReturnType<typeof startTimer>, minutes: number, stepMs = 1000) {
   let studied = 0;
   let breakTime = 0;
@@ -73,7 +72,7 @@ describe('timer', () => {
     expect(breakTime).toBe(8 * 60);
     expect(shownSeconds(timer)).toBe(8 * 60);
     expect(timer.isRunning).toBe(true);
-    // 2:30 (half), 5:00 (target), 7:30 (half).
+
     expect(events).toEqual(['beep:half', 'beep:target', 'target-reached', 'beep:half']);
   });
 
@@ -87,7 +86,7 @@ describe('timer', () => {
     });
     const afterBreak = run(mid, 3).timer;
     expect(shownSeconds(afterBreak)).toBe(3 * 60);
-    // Ending break without startFocus pauses back on focus; never auto-starts.
+
     const pausedBack = finishBreak(afterBreak, 13 * MINUTE, { startFocus: false });
     expect(pausedBack).toMatchObject({
       phase: 'focus',
@@ -95,7 +94,7 @@ describe('timer', () => {
       elapsed: 10 * 60,
       isRunning: false,
     });
-    // Clicking Continue studying resumes right at 15:00 left.
+
     const resumed = finishBreak(afterBreak, 13 * MINUTE, { startFocus: true });
     expect(resumed).toMatchObject({ phase: 'focus', elapsed: 10 * 60, isRunning: true });
     expect(shownSeconds(resumed!)).toBe(15 * 60);
@@ -116,7 +115,7 @@ describe('timer', () => {
   it('re-baselines beep counter when break target changes mid-break', () => {
     const at6Min = run(startStandaloneBreak(0, 'b-1', 5 * 60), 6).timer;
     const changed = setBreakTarget(at6Min, 10 * 60);
-    // 6 min / 5 min half = 1 already passed, so no immediate burst of old half-beeps.
+
     expect(changed.beepedHalves).toBe(1);
     const { events } = run(changed, 5);
     expect(events).toEqual(['beep:target', 'target-reached']);

@@ -1,11 +1,5 @@
-"""Tools that rework what is there: put something in its place, or start a new canvas.
-
-Only for apps that understand their proposals (see ``agent/profiles.py``).
-"""
-
 from pydantic import BaseModel, Field
 
-from app.agent.profiles import SIZE_VERSION
 from app.agent.protocol import (
     MAX_REGIONS,
     Anchor,
@@ -38,14 +32,10 @@ from app.agent.tools.canvas import (
 )
 from app.agent.tools.markdown import clean_markdown
 
-# Text cannot stand in for these: a page of a problem sheet or a photo is more than what it says.
 NOT_REPLACEABLE: dict[ContextRegionKind, str] = {"pdf-page": "a PDF page", "image": "a picture"}
 
 
 def _find_replaceable(region_ids: list[str], context: ToolContext) -> list[ContextRegion]:
-    """The regions of one replacement. If two replacements shared a region, accepting one and
-    rejecting the other would lose work.
-    """
     found = {id_: require_region(context.regions, id_) for id_ in region_ids}
     if gone := [id_ for id_, region in found.items() if context.regions.is_gone(region)]:
         raise ToolInputError(
@@ -53,9 +43,6 @@ def _find_replaceable(region_ids: list[str], context: ToolContext) -> list[Conte
             "Leave it out. If nothing else is left to do, stop here."
         )
     return list(found.values())
-
-
-# -------------------------------------------- Redo -----------------------------------------------
 
 
 class RedoInput(StyledInput, SizedInput):
@@ -75,8 +62,8 @@ class RedoInput(StyledInput, SizedInput):
 class RedoResults(Tool[RedoInput]):
     name = "redo_results"
     description = (
-        "Put a new version in the place of a PENDING result of yours, because the user wants it "
-        "different: by hand, shorter, corrected. One call per result."
+        "Put a new version in place of a PENDING result of yours "
+        "(by hand, shorter, corrected). One call per result."
     )
     input_type = RedoInput
     running_label = "Writing it again"
@@ -86,8 +73,8 @@ class RedoResults(Tool[RedoInput]):
         for region in found:
             if not region.pending:
                 raise ToolInputError(
-                    f"'{region.id}' is not PENDING. Use replace_regions to change what is on the "
-                    "canvas, or write_on_canvas to add something."
+                    f"'{region.id}' is not PENDING. Use replace_regions to change canvas content, "
+                    "or write_on_canvas to add something."
                 )
         style = args.style_in(context)
         proposal = ReplaceProposal(
@@ -96,39 +83,35 @@ class RedoResults(Tool[RedoInput]):
             region_ids=[region.id for region in found],
             markdown=clean_markdown(args.markdown, style),
             title=shown_title(args.title, style),
-            size=args.resolve_size(context),
+            size=args.size,
         )
         context.regions.mark_gone(found)
         return proposed(proposal, done=args.done, label="Wrote it again", detail=args.title)
-
-
-# ------------------------------------------ Replace ----------------------------------------------
 
 
 class ReplaceInput(StyledInput, SizedInput):
     regions: list[str] = Field(
         min_length=1,
         max_length=MAX_REGIONS,
-        description="Ids of all the regions that make up this one piece. They disappear and "
-        "`markdown` takes their place. Never list a region whose content is not in `markdown`, "
-        "nor a drawing.",
+        description=(
+            "Ids of the regions that make up this piece. "
+            "Never list a region omitted from `markdown` or a drawing."
+        ),
     )
     title: Title = Field(
         default=None,
-        description="Plain text. Only if the user wrote a heading for this piece, which then does "
-        "not go in `markdown` as well.",
+        description="Plain text heading written by the user, omitted from `markdown`.",
     )
     markdown: str = Field(
         max_length=20_000,
-        description="Everything these regions say, line by line, mistakes included. Markdown with "
-        "tables and $...$ or $$...$$ LaTeX.",
+        description="Everything these regions say, line by line, mistakes included.",
     )
-    # Required, so that the model has to look for mistakes. Small ones still overlook some.
     mistakes: list[str] = Field(
         max_length=10,
-        description="Recompute every step of this piece from the one before. For each wrong one, a "
-        "short sentence for the user, such as 'The third line is wrong: 4 · 2 is 8, not 6.' It "
-        "goes to the chat, while `markdown` keeps the line as they wrote it. [] if all is right.",
+        description=(
+            "Short sentence per wrong step (sent to chat; `markdown` keeps the line). "
+            "[] if all right."
+        ),
     )
     done: Done = False
 
@@ -136,9 +119,8 @@ class ReplaceInput(StyledInput, SizedInput):
 class ReplaceRegions(Tool[ReplaceInput]):
     name = "replace_regions"
     description = (
-        "Put a clean version in the place of something the user wrote, handwriting included. Only "
-        "when they asked to have it tidied, rewritten or changed in place. One call per coherent "
-        "piece, such as one derivation or one list."
+        "Put a clean version in place of user content (handwriting or blocks) when asked to tidy, "
+        "rewrite, or convert style. One call per coherent piece."
     )
     input_type = ReplaceInput
     running_label = "Writing a clean version"
@@ -148,8 +130,8 @@ class ReplaceRegions(Tool[ReplaceInput]):
         for region in found:
             if region.kind in NOT_REPLACEABLE:
                 raise ToolInputError(
-                    f"'{region.id}' is {NOT_REPLACEABLE[region.kind]}, which has to stay. Leave it "
-                    "out, or put your text next to it with write_on_canvas."
+                    f"'{region.id}' is {NOT_REPLACEABLE[region.kind]}, which has to stay. "
+                    "Leave it out, or use write_on_canvas next to it."
                 )
         style = args.style_in(context)
         proposal = ReplaceProposal(
@@ -158,7 +140,7 @@ class ReplaceRegions(Tool[ReplaceInput]):
             region_ids=[region.id for region in found],
             markdown=clean_markdown(args.markdown, style),
             title=args.title,
-            size=args.resolve_size(context),
+            size=args.size,
         )
         context.regions.mark_gone(found)
         return proposed(
@@ -170,9 +152,6 @@ class ReplaceRegions(Tool[ReplaceInput]):
         )
 
 
-# ----------------------------------------- New canvas --------------------------------------------
-
-
 class SectionInput(BaseModel):
     title: Title = Field(default=None, description="Plain text, no LaTeX.")
     markdown: str = Field(
@@ -182,24 +161,16 @@ class SectionInput(BaseModel):
 
 
 class CreateCanvasInput(StyledInput):
-    title: str = Field(
-        min_length=1, max_length=120, description="Name of the new canvas. Plain text, no LaTeX."
-    )
-    sections: list[SectionInput] = Field(
-        min_length=1,
-        max_length=40,
-        description="The complete content from top to bottom, one section per topic.",
-    )
+    title: str = Field(min_length=1, max_length=120, description="Name of the new canvas.")
+    sections: list[SectionInput] = Field(min_length=1, max_length=40)
     done: Done = False
 
 
 class CreateCanvas(Tool[CreateCanvasInput]):
     name = "create_canvas"
     description = (
-        "Create a new, separate canvas and fill it. The current canvas does not change. Only when "
-        "the user asked for a new canvas, page or document, or for a study sheet. One call holds "
-        "everything: you cannot add to the new canvas later. It takes text, formulas and tables, "
-        "no drawings or plots."
+        "Create a new separate canvas and fill it. "
+        "Only when asked for a new canvas, page, document, or study sheet."
     )
     input_type = CreateCanvasInput
     running_label = "Writing a new canvas"
@@ -219,35 +190,40 @@ class CreateCanvas(Tool[CreateCanvasInput]):
 
 def _section(number: int, section: SectionInput, style: AnswerStyle) -> DocumentSection:
     try:
-        markdown = clean_markdown(section.markdown, style)
-        return DocumentSection(title=section.title, markdown=markdown)
+        return DocumentSection(
+            title=section.title, markdown=clean_markdown(section.markdown, style)
+        )
     except ToolInputError as error:
         raise ToolInputError(f"Section {number}: {error}") from error
-
-
-# -------------------------------------------- Move -----------------------------------------------
 
 
 class MoveInput(SizedInput):
     regions: list[str] = Field(
         min_length=1,
         max_length=MAX_REGIONS,
-        description="Ids of regions on the canvas to move or resize, or one PENDING result alone.",
+        description=(
+            "Ids of content regions to move or resize, or one PENDING result. "
+            "Never pass a `frame-` id unless moving the box itself."
+        ),
     )
     to_region: str | None = Field(
         default=None,
-        description="Id of the region to place them inside or next to (e.g. a drawn box). "
-        "Omit when resizing in place or giving a free `box`.",
+        description=(
+            "Destination region id (e.g. `frame-1`). "
+            "Omit when resizing in place or giving a free `box`."
+        ),
     )
     box: PixelRect | None = Field(
         default=None,
-        description="The part of `to_region` (or a blank space in image 1) in pixels of its "
-        "image. Omit for the whole `to_region`.",
+        description=(
+            "Part of `to_region` (or blank area in image 1) in pixels. Omit for whole `to_region`."
+        ),
     )
     side: Placement = Field(
         default="inside",
-        description="Where relative to `to_region` / `box`: 'inside' for a drawn box, circle "
-        "or blank space; or 'right', 'below', 'left', 'above', 'auto'.",
+        description=(
+            "'inside' for a drawn box or blank space; or 'right', 'below', 'left', 'above', 'auto'."
+        ),
     )
     done: Done = False
 
@@ -255,8 +231,10 @@ class MoveInput(SizedInput):
 class MoveRegions(Tool[MoveInput]):
     name = "move_regions"
     description = (
-        "Move or resize existing content or a PENDING result (inside a drawn box, larger, smaller, "
-        "or filling a frame) without erasing and rewriting it."
+        "Move or uniformly resize existing content or a PENDING result (inside a drawn box, "
+        "larger, smaller, or filling a frame). Target the content id (e.g. `ink-2`), never the "
+        "`frame-` id unless moving the box border itself. Does not reflow vertical handwriting "
+        "horizontally; rewrite side-by-side instead when horizontal layout is requested."
     )
     input_type = MoveInput
     running_label = "Moving it"
@@ -275,17 +253,13 @@ class MoveRegions(Tool[MoveInput]):
         moving_ids = {region.id for region in found}
         if args.to_region and args.to_region in moving_ids:
             raise ToolInputError(
-                f"Cannot move '{args.to_region}' relative to itself. Name a different "
-                "`to_region` or give a `box` for the destination."
+                f"Cannot move '{args.to_region}' relative to itself. "
+                "Name a different `to_region` or give a `box`."
             )
-        size = args.resolve_size(context)
         in_place = not args.to_region and not args.box
         if in_place:
-            if size is None:
-                # Older apps cannot resize, so offering `size` there would only repeat the call.
-                can_resize = context.protocol_version >= SIZE_VERSION
-                others = "`box`, or `size`" if can_resize else "or `box`"
-                raise ToolInputError(f"Give `to_region` (such as a drawn box), {others}.")
+            if args.size is None:
+                raise ToolInputError("Give `to_region` (such as a drawn box), `box`, or `size`.")
             anchor = Anchor()
             placement: Placement = "auto"
         else:
@@ -299,16 +273,14 @@ class MoveRegions(Tool[MoveInput]):
             region_ids=[region.id for region in found],
             anchor=anchor,
             placement=placement,
-            size=size,
+            size=args.size,
         )
         context.regions.mark_gone(found)
         verb = ("Resized", "resizing") if in_place else ("Moved", "moving")
-        if found[0].pending:
-            label = f"{verb[0]} 1 result"
-        else:
-            label = (
-                f"Suggested {verb[1]} 1 item"
-                if len(found) == 1
-                else f"Suggested {verb[1]} {len(found)} items"
-            )
+        count = len(found)
+        label = (
+            f"{verb[0]} 1 result"
+            if found[0].pending
+            else f"Suggested {verb[1]} {'1 item' if count == 1 else f'{count} items'}"
+        )
         return proposed(proposal, done=args.done, label=label)

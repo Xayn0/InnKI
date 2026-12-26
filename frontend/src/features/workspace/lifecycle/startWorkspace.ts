@@ -1,8 +1,3 @@
-/**
- * Starts everything that runs for as long as the app is open: loading the workspace, following
- * sign-in and sign-out, ending unused sessions, what the assistant does with documents, making room
- * for its results and saving before the page goes away.
- */
 import { onChangePlaced, setDocumentCreator, setNoteLibrary } from '@/features/ai';
 import { provideNotebooks, saveStudyTime, startStudyClock } from '@/features/study';
 import { holdPageOpen, subscribeToRepositories } from '@/services/persistence';
@@ -29,10 +24,6 @@ import { watchLaunchedFiles } from './watchLaunchedFiles';
 
 let started = false;
 
-/**
- * Call once the auth state is known, so that a signed-in user does not see guest documents flash
- * by. Later calls do nothing.
- */
 export function startWorkspace(): void {
   if (started) return;
   started = true;
@@ -54,7 +45,6 @@ export function startWorkspace(): void {
     if (documentId === selectFocusedDocumentId(useEditorStore.getState())) uncoverCanvas();
   });
 
-  // Tablets rarely close a page: they hide it and may discard it later without further notice.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       saveBeforeLeaving();
@@ -74,7 +64,6 @@ export function startWorkspace(): void {
   answerOtherWindows(async () => (await saveOpenSessions()).map(({ documentId }) => documentId));
 }
 
-/** Time is spent on notebooks, so the study feature has to know which ones there are. */
 function connectStudy(): void {
   const provide = () => {
     const { folders, documents } = useLibraryStore.getState();
@@ -88,7 +77,6 @@ function connectStudy(): void {
   startStudyClock();
 }
 
-/** A page that closes cuts off its running saves. While the browser asks, they usually finish. */
 function warnAboutUnsavedChanges(event: BeforeUnloadEvent): void {
   if (!isEverythingSaved() || hasOpenOffers()) event.preventDefault();
   void saveOpenSessions();

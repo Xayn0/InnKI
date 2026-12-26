@@ -4,7 +4,6 @@ import type { Box } from './box';
 import { writeParagraph } from './paragraph';
 import type { Piece } from './pieces';
 
-/** Pieces are recognized by their only line, which starts at their origin. */
 function piece(width: number, options: Partial<Piece> = {}): Piece {
   const lines = [{ points: [{ x: 0, y: 0 }] }];
   return { box: { lines, width, ascent: 8, descent: 0 }, gap: 5, breakable: true, ...options };
@@ -14,7 +13,6 @@ function origins({ lines }: Box) {
   return lines.map(({ points }) => points[0] ?? { x: NaN, y: NaN });
 }
 
-/** The number of pieces on each line of writing. */
 function lineLengths(pieces: Piece[], maxWidth = 100): number[] {
   const rows: number[] = [];
   let y = -Infinity;
@@ -60,7 +58,7 @@ describe('writeParagraph', () => {
         new Hand('x'),
       ),
     );
-    // The third piece is written first of the two, so the wider word is on the left.
+
     expect(second!.x - first!.x).toBeCloseTo(15);
     expect(third!.x - second!.x).toBeCloseTo(35);
     expect(last!.x - third!.x).toBeCloseTo(25);

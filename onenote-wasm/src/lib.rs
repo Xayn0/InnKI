@@ -1,10 +1,10 @@
-//! Thin WebAssembly binding over `onenote_parser` for client-side OneNote import in InnKI.
-//!
-//! Exports three entry points for the Web Worker of the frontend, which describes them in
-//! `frontend/src/features/onenote/worker/parser.ts`:
-//! - `parse_section`: a `.one` section as JSON, and the files of its images one by one.
-//! - `unpack_onepkg`: the `.one` and `.onetoc2` files of a `.onepkg` CAB archive, within size limits.
-//! - `TocResolver`: the order of the sections, which is in the `.onetoc2` files (tables of contents).
+
+
+
+
+
+
+
 
 pub mod extract;
 pub mod package;
@@ -18,7 +18,7 @@ use wasm_bindgen::prelude::*;
 use crate::extract::{ParsedSection, extract_section};
 use crate::package::{PackageEntry, PackageEntryMeta, PackageManifest, resolve_section_order, unpack_cab};
 
-/// The parser needs a `FileSystem`, although `parse_section_buffer` never uses it.
+
 #[derive(Clone, Copy)]
 struct NoopFs;
 
@@ -49,8 +49,8 @@ impl FileSystem for NoopFs {
     }
 }
 
-/// Why a section cannot be read. JavaScript gets it as a text that begins with the kind, because the
-/// app tells people about encrypted sections.
+
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ParseSectionError {
     Encrypted(String),
@@ -68,7 +68,7 @@ impl ParseSectionError {
     }
 }
 
-/// `parse_section` without the types of JavaScript, for the tests.
+
 pub fn parse_section_core(
     file_name: &str,
     data: &[u8],
@@ -81,8 +81,8 @@ pub fn parse_section_core(
     Ok(extract_section(&section))
 }
 
-/// `onenote_parser` has no public error kinds, so this goes by the text of its messages. Check it when
-/// the version of the parser changes.
+
+
 fn classify_error(msg: &str) -> ParseSectionError {
     let lower = msg.to_ascii_lowercase();
     if msg.contains("ObjectDataEncryptionKey") || lower.contains("encrypt") {
@@ -98,8 +98,8 @@ fn classify_error(msg: &str) -> ParseSectionError {
     ParseSectionError::Corrupt(msg.to_string())
 }
 
-/// Handle returned to JavaScript after parsing a single `.one` section.
-/// Call `metadata_json()` and `take_image(i)` then `free()`.
+
+
 #[wasm_bindgen]
 pub struct ParsedSectionHandle {
     metadata_json: String,
@@ -116,7 +116,7 @@ impl ParsedSectionHandle {
         self.images.len()
     }
 
-    /// Moves the raw bytes of image `index` out of WASM memory (returns empty if out of bounds).
+    
     pub fn take_image(&mut self, index: usize) -> Vec<u8> {
         self.images
             .get_mut(index)
@@ -125,7 +125,7 @@ impl ParsedSectionHandle {
     }
 }
 
-/// Parse a single `.one` section from raw bytes.
+
 #[wasm_bindgen]
 pub fn parse_section(file_name: &str, data: &[u8]) -> Result<ParsedSectionHandle, JsValue> {
     let (parsed, images) = parse_section_core(file_name, data)
@@ -138,7 +138,7 @@ pub fn parse_section(file_name: &str, data: &[u8]) -> Result<ParsedSectionHandle
     })
 }
 
-/// Handle returned to JavaScript after safely unpacking a `.onepkg` CAB archive.
+
 #[wasm_bindgen]
 pub struct OnepkgHandle {
     manifest_json: String,
@@ -155,7 +155,7 @@ impl OnepkgHandle {
         self.entries.len()
     }
 
-    /// Moves entry `index`'s raw bytes out of WASM memory.
+    
     pub fn take_entry(&mut self, index: usize) -> Vec<u8> {
         self.entries
             .get_mut(index)
@@ -164,7 +164,7 @@ impl OnepkgHandle {
     }
 }
 
-/// Unpack `.one` and `.onetoc2` entries from a `.onepkg` CAB archive under strict size limits.
+
 #[wasm_bindgen]
 pub fn unpack_onepkg(data: &[u8]) -> Result<OnepkgHandle, JsValue> {
     let (entries, skipped_entries) =
@@ -187,7 +187,7 @@ pub fn unpack_onepkg(data: &[u8]) -> Result<OnepkgHandle, JsValue> {
     })
 }
 
-/// Collects what `resolve_section_order` needs, because JavaScript can only pass one file at a time.
+
 #[wasm_bindgen]
 pub struct TocResolver {
     tocs: Vec<(String, Vec<u8>)>,

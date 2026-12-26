@@ -1,4 +1,3 @@
-/** Finds the place for a new block, and for the new version of something that is already there. */
 import {
   findPlacement,
   findPlacementIn,
@@ -29,39 +28,33 @@ import { findPagePlace, strokesOf, type PagePlace } from './pagePlace';
 import { changesAnyOf, type PendingProposal } from './PendingProposal';
 import { resolveContainer } from './resolveAnchor';
 
-/** What is on and around the paper at one moment. */
 export interface Surroundings {
   scene: SceneData;
   viewport: Rect;
-  /** Screen pixels per world unit. */
+
   zoom: number;
   pending: readonly PendingProposal[];
-  /** The upper left corner of the paper. Without one, the paper goes on in every direction. */
+
   corner?: Point;
 }
 
-/* These distances are in heights of a capital letter, so they fit small and large writing. */
-
-/** Beside the work, and beside anything else. */
 const SIDE_GAP = 1.5;
-/** Below the work, if the lines there do not show how much space the user leaves. */
+
 const LINE_GAP = 0.8;
 const LINE_GAPS = { min: 0.4, max: 1.4 };
-/** A new version may come as close to its neighbors as handwriting does. */
+
 const NEIGHBOR_GAP = 0.35;
-/** Added to that around other sections, or the result would seem to be a part of them. */
+
 const SECTION_MARGIN = 0.8;
-/** From a line that divides the page. */
+
 const DIVIDER_MARGIN = 0.4;
-/** Above a new section: clearly more than between two lines. */
+
 const NEW_SECTION_GAP = 3;
-/** With less room than this beside the work, nobody would write there. */
+
 const NARROWEST = 10;
 
-/** Between two results in the same drawn box, in world units. */
 const INSIDE_GAP = 8;
 
-/** Safe interior rectangle for `placement === 'inside'`, or null if no container resolves. */
 export function insideArea(
   anchor: Anchor,
   context: RunContext,
@@ -70,7 +63,7 @@ export function insideArea(
 ): Rect | null {
   const container = resolveContainer(anchor, context, scene);
   if (!container) return null;
-  // When a model supplies a rough sub-box inside an empty drawn frame, expand to the true frame.
+
   if (container.whole && !hasWalledInterior(container.rect, scene, exceptIds)) {
     const expanded = innerBoxAround(container.whole, rectCenter(container.rect), scene, exceptIds);
     if (expanded) return expanded;
@@ -78,7 +71,6 @@ export function insideArea(
   return innerBoxOf(container.rect, scene, exceptIds);
 }
 
-/** Free room of the section or visible screen for `size: 'fill'` outside a drawn frame. */
 export function freeRoomFor(
   anchor: Anchor,
   context: RunContext,
@@ -99,14 +91,13 @@ export function freeRoomFor(
   return innerBoxOf(bounded, scene, exceptIds);
 }
 
-/** Next to (or inside) the work that `anchor` names, on the preferred side if possible. */
 export function findPosition(
   size: Size,
   anchor: Anchor,
   preferred: Placement,
   context: RunContext,
   surroundings: Surroundings,
-  /** Elements that are about to move out of the way. */
+
   except: readonly ElementId[] = [],
 ): Point {
   const { scene, pending, viewport, corner } = surroundings;
@@ -134,22 +125,20 @@ export function findPosition(
     ],
     preferred: side,
     gap: { x: SIDE_GAP * letter, y: lineGap(place, letter) },
-    // The next lines belong below the last one, even where the screen ends.
+
     viewport: side === 'below' ? undefined : viewport,
     leftEdge,
     scale: letter / USUAL_LETTER,
     corner,
   };
-  // Unless it is asked for, a page does not grow to the left or upwards.
+
   const page = side === 'left' || side === 'above' ? null : rectUnion(obstacles);
   return (
     findPlacementIn(roomAround(place, page, letter), request) ??
-    // The section is full. Crossing a line would be worse than going on below everything.
     startOfSection(leftEdge, obstacles, letter)
   );
 }
 
-/** How wide a result can get in the section of the page that it belongs to. */
 export function widthInSection(
   anchor: Anchor,
   preferred: Placement,
@@ -166,13 +155,11 @@ export function widthInSection(
   return Math.max(isBeside ? beside : below, NARROWEST * letter);
 }
 
-/** Whoever names a section and no side wants to add to it, which happens at its end. */
 function sideFor({ regionId = '' }: Anchor, preferred: Placement, { sections }: RunContext) {
   if (preferred !== 'auto' && preferred !== 'inside') return preferred;
   return sections.has(regionId) ? 'below' : 'auto';
 }
 
-/** The height of the capitals at a place, or on an empty page of those that would look usual there. */
 export function letterAt(
   place: Pick<PagePlace, 'anchor' | 'strokes'> | null,
   { scene, viewport, zoom }: Surroundings,
@@ -186,7 +173,6 @@ function lineGap({ lines }: PagePlace, letter: number): number {
   return clamp(gap, LINE_GAPS.min * letter, LINE_GAPS.max * letter);
 }
 
-/** The section up to the lines around it, or to where the `page` starts. */
 function roomAround({ section }: PagePlace, page: Rect | null, letter: number): Limits {
   const margin = DIVIDER_MARGIN * letter;
   const { left, top, right, bottom } = section?.enclosure ?? EVERYWHERE;
@@ -198,13 +184,11 @@ function roomAround({ section }: PagePlace, page: Rect | null, letter: number): 
   };
 }
 
-/** Below everything, as on a page that somebody fills from top to bottom. */
 function startOfSection(x: number, occupied: readonly Rect[], letter: number): Point {
   const bottom = occupied.reduce((lowest, area) => Math.max(lowest, rectBottom(area)), -Infinity);
   return { x, y: bottom + NEW_SECTION_GAP * letter };
 }
 
-/** Centers content inside `inner`, nudging around other pending ghosts inside the same box. */
 export function placeInside(
   size: Size,
   inner: Rect,
@@ -237,7 +221,6 @@ export function placeInside(
   );
 }
 
-/** On an empty canvas, results start near the top left of the screen, as on a blank sheet. */
 export function startOfPaper(viewport: Rect, corner?: Point): Rect {
   return {
     x: Math.max(viewport.x + viewport.width * 0.1, corner?.x ?? -Infinity),
@@ -247,10 +230,6 @@ export function startOfPaper(viewport: Rect, corner?: Point): Rect {
   };
 }
 
-/**
- * Where the original is, unless the new version is so large that it would cover something else
- * there. Then as close to it as possible. `originalIds` are the elements that make room.
- */
 export function findRoomInPlaceOf(
   original: Rect,
   originalIds: readonly ElementId[],
@@ -258,7 +237,7 @@ export function findRoomInPlaceOf(
   surroundings: Surroundings,
 ): Point {
   const { scene, pending, viewport, corner } = surroundings;
-  // An earlier proposal for the same work is about to be replaced by this one.
+
   const otherPending = pending.filter((proposal) => !changesAnyOf(proposal, originalIds));
   const paper = Object.values(scene.elements).filter(isPaper);
   const paperIds = paper.map(({ id }) => id);
@@ -266,7 +245,7 @@ export function findRoomInPlaceOf(
 
   const inPlace = { x: original.x, y: original.y, ...size };
   const isFree = (areas: readonly Rect[]) => !areas.some((area) => rectsIntersect(area, inPlace));
-  // What is written on a page covers a spot of it already. Covering more could hide its print.
+
   if (isFree(writing) && (rectContainsRect(original, inPlace) || isFree(paper))) {
     return { x: inPlace.x, y: inPlace.y };
   }

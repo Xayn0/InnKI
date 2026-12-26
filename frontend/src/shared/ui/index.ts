@@ -1,18 +1,21 @@
-/**
- * Design-system primitives. One file per component; compound components (Dialog, DropdownMenu,
- * ContextMenu, Popover) keep their parts together in one file.
- */
-export { Button, type ButtonProps } from './Button';
-export { ConfirmDialog } from './ConfirmDialog';
+export {
+  Button,
+  type ButtonProps,
+  IconButton,
+  type IconButtonProps,
+  SegmentedControl,
+  type SegmentedOption,
+  Spinner,
+  Switch,
+} from './controls';
+export { Input, Select, Textarea } from './fields';
+export { EmptyState, Kbd, Separator, SettingsRow } from './layout';
 export {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
-} from './ContextMenu';
-export { Dialog, DialogClose, DialogContent, DialogFooter } from './Dialog';
-export {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -22,20 +25,19 @@ export {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from './DropdownMenu';
-export { EmptyState } from './EmptyState';
-export { IconButton, type IconButtonProps } from './IconButton';
-export { Input } from './Input';
-export { Kbd } from './Kbd';
-export { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './Popover';
-export { Select } from './Select';
-export { SegmentedControl, type SegmentedOption } from './SegmentedControl';
-export { Separator } from './Separator';
-export { SettingsRow } from './SettingsRow';
-export { Spinner } from './Spinner';
-export { Switch } from './Switch';
-export { Textarea } from './Textarea';
+} from './menus';
+export {
+  ConfirmDialog,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+  Tooltip,
+  TooltipProvider,
+} from './overlays';
+export { Toaster } from './toast';
 export { toast, type ToastOptions } from './toastStore';
-export { Toaster } from './Toaster';
-export { Tooltip } from './Tooltip';
-export { TooltipProvider } from './TooltipProvider';

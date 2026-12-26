@@ -1,4 +1,3 @@
-/** What is on a canvas, region by region, for people and programs that read an archive without InnKI. Pure. */
 import { blockSource } from '@/features/blocks';
 import {
   clusterStrokes,
@@ -18,13 +17,12 @@ export interface DocumentRegion {
   author: Author;
   bounds: Rect;
   title?: string;
-  /** Handwriting has none. */
+
   text?: string;
-  /** The file that a picture shows. */
+
   assetId?: string;
 }
 
-/** In reading order. The writing of the user and of the AI is never in the same region. */
 export function findDocumentRegions(scene: SceneData): DocumentRegion[] {
   const elements = sceneElements(scene);
   const strokes = elements.filter((element) => element.type === 'stroke');
@@ -41,7 +39,6 @@ export function findDocumentRegions(scene: SceneData): DocumentRegion[] {
   return inReadingOrder([...writing, ...others]);
 }
 
-/** What was written as one result is one region. The rest is divided by its gaps. */
 function boundsOfWriting(strokes: StrokeElement[]): Rect[] {
   const groups = new Map<string, StrokeElement[]>();
   for (const stroke of strokes) {

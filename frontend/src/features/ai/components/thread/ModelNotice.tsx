@@ -8,10 +8,6 @@ interface ModelNoticeProps {
   isBrief: boolean;
 }
 
-/**
- * Shows which model and provider answered, with a tiny company icon. When a free model stepped in
- * for Claude, the first answer of the thread also explains that.
- */
 export function ModelNotice({ model, isSubstitute, isBrief }: ModelNoticeProps) {
   const who = model.service ? `${model.label} · ${model.service}` : model.label;
   return (

@@ -4,7 +4,6 @@ import { useFollowView } from '../hooks/useFollowView';
 import { worldToScreen } from '../model/camera';
 import { selectionScreenRect } from '../state/selectionBounds';
 
-/** Draws the lasso loop and the selection box, in screen space so that lines stay thin. */
 export function SelectionOverlay() {
   const { store, view } = useCanvas();
   const lassoRef = useRef<SVGPolygonElement>(null);

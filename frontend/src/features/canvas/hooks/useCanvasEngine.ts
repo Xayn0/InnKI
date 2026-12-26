@@ -7,7 +7,6 @@ import { useToolStore } from '../state/toolStore';
 import { createTools } from '../tools/createTools';
 import type { CanvasContextValue } from './canvasContext';
 
-/** The DOM nodes the engine works on. All are rendered by CanvasStage. */
 export interface CanvasNodes {
   root: RefObject<HTMLDivElement | null>;
   surface: RefObject<HTMLDivElement | null>;
@@ -16,7 +15,6 @@ export interface CanvasNodes {
   live: RefObject<HTMLCanvasElement | null>;
 }
 
-/** Runs the renderer and the input handling of one canvas while it is mounted. */
 export function useCanvasEngine(
   { root, surface, backdrop, ink, live }: CanvasNodes,
   { store, view, camera }: CanvasContextValue,

@@ -1,7 +1,3 @@
-/**
- * Finds out where a dragged tab would land. Strips, tabs and editor areas are recognized by the
- * data attributes `data-tab-strip`, `data-tab-group` + `data-tab-index` and `data-editor-group`.
- */
 import type { Point } from '@/features/canvas/model/types';
 import type { TabPosition, TabRef } from '../../model/editorLayout';
 import { useEditorStore } from '../../state/editorStore';
@@ -34,7 +30,6 @@ interface MeasuredTab extends TabPosition {
   width: number;
 }
 
-/** The position before the first tab whose middle is right of `x`, or after the last tab. */
 export function dropPosition(tabs: MeasuredTab[], x: number): TabPosition | null {
   const next = tabs.find(({ left, width }) => x < left + width / 2);
   if (next) return { groupId: next.groupId, index: next.index };

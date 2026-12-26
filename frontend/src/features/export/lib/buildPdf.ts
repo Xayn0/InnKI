@@ -1,7 +1,3 @@
-/**
- * Puts a document into a PDF. A draft becomes A4 pages. Of an annotated PDF, the original pages stay
- * as they are, with the notes drawn on top, so their text remains text.
- */
 import { EncryptedPDFError, PDFDocument, type PDFImage } from '@cantoo/pdf-lib';
 import {
   sceneElements,
@@ -28,16 +24,15 @@ import { createPagePainter, type ImageSource } from './paintPage';
 import { createContentRenderer, hasContent, type ContentRenderer } from './renderContent';
 import type { Step } from './step';
 
-/** Typed content and pictures are stored this finely, sharp on any printer. */
 const DOTS_PER_INCH = 250;
-/** A world unit of a PDF's pages is a CSS pixel. */
+
 const POINTS_PER_UNIT = 72 / 96;
 
 export interface BuiltPdf {
   bytes: Uint8Array;
-  /** How many pictures could not be loaded and are missing. */
+
   missing: number;
-  /** Notes beside the pages of an annotated PDF got pages of their own. */
+
   hasExtraPages: boolean;
 }
 
@@ -60,7 +55,7 @@ export async function buildPdf(
     let hasExtraPages = false;
     if (original) hasExtraPages = await annotate(build, original, assets, elements, renderer, step);
     else await addDraftPages(build, requireLayout(elements), assets, elements, renderer, step);
-    // Form fields keep the look that the file gave them.
+
     const bytes = await pdf.save({ updateFieldAppearances: false });
     return { bytes, missing: build.missing, hasExtraPages };
   } finally {
@@ -99,7 +94,6 @@ async function addDraftPages(
   }
 }
 
-/** Returns whether pages were added for what is beside the original ones. */
 async function annotate(
   build: Build,
   original: PdfPageElement,
@@ -120,9 +114,9 @@ async function annotate(
     const target = targets[page.pageNumber - 1];
     const transform = transforms[page.pageNumber - 1];
     if (notes.length === 0) continue;
-    // A damaged file can have fewer pages here than on screen, and no note may get lost quietly.
+
     if (!target || !transform) throw new ExportError(new PdfImportError('corrupt').message);
-    // The transform of the viewer goes from the PDF to the page as it is shown, cropped and rotated.
+
     const matrix = shiftOrigin(invertMatrix(transform), page);
     await paint(target, { matrix, elements: notes });
   }
@@ -133,7 +127,6 @@ async function annotate(
   return true;
 }
 
-/** Pictures and typed content as images in the PDF, each stored once however often it is drawn. */
 function imageSource(
   build: Build,
   assets: AssetStore,
@@ -180,7 +173,6 @@ function imageSource(
   };
 }
 
-/** Compressed now, one at a time, instead of all of them at once when the file is written. */
 async function compressed(image: PDFImage): Promise<PDFImage> {
   await image.embed();
   await nextTask();
@@ -204,7 +196,7 @@ async function openOriginal(page: PdfPageElement, assets: AssetStore): Promise<P
   const file = await readOriginal(page, assets);
   try {
     const pdf = await PDFDocument.load(await file.arrayBuffer(), { updateMetadata: false });
-    // Fails now rather than halfway through for a file whose pages cannot be found.
+
     pdf.getPages();
     return pdf;
   } catch (cause) {

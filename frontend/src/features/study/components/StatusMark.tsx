@@ -6,11 +6,6 @@ interface StatusMarkProps {
   className?: string;
 }
 
-/**
- * The little box of the tracker, the same everywhere: green when it was done, half green for a part, a
- * red dot when it was missed, gray when nothing was booked and an empty box for what lies ahead. The
- * shapes differ as well, for those who cannot tell green from red. Decorative: say the status in words.
- */
 export function StatusMark({ status, className }: StatusMarkProps) {
   return (
     <span

@@ -41,7 +41,7 @@ describe('writeText', () => {
 
   it('goes on from one letter to the next without lifting the pen, now and then', () => {
     const word = 'inininininin';
-    // Two lines for each i, one for each n.
+
     expect(write(word).lines.length).toBeLessThan(18);
     expect(write(word).lines.length).toBeGreaterThan(6);
     expect(write('111111').lines).toHaveLength(6);

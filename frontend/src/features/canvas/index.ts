@@ -1,8 +1,3 @@
-/**
- * Public API of the canvas feature. See docs/ARCHITECTURE.md §3.1.
- *
- * Other features import from here only (model/types.ts and model/geometry.ts are the exceptions).
- */
 export * from './model/types';
 export * from './model/geometry';
 export { markBounds, noteSize } from './model/annotation';
@@ -12,11 +7,11 @@ export { createStrokeElement } from './model/stroke';
 export * from './api';
 export { isCanvasElement, readScene } from './model/validation';
 
-export type { Command } from './commands/Command';
-export { AddElementsCommand } from './commands/AddElementsCommand';
-export { BatchCommand } from './commands/BatchCommand';
-export { RemoveElementsCommand } from './commands/RemoveElementsCommand';
-export { UpdateElementsCommand } from './commands/UpdateElementsCommand';
+export type { Command } from './commands/commands';
+export { AddElementsCommand } from './commands/commands';
+export { BatchCommand } from './commands/commands';
+export { RemoveElementsCommand } from './commands/commands';
+export { UpdateElementsCommand } from './commands/commands';
 
 export { createSceneStore, type SceneState, type SceneStore } from './state/sceneStore';
 export { CANVAS_SHORTCUTS } from './state/shortcuts';
@@ -46,7 +41,6 @@ export {
   type RasterElement,
 } from './engine/rasterProviders';
 
-/* For downloads, PDFs and pictures that are read without InnKI. */
 export { markShapes, marksInPaintOrder, type MarkShape, type PathStep } from './engine/markShapes';
 export { paintMarksOnWhite } from './engine/paintMarks';
 export { prepareStrokePaths } from './engine/strokePath';

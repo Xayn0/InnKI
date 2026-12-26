@@ -9,7 +9,6 @@ interface DeletedFolderContentProps {
   onRestore: (entry: DeletedDocumentEntry) => void;
 }
 
-/** The documents of a deleted folder. Each of them can be restored on its own. */
 export function DeletedFolderContent({
   documents,
   isDisabled,

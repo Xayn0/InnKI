@@ -1,15 +1,15 @@
-/** What the user can do with the selection, shared by the keyboard and the toolbars. */
-import { AddElementsCommand } from '../commands/AddElementsCommand';
-import type { Command } from '../commands/Command';
-import { RemoveElementsCommand } from '../commands/RemoveElementsCommand';
-import { UpdateElementsCommand } from '../commands/UpdateElementsCommand';
+import {
+  AddElementsCommand,
+  type Command,
+  RemoveElementsCommand,
+  UpdateElementsCommand,
+} from '../commands/commands';
 import { copyElements, moveElement, pickElements, sceneElements } from '../model/elements';
 import { stopAtEdge } from '../model/paper';
 import type { ElementId, Point } from '../model/types';
 import type { SceneStore } from './sceneStore';
 import { useToolStore } from './toolStore';
 
-/** Copies land slightly beside the original, so it is visible that something happened. */
 const DUPLICATE_OFFSET = { x: 24, y: 24 };
 
 export function deleteSelection(store: SceneStore): void {
@@ -25,16 +25,11 @@ export function duplicateSelection(store: SceneStore): void {
   setSelection(copies.map((copy) => copy.id));
 }
 
-/** A move with the arrow keys that the next key press may continue. */
 export interface Nudge {
   step: Command | null;
   selection: ElementId[];
 }
 
-/**
- * Moves the selection a little, but not off the paper. With the previous result as `last`, it is all
- * one undo step.
- */
 export function nudgeSelection(store: SceneStore, offset: Point, last: Nudge | null): Nudge {
   const { scene, selection, paperCorner, revise } = store.getState();
   const elements = pickElements(scene, selection);
@@ -47,7 +42,6 @@ export function nudgeSelection(store: SceneStore, offset: Point, last: Nudge | n
   return { step, selection };
 }
 
-/** Selects everything that is not locked and switches to the lasso, which can move it. */
 export function selectAll(store: SceneStore): void {
   const { scene, setSelection } = store.getState();
   useToolStore.getState().setTool('lasso');

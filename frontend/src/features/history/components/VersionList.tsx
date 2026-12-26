@@ -1,10 +1,8 @@
-/** Lists the versions of a document. The arrow keys move the selection. */
 import type { KeyboardEvent } from 'react';
 import type { DocumentVersionMeta, VersionReason } from '@/services/persistence';
 import { cn } from '@/shared/lib/cn';
 import { formatFullTime, formatPlainTime } from '../model/formatTime';
 
-/** Why a version was kept, in plain words. */
 const REASONS: Record<VersionReason, string> = {
   open: 'Before editing',
   auto: 'Saved snapshot',
@@ -15,7 +13,7 @@ const REASONS: Record<VersionReason, string> = {
 interface VersionListProps {
   versions: DocumentVersionMeta[];
   selectedId: string;
-  /** Marks the versions that look like the canvas does now. */
+
   currentHash: string | null;
   onSelect: (id: string) => void;
 }
@@ -70,7 +68,6 @@ export function VersionList({ versions, selectedId, currentHash, onSelect }: Ver
   );
 }
 
-/** Goes around at both ends. Null for keys that do not move the selection. */
 function indexAfterKey(key: string, index: number, count: number): number | null {
   switch (key) {
     case 'ArrowDown':

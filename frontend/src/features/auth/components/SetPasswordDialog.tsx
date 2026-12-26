@@ -4,21 +4,18 @@ import { MIN_PASSWORD_LENGTH } from '../lib/authFailure';
 import { newPasswordProblem, passwordProblem } from '../lib/validateFields';
 import type { AuthUser } from '../model/types';
 import { authStore } from '../state/authStore';
-import { FormMessage } from './FormMessage';
-import { PasswordField } from './PasswordField';
 import { SignInAgain } from './SignInAgain';
-import { useAuthAction } from './useAuthAction';
-import { UsernameField } from './UsernameField';
+import { FormMessage, PasswordField, UsernameField } from './AuthParts';
+import { useAuthAction } from './authHooks';
 
 interface SetPasswordDialogProps {
   user: AuthUser;
-  /** False after a reset link: the user does not know the old password. */
+
   asksForCurrent: boolean;
   beforeLeaving: () => Promise<unknown>;
   onClose: () => void;
 }
 
-/** Changes the password, or sets the first one of an account that began with Google. */
 export function SetPasswordDialog({
   user,
   asksForCurrent,

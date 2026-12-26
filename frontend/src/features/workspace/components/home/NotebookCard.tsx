@@ -9,7 +9,7 @@ import {
   IconButton,
 } from '@/shared/ui';
 import { shareItems } from '../../actions/shareActions';
-import { formatEdited } from '../../lib/formatEdited';
+import { formatEdited } from '../../lib/workspaceUtils';
 import { LOOSE_NOTES, notebookItem, type NotebookSummary } from '../../model/notebooks';
 import { openNotebook } from '../../state/navigation';
 import { useUiStore } from '../../state/uiStore';
@@ -83,7 +83,6 @@ function NotebookItems({ notebook }: { notebook: NotebookSummary }) {
   );
 }
 
-/** The loose notes are no notebook, but can become one. */
 function LooseItems() {
   return (
     <DropdownMenuItem

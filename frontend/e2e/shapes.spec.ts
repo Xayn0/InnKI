@@ -27,21 +27,17 @@ test('holding a rough line snaps it straight, dragging adjusts it, and undo rest
 }) => {
   await openEmptyDraft(page);
 
-  // Wobbly near-horizontal line: dips 12 px down at x=450 and rises 12 px up at x=650.
   const rough = wobblyLine({ x: 350, y: 300 }, { x: 750, y: 310 }, 12);
   await drawAndHold(page, rough, { dragTo: { x: 920, y: 306 } });
 
-  // Snapped horizontal at y=300 and stretched to x=920.
   await expectInk(page, { x: 550, y: 300 });
   await expectInk(page, { x: 880, y: 300 });
   await expectInk(page, { x: 450, y: 314 }, false);
 
-  // First undo returns to the rough drawing (which does not reach x=880 and dips at x=450).
   await page.keyboard.press('Control+z');
   await expectInk(page, { x: 880, y: 300 }, false);
   await expectInk(page, { x: 450, y: 314 });
 
-  // Second undo removes the stroke completely.
   await page.keyboard.press('Control+z');
   await expectInk(page, { x: 450, y: 314 }, false);
   await expectInk(page, { x: 550, y: 300 }, false);
@@ -50,7 +46,6 @@ test('holding a rough line snaps it straight, dragging adjusts it, and undo rest
 test('recognizes rectangle, triangle, circle and single-stroke arrow on hold', async ({ page }) => {
   await openEmptyDraft(page);
 
-  // Rectangle (top-left of canvas).
   const rect = polyline([
     { x: 360, y: 180 },
     { x: 540, y: 185 },
@@ -62,7 +57,6 @@ test('recognizes rectangle, triangle, circle and single-stroke arrow on hold', a
   await expectInk(page, { x: 450, y: 182 });
   await expectInk(page, { x: 538, y: 240 });
 
-  // Triangle (top-right).
   const tri = polyline([
     { x: 760, y: 170 },
     { x: 870, y: 310 },
@@ -72,12 +66,10 @@ test('recognizes rectangle, triangle, circle and single-stroke arrow on hold', a
   await drawAndHold(page, tri);
   await expectInk(page, { x: 760, y: 312 });
 
-  // Circle (bottom-left), stretched larger while still holding.
   const oval = circle({ x: 440, y: 500 }, 60);
   await drawAndHold(page, oval, { dragTo: { x: 540, y: 500 } });
   await expectInk(page, { x: 538, y: 500 });
 
-  // Single-stroke arrow (bottom-right).
   const arrow = polyline([
     { x: 680, y: 500 },
     { x: 900, y: 504 },
@@ -97,7 +89,6 @@ test('leaves handwriting untouched on pause and respects the setting in Pen and 
 }) => {
   await openEmptyDraft(page);
 
-  // Small curved letter "c" paused at the end: stays ink (one undo removes it completely).
   const letterC: Point[] = Array.from({ length: 14 }, (_, i) => {
     const a = 0.4 * Math.PI + (1.2 * Math.PI * i) / 13;
     return { x: 460 + Math.cos(a) * 14, y: 260 + Math.sin(a) * 18 };
@@ -107,7 +98,6 @@ test('leaves handwriting untouched on pause and respects the setting in Pen and 
   await page.keyboard.press('Control+z');
   await expectInk(page, { x: 446, y: 260 }, false);
 
-  // Settings > Pen and touch shows the switch (on by default) and the gesture line.
   await page.keyboard.press('Control+,');
   await page.getByRole('tab', { name: 'Pen and touch' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
@@ -115,18 +105,17 @@ test('leaves handwriting untouched on pause and respects the setting in Pen and 
   await expect(toggle).toBeChecked();
   await expect(settings.getByText('Clean shape', { exact: true })).toBeVisible();
 
-  // Turning it off prevents snapping and persists across reload.
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await page.keyboard.press('Escape');
 
   await drawAndHold(page, wobblyLine({ x: 380, y: 360 }, { x: 740, y: 368 }, 10), { holdMs: 800 });
-  // Only one undo step because no shape snap happened.
+
   await page.keyboard.press('Control+z');
   await expectInk(page, { x: 560, y: 364 }, false);
 
   await page.reload();
-  // Shortcuts work once the app is there.
+
   await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toBeVisible();
   await page.keyboard.press('Control+,');
   await page.getByRole('tab', { name: 'Pen and touch' }).click();
@@ -147,12 +136,10 @@ test('produces identical pixels for normal writing with Hold for clean shapes on
     circle({ x: 640, y: 290 }, 22, 24),
   ];
 
-  // Draw with feature ON (default), without holding.
   for (const stroke of strokes) await drawWithPen(page, stroke);
   await expectInk(page, { x: 495, y: 285 });
   const pixelsOn = await page.screenshot({ clip });
 
-  // Undo both strokes, turn feature OFF, and replay the exact same strokes.
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
   await expectInk(page, { x: 495, y: 285 }, false);
@@ -177,7 +164,7 @@ test('works with the highlighter as well as the pen', async ({ page }) => {
   await tool(page, 'Highlighter').click();
   await drawAndHold(page, wobblyLine({ x: 380, y: 300 }, { x: 740, y: 312 }, 10));
   await expectSavedElements(page, 1);
-  // First undo returns to rough highlighter stroke (element still exists), second removes it.
+
   await page.keyboard.press('Control+z');
   await expectSavedElements(page, 1);
   await page.keyboard.press('Control+z');

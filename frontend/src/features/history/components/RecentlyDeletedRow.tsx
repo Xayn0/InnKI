@@ -1,4 +1,3 @@
-/** One entry in Recently deleted: a document, or a folder that can be opened to see what was in it. */
 import { ChevronDown, ChevronRight, Folder, RotateCcw, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button, IconButton } from '@/shared/ui';
@@ -93,7 +92,6 @@ interface EntryIconProps {
   onToggle: () => void;
 }
 
-/** The icon of a folder with documents is a button that shows them. */
 function EntryIcon({ entry, isExpanded, onToggle }: EntryIconProps): ReactNode {
   if (entry.type === 'document') return <DocumentKindIcon kind={entry.document.kind} />;
   const folder = <Folder aria-hidden className="size-4 shrink-0 text-fg-muted" />;
@@ -112,7 +110,6 @@ function EntryIcon({ entry, isExpanded, onToggle }: EntryIconProps): ReactNode {
   );
 }
 
-/** What is in a folder, or where a document goes when it is restored. */
 function describe(entry: DeletedEntry, folderNames: ReadonlyMap<string, string>): string {
   if (entry.type === 'folder') {
     const count = entry.documents.length;

@@ -1,7 +1,3 @@
-/**
- * Public API of the export feature: a document as a PDF or as a picture. See ARCHITECTURE.md §3.10.
- * The code and the PDF library are loaded when something is exported for the first time.
- */
 import type { ElementId } from '@/features/canvas';
 import { toast } from '@/shared/ui';
 import type { ExportSource } from './runExport';
@@ -25,7 +21,6 @@ export function canCopyPicture(): boolean {
   return typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function';
 }
 
-/** Call it directly from a click: Safari lets the clipboard be written only then. */
 export async function copyAsPicture(
   source: ExportSource,
   selection: readonly ElementId[],

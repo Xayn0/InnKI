@@ -29,7 +29,6 @@ function stroke(id: string, x: number, y: number, width: number, height: number)
   };
 }
 
-/** Lines of letters of a size, from left to right over `width`. */
 function writing(letter: number, width: number, lineCount: number): StrokeElement[] {
   return Array.from({ length: lineCount }, (_, line) => [
     stroke(`l${line}`, 0, line * letter * 2, letter, letter),
@@ -49,7 +48,6 @@ describe('layoutDraft', () => {
   it('does not enlarge small notes beyond a comfortable writing size', () => {
     const layout = layoutDraft(writing(8, 100, 3));
 
-    // A capital of 8 units, without the 2 of the pen, becomes 14 points high.
     expect(layout?.scale).toBeCloseTo(14 / 6);
   });
 
@@ -109,7 +107,6 @@ describe('matrices', () => {
   });
 
   it('inverts the transform of a rotated page', () => {
-    // Rotated by 90 degrees and scaled, as pdf.js reports it for /Rotate 90.
     const view: Matrix = [0, 1.5, 1.5, 0, -30, -15];
     const point = { x: 200, y: 300 };
 
@@ -143,7 +140,7 @@ describe('planPictures', () => {
       const { width, height } = pixels(plan);
       expect(width * height).toBeLessThanOrEqual(MAX_PIXELS * 1.001);
       expect(Math.max(width, height)).toBeLessThanOrEqual(MAX_SIDE * 1.001);
-      // Letters of 18 units without the pen stay easy to read.
+
       expect(plan.scale * 18).toBeGreaterThanOrEqual(16);
     }
     expect(plans.flatMap(({ ids }) => ids)).toHaveLength(elements.length);

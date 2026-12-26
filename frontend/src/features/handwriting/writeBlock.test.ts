@@ -16,7 +16,6 @@ async function strokesOf(data: BlockData, maxWidth = 600): Promise<StrokeElement
   return (await writeByHand(data, STYLE, maxWidth)).strokes;
 }
 
-/** Lines across the page: underlines, and the rules of tables. */
 function rules(strokes: readonly StrokeElement[]): StrokeElement[] {
   return strokes.filter(({ width, height }) => width > 60 && height < 8);
 }

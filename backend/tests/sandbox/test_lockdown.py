@@ -1,5 +1,3 @@
-"""The safety net under the interpreter, tried out in a process that has it installed."""
-
 import json
 import os
 import subprocess
@@ -28,8 +26,6 @@ ATTEMPTS = {
     "watch the hook run": "sys.settrace(print)",
 }
 
-# The attempts are named after a file of the app, which lets them start, so that what they do is
-# what is refused. Before that, everything the hook could be looking up is replaced.
 SCRIPT = """
 import gc, json, os, socket, subprocess, sys, sysconfig, sympy
 from pathlib import Path
@@ -79,7 +75,6 @@ def test_side_effects_and_generated_code_are_refused() -> None:
 
 
 def test_the_hook_looks_up_nothing_that_could_be_replaced() -> None:
-    """Its own code must not use a single global or builtin name."""
     script = """
 import dis, sys
 from app.sandbox import lockdown

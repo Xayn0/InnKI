@@ -1,4 +1,3 @@
-/** Finds the lines of handwriting, for what has to add to them or must not cut through them. Pure. */
 import { rectCenter, rectUnion } from '../model/geometry';
 import type { Rect, StrokeElement } from '../model/types';
 import { groupIntoRows } from './clusterStrokes';
@@ -9,11 +8,6 @@ export interface WritingLine {
   strokes: StrokeElement[];
 }
 
-/**
- * Lines from top to bottom. Exponents, or letters that are a little too high or low, come out as rows
- * of their own. No two lines are closer to each other than the height of a capital, so such a row
- * belongs to the one before.
- */
 export function writingLines(strokes: readonly StrokeElement[]): WritingLine[] {
   const letter = capitalHeight(strokes) ?? 0;
   const lines: WritingLine[] = [];

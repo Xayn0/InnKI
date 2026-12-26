@@ -1,11 +1,3 @@
-/**
- * Several windows on two devices write into the same document, in a random order, while saves fail, arrive
- * without an answer or stay on their way, and windows close in the middle of it. In the end, the document
- * has to contain everything that somebody has written and nobody has erased or changed after seeing it,
- * and nothing that was erased.
- *
- * A failure names its seed. Run only that one to see what happened.
- */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   AddElementsCommand,
@@ -24,7 +16,6 @@ const RUNS = 400;
 const STEPS = 40;
 const DEVICES = ['laptop', 'tablet'];
 
-/** The window that is doing something right now. Only one at a time ever does. */
 const current = vi.hoisted(() => ({ page: '', device: '' }));
 
 vi.mock('@/services/persistence/lib/pageId', () => ({
@@ -32,7 +23,7 @@ vi.mock('@/services/persistence/lib/pageId', () => ({
     return current.page;
   },
 }));
-// The account stands for the device: a window sees the notes of its own account only.
+
 vi.mock('@/services/persistence', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/persistence')>()),
   getRepositories: () => ({ accountId: current.device }),
@@ -40,7 +31,7 @@ vi.mock('@/services/persistence', async (importOriginal) => ({
 
 interface Request {
   from: Window;
-  /** What the server does when the request arrives, and then the answer. */
+
   run: () => () => void;
   fail: () => void;
 }
@@ -51,7 +42,6 @@ interface Window {
   session: DocumentSession;
 }
 
-/** The same numbers for the same seed (mulberry32). */
 function createRandom(seed: number): () => number {
   let state = seed;
   return () => {
@@ -62,17 +52,14 @@ function createRandom(seed: number): () => number {
   };
 }
 
-/** Lets everything run that does not wait for the server. */
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 30; turn += 1) await Promise.resolve();
 }
 
-/** Every version of an element has a color of its own. A copy of another version counts as that one. */
 const versionOf = ({ id, color }: CanvasElement & { color?: string }) =>
   `${id.split('~')[0]} ${color}`;
 
 class Simulation {
-  /** Versions that nobody has replaced or erased after seeing them. */
   private readonly written = new Set<string>();
   private readonly edited = new Set<string>();
   private readonly random: () => number;
@@ -90,7 +77,6 @@ class Simulation {
     for (let step = 0; step < steps; step += 1) await this.takeStep();
   }
 
-  /** Everybody gets a connection, saves and leaves. Then every device looks at the document once more. */
   async finish(): Promise<void> {
     for (const window of [...this.windows]) await this.saveAndLeave(window);
     for (const device of DEVICES) await this.saveAndLeave(await this.open(device));
@@ -101,7 +87,6 @@ class Simulation {
     return [...this.written].filter((version) => !found.has(version));
   }
 
-  /** What is there although it was erased. An edit beats a removal, so edited elements do not count. */
   returned(): string[] {
     const found = Object.values(this.stored.scene.elements).map(versionOf);
     return found.filter((version) => !this.written.has(version) && !this.edited.has(version));
@@ -173,7 +158,6 @@ class Simulation {
     });
   }
 
-  /** Most saves work. Some never arrive, and for some only the answer gets lost. */
   private async answer(request: Request, luck: number): Promise<void> {
     this.requests = this.requests.filter((other) => other !== request);
     this.act(request.from, () => {
@@ -214,7 +198,6 @@ class Simulation {
     execute(UpdateElementsCommand.fromScene(scene, [edited]));
   }
 
-  /** What the app does when the page is hidden or closes, see saveBeforeLeaving. */
   private hide(window: Window): void {
     this.act(window, () => {
       window.session.noteUnsaved();
@@ -222,7 +205,6 @@ class Simulation {
     });
   }
 
-  /** What is on its way may still arrive, but nobody hears of it. */
   private async close(window: Window): Promise<void> {
     this.hide(window);
     await settle();
@@ -252,7 +234,7 @@ class Simulation {
 
 beforeEach(() => {
   localStorage.clear();
-  // Saves happen when the test asks for them, and not by themselves in the meantime.
+
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 });
 

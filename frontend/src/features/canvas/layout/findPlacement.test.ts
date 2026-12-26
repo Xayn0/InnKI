@@ -17,7 +17,6 @@ function place(request: Partial<PlacementRequest> = {}): Rect {
   return { ...findPlacement(full), ...full.size };
 }
 
-/** Small deterministic generator, so a failing case can be reproduced. */
 function randomNumbers(seed: number): () => number {
   let state = seed;
   return () => {
@@ -46,7 +45,6 @@ describe('findPlacement on empty paper', () => {
 
 describe('findPlacement around obstacles', () => {
   it('slides along the requested side before giving it up', () => {
-    // Blocks the aligned spot, but the content still fits on the right a bit higher up.
     const below = { x: 620, y: 330, width: 400, height: 500 };
     const spot = place({ obstacles: [below] });
     expect(spot.x).toBe(624);
@@ -63,7 +61,7 @@ describe('findPlacement around obstacles', () => {
   it('leaves the work on the next lines alone', () => {
     const lines = [1, 2, 3, 4].map((n) => ({ ...anchor, y: anchor.y + n * 60 }));
     const spot = place({ obstacles: lines, preferred: 'below' });
-    // Below is taken by the following lines, so the result goes beside the anchor instead.
+
     expect(spot.x).toBeGreaterThanOrEqual(rectRight(anchor) + 24);
     expect(rectDistance(anchor, spot)).toBeCloseTo(24);
   });
@@ -94,7 +92,6 @@ describe('findPlacement and the viewport', () => {
   });
 
   it('gives up the requested side when the content would be cut off there', () => {
-    // Three quarters of it would fit on the right.
     const viewport = { x: 380, y: 200, width: 470, height: 800 };
     const spot = place({ viewport });
     expect(spot.y).toBe(364);

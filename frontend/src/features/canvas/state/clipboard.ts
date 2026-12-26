@@ -1,8 +1,7 @@
-/** Moves elements to and from the system clipboard and turns pasted images into elements. */
 import { nanoid } from 'nanoid';
 import { ensureFiles, getRepositories, PersistenceError, trackWork } from '@/services/persistence';
 import { toast } from '@/shared/ui';
-import { AddElementsCommand } from '../commands/AddElementsCommand';
+import { AddElementsCommand } from '../commands/commands';
 import { visibleWorldRect } from '../model/camera';
 import { copyElements, pickElements } from '../model/elements';
 import { rectCenter } from '../model/geometry';
@@ -14,10 +13,9 @@ import { useToolStore } from './toolStore';
 import type { ViewStore } from './viewStore';
 
 const ELEMENTS_FORMAT = 'application/x-innki-elements+json';
-/** A pasted image takes up at most this share of the visible area. */
+
 const MAX_VIEWPORT_SHARE = 0.8;
 
-/** Returns false when there is nothing to copy. */
 export function copySelection(
   store: SceneStore,
   clipboard: Pick<DataTransfer, 'setData'>,
@@ -28,11 +26,6 @@ export function copySelection(
   return true;
 }
 
-/**
- * Elements copied from a canvas of this app, or an empty list. Other web pages can write this format
- * too, so invalid elements are dropped. So are locked ones: this app never copies any, and the user
- * could not select them to remove them again.
- */
 export function readElements(clipboard: Pick<DataTransfer, 'getData'>): CanvasElement[] {
   return parseList(clipboard.getData(ELEMENTS_FORMAT))
     .filter(isCanvasElement)
@@ -51,17 +44,12 @@ export function pasteElements(store: SceneStore, view: ViewStore, elements: Canv
   else void trackWork(store, pasteWithFiles(store, copies, files));
 }
 
-/** Pictures in the clipboard that this document does not show yet. */
 function filesFromElsewhere(store: SceneStore, elements: CanvasElement[]): string[] {
   const { scene } = store.getState();
   const known = new Set(Object.values(scene.elements).flatMap(fileOf));
   return [...new Set(elements.flatMap(fileOf))].filter((id) => !known.has(id));
 }
 
-/**
- * The document that a picture was copied from can be gone, and its file with it. Then the file is stored
- * again if this page still has it. A picture without a file is left out, because it would stay blank.
- */
 async function pasteWithFiles(
   store: SceneStore,
   elements: CanvasElement[],
@@ -88,15 +76,13 @@ function fileOf(element: CanvasElement): string[] {
   return 'assetId' in element ? [element.assetId] : [];
 }
 
-/** Stores the image as an asset and places it in the middle of the screen. */
 export function pasteImage(store: SceneStore, view: ViewStore, image: File): Promise<void> {
-  // The document can be closed during the upload, but it must not miss the image.
   return trackWork(store, storeAndPlace(store, view, image));
 }
 
 async function storeAndPlace(store: SceneStore, view: ViewStore, image: File): Promise<void> {
   const { assets } = getRepositories();
-  // Decoding first, so that a broken file is rejected before it is stored.
+
   const bitmap = await createImageBitmap(image);
   const size = fitImage(bitmap, view);
   bitmap.close();
@@ -120,13 +106,11 @@ function parseList(json: string): unknown[] {
     const value: unknown = JSON.parse(json);
     return Array.isArray(value) ? value : [];
   } catch {
-    // Empty when the clipboard holds something else, or not JSON at all.
     return [];
   }
 }
 
 function addAndSelect(store: SceneStore, elements: CanvasElement[], label: string): void {
-  // The lasso can move what was just pasted to where it belongs.
   useToolStore.getState().setTool('lasso');
   store.getState().execute(new AddElementsCommand(elements, label));
   store.getState().setSelection(elements.map((element) => element.id));
@@ -137,7 +121,6 @@ function viewportCenter(view: ViewStore): Point {
   return rectCenter(visibleWorldRect(camera, viewport));
 }
 
-/** Natural size in CSS pixels (screenshots have device pixels), reduced to fit the screen. */
 function fitImage(bitmap: Size, view: ViewStore): Size {
   const { camera, viewport } = view.getState();
   const visible = visibleWorldRect(camera, viewport);

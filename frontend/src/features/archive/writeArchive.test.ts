@@ -8,7 +8,6 @@ import { renderDocumentPictures } from './renderPictures';
 import { allText, contentOf, element, image, PNG, text, unpack } from './testFixtures';
 import { writeArchive, type WriteArchiveMode } from './writeArchive';
 
-// There is no canvas in the tests.
 vi.mock('./renderPictures', () => ({ renderDocumentPictures: vi.fn() }));
 
 const NORMAL_PICTURE = new Uint8Array([1]);
@@ -29,7 +28,6 @@ beforeEach(() => {
   );
 });
 
-/** With everything that a document can have. */
 function richContent(...assetIds: string[]): DocumentContent {
   const answer = { kind: 'markdown', title: 'Answer', markdown: '$x = 0$' } as const;
   return {
@@ -149,7 +147,7 @@ describe('a shared file', () => {
     await createDocument('Secret diary', privateId);
     const assetId = await storePicture();
     const id = await createDocument('Eigenvalues', folderId, richContent(assetId));
-    // Fields that a storage adds.
+
     const { workspace } = repositories;
     const [folders, documents] = [await workspace.listFolders(), await workspace.listDocuments()];
     const secret = { accountId: 'secret-account', ownerId: 'secret-owner' };

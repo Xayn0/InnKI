@@ -29,7 +29,6 @@ function write(anchor: Anchor, id = 'p'): CanvasProposal {
   return { id, kind: 'write', style, markdown: 'x', anchor, placement: 'right', width: 'medium' };
 }
 
-/** Writes one stroke per proposal, as wide as it may be, and remembers how it should look. */
 const writeOneStroke = vi.fn<Writers['write']>(async (_data, { letterHeight }, maxWidth) => {
   const size = { width: maxWidth / 2, height: letterHeight };
   return { strokes: [stroke('written', { x: 0, y: 0, ...size })], size };
@@ -309,7 +308,7 @@ describe('results by hand', () => {
       color: 'ink.blue',
       size: 4,
       pressure: expect.closeTo(0.5, 1),
-      // One stroke, which is higher than usual letters, can also be a drawing.
+
       letterHeight: 22,
     });
   });
@@ -498,10 +497,10 @@ describe('inside placement and moving', () => {
       expect(el.x).toBeGreaterThan(BOX.x);
       expect(el.y).toBeGreaterThan(BOX.y);
       expect(el.x + el.width).toBeLessThan(BOX.x + BOX.width);
-      // Sloped bottom border starts at y=290.
+
       expect(el.y + el.height).toBeLessThan(300);
     }
-    // Shrunk to fit in a second pass.
+
     expect(writeOneStroke).toHaveBeenCalledTimes(2);
     expect(writeOneStroke.mock.calls[1]![1].letterHeight).toBeLessThan(
       writeOneStroke.mock.calls[0]![1].letterHeight,
@@ -580,7 +579,6 @@ describe('inside placement and moving', () => {
     expect(second?.groupId).toBe('poem-g');
     expect(first?.type).toBe('stroke');
     if (first?.type === 'stroke') {
-      // Pressure samples (indices 2, 5, 8) must remain untouched.
       expect([first.points[2], first.points[5], first.points[8]]).toEqual([0.25, 0.8, 0.4]);
     }
     expect(rectContainsRect(tightBox, first!)).toBe(true);

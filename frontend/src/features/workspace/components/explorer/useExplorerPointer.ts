@@ -6,12 +6,6 @@ import type { ExplorerSurface } from './explorerSurface';
 import { startItemDrag } from './startItemDrag';
 import { startRectangleSelection } from './startRectangleSelection';
 
-/**
- * Decides what a press in the explorer can become: dragging what is under the pointer, or drawing a
- * selection rectangle. A pen is as precise as a mouse and does the same. A finger scrolls, as on the
- * canvas, so it only drags after resting on an item. Several selected rows look like one block, so they
- * can be grabbed anywhere. Spread the result on the tree.
- */
 export function useExplorerPointer(
   scrollerRef: RefObject<HTMLElement | null>,
   rows: ExplorerRow[],
@@ -21,8 +15,6 @@ export function useExplorerPointer(
     rowsRef.current = rows;
   }, [rows]);
 
-  // Browsers decide as soon as the pen touches down whether it scrolls, so this happens while it
-  // still hovers.
   const setPenScrolls = (event: PointerEvent, canScroll: boolean) => {
     if (event.pointerType !== 'pen' || !scrollerRef.current) return;
     scrollerRef.current.style.touchAction = canScroll ? '' : 'none';
@@ -34,7 +26,7 @@ export function useExplorerPointer(
     onPointerDown: ({ nativeEvent: press, currentTarget: tree }: PointerEvent<HTMLElement>) => {
       const { target } = press;
       const scroller = scrollerRef.current;
-      // The menus of the rows are elsewhere in the document, but React passes their events on.
+
       if (!scroller || !(target instanceof Element) || !tree.contains(target)) return;
       if (press.button !== 0 || !press.isPrimary) return;
 

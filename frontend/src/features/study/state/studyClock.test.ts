@@ -1,4 +1,3 @@
-/** Counting study and break time, from the first tick to the repository, with a controlled clock. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PersistenceError,
@@ -76,7 +75,7 @@ afterEach(async () => {
   stopClock();
   useToastStore.setState({ toasts: [] });
   useStudyDialogStore.setState({ dialog: null });
-  useTimerStore.setState({ popoverPromptVersion: 0 });
+  useTimerStore.setState({ isPopoverOpen: false });
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -108,16 +107,15 @@ describe('a booked session (strict click-to-start)', () => {
     await begin(session);
     startSession(session);
     await pass(26 * MINUTE);
-    // First 25-minute Pomodoro finishes and waits for the user to click Start break.
+
     expect(minutesOf(session.id)).toBe(25);
     expect(getTimer()).toMatchObject({ phase: 'break', isRunning: false, breakId: null });
-    expect(useTimerStore.getState().popoverPromptVersion).toBe(1);
+    expect(useTimerStore.getState().isPopoverOpen).toBe(true);
 
-    // Clicking Start break counts upward and saves break stats.
     await startBreakNow();
     await pass(6 * MINUTE);
     expect(getTimer()?.elapsed).toBeCloseTo(6 * 60, 0);
-    expect(useTimerStore.getState().popoverPromptVersion).toBe(2);
+    expect(useTimerStore.getState().isPopoverOpen).toBe(true);
     await endBreak({ startFocus: false });
     expect(getTimer()).toMatchObject({ phase: 'focus', round: 2, isRunning: false });
     const [logged] = [...storedBreaks.values()];
@@ -132,7 +130,7 @@ describe('a booked session (strict click-to-start)', () => {
     await pass(61 * MINUTE);
     expect(useStudyDialogStore.getState().dialog).toBeNull();
     expect(lastToast()).toMatchObject({ description: 'Did you reach your goals?' });
-    // Session ended -> waiting break prompt popped up without starting.
+
     expect(getTimer()).toMatchObject({ sessionId: null, phase: 'break', isRunning: false });
     lastToast()?.action?.onClick();
     expect(useStudyDialogStore.getState().dialog).toEqual({
@@ -214,7 +212,6 @@ describe('losing nothing', () => {
     await pass(20 * MINUTE);
     expect(storedMinutes(session.id)).toBe(0);
 
-    // The page is closed and opened again.
     useStudyStore.getState().clear();
     isOffline = false;
     await loadStudy();

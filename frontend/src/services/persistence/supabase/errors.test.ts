@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { throwIfFailed, toAssetError, unwrap } from './errors';
 
-/** The answers were recorded from the hosted project. */
 describe('the limits of an account', () => {
   it('says so when a document is too large', () => {
     const error = {

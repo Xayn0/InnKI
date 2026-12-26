@@ -1,5 +1,3 @@
-"""The HTTP surface: streaming, sign-in, limits, credentials and error shapes."""
-
 import asyncio
 import json
 import logging
@@ -27,9 +25,6 @@ async def run(client: httpx.AsyncClient, headers: dict | None = None, **override
     return await client.post("/api/agent/runs", json=run_payload(**overrides), headers=headers)
 
 
-# ------------------------------------------ Streaming --------------------------------------------
-
-
 async def test_a_run_is_streamed_as_named_server_sent_events(client, gateway):
     write = (
         "write_on_canvas",
@@ -52,9 +47,6 @@ async def test_a_run_is_streamed_as_named_server_sent_events(client, gateway):
     proposal = payloads[names.index("proposal")]["proposal"]
     assert proposal["markdown"] == "Grüße: $\\emptyset$"
     assert proposal["anchor"] == {"regionId": "ink-1"}
-
-
-# ------------------------------------------- Sign-in ---------------------------------------------
 
 
 async def test_no_token_means_guest(client):
@@ -94,7 +86,7 @@ async def test_an_outage_of_the_key_server_is_not_blamed_on_the_token(client, su
 
 
 async def test_users_stay_signed_in_while_the_key_server_is_down(client, supabase, monkeypatch):
-    monkeypatch.setattr(TokenVerifier, "KEYS_TTL_S", -1)  # cached keys are always out of date
+    monkeypatch.setattr(TokenVerifier, "KEYS_TTL_S", -1)
     monkeypatch.setattr(TokenVerifier, "MIN_REFRESH_INTERVAL_S", 0)
     user = signed_in(supabase.token())
     assert (await run(client, user)).status_code == 200
@@ -133,9 +125,6 @@ async def test_unknown_key_ids_do_not_cause_one_lookup_each(client, supabase):
     assert len(supabase.requests) == 1
 
 
-# ------------------------------------------- Limits ----------------------------------------------
-
-
 async def test_guests_are_limited_and_told_when_to_retry(make_client):
     client = make_client(guest_run_burst=2, guest_runs_per_hour=60)
 
@@ -161,7 +150,6 @@ async def test_behind_a_trusted_proxy_guests_are_told_apart(make_client):
     addresses = ["203.0.113.1", "203.0.113.2", "203.0.113.1", "2001:db8::1", "2001:db8::2"]
     responses = [await run(client, {"X-Real-IP": address}) for address in addresses]
 
-    # The last two share an IPv6 /64, which is one customer.
     assert [response.status_code for response in responses] == [200, 200, 429, 200, 429]
 
 
@@ -292,8 +280,6 @@ async def test_an_upload_that_never_ends_gives_its_slot_back(client, monkeypatch
         assert response.status_code == 503
 
 
-# ------------------------------------------ User keys --------------------------------------------
-
 SECRET = "sk-or-v1-very-secret"
 OWN_KEY_HEADERS = {"X-InnKI-Provider": "openrouter", "X-InnKI-Api-Key": SECRET}
 CUSTOM_HEADERS = {
@@ -395,7 +381,7 @@ async def test_guests_cannot_store_keys(client):
 
 async def test_runs_continue_when_stored_keys_cannot_be_read(client, supabase, gateway):
     user = signed_in(supabase.token())
-    await run(client, user)  # caches the signing keys
+    await run(client, user)
     supabase.is_down = True
 
     response = await run(client, user)
@@ -403,9 +389,6 @@ async def test_runs_continue_when_stored_keys_cannot_be_read(client, supabase, g
     assert response.status_code == 200
     assert gateway.opened[-1][1] == {}
     assert "the shared AI of InnKI answers" in response.text, "somebody else pays now"
-
-
-# ------------------------------------------ Own models -------------------------------------------
 
 
 async def test_own_models_are_listed_with_the_key_of_the_caller(client, gateway):
@@ -443,9 +426,6 @@ async def test_nobody_can_use_this_server_to_flood_a_service(client):
     assert statuses == [200] * 30 + [429]
 
 
-# -------------------------------------- Models, errors, CORS --------------------------------------
-
-
 async def test_models_say_whether_the_caller_can_choose_them(client, supabase):
     user = signed_in(supabase.token())
     await client.put("/api/credentials/openrouter", json={"apiKey": SECRET}, headers=user)
@@ -459,7 +439,7 @@ async def test_models_say_whether_the_caller_can_choose_them(client, supabase):
     assert all(model["available"] for model in as_user["models"])
 
 
-async def test_free_models_name_their_service_also_without_a_key(client):
+async def test_free_and_paid_models_name_their_service_and_price(client):
     models = {model["id"]: model for model in (await client.get("/api/models")).json()["models"]}
 
     assert models["free-cloudflare-gemma-4-26b"] == {
@@ -474,6 +454,13 @@ async def test_free_models_name_their_service_also_without_a_key(client):
     assert models["free"]["isFree"] is True
     assert "service" not in models["free"]
     assert models["claude-opus-5-6"]["isFree"] is False
+    assert models["claude-opus-5-6"]["service"] == "OpenRouter"
+    assert models["claude-opus-5-6"]["priceIn"] == 4
+    assert models["claude-opus-5-6"]["priceOut"] == 20
+    assert "free-groq-qwen-3.8-27b" not in models
+    assert "free-nvidia-nemotron-3.5-vl" not in models
+    assert "free-google-gemma-4-26b" not in models
+    assert "free-vercel-qwen-3.7-flash" not in models
 
 
 async def test_a_question_to_a_model_without_its_key_is_answered_with_the_reason(client, gateway):
@@ -524,7 +511,7 @@ def test_logged_exceptions_do_not_reveal_their_message():
         except ValueError as cause:
             raise RuntimeError(message) from cause
 
-    prompt = "-".join(["secret", "prompt"])  # so that the quoted source line does not match
+    prompt = "-".join(["secret", "prompt"])
     try:
         fail(prompt)
     except RuntimeError as error:

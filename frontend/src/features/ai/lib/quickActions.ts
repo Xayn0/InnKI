@@ -1,12 +1,11 @@
-/** Common requests that need no typing. The instruction is also what the thread shows. */
 import type { AgentMode } from '../protocol';
 
 export interface QuickAction {
   label: string;
   instruction: string;
-  /** For actions that otherwise cover the whole canvas: what to say about a selection. */
+
   selectionInstruction?: string;
-  /** Overrides the chosen mode: an explanation always belongs in the chat. */
+
   mode?: AgentMode;
 }
 
@@ -29,7 +28,6 @@ export const QUICK_ACTIONS: readonly QuickAction[] = [
   { label: 'Explain', instruction: 'Explain this.', mode: 'ask' },
 ];
 
-/** Shown while a thread is empty, to teach what the assistant can do. */
 export const EXAMPLES: readonly { ask: string; subject: string }[] = [
   { ask: 'Put a summary of my notes on a new canvas', subject: 'for a long page of notes' },
   { ask: 'Clean up my handwriting', subject: 'to replace it with typeset text and formulas' },

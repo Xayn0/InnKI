@@ -24,7 +24,7 @@ const item: DisplayItem<RasterElement> = {
   onPage: false,
   selected: false,
 };
-/** An 800x600 canvas at 400%, scrolled to 50, 200.125 on the page. */
+
 const projection = { originX: 150, originY: 200.125, scale: 4 };
 const whole = document.createElement('canvas');
 const sharp = document.createElement('canvas');
@@ -61,7 +61,7 @@ describe('paintRasters', () => {
 
     const visible = { x: 50, y: 200.125, width: 200, height: 150 };
     expect(getDetails).toHaveBeenCalledWith(page, visible, 4);
-    // The top-left corner of the page, in device pixels.
+
     expect(setTransform).toHaveBeenLastCalledWith(1, 0, 0, 1, -200, -800);
     expect(drawImage.mock.calls).toEqual([
       [whole, 0, 0, 800, 1000],
@@ -77,7 +77,7 @@ describe('paintRasters', () => {
   it('says when a page cannot be displayed, but not while it is loading', () => {
     expect(paint({ hasFailed: () => false }).fillText).not.toHaveBeenCalled();
     const { fillText } = paint({ hasFailed: () => true });
-    // In the middle of the visible part of the page.
+
     expect(fillText).toHaveBeenCalledWith('This page could not be displayed.', 150, 275.125);
   });
 });

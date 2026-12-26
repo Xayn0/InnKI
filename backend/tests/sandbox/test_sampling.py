@@ -1,5 +1,3 @@
-"""Curves for plot_function: values, gaps and errors."""
-
 import math
 
 import pytest

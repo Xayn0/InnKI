@@ -1,5 +1,3 @@
-"""Models of the user's own account, by any name they give: "own:<account>:<its name there>"."""
-
 import re
 from collections.abc import Iterable
 
@@ -9,11 +7,8 @@ from app.llm.types import ModelName, PromptForm
 
 _OWN_MODEL_ID = re.compile(r"own:([a-z]+):([\x21-\x7e]{1,180})")
 
-# Services do not say in a common way what a model can do, so a request that is refused is made
-# again in simpler forms.
 _SIMPLER_FORMS: tuple[PromptForm, ...] = ("no-images", "no-tools", "text-only")
 
-# Models for speech, pictures, search and moderation are listed with the others.
 _CANNOT_CHAT = re.compile(
     r"embed|whisper|tts|transcri|moderation|rerank|dall-e|gpt-image|imagen|veo|sora", re.IGNORECASE
 )
@@ -21,7 +16,6 @@ _MAX_LISTED = 2_000
 
 
 def own_model(model_id: str) -> CatalogModel | None:
-    """The model that an id stands for, or None when it is not the id of a user's own model."""
     match = _OWN_MODEL_ID.fullmatch(model_id)
     account = match and next((account for account in SERVICES if account == match[1]), None)
     if not match or not account:
@@ -32,7 +26,6 @@ def own_model(model_id: str) -> CatalogModel | None:
 
 
 def chat_models(models: Iterable[ModelName]) -> list[ModelName]:
-    """What is worth offering in a list. Users can still type any other name."""
     found = [model for model in models if not _CANNOT_CHAT.search(model.id)]
     return sorted(found, key=lambda model: model.label.lower())[:_MAX_LISTED]
 

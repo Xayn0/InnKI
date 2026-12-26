@@ -1,5 +1,3 @@
-"""Requests to an address that a user named, tested the way an attacker would try them."""
-
 import asyncio
 import socket
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -30,8 +28,6 @@ OK = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
 
 
 class Internet(httpcore2.AsyncNetworkBackend):
-    """Names, and a server behind every address that sends `answer`. Records who was called."""
-
     def __init__(self, *lookups: list[str], answer: list[bytes] | None = None) -> None:
         self._lookups = list(lookups)
         self._server = httpcore2.AsyncMockBackend(answer or [OK + b"Content-Length: 2\r\n\r\n{}"])
@@ -54,9 +50,6 @@ async def client_on(internet: Internet) -> AsyncGenerator[httpx2.AsyncClient]:
         yield client
 
 
-# ------------------------------------------ Addresses --------------------------------------------
-
-
 @pytest.mark.parametrize(
     "address",
     [
@@ -66,8 +59,8 @@ async def client_on(internet: Internet) -> AsyncGenerator[httpx2.AsyncClient]:
         "10.0.0.1",
         "172.16.0.1",
         "192.168.1.1",
-        "169.254.169.254",  # cloud metadata
-        "100.64.0.1",  # carrier NAT, also used inside hosting platforms
+        "169.254.169.254",
+        "100.64.0.1",
         "192.0.2.1",
         "198.18.0.1",
         "224.0.0.1",
@@ -77,17 +70,17 @@ async def client_on(internet: Internet) -> AsyncGenerator[httpx2.AsyncClient]:
         "::1",
         "fe80::1",
         "fe80::1%eth0",
-        "fd12:3456::1",  # Railway's private network
+        "fd12:3456::1",
         "fec0::1",
         "ff02::1",
         "::ffff:127.0.0.1",
         "::ffff:169.254.169.254",
         "::ffff:93.184.215.14",
         "::127.0.0.1",
-        "64:ff9b::7f00:1",  # NAT64
+        "64:ff9b::7f00:1",
         "64:ff9b:1::7f00:1",
-        "2002:7f00:1::",  # 6to4
-        "2001:0:4136:e378:8000:63bf:80ff:fffe",  # Teredo
+        "2002:7f00:1::",
+        "2001:0:4136:e378:8000:63bf:80ff:fffe",
         "2001:db8::1",
     ],
 )
@@ -122,7 +115,6 @@ def test_public_addresses_are_allowed(address):
     ],
 )
 async def test_every_way_to_write_this_machine_is_refused(host):
-    """With the real lookup, against a real server on this machine that must not get a call."""
     calls = []
 
     async def answer(_: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -149,13 +141,11 @@ async def test_one_private_address_among_public_ones_is_enough_to_refuse():
 
 
 async def test_a_name_that_changes_its_address_is_caught():
-    """DNS rebinding: public when it is checked, private when it is connected to."""
     internet = Internet([PUBLIC], ["127.0.0.1"])
 
     async with client_on(internet) as client:
         first = await client.get("https://rebind.example/", headers={"Connection": "close"})
         assert first.status_code == 200
-        # The name was looked up once, and the call went to the address that was checked.
         assert internet.called == [(PUBLIC, 443)]
         with pytest.raises(httpx2.TransportError):
             await client.get("https://rebind.example/")
@@ -186,9 +176,6 @@ async def test_the_next_address_is_tried_when_one_does_not_answer():
         assert (await client.get("https://several.example/")).status_code == 200
 
     assert [host for host, _ in internet.called] == [PUBLIC, "8.8.8.8"]
-
-
-# ------------------------------------------- Requests --------------------------------------------
 
 
 async def test_plain_http_is_refused_even_after_the_address_was_checked():
@@ -234,9 +221,6 @@ async def test_an_answer_that_would_fill_the_memory_is_cut_off(answer):
     async with client_on(Internet([PUBLIC], answer=answer)) as client:
         with pytest.raises(httpx2.TransportError if len(answer) > 2 else httpx2.DecodingError):
             await client.get("https://ai.example/v1")
-
-
-# ----------------------------------------- As users see it ---------------------------------------
 
 
 @pytest.mark.parametrize(

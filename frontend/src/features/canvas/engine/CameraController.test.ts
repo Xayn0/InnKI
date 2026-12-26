@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RemoveElementsCommand } from '../commands/RemoveElementsCommand';
+import { RemoveElementsCommand } from '../commands/commands';
 import { worldToScreen } from '../model/camera';
 import { cornerCamera, EDGE_PX } from '../model/paper';
 import { createEmptyScene, type SceneData } from '../model/types';
@@ -79,7 +79,6 @@ describe('smooth movements', () => {
     vi.unstubAllGlobals();
   });
 
-  /** Runs the animation to its end and calls `look` after every frame. */
   function play(look?: () => void): void {
     while (frames.length > 0) {
       now += 16;

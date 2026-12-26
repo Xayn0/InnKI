@@ -1,4 +1,3 @@
-/** What the user is told and asked when something is deleted. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useToastStore } from '@/shared/ui/toastStore';
 import type { LibraryItem } from '../model/library';

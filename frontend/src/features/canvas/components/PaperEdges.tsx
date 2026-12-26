@@ -4,10 +4,6 @@ import { useCanvas } from '../hooks/canvasContext';
 import { useFollowView } from '../hooks/useFollowView';
 import { worldToScreen } from '../model/camera';
 
-/**
- * The top and left edge of the paper, and what lies beyond them. It covers the layers with the
- * content, so ink ends at the edge while it is being drawn, without any work for the pen.
- */
 export function PaperEdges() {
   const { store, view } = useCanvas();
   const corner = useStore(store, (state) => state.paperCorner);
@@ -16,8 +12,7 @@ export function PaperEdges() {
   useFollowView(() => {
     if (!corner || !frameRef.current) return;
     const { x, y } = worldToScreen(view.getState().camera, corner);
-    // On whole pixels of the screen, like the canvases, so that the edges are sharp. Its lines lie
-    // just outside of the paper, and of the view once the edges are out of sight.
+
     const place = (value: number) =>
       Math.round(Math.max(0, value) * devicePixelRatio) / devicePixelRatio - 1;
     frameRef.current.style.transform = `translate(${place(x)}px, ${place(y)}px)`;

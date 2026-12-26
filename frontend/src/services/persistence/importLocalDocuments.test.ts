@@ -5,7 +5,7 @@ import { contentWith, createTestRepositories, imageElement, textElement } from '
 import type { Repositories } from './types';
 
 let local: LocalRepositories;
-/** Stands in for the account: the same contract, on its own database. */
+
 let cloud: Repositories;
 
 beforeEach(() => {
@@ -126,7 +126,7 @@ describe('importLocalDocuments', () => {
     const { id } = await createDraft('Busy');
     const createDocument = cloud.workspace.createDocument.bind(cloud.workspace);
     vi.spyOn(cloud.workspace, 'createDocument').mockImplementationOnce(async (input) => {
-      await new Promise((resolve) => setTimeout(resolve, 5)); // a later updatedAt
+      await new Promise((resolve) => setTimeout(resolve, 5));
       await local.workspace.saveContent(id, contentWith([textElement('late edit')]));
       return createDocument(input);
     });
@@ -172,7 +172,7 @@ describe('importLocalDocuments', () => {
       reviewedAt: null,
     };
     await local.study.addSession(session);
-    // It arrived before, but the import was interrupted.
+
     await cloud.study.addSession(session);
     await importAll();
     expect(await cloud.study.listSessions()).toEqual([session]);

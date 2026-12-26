@@ -1,4 +1,3 @@
-/** The settings, one section at a time. Changes apply immediately, so there is nothing to save. */
 import {
   CircleUser,
   Keyboard,
@@ -43,7 +42,6 @@ export function SettingsDialog({ section, onClose }: SettingsDialogProps) {
   const select = (id: SettingsSection) => openDialog({ type: 'settings', section: id });
   const current = SECTIONS.find(({ id }) => id === section);
 
-  // On phones, the tabs are one row that scrolls sideways.
   const tabsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const tab = tabsRef.current?.querySelector('[aria-selected=true]');

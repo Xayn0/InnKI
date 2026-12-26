@@ -3,7 +3,6 @@ import { useExplorerDragStore, type ItemDropTarget } from '../../state/explorerD
 import { useLibraryStore } from '../../state/libraryStore';
 import { DragLabel } from '../DragLabel';
 
-/** Shows what is being dragged and what a drop would do right now. */
 export function ItemDragPreview() {
   const items = useExplorerDragStore((s) => s.drag?.items);
   const target = useExplorerDragStore((s) => s.drag?.target ?? null);

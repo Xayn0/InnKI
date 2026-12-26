@@ -1,4 +1,3 @@
-/** Fits an ellipse (snapping near-circles to circles and near-upright ovals to the axes). */
 import type { Point } from '../model/types';
 import { ellipseDistance, MAX_ELLIPSE_RMS, type Candidate } from './fit';
 import {
@@ -11,7 +10,6 @@ import {
   unrotate,
 } from './geometry';
 
-/** Rejects ultra-flat loops that look like a retraced stroke or squashed cursive letter. */
 const MIN_ELLIPSE_ASPECT = 0.22;
 
 export function fitEllipse(loop: readonly Point[], scale: number): Candidate | null {
@@ -25,7 +23,6 @@ export function fitEllipse(loop: readonly Point[], scale: number): Candidate | n
   let ry = (maxV - minV) / 2;
   if (rx <= 0 || ry <= 0) return null;
 
-  // Scale by the mean radial ratio so outward wobble does not inflate the fitted ellipse.
   let radialSum = 0;
   for (const p of loop) {
     const dx = p.x - center.x;

@@ -1,4 +1,3 @@
-/** Places small floating controls next to content, in screen pixels and always reachable. */
 import { clamp } from '@/shared/lib/clamp';
 import {
   intersection,
@@ -12,16 +11,12 @@ import type { Point, Rect, Size } from '../model/types';
 
 const MARGIN = 8;
 const GAP = 10;
-/** The canvas toolbar occupies the top edge. */
+
 const TOP_CHROME = 64;
-/** The top of an AI result says how the AI read the question, so it is covered last. */
+
 const TITLE_HEIGHT = 40;
 const TITLE_COST = 100;
 
-/**
- * Centered above the selection, below it when there is no room, else at the top. Null when the
- * selection is entirely off screen.
- */
 export function placeSelectionToolbar(
   selection: Rect,
   toolbar: Size,
@@ -42,23 +37,16 @@ export function placeSelectionToolbar(
 }
 
 interface PreviewActionsRequest {
-  /** What the proposal shows, or for a mark what is drawn. */
   target: Rect;
-  /** The remark next to a mark. */
+
   note?: Rect;
-  /** Size of the buttons. */
+
   actions: Size;
   viewport: Size;
-  /** What else is on screen. */
+
   obstacles: readonly Rect[];
 }
 
-/**
- * Next to a proposal, where the buttons cover neither the proposal nor any of the `obstacles`:
- * above its right corner, else beside it, else below it, else behind its
- * note. When all of these spots are taken, or cut off by the edge of the screen, the one
- * that covers least wins. Null when nothing of the proposal is visible.
- */
 export function placePreviewActions({
   target,
   note = target,
@@ -85,7 +73,6 @@ export function placePreviewActions({
     y: clamp(y, TOP_CHROME, viewport.height - actions.height - MARGIN),
   }));
 
-  // A full page has thousands of obstacles, and hardly any of them is where the buttons could go.
   const reach = rectUnion(spots.map((spot) => ({ ...spot, ...actions })));
   const nearby = obstacles.filter((obstacle) => reach && rectsIntersect(obstacle, reach));
   const title = { ...target, height: Math.min(target.height, TITLE_HEIGHT) };
@@ -94,7 +81,7 @@ export function placePreviewActions({
     const content = [target, ...nearby].reduce((sum, rect) => sum + covered(rect), 0);
     return content + covered(title) * TITLE_COST;
   });
-  // The first one, when several are equally good.
+
   return spots[costs.indexOf(Math.min(...costs))] ?? null;
 }
 

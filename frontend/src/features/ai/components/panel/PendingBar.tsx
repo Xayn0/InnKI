@@ -10,20 +10,14 @@ interface PendingBarProps {
   onShowCanvas?: () => void;
 }
 
-/** Narrower than usual, so that all controls fit in one row on a phone. */
 const TOUCH_WIDTH = 'pointer-coarse:px-3';
 
-/**
- * Decides about all pending changes at once, like the review bar of a coding agent. New documents are
- * decided on their cards in the thread, so on their own they do not need it.
- */
 export function PendingBar({ documentId, onShowCanvas }: PendingBarProps) {
   const pending = useSession(documentId, (session) => session.pending);
   const [shownIndex, setShownIndex] = useState(0);
   const onCanvas = pending.filter((proposal) => !isDocument(proposal));
   if (onCanvas.length === 0) return null;
 
-  // Each tap goes on to the next change, starting over after the last one.
   const showNext = () => {
     const index = shownIndex % onCanvas.length;
     const proposal = onCanvas[index];

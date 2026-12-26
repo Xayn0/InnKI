@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { load, LOADING, type LoadState } from '../model/loadState';
 
-/**
- * Loads something as soon as the component appears, and again when `request` is another function. It is
- * kept in the component, so nothing of it stays in memory once that is gone.
- */
 export function useLoaded<T>(request: () => Promise<T>): {
   state: LoadState<T>;
   reload: () => void;
@@ -22,7 +18,6 @@ export function useLoaded<T>(request: () => Promise<T>): {
     };
   }, [request, attempt]);
 
-  /** What is there stays until the new answer is. */
   const reload = useCallback(() => {
     setAnswer((current) => (current?.state.status === 'ready' ? current : undefined));
     setAttempt((count) => count + 1);

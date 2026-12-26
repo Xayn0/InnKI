@@ -1,6 +1,3 @@
-/** Characters that a hand writes like others: letters of related scripts, and typographic variants. */
-
-/** For each character that has a glyph, the ones that are written the same way. */
 const SAME_AS: Record<string, string> = {
   A: 'ΑА',
   B: 'ΒВ',
@@ -56,7 +53,7 @@ const SAME_AS: Record<string, string> = {
   '⊕': '⨁',
   '⊗': '⨂',
   '⊙': '⨀',
-  // A box that is filled with ink, such as the one at the end of a proof, would look like a blot.
+
   '□': '◻☐⬜■▪◼█∎',
   '•': '●∙',
   '∘': '○◦',
@@ -111,9 +108,8 @@ const LOWERED: Record<string, string> = {
 };
 
 export interface Lookalike {
-  /** The character to write instead. */
   character: string;
-  /** In plain text such as x² or v₁. */
+
   position: 'normal' | 'raised' | 'lowered';
 }
 

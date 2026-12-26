@@ -4,21 +4,17 @@ import { passwordProblem } from '../lib/validateFields';
 import type { AuthUser } from '../model/types';
 import { authStore } from '../state/authStore';
 import { loadSignInMethods, useSignInMethodsStore } from '../state/signInMethodsStore';
-import { FormMessage } from './FormMessage';
-import { GoogleButton } from './GoogleButton';
-import { PasswordField } from './PasswordField';
-import { useAuthAction } from './useAuthAction';
-import { UsernameField } from './UsernameField';
+import { FormMessage, GoogleButton, PasswordField, UsernameField } from './AuthParts';
+import { useAuthAction } from './authHooks';
 
 interface SignInAgainProps {
   user: AuthUser;
-  /** Saves the open work before the page is left for Google. The user comes back to the settings. */
+
   beforeLeaving: () => Promise<unknown>;
-  /** Called after the password was right. */
+
   onConfirmed: () => void;
 }
 
-/** Proves that it is still the owner of the account who is asking. For the inside of a dialog. */
 export function SignInAgain({ user, beforeLeaving, onConfirmed }: SignInAgainProps) {
   const isGoogleEnabled = useSignInMethodsStore((s) => s.google);
   useEffect(() => void loadSignInMethods(), []);

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { unpackEntry, zipEntries, ZipError } from './readZip';
 
 const MB = 1024 * 1024;
-/** In the directory: where the numbers of an entry are, after its signature. */
+
 const DIRECTORY_ENTRY = 0x02014b50;
 const [PACKED_SIZE, SIZE, OFFSET] = [20, 24, 42];
 
@@ -91,7 +91,6 @@ describe('unpackEntry', () => {
   });
 
   it('reads the wide numbers of ZIP64', () => {
-    // fflate writes no ZIP64 field, so this turns the second one of two others into it.
     const extra = { 2: new Uint8Array(3), 7: new Uint8Array(16) };
     const plain = zipSync({ text: [strToU8('wide'), { level: 0, extra }] });
     const zip = forge(forge(plain, SIZE, 0xffffffff), PACKED_SIZE, 0xffffffff);

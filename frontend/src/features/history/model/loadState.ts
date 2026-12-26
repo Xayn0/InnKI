@@ -1,4 +1,3 @@
-/** Something that is being loaded for a dialog. Failures come with a message for the user. */
 import { PersistenceError } from '@/services/persistence';
 
 export type LoadState<T> =
@@ -6,7 +5,6 @@ export type LoadState<T> =
 
 export const LOADING = { status: 'loading' } as const;
 
-/** Never rejects. */
 export async function load<T>(request: () => Promise<T>): Promise<LoadState<T>> {
   try {
     return { status: 'ready', value: await request() };

@@ -1,4 +1,3 @@
-/** What can be done with the entries in Recently deleted, one at a time. Reports how it went. */
 import { useState } from 'react';
 import { getRepositories, type DeletedDocument } from '@/services/persistence';
 import { toast } from '@/shared/ui';
@@ -7,18 +6,16 @@ import { historyErrorMessage } from '../model/loadState';
 import { refreshTrash } from '../state/trashStore';
 
 const TOAST_ID = 'recently-deleted-action';
-/** Stands for all entries, where otherwise the id of one is. */
+
 export const EVERYTHING = 'everything';
 
 export interface TrashActions {
-  /** The entry that something is happening to. Meanwhile, nothing else can be done. */
   busyId: string | null;
   restore: (entry: DeletedEntry) => void;
   purge: (entry: DeletedEntry) => void;
   empty: () => void;
 }
 
-/** `onRestored` gets the id of a document that was restored on its own. */
 export function useTrashActions(
   folderNames: ReadonlyMap<string, string>,
   onRestored: (documentId?: string) => Promise<void>,

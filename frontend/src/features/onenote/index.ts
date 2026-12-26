@@ -1,14 +1,10 @@
-/**
- * Public API of the import from OneNote. See ARCHITECTURE.md §3.6a. Everything but the check of file names
- * is loaded when it is used for the first time, and the parser with the first import.
- */
 import type { ImportOneNoteFilesOptions } from './actions/importOneNoteFiles';
 
-export { isDirectOneNoteFile, isZipFile } from './model/sourceKind';
+export { isDirectOneNoteFile, isZipFile } from './model/oneNoteHelpers';
 export type { ImportSummary } from './model/summary';
 
 export async function isOneNoteZip(file: Blob): Promise<boolean> {
-  const { isOneNoteZip: check } = await import('./model/isOneNoteZip');
+  const { isOneNoteZip: check } = await import('./model/oneNoteHelpers');
   return check(file);
 }
 

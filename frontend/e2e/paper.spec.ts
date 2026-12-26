@@ -1,4 +1,3 @@
-/** The paper of a draft: its fixed corner at the top left, and that it grows to the right and downwards. */
 import { devices, expect, type Locator, type Page } from '@playwright/test';
 import {
   block,
@@ -12,13 +11,11 @@ import {
 import { drawWithFinger, drawWithPen, line, pinch, type Point } from './support/input.ts';
 import { test } from './support/test.ts';
 
-/** Where the corner of the paper is on the canvas while the view rests there. */
 const CORNER = { x: 24, y: 76 };
 
 const canvasOf = (parent: Page | Locator) =>
   parent.getByRole('application', { name: 'Canvas' }).first();
 
-/** Translates positions on the canvas into positions on the page. */
 async function pointsOn(canvas: Locator): Promise<(x: number, y: number) => Point> {
   const box = await canvas.boundingBox();
   if (!box) throw new Error('The canvas is not on the page.');
@@ -35,7 +32,6 @@ function note(text: string, x: number, y: number) {
 type StoredNote = ReturnType<typeof note>;
 type StoredCamera = Point & { zoom: number };
 
-/** Opens a draft that some earlier visit has left behind like this. */
 async function openStored(
   page: Page,
   notes: StoredNote[],
@@ -43,7 +39,7 @@ async function openStored(
 ): Promise<void> {
   await openEmptyDraft(page);
   await expectSavedElements(page, 0);
-  // Closing the tab flushes the initial camera so reloading cannot overwrite the seeded scene.
+
   await page.getByRole('button', { name: 'Close Untitled' }).click();
   await expect(tab(page, 'Untitled')).toBeHidden();
   await expect
@@ -88,7 +84,6 @@ async function openStored(
   await canvasOf(page).focus();
 }
 
-/** The stored positions of all elements, in the order in which they were made. */
 function storedPositions(page: Page): Promise<Point[]> {
   return page.evaluate(async () => {
     const settle = <T>(request: IDBRequest<T>) =>
@@ -106,7 +101,6 @@ function storedPositions(page: Page): Promise<Point[]> {
   });
 }
 
-/** Where a note is on the canvas. */
 async function placeOf(page: Page, text: string): Promise<Point> {
   const origin = (await pointsOn(canvasOf(page)))(0, 0);
   const box = await block(page, text).boundingBox();
@@ -124,7 +118,6 @@ test('a new draft is one screen of paper and grows with what is written', async 
   await openEmptyDraft(page);
   const at = await pointsOn(canvasOf(page));
 
-  // Beside the paper, nothing can be written or typed.
   await drawWithPen(page, line(at(6, 200), at(16, 300)));
   await tool(page, 'Text').click();
   await page.mouse.click(at(10, 400).x, at(10, 400).y);
@@ -134,7 +127,7 @@ test('a new draft is one screen of paper and grows with what is written', async 
   await scroll(page, 3000, 3000);
   await drawWithPen(page, line(at(CORNER.x + 100, 600), at(CORNER.x + 300, 600)));
   await expectSavedElements(page, 1);
-  // It is where it would be without the scrolling, but for half the thickness of the line.
+
   expect((await storedPositions(page))[0]?.y).toBeCloseTo(600 - CORNER.y - 1, -1);
 
   await scroll(page, 0, 3000);
@@ -155,7 +148,6 @@ test('ink ends at the edge, and what comes back is the same stroke', async ({ pa
   await expectInk(page, at(CORNER.x + 45, 225));
   await expectInk(page, at(CORNER.x + 45, 295));
 
-  // What was beyond the edge does not appear when the stroke is moved away from it.
   await page.keyboard.press('Control+a');
   for (let step = 0; step < 4; step += 1) await page.keyboard.press('Shift+ArrowRight');
   await page.keyboard.press('Escape');
@@ -214,7 +206,6 @@ test('two views of a draft have the same paper', async ({ page }) => {
   await drawWithPen(page, line(left(80, 500), left(200, 500)));
   await expectInk(page, right(140, 500));
 
-  // The stroke has made room below it in the other view as well.
   await page.mouse.move(right(100, 300).x, right(100, 300).y);
   await page.mouse.wheel(0, 300);
   await expectInk(page, right(140, 200));

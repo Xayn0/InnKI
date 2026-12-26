@@ -42,7 +42,7 @@ describe('planDocumentPictures', () => {
   it('splits a tall canvas into multiple reading-order parts legible at writing size', () => {
     const elements: SceneData['elements'] = {};
     const order: string[] = [];
-    // Place strokes from y=0 down to y=6000 with small 16-unit handwriting.
+
     for (let i = 0; i < 6; i += 1) {
       const id = `s${i}`;
       order.push(id);
@@ -52,7 +52,7 @@ describe('planDocumentPictures', () => {
     expect(legibleSide(scene)).toBeLessThan(2000);
     const parts = planDocumentPictures('draft', scene, () => true);
     expect(parts.length).toBeGreaterThan(1);
-    // Reading order: y increases from part to part.
+
     for (let i = 1; i < parts.length; i += 1) {
       expect(parts[i]!.bounds.y).toBeGreaterThanOrEqual(parts[i - 1]!.bounds.y);
     }

@@ -1,11 +1,10 @@
-/** Shows something as soon as it is loaded, and until then how that is going. */
 import type { ReactNode } from 'react';
 import { Button, EmptyState, Spinner } from '@/shared/ui';
 import type { LoadState } from '../model/loadState';
 
 interface LoadedProps<T> {
   state: LoadState<T>;
-  /** Read out while it is loading. */
+
   loadingLabel: string;
   failureTitle: string;
   onRetry: () => void;

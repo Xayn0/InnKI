@@ -1,9 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { Toaster } from './Toaster';
+import { TooltipProvider } from './overlays';
+import { Toaster } from './toast';
 import { toast, useToastStore } from './toastStore';
-import { TooltipProvider } from './TooltipProvider';
 
 it('keeps a toast that its own action has shown under the same id', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false }));

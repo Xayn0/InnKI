@@ -1,7 +1,6 @@
 import type { Point } from '../model/types';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
 
-/** Drags the paper around. Also used for the middle mouse button and for space + drag. */
 export class HandTool implements Tool {
   readonly cursor = 'grab';
   private readonly context: ToolContext;

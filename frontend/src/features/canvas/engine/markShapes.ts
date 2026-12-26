@@ -1,7 +1,3 @@
-/**
- * Ink and AI marks as vector shapes, for output that is not a canvas, such as a PDF. They have the same
- * outlines, colors and order as `paintMarks` paints on white paper.
- */
 import { annotationLines, annotationLineWidth, highlightFill } from '../model/annotation';
 import { smoothClosedCurve } from '../model/curve';
 import { inkOutline } from '../model/stroke';
@@ -9,7 +5,6 @@ import type { AnnotationElement, CanvasElement, Point, Rect, StrokeElement } fro
 import { inkOnWhite } from './palette';
 import { paintPass } from './paintMarks';
 
-/** In world units. */
 export type PathStep =
   | { kind: 'move' | 'line'; to: Point }
   | { kind: 'quadratic'; control: Point; to: Point }
@@ -18,15 +13,14 @@ export type PathStep =
 export interface MarkShape {
   steps: PathStep[];
   color: string;
-  /** Times the opacity that the color itself may have. */
+
   opacity: number;
-  /** Width of the line along the steps. Without it, the shape is filled. */
+
   lineWidth?: number;
 }
 
 type MarkElement = StrokeElement | AnnotationElement;
 
-/** The strokes and AI marks among `elements`, in the order in which they are painted. */
 export function marksInPaintOrder(elements: readonly CanvasElement[]): MarkElement[] {
   const marks = elements.filter(
     (element): element is MarkElement => element.type === 'stroke' || element.type === 'annotation',

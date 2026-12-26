@@ -14,12 +14,10 @@ import { useToolStore } from '../state/toolStore';
 import { writeWithKeyboard } from '../text/placeText';
 import type { CanvasContextValue } from './canvasContext';
 
-/** How far an arrow key moves the selection on screen, with and without Shift. */
 const NUDGE_PX = { near: 10, far: 50 };
-/** Without a selection, the arrows move the view. */
+
 const PAN_PX = { near: 60, far: 300 };
 
-/** Keyboard shortcuts of one canvas, and panning while the space bar is held. */
 export function useCanvasKeyboard(
   rootRef: RefObject<HTMLElement | null>,
   routerRef: RefObject<PointerRouter | null>,
@@ -81,7 +79,7 @@ export function useCanvasKeyboard(
     const onKeyDown = (event: KeyboardEvent) => {
       const root = rootRef.current;
       if (event.defaultPrevented || !root || !receivesKeyboard(root, event.target)) return;
-      // On a focused button, these keys press it.
+
       const isOnButton = event.target instanceof HTMLButtonElement;
       if (isOnButton && (event.key === ' ' || event.key === 'Enter')) return;
       if (event.key === ' ') {
@@ -104,7 +102,7 @@ export function useCanvasKeyboard(
       },
       { signal },
     );
-    // The key may be released while another window has focus.
+
     window.addEventListener('blur', releasePanKey, { signal });
     return () => listeners.abort();
   }, [rootRef, routerRef, store, view, camera]);

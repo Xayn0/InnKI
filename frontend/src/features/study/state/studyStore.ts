@@ -1,8 +1,3 @@
-/**
- * The study sessions and breaks of whoever is here, mirrored from the active repository. Changes show
- * at once and are taken back if they cannot be stored. Actions report failures themselves, so nothing
- * rejects.
- */
 import { create } from 'zustand';
 import {
   getRepositories,
@@ -18,28 +13,26 @@ interface StudyState {
   status: 'loading' | 'ready' | 'failed';
   sessions: StudySession[];
   breaks: StudyBreak[];
-  /** Where the data comes from. It stays the old one while the user signs in or out. */
+
   source: Repositories | null;
 
-  /** Resolves to false when the sessions could not be loaded, which is then the status. */
   load(): Promise<boolean>;
   add(session: StudySession): Promise<boolean>;
   update(id: string, patch: StudySessionPatch): Promise<boolean>;
   remove(id: string): Promise<boolean>;
-  /** Only here. The study clock stores it. */
+
   setStudied(id: string, seconds: number): void;
 
   addBreak(studyBreak: StudyBreak): Promise<boolean>;
   updateBreakTarget(id: string, targetSeconds: number | null): Promise<boolean>;
   removeBreak(id: string): Promise<boolean>;
-  /** Only here. The study clock stores it. */
+
   setBreakDuration(id: string, seconds: number): void;
 
   clear(): void;
 }
 
 export const useStudyStore = create<StudyState>()((set, get) => {
-  /** Shows a session change right away. `undo` runs when storing it has failed. */
   async function save(
     change: (sessions: StudySession[]) => StudySession[],
     undo: (sessions: StudySession[]) => StudySession[],
@@ -107,7 +100,7 @@ export const useStudyStore = create<StudyState>()((set, get) => {
           }),
         ]);
         if (get().source !== source) return false;
-        // What was counted here and is not stored yet must not go back.
+
         const counted = new Map(get().sessions.map((s) => [s.id, s.studiedSeconds]));
         const sessions = storedSessions.map((session) => ({
           ...session,
@@ -125,7 +118,7 @@ export const useStudyStore = create<StudyState>()((set, get) => {
         return true;
       } catch (error) {
         console.warn('The study sessions could not be loaded', error);
-        // An older list is better than none.
+
         if (get().source === source && get().status !== 'ready') set({ status: 'failed' });
         return false;
       }
@@ -143,7 +136,7 @@ export const useStudyStore = create<StudyState>()((set, get) => {
       const before = get().sessions.find((session) => session.id === id);
       const replace = (change: StudySessionPatch) => (sessions: StudySession[]) =>
         sessions.map((session) => (session.id === id ? { ...session, ...change } : session));
-      // The time that has been counted in the meantime stays.
+
       const { studiedSeconds: _, ...previous } = before ?? { studiedSeconds: 0 };
       return save(replace(patch), replace(previous), ({ study }) => study.updateSession(id, patch));
     },

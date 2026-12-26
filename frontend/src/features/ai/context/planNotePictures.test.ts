@@ -4,7 +4,6 @@ import { block, page, rect, sceneOf, stroke } from '../testing/fixtures';
 import { legibleSide } from './planImages';
 import { planNotePictures } from './planNotePictures';
 
-/** One line of handwriting: ten letters, 30 high. */
 function line(y: number, createdAt = 0): CanvasElement[] {
   return Array.from({ length: 10 }, (_, letter) => ({
     ...stroke(`${y}-${letter}`, rect(40 + letter * 28, y, 22, 30)),
@@ -30,7 +29,6 @@ describe('planNotePictures', () => {
   });
 
   it('shows the start of a long draft, and where something was added last', () => {
-    // Every line is a picture of its own, and the user went back to the seventh one.
     const distance = 2 * legibleSide(sceneOf(...line(0)));
     const lines = Array.from({ length: 12 }, (_, index) =>
       line(index * distance, index === 6 ? 99 : index),

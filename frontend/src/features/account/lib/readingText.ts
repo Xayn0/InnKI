@@ -1,10 +1,3 @@
-/**
- * What users agree to when they let the developer read their notes. The answer is stored with the number
- * of this wording.
- *
- * When the wording changes, raise the number here and in the view admin.shared_notes (a new migration).
- * Everyone is asked again, and until then the older answers do not count.
- */
 export const READING_TEXT_VERSION = 1;
 
 export const READING_TEXT = [

@@ -11,12 +11,11 @@ import { ModelChooser } from './ModelChooser';
 
 interface ConnectedAccountProps {
   provider: ProviderId;
-  /** The list of its models is open. */
+
   isChoosing: boolean;
   onChoosingChange: (isChoosing: boolean) => void;
 }
 
-/** One of the user's AI accounts, with the model of it that is in use. */
 export function ConnectedAccount({
   provider,
   isChoosing,

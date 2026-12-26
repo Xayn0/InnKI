@@ -1,8 +1,7 @@
-/** Stores one page of OneNote as a draft, together with its pictures. */
 import { sizeBlock } from '@/features/blocks';
 import type { Size } from '@/features/canvas';
 import type { DocumentContent, Repositories } from '@/services/persistence';
-import { ONENOTE_LIMITS } from '../model/limits';
+import { ONENOTE_LIMITS } from '../model/oneNoteHelpers';
 import { mapPage } from '../model/mapPage';
 import type { ParsedPage } from '../model/parsedSection';
 import type { ImportSummary } from '../model/summary';
@@ -12,13 +11,12 @@ const MIN_BLOCK_HEIGHT = 40;
 
 export interface PageToImport {
   page: ParsedPage;
-  /** The files of the pictures in the whole section. */
+
   images: readonly ArrayBuffer[];
   folderId: string;
   title: string;
 }
 
-/** Counts in `summary` what became of the page. A page that fails leaves nothing behind. */
 export async function importPage(
   { page, images, folderId, title }: PageToImport,
   { workspace, assets }: Repositories,
@@ -55,7 +53,6 @@ export async function importPage(
   }
 }
 
-/** The block gets wider if its content needs more room, but not narrower than it was in OneNote. */
 async function measureMarkdown(markdown: string, width: number): Promise<Size> {
   const hint = width <= 360 ? 'narrow' : width <= 520 ? 'medium' : 'wide';
   const measured = await sizeBlock({ kind: 'markdown', markdown }, hint);

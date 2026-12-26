@@ -1,4 +1,3 @@
-/** AssetStore for guests: files live in this browser's IndexedDB. */
 import { PersistenceError } from '../errors';
 import { discardAssets, unusedAssetIds, type AssetReferences } from '../lib/assetReferences';
 import { rememberFile } from '../recentFiles';
@@ -37,10 +36,6 @@ export class LocalAssetStore implements AssetStore {
     await db.delete('assets', assetId);
   }
 
-  /**
-   * Deletes the files of documents and versions that are gone, except for those that another one still
-   * uses. When that cannot be found out, all of them stay.
-   */
   async deleteUnused(gone: AssetReferences[]): Promise<void> {
     if (gone.length === 0) return;
     const remaining = await this.listReferences().catch(() => null);

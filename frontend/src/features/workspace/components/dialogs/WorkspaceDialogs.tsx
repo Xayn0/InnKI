@@ -1,4 +1,3 @@
-/** Renders whichever dialog is open. The larger ones are loaded when they are first needed. */
 import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
 import { AuthDialog } from '@/features/auth';
 import { RecentlyDeletedDialog, VersionHistoryDialog } from '@/features/history';
@@ -67,7 +66,7 @@ function renderDialog(dialog: WorkspaceDialog, onClose: () => void) {
       return (
         <NotePicker
           notes={dialog.notes}
-          // Closing first, so that the focus can go back to the question.
+
           onChoose={(note) => {
             onClose();
             dialog.onChoose(note);

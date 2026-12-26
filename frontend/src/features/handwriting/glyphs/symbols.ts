@@ -1,7 +1,5 @@
-/** Mathematical symbols, arrows and the letters that look different in formulas. */
 import type { GlyphSource } from './parseGlyph';
 
-/** Single letters in a formula. A curved x cannot be taken for a multiplication sign. */
 export const MATH_LETTERS: Record<string, GlyphSource> = {
   f: '50,90 42,103 31,92 24,50 16,-12 6,-34 -5,-27 | 5,52 23,55 42,59',
   l: '6,20 24,50 34,84 26,102 14,84 10,40 12,8 22,0 34,12',
@@ -133,7 +131,6 @@ export const MATH_SYMBOLS: Record<string, GlyphSource> = {
   '℃': '14,99 4,90 7,76 18,75 24,86 17,98 11,99 | 82,83 68,99 48,91 34,62 36,26 51,3 71,2 87,16',
 };
 
-/** Blackboard bold: the letter with one line doubled. */
 export const DOUBLE_STRUCK: Record<string, GlyphSource> = {
   1: '1,72 12,83 20,99 / 19,50 18,0 | 33,99 32,50 31,0',
   A: '0,0 16,50 32,101 / 45,50 58,0 | 14,0 26,40 37,78 | 24,32 38,33 50,34',
@@ -154,7 +151,6 @@ export const DOUBLE_STRUCK: Record<string, GlyphSource> = {
   Z: '6,96 28,97 53,98 / 28,50 4,2 / 30,2 58,4 | 40,96 18,50 -4,6',
 };
 
-/** Capitals with loops, as in the power set of A. The others are written like ordinary ones. */
 export const SCRIPT_LETTERS: Record<string, GlyphSource> = {
   A: '0,12 8,0 22,24 44,76 56,102 / 55,50 58,8 68,0 80,14 | 20,38 40,43 64,40',
   B: '28,96 22,50 12,8 2,4 | 2,76 10,94 38,102 54,86 44,60 24,52 / 50,48 58,24 42,3 20,0 8,14',

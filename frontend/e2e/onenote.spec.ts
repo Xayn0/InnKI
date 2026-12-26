@@ -1,4 +1,3 @@
-/** Importing files from OneNote, with the real parser and files that OneNote has written. */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
@@ -9,7 +8,6 @@ import { dropFile } from './support/files.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
-/** See its README. */
 const FIXTURES = fileURLToPath(new URL('fixtures/onenote/', import.meta.url));
 
 function importDialog(page: Page) {
@@ -44,7 +42,6 @@ test('is offered in the sidebar, the menu of a folder and the command palette', 
   await page.getByRole('menuitem', { name: 'Import from OneNote here' }).click();
   await expect(importDialog(page)).toBeVisible();
 
-  // The parser is large, so it is loaded with the first import.
   expect(requests.filter((address) => address.includes('/onenote/'))).toEqual([]);
 });
 
@@ -115,7 +112,6 @@ interface StoredElement {
   simulatePressure?: boolean;
 }
 
-/** The elements of all documents in this browser. */
 function readStoredElements(page: Page): Promise<StoredElement[]> {
   return page.evaluate(async () => {
     const settle = <T>(request: IDBRequest<T>) =>

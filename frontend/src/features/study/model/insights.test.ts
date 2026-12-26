@@ -13,12 +13,11 @@ import {
 
 describe('weekHours', () => {
   it('compares with the week before up to the same moment', () => {
-    // It is Wednesday noon.
     const sessions = [
       booked(daysAgo(2, 9), 60),
       timed(daysAgo(0, 8), 30),
       booked(daysAgo(8, 9), 45),
-      // Last Thursday comes later in the week.
+
       booked(daysAgo(6, 9), 60),
     ];
     expect(weekHours(sessions, NOON)).toEqual({ thisWeek: 90 * 60, lastWeekByNow: 45 * 60 });

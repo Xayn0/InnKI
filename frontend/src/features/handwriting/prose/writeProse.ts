@@ -1,8 +1,3 @@
-/**
- * Writes rendered Markdown: paragraphs, titles, lists, tables, quotes and code. It follows the
- * structure of the elements only. The layout is its own, because handwriting has other proportions
- * than type.
- */
 import { combine, EMPTY_BOX, lineArt, type Box, type Placed } from '../layout/box';
 import { stack, writeParagraph } from '../layout/paragraph';
 import { writeText } from '../layout/writeText';
@@ -10,8 +5,6 @@ import { looseLine } from '../pen/shapes';
 import { writeInline, type Writing } from './writeInline';
 import { writeTable } from './writeTable';
 
-/* Relative to the height of a capital. */
-/** Between two paragraphs, there is this much more space than between two lines. */
 const EXTRA_BLOCK_GAP = 0.35;
 const LIST_INDENT = 0.8;
 const QUOTE_INDENT = 0.7;
@@ -24,7 +17,6 @@ const BLOCK_ELEMENTS = new Set(
   ),
 );
 
-/** Everything in an element, from top to bottom. The baseline is that of the first line. */
 export function writeProse(parent: Element, writing: Writing): Box {
   const boxes = groupChildren(parent).map((group) =>
     group instanceof Element ? writeElement(group, writing) : writeLines(group, writing),
@@ -35,14 +27,12 @@ export function writeProse(parent: Element, writing: Writing): Box {
   return stack(written, () => gap * writing.size);
 }
 
-/** A title gets nothing but a line under it. */
 export function writeTitle(nodes: Iterable<Node>, scale: number, writing: Writing): Box {
   const size = scale * writing.size;
   const pieces = writeInline(nodes, { ...writing, size });
   return writeParagraph(pieces, { ...writing, size, underlined: true }, writing.hand);
 }
 
-/** Block elements one by one, and the text between them in groups: list items contain both. */
 function groupChildren(parent: Element): Array<Element | Node[]> {
   const groups: Array<Element | Node[]> = [];
   for (const node of parent.childNodes) {
@@ -94,7 +84,6 @@ function writeList(list: Element, writing: Writing): Box {
   const items = [...list.children].filter((child) => child.localName === 'li');
   const first = Number(list.getAttribute('start') ?? 1);
   const markers = items.map((item, index) => {
-    // The box of a task is its marker.
     if (item.querySelector(':scope > input, :scope > p > input')) return EMPTY_BOX;
     return writeText(list.localName === 'ol' ? `${first + index}.` : '•', { size }, hand);
   });
@@ -126,7 +115,6 @@ function writeQuote(quote: Element, writing: Writing): Box {
   return combine(parts);
 }
 
-/** Code keeps its lines and their indentation. */
 function writeCode(element: Element, writing: Writing): Box {
   const { size, hand } = writing;
   const lines = element.textContent
@@ -137,7 +125,7 @@ function writeCode(element: Element, writing: Writing): Box {
       const text = document.createTextNode(line);
       return combine([{ box: writeLines([text], writing), x: indent, y: 0 }]);
     });
-  // An empty line is as high as any other.
+
   const height = { ascent: size, descent: 0.35 * size };
   return stack(
     lines.map((line) => (line.lines.length > 0 ? line : { ...line, ...height })),

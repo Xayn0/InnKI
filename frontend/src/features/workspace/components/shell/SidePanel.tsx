@@ -1,10 +1,3 @@
-/**
- * One of the two panels beside the editors. On wide screens it is docked, with a divider to resize it.
- * Narrow ones show it as a drawer that can be swiped away. Either way it slides in over the editors,
- * which keep clear of it by themselves (see usePanelRooms).
- *
- * Both forms are the same element, so rotating a tablet keeps the panel's content as it is.
- */
 import { useCallback, useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { cn } from '@/shared/lib/cn';
 import {
@@ -50,7 +43,7 @@ export function SidePanel({ panel, side, label, children }: SidePanelProps) {
         side === 'left'
           ? 'left-0 pl-[env(safe-area-inset-left)]'
           : 'right-0 pr-[env(safe-area-inset-right)]',
-        // Hidden only after it slid out, but visible at once when it opens, to take the focus.
+
         isOpen
           ? 'transition-[translate]'
           : [
@@ -61,8 +54,7 @@ export function SidePanel({ panel, side, label, children }: SidePanelProps) {
           ? [
               'max-w-[calc(100vw-3rem)]',
               isOpen && 'shadow-popover',
-              // Vertical swipes scroll; horizontal ones reach useSwipeToClose. Scroll areas do not
-              // inherit the setting.
+
               'touch-pan-y [&_.overflow-y-auto]:touch-pan-y',
             ]
           : side === 'left'
@@ -89,7 +81,6 @@ export function SidePanel({ panel, side, label, children }: SidePanelProps) {
   );
 }
 
-/** Moves focus into an opened drawer, and back to where it was once the drawer closes. */
 function useDrawerFocus(ref: RefObject<HTMLElement | null>, isOpen: boolean): void {
   useEffect(() => {
     const drawer = ref.current;
@@ -104,10 +95,6 @@ function useDrawerFocus(ref: RefObject<HTMLElement | null>, isOpen: boolean): vo
   }, [ref, isOpen]);
 }
 
-/**
- * Escape closes the drawer while the focus is in it, or nowhere: after a dialog closed, the focus is
- * often lost. On the canvas beside the drawer, Escape keeps its own meaning.
- */
 function useCloseOnEscape(
   ref: RefObject<HTMLElement | null>,
   { enabled, onClose }: { enabled: boolean; onClose: () => void },
@@ -119,7 +106,7 @@ function useCloseOnEscape(
       const isMeant =
         target === document.body || (target instanceof Node && ref.current?.contains(target));
       if (event.key !== 'Escape' || event.defaultPrevented || !isMeant) return;
-      // The canvas listens on the window, so it gets the key later and leaves it alone.
+
       event.preventDefault();
       onClose();
     };

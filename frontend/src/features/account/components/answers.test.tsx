@@ -1,4 +1,3 @@
-/** What users decide about their notes and the waitlist, down to the requests to Supabase. */
 import { createClient } from '@supabase/supabase-js';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -15,7 +14,7 @@ type Row = Record<string, unknown>;
 
 const { auth, database } = vi.hoisted(() => ({
   auth: { user: null as AuthUser | null },
-  /** The rows of the signed-in user, by table. Null stands for a server that has a problem. */
+
   database: { rows: {} as Record<string, Row | undefined> | null },
 }));
 
@@ -64,7 +63,7 @@ const answered = (isGranted: boolean) => ({
 
 beforeEach(() => {
   database.rows = {};
-  // Someone else each time, because what was loaded for a user is kept.
+
   const id = crypto.randomUUID();
   auth.user = { id, email: 'ada@example.com', hasPassword: true, hasGoogle: false };
 });

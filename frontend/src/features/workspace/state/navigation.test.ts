@@ -10,7 +10,6 @@ import { currentRoot, usePlaceStore } from './placeStore';
 const openIds = () => [...openDocumentIds(useEditorStore.getState().layout)];
 const place = () => usePlaceStore.getState().notebookId;
 
-// As startWorkspace does it.
 useEditorStore.subscribe(saveOpenTabs);
 
 beforeEach(() => {
@@ -84,7 +83,7 @@ describe('restorePlace', () => {
   it('restores saved tabs even when the notebook id was already loaded from sessionStorage', () => {
     openNotebook('math');
     openInEditor('sets');
-    // Simulate a page reload: library starts loading, editorStore starts empty (without overwriting saved tabs), while placeStore initializes from sessionStorage.
+
     useLibraryStore.setState({ status: 'loading' });
     useEditorStore.getState().setLayout(createEditorLayout());
     useLibraryStore.setState({ status: 'ready' });

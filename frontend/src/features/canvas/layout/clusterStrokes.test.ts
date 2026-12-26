@@ -3,10 +3,6 @@ import type { Rect, StrokeElement } from '../model/types';
 import { strokeInRect } from '../testing/fixtures';
 import { clusterStrokes } from './clusterStrokes';
 
-/**
- * One box per symbol of a handwritten line: about 22 wide and 30 tall with natural spacing;
- * a space in `text` leaves the wider gap people put around "=" and "+".
- */
 function handwriting(prefix: string, text: string, x: number, y: number): StrokeElement[] {
   const strokes: StrokeElement[] = [];
   let left = x;

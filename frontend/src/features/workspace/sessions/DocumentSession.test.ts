@@ -1,4 +1,3 @@
-/** What is stored when a document is damaged, and when the page closes before a save is done. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AddElementsCommand,
@@ -45,7 +44,7 @@ beforeEach(() => {
 
 afterEach(() => {
   sessions.forEach((session) => session.dispose());
-  // An assistant that is still running would keep its answers for the next test.
+
   forgetDocument(DOC);
 });
 
@@ -80,7 +79,6 @@ describe('a document with a damaged element', () => {
 });
 
 describe('closing the page before a save is done', () => {
-  /** The page is gone: nothing that was going on finishes. */
   const closePage = (session: DocumentSession) => {
     session.noteUnsaved();
     session.dispose();
@@ -146,10 +144,8 @@ describe('closing the page before a save is done', () => {
 });
 
 describe('a page that closes while a save is on its way', () => {
-  /** What the server has received. The page never hears of it. */
   let arrived: DocumentContent | null;
 
-  /** Sends the last stroke and closes the page before the answer. */
   async function closeDuringSave(session: DocumentSession): Promise<void> {
     vi.spyOn(repositories.workspace, 'saveContent').mockImplementationOnce((_, content) => {
       arrived = content;
@@ -220,7 +216,6 @@ describe('a page that closes while a save is on its way', () => {
 });
 
 describe('a page that disappears without a word', () => {
-  /** As after a crash: nothing runs any more, not even what a closing page does. */
   const crash = (session: DocumentSession) => session.dispose();
 
   it('has noted what it could not save', async () => {
@@ -245,7 +240,7 @@ describe('a page that disappears without a word', () => {
       repositories.contents.set(DOC, content);
       return new Promise(() => {});
     });
-    // The user goes to another app, and the tablet ends the page before the server has answered.
+
     session.noteUnsaved();
     void session.flush();
     crash(session);
@@ -378,7 +373,6 @@ describe('version history in a session', () => {
       ),
     ).toBe(true);
 
-    // One undo step brings back the canvas from before the restore.
     session.scene.getState().undo();
     expect(shown(session)).toEqual(['v1', 'v2']);
     expect(session.getContent().thread).toEqual(chat);

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSupabaseClient } from './supabaseClient';
 
-/** An unsigned token is enough: the client reads the claims without checking the signature. */
 function fakeAccessToken(): string {
   const encode = (value: object) => btoa(JSON.stringify(value)).replace(/=+$/, '');
   const claims = { sub: 'attacker', exp: Math.floor(Date.now() / 1000) + 3600 };

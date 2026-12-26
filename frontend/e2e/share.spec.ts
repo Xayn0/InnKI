@@ -1,4 +1,3 @@
-/** Sharing documents and folders as `.innki` files, and opening such files, also those of attackers. */
 import { expect, type Page } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { run, stubAgent } from './support/agentApi.ts';
@@ -30,7 +29,6 @@ const LIBRARY: Library = [
   'Notes',
 ];
 
-/** Shares what is selected with the menu of one of the rows. */
 async function shareFromMenu(page: Page, name: string) {
   const { name: filename, bytes } = await downloadedFile(page, async () => {
     await row(page, name).click({ button: 'right' });
@@ -45,7 +43,6 @@ function readText(entries: Record<string, Uint8Array>, path: string): string {
   return strFromU8(bytes);
 }
 
-/** A file with one document, as somebody else could make it. */
 function innkiFile(
   document: { title: string; [field: string]: unknown },
   content: { element: object; thread?: object[] },
@@ -87,7 +84,7 @@ test('shares a draft with everything in it, and nothing else', async ({ page }) 
   await page.getByRole('textbox', { name: 'Ask the assistant' }).fill('Explain the formula');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Every subset has')).toBeVisible();
-  // There is no room for both, so the assistant has closed the sidebar.
+
   await page.getByRole('button', { name: 'Show sidebar' }).click();
 
   const { filename, entries } = await shareFromMenu(page, 'Subsets of S');
@@ -201,7 +198,7 @@ test('shares a PDF with its pages and the ink on them', async ({ page }) => {
   const buffer = createPdf([['Problem 1']]);
   await (await choosing).setFiles({ name: 'Worksheet.pdf', mimeType: 'application/pdf', buffer });
   await expect(tab(page, 'Worksheet')).toHaveAttribute('aria-selected', 'true');
-  // The tab is there before the page, which shows by the first letter of its heading.
+
   await expectInk(page, { x: 387, y: 217 });
   await drawWithPen(page, STROKE);
   await expectInk(page, ON_STROKE);
@@ -269,7 +266,6 @@ test('refuses a file that is broken or has a false PDF in it', async ({ page }) 
   await expect(page.getByText('“broken.innki” could not be opened')).toBeVisible();
   await expect(page.getByText('not a valid InnKI file')).toBeVisible();
 
-  // It looks like a PDF, and only the PDF reader finds out that it is none.
   const path = 'files/false.pdf';
   const bytes = innkiFile(
     { title: 'False PDF', kind: 'pdf', assetId: path, pageCount: 1 },

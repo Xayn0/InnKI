@@ -1,10 +1,3 @@
-/**
- * Draws elements onto a PDF page: pictures and typed content as images, ink and marks as vector paths
- * in the same order as on the canvas.
- *
- * The drawing commands of a page are written as text here and compressed by the browser. A page of
- * dense handwriting has hundreds of thousands of them, which would block it for seconds otherwise.
- */
 import type { PDFImage, PDFName, PDFPage } from '@cantoo/pdf-lib';
 import {
   markShapes,
@@ -22,25 +15,22 @@ import { createColorReader, type Rgba } from './cssColor';
 
 export interface PageImage {
   image: PDFImage;
-  /** Where it goes, in world units. */
+
   area: Rect;
 }
 
 export interface PageContent {
-  /** From world coordinates to those of the PDF page. */
   matrix: Matrix;
-  /** In paint order. */
+
   elements: readonly CanvasElement[];
-  /** The elements that end at the edges of `window`, because they go on beyond the page. */
+
   cut?: { ids: readonly ElementId[]; window: Rect };
 }
 
-/** The pictures of a document: images, and typed content as pictures of it. */
 export type ImageSource = (element: CanvasElement) => Promise<PageImage | null>;
 
 export type PagePainter = (page: PDFPage, content: PageContent) => Promise<void>;
 
-/** Ink is worked out for this long at a time, so that the page stays responsive. */
 const SLICE_MS = 30;
 
 export function createPagePainter(imageOf: ImageSource): PagePainter {
@@ -68,7 +58,6 @@ export function createPagePainter(imageOf: ImageSource): PagePainter {
       return `${name.asString()} gs`;
     };
 
-    // As on the canvas: pictures lie below typed content.
     const layered = [
       ...elements.filter(({ type }) => type === 'image'),
       ...elements.filter(({ type }) => type !== 'image'),
@@ -78,7 +67,7 @@ export function createPagePainter(imageOf: ImageSource): PagePainter {
       if (!picture) continue;
       const { x, y, width, height } = picture.area;
       const name = page.node.newXObject('Im', picture.image.ref);
-      // An image is drawn into a square that grows upwards, so it is turned over.
+
       draw(element.id, `${numbers(width, 0, 0, -height, x, y + height)} cm ${name.asString()} Do`);
     }
 
@@ -98,7 +87,6 @@ export function createPagePainter(imageOf: ImageSource): PagePainter {
   };
 }
 
-/** After what the page already has, whose own transforms are kept from reaching the new commands. */
 async function appendContent(page: PDFPage, commands: string): Promise<void> {
   const compressed = new Blob([commands]).stream().pipeThrough(new CompressionStream('deflate'));
   const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
@@ -110,11 +98,10 @@ async function appendContent(page: PDFPage, commands: string): Promise<void> {
 function paintShape({ steps, lineWidth }: MarkShape, { red, green, blue }: Rgba): string {
   const color = numbers(red, green, blue);
   if (lineWidth === undefined) return `${color} rg ${path(steps)} f`;
-  // Round ends and joins.
+
   return `${color} RG ${numbers(lineWidth)} w 1 J 1 j ${path(steps)} S`;
 }
 
-/** PDF has only cubic curves. A quadratic one is the cubic with control points two thirds up. */
 function path(steps: readonly PathStep[]): string {
   let from: Point = { x: 0, y: 0 };
   return steps
@@ -133,7 +120,6 @@ function path(steps: readonly PathStep[]): string {
     .join(' ');
 }
 
-/** A hundredth of a unit is far finer than any printer, and keeps the file small. */
 function numbers(...values: number[]): string {
   return values.map((value) => Math.round(value * 100) / 100).join(' ');
 }

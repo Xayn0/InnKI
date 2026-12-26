@@ -17,7 +17,6 @@ import {
 const LEFT = 'group-1';
 const RIGHT = 'group-2';
 
-/** "a b* | c*": groups separated by "|", the active tab marked with "*". */
 function show(layout: EditorLayout): string {
   return layout.groups
     .map(({ tabs, activeTab }) => tabs.map((id) => (id === activeTab ? `${id}*` : id)).join(' '))
@@ -28,7 +27,6 @@ function open(...documentIds: string[]): EditorLayout {
   return documentIds.reduce(openDocument, createEditorLayout());
 }
 
-/** Left: a b*, right: c* (focused). */
 function split(): EditorLayout {
   return moveToOtherGroup(open('a', 'b', 'c'), { groupId: LEFT, documentId: 'c' });
 }

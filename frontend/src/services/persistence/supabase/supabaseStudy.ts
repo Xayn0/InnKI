@@ -1,4 +1,3 @@
-/** StudyRepository for signed-in users (Repository pattern), on the table `study_sessions`. */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PersistenceError } from '../errors';
 import type { StudyRepository } from '../types';

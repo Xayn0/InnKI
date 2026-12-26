@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
   IconButton,
 } from '@/shared/ui';
-import { SetPaperCommand } from '../commands/SetPaperCommand';
+import { SetPaperCommand } from '../commands/commands';
 import { useCanvas } from '../hooks/canvasContext';
 import type { PaperStyle } from '../model/types';
 import { useToolStore } from '../state/toolStore';
@@ -25,10 +25,6 @@ const PAPERS: Array<{ value: PaperStyle; label: string }> = [
   { value: 'blank', label: 'Blank' },
 ];
 
-/**
- * The way back to the drawing, and settings that are changed rarely: the paper pattern, and whether
- * fingers draw. In narrow panes, where the zoom menu is hidden, this is the only place for zooming.
- */
 export function CanvasOptionsMenu({ items }: { items?: ReactNode }) {
   const { store, camera } = useCanvas();
   const paper = useStore(store, (state) => state.scene.paper);

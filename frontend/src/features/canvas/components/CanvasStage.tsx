@@ -22,10 +22,6 @@ import { TextEditor } from './TextEditor';
 
 const LAYER = 'pointer-events-none absolute top-0 left-0';
 
-/**
- * Stacks the layers of a canvas, back to front, and connects them to the engine. React renders
- * this once; drawing, panning and zooming happen in the engine and through refs.
- */
 export function CanvasStage({
   documentId,
   store,
@@ -59,7 +55,7 @@ export function CanvasStage({
     <CanvasContext value={context}>
       <div
         ref={root}
-        // Clipped rather than hidden: browsers scroll hidden overflow to show the text cursor.
+
         className="@container relative isolate size-full overflow-clip bg-paper select-none [-webkit-touch-callout:none]"
       >
         <canvas ref={backdrop} className={LAYER} />
@@ -73,10 +69,10 @@ export function CanvasStage({
           role="application"
           aria-label="Canvas"
           tabIndex={0}
-          // The outline is for the keyboard, and goes once the user draws. Browsers would keep it.
+
           onPointerDown={({ currentTarget }) => (currentTarget.dataset.pointer = '')}
           onBlur={({ currentTarget }) => delete currentTarget.dataset.pointer}
-          // Drawn inside, because the canvas fills its pane.
+
           className="absolute inset-0 touch-none -outline-offset-2 data-pointer:outline-none"
         />
         <TextEditor surface={surface} />

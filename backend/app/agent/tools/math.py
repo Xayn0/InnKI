@@ -1,5 +1,3 @@
-"""Tools backed by the math sandbox: exact computation, and plots of computed points."""
-
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -12,8 +10,6 @@ from app.sandbox import ComputeResult, PlotSeriesData, SandboxError
 
 
 class MathEngine(Protocol):
-    """The part of ``app.sandbox.Sandbox`` that the agent uses."""
-
     COMPUTE_REFERENCE: str
 
     async def run_compute(self, expression: str, *, timeout_s: float = 5.0) -> ComputeResult: ...
@@ -29,20 +25,15 @@ class MathEngine(Protocol):
     ) -> list[PlotSeriesData]: ...
 
 
-# ------------------------------------------ Compute ----------------------------------------------
-
-
 class ComputeInput(BaseModel):
     expression: str = Field(max_length=4_000, description="One expression, no statements.")
     purpose: str = Field(
         max_length=80,
-        description="Completes 'Computed ...' in the user's progress log: 'the subsets of S'.",
+        description="Completes 'Computed ...' in the progress log: 'the subsets of S'.",
     )
 
 
 class Compute(Tool[ComputeInput]):
-    # The LaTeX form saves the model work on formulas and matrices. Long ones are lists that it
-    # lays out differently anyway, and would only fill its context twice.
     MAX_LATEX_CHARS = 400
 
     name = "compute"
@@ -62,9 +53,6 @@ class Compute(Tool[ComputeInput]):
         if result.latex and len(result.latex) <= self.MAX_LATEX_CHARS:
             reply += f"\nLaTeX: {result.latex}"
         return ToolOutcome(reply=reply, label=f"Computed {args.purpose}", detail=args.expression)
-
-
-# -------------------------------------------- Plot -----------------------------------------------
 
 
 class FunctionInput(BaseModel):
@@ -92,17 +80,15 @@ class PlotFunction(Tool[PlotInput]):
     async def run(self, args: PlotInput, context: ToolContext) -> ToolOutcome:
         if args.x_min >= args.x_max:
             raise ToolInputError("`x_min` must be smaller than `x_max`.")
-        placement = args.resolve_placement(context)
         try:
             sampled = await self._engine.sample_functions(
-                [function.expression for function in args.functions], args.x_min, args.x_max
+                [fn.expression for fn in args.functions], args.x_min, args.x_max
             )
         except SandboxError as error:
             raise ToolInputError(f"The engine could not sample this: {error}") from error
-
         series = [
-            PlotSeries(label=function.label or data.label, points=data.points)
-            for function, data in zip(args.functions, sampled, strict=True)
+            PlotSeries(label=fn.label or data.label, points=data.points)
+            for fn, data in zip(args.functions, sampled, strict=True)
         ]
         proposal = PlotProposal(
             id=new_proposal_id(),
@@ -114,18 +100,15 @@ class PlotFunction(Tool[PlotInput]):
             ),
             title=args.title,
             anchor=args.resolve_anchor(context),
-            placement=placement,
-            size=args.resolve_size(context),
+            placement=args.side,
+            size=args.size,
         )
-        label = "Plotted " + ", ".join(line.label for line in series)
-        return proposed(proposal, done=args.done, label=label)
+        return proposed(
+            proposal, done=args.done, label="Plotted " + ", ".join(line.label for line in series)
+        )
 
 
 def visible_y_range(series: Sequence[PlotSeries]) -> tuple[float, float] | None:
-    """A range that crops spikes near asymptotes, or None when all points fit well together.
-
-    Without it, one sample of 1/x next to 0 would flatten the rest of the curve into a line.
-    """
     values = sorted(y for line in series for _, y in line.points if y is not None)
     if len(values) < 20:
         return None

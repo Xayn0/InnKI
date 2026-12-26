@@ -1,10 +1,9 @@
-/** Shows one document: its canvas, together with the AI controls that appear on it. */
 import { useCallback, useState } from 'react';
 import { InlineAskPopover, ProposalActions } from '@/features/ai';
 import { CanvasView, type Camera } from '@/features/canvas';
 import { cn } from '@/shared/lib/cn';
 import { Button, EmptyState, Spinner } from '@/shared/ui';
-import { errorMessage } from '../../lib/errorMessage';
+import { errorMessage } from '../../lib/workspaceUtils';
 import type { DocumentSession } from '../../sessions/DocumentSession';
 import { openSession } from '../../sessions/sessionStore';
 import { useDocumentSession } from '../../sessions/useDocumentSession';
@@ -39,7 +38,6 @@ export function EditorPane({ documentId, isPdf }: EditorPaneProps) {
   }
 }
 
-/** While a side panel slides, what is in the middle of the pane glides along with its middle. */
 const GLIDES = {
   draft: "[&_[aria-label='Drawing_tools']]:glide",
   pdf: 'glide',
@@ -83,7 +81,6 @@ function DocumentCanvas({ session, isPdf }: { session: DocumentSession; isPdf: b
   );
 }
 
-/** Local documents load within a frame or two, so the spinner waits before it shows. */
 function LoadingDocument() {
   return (
     <div className="flex h-full items-center justify-center text-fg-muted opacity-100 transition-opacity delay-300 duration-200 starting:opacity-0">

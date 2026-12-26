@@ -1,17 +1,13 @@
-/** Turns lines of pixels into paths that a pen could take. */
 import type { Point } from '@/features/canvas/model/types';
 import type { Bitmap } from './thin';
 
-/** Shorter lines that hang on another one are leftovers of the thinning. */
 const SHORTEST_BRANCH = 5;
-/** How far back the direction of a line is measured. */
+
 const MEMORY = 6;
-/** How many pixels a crossing may be wide. */
+
 const CROSSING = 4;
 
-/** Paths through all pixels. Where two lines cross, each goes straight on. */
 export function followLines({ width, pixels }: Bitmap): Point[][] {
-  /** Pixels that are not on a path yet, by their index. */
   const left = new Set<number>();
   pixels.forEach((pixel, index) => pixel && left.add(index));
 
@@ -35,7 +31,7 @@ export function followLines({ width, pixels }: Bitmap): Point[][] {
     const next = straightest(neighbors(current));
     const length = Math.hypot(direction.x, direction.y);
     if (next !== undefined || length === 0) return next;
-    // The other line has taken the pixels in the middle of a crossing. This one goes on behind it.
+
     for (let step = 2; step <= CROSSING; step += 1) {
       const x = Math.round(at.x + (direction.x / length) * step);
       const y = Math.round(at.y + (direction.y / length) * step);
@@ -59,7 +55,7 @@ export function followLines({ width, pixels }: Bitmap): Point[][] {
     (index) => neighbors(index).filter((other) => left.has(other)).length === 1,
   );
   const paths: Point[][] = [];
-  // Lines with loose ends come first. What remains are branches and closed loops.
+
   for (const start of [...ends, ...all]) {
     if (!left.has(start)) continue;
     const joint = neighbors(start).find((index) => pixels[index] && !left.has(index));

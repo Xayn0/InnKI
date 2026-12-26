@@ -25,7 +25,6 @@ describe('versionsToKeep', () => {
       ago(30 * DAY_MS),
     ];
     const removed = [
-      // Older than 24 hours, and there is a later one of the same day.
       { savedAt: '2026-12-23T09:00:00.000Z' },
       { savedAt: '2026-12-22T08:00:00.000Z' },
       ago(30 * DAY_MS + 1),

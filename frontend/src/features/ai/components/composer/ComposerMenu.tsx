@@ -12,19 +12,17 @@ export interface ComposerMenuOption<T extends string> {
   value: T;
   label: string;
   icon: LucideIcon;
-  /** What choosing it means. */
+
   hint: string;
 }
 
 interface ComposerMenuProps<T extends string> {
-  /** What is being chosen, for screen readers. */
   name: string;
   options: readonly ComposerMenuOption<T>[];
   value: T;
   onValueChange: (value: T) => void;
 }
 
-/** A setting of the next question that shows only what is chosen, and the choices on a tap. */
 export function ComposerMenu<T extends string>({
   name,
   options,

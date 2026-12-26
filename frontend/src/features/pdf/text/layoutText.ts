@@ -1,17 +1,9 @@
-/**
- * Rebuilds readable text from the positioned fragments of a PDF page. Pure.
- *
- * PDFs store text in drawing order. That is the reading order nearly everywhere, including
- * two-column papers and tables, so it is kept as the baseline. The usual exception is text drawn
- * out of turn, such as a footer drawn first or a title drawn last; those blocks are moved to where
- * they appear on the page.
- */
 import { rectBottom, rectRight, rectUnion } from '@/features/canvas/model/geometry';
 import type { Rect } from '@/features/canvas/model/types';
 
 export interface TextFragment {
   text: string;
-  /** Position on the page, y pointing down. */
+
   bounds: Rect;
 }
 
@@ -20,11 +12,10 @@ interface TextBlock {
   bounds: Rect;
 }
 
-/** Baselines closer than this share of the line height are one line (sub- and superscripts). */
 const SAME_LINE_TOLERANCE = 0.5;
-/** A horizontal gap of this share of the line height separates words. */
+
 const WORD_GAP = 0.15;
-/** Lines further apart than this many line heights belong to different blocks. */
+
 const BLOCK_GAP = 1.5;
 
 export function layoutText(fragments: readonly TextFragment[]): string {
@@ -35,7 +26,6 @@ export function layoutText(fragments: readonly TextFragment[]): string {
     .join('\n\n');
 }
 
-/** Merges each run of consecutive fragments for which `belongsTogether` holds. */
 function joinFragments(
   fragments: readonly TextFragment[],
   belongsTogether: (previous: TextFragment, next: TextFragment) => boolean,

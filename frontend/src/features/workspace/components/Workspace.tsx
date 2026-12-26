@@ -1,4 +1,3 @@
-/** The whole app window: the dashboard or an open notebook, and what lies on top of both. */
 import { useEffect } from 'react';
 import { useAuth } from '@/features/auth';
 import { StudyDialogs } from '@/features/study';
@@ -27,7 +26,6 @@ export function Workspace() {
 
   if (status === 'failed') return <WorkspaceFailure />;
   return (
-    // Clipped rather than hidden: browsers can scroll hidden overflow, here to a closed panel.
     <div className="fixed inset-x-0 top-(--visible-top) h-(--visible-height) overflow-clip bg-surface">
       {isHome ? <Home /> : <NotebookView />}
       {isFileDropOver && (

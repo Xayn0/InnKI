@@ -1,5 +1,3 @@
-"""Attacks through the expression. Each must be answered with an error, by a healthy worker."""
-
 import pytest
 
 from app.sandbox import Sandbox, SandboxError
@@ -29,7 +27,6 @@ ESCAPES = [
     "import os",
 ]
 
-# Every way text could reach a SymPy function, which would evaluate it as Python.
 TEXT_INTO_SYMPY = [
     "sympify(TEXT)",
     "simplify(TEXT)",
@@ -126,7 +123,6 @@ async def test_python_escape_routes_are_closed(sandbox: Sandbox, expression: str
 async def test_text_never_reaches_sympy(sandbox: Sandbox, template: str) -> None:
     result = await sandbox.run_compute(template.replace("TEXT", PAYLOAD))
     assert not result.ok
-    # The audit hook would stop it too, but that is one layer too late.
     assert "generated code" not in (result.error or "")
 
 

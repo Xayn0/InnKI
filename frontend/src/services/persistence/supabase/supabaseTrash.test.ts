@@ -1,4 +1,3 @@
-/** What the app decides. What the database does is in supabase/tests/history_rules.test.sql. */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { expect, it, vi } from 'vitest';
 import { DAY_MS } from '../lib/retention';
@@ -24,7 +23,6 @@ it('deletes files that nothing uses, but not before a device can have saved its 
   expect(remove.mock.calls).toEqual([['unused']]);
 });
 
-/** Answers every query with the rows of its table. */
 function clientWith(tables: Record<string, object[]>): SupabaseClient<Database> {
   const from = (table: string) => {
     const response = { data: tables[table] ?? [], error: null, status: 200 };

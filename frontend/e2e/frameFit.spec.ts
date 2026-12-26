@@ -1,8 +1,3 @@
-/**
- * End-to-end test of the owner's hand-drawn rectangle conversation: writing a poem inside an uneven
- * two-stroke slanted rectangle fills it right away, resizing keeps one change in place, and an
- * erase + write in the same run coalesces into one change.
- */
 import { expect, type Page } from '@playwright/test';
 import { run, stubAgent, type RunRequest } from './support/agentApi.ts';
 import { block, expectSavedElements, openEmptyDraft } from './support/app.ts';
@@ -51,7 +46,6 @@ function boxOf(strokes: readonly SavedStroke[]) {
   return { left, top, right, bottom, width: right - left, height: bottom - top };
 }
 
-/** Draws an uneven slanted rectangle in two strokes (main loop + top-left closing stroke). */
 async function drawOwnersRectangle(page: Page): Promise<void> {
   const main: Point[] = [
     ...line({ x: 385, y: 205 }, { x: 1015, y: 175 }, 14),
@@ -115,7 +109,7 @@ test('writes a poem filling an uneven rectangle, resizes in place, and coalesces
           size: 'fill',
         });
       }
-      // Even if a model erases a pending result and writes it anew, in either order, it is one change.
+
       const erase = { id: `e${turn}`, kind: 'erase', regionIds: [pending?.id ?? ''] };
       const write = {
         id: `p${turn}`,
@@ -141,21 +135,18 @@ test('writes a poem filling an uneven rectangle, resizes in place, and coalesces
     .getByRole('button', { name: 'Erase', exact: true });
   const changeStatus = page.getByRole('complementary', { name: 'Assistant' }).getByRole('status');
 
-  // Turn 1: fills the drawn rectangle right away with one pending change.
   await sendMessage(page, 'write a poem in the rectangle');
   await expect(page.getByText('1 change on the canvas.')).toHaveCount(1);
   await expect(canvasAccept).toHaveCount(1);
   await expect(canvasErase).toHaveCount(0);
   await expect(changeStatus).toHaveText('1 change');
 
-  // Turn 2: make it smaller -> still one pending change, and the next request sees it smaller.
   await sendMessage(page, 'make it smaller');
   await expect(page.getByText('1 change on the canvas.')).toHaveCount(2);
   await expect(canvasAccept).toHaveCount(1);
   await expect(changeStatus).toHaveText('1 change');
   const firstPoemRect = requests[1]?.canvas.regions.find((r) => r.pending)?.rect;
 
-  // Turn 3: fill the whole rect -> still one pending change, grown back to fill.
   await sendMessage(page, 'make it fit the whole rect');
   await expect(page.getByText('1 change on the canvas.')).toHaveCount(3);
   await expect(canvasAccept).toHaveCount(1);
@@ -164,7 +155,6 @@ test('writes a poem filling an uneven rectangle, resizes in place, and coalesces
   expect(firstPoemRect && smallerPoemRect).toBeTruthy();
   expect(smallerPoemRect!.height).toBeLessThan(firstPoemRect!.height * 0.8);
 
-  // Turn 4: erase + write in the same run -> coalesced to ONE pending change, no Erase pill.
   await sendMessage(page, 'i meant that old poem, make it larger and wider, fill the rectangle');
   await expect(page.getByText('1 change on the canvas.')).toHaveCount(4);
   await expect(canvasAccept).toHaveCount(1);
@@ -173,14 +163,12 @@ test('writes a poem filling an uneven rectangle, resizes in place, and coalesces
   const filledPoemRect = requests[3]?.canvas.regions.find((r) => r.pending)?.rect;
   expect(filledPoemRect!.height).toBeGreaterThan(smallerPoemRect!.height * 1.3);
 
-  // Turn 5: the same in the other order. The new poem takes the place of the old one.
   await sendMessage(page, 'and another one');
   await expect(page.getByText('1 change on the canvas.')).toHaveCount(5);
   await expect(canvasAccept).toHaveCount(1);
   await expect(canvasErase).toHaveCount(0);
   await expect(changeStatus).toHaveText('1 change');
 
-  // Accept the single change and verify the saved handwriting fills the interior without crossing.
   await canvasAccept.click();
   await expect
     .poll(() => savedStrokes(page, 'ai').then(({ length }) => length))
@@ -226,11 +214,11 @@ test('fills a drawn rectangle with a typed block scaled cleanly inside the borde
     .getByRole('button', { name: 'Accept', exact: true });
   await expect(canvasAccept).toHaveCount(1);
   const poem = block(page, 'The page is wide');
-  // Markdown would join the two lines.
+
   await expect(poem.locator('br')).toHaveCount(1);
   const placed = await poem.boundingBox();
   expect(placed).not.toBeNull();
-  // Frame is ~765 x 300 on screen; the scaled block should substantially fill its interior.
+
   expect(placed!.width).toBeGreaterThan(360);
   expect(placed!.height).toBeGreaterThan(100);
 });

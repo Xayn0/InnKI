@@ -3,10 +3,8 @@ import { visibleWorldRect } from '../model/camera';
 import { hasContentIn } from '../model/elements';
 import { useCanvas } from './canvasContext';
 
-/** How long the view has to rest. Passing over empty paper is no reason to offer a way back. */
 const REST_MS = 300;
 
-/** Whether the document has content, but the view has come to rest where nothing of it can be seen. */
 export function useIsOffContent(): boolean {
   const { store, view } = useCanvas();
   const [isOff, setIsOff] = useState(false);

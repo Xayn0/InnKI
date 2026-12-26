@@ -1,7 +1,3 @@
-/**
- * Reproduces the owner's hand-drawn rectangle bug and checks that content written inside frames
- * fills the true interior without touching or crossing the drawn borders.
- */
 import { describe, expect, it } from 'vitest';
 import {
   capitalHeight,
@@ -95,11 +91,6 @@ function linePoints(
   ]);
 }
 
-/**
- * The owner's uneven ~1250 x 400 two-stroke slanted rectangle from the bug report:
- * - Main stroke traces top, slanted right, slanted bottom, slanted left.
- * - Closing stroke closes the small gap at the top-left corner (inside the main stroke's bounds).
- */
 function ownersRectangle(scale = 1, offsetX = 100, offsetY = 150): StrokeElement[] {
   const s = (x: number, y: number): [number, number] => [offsetX + x * scale, offsetY + y * scale];
   const main = polyStroke(
@@ -132,7 +123,6 @@ function roundedRectangle(x: number, y: number, w: number, h: number, r: number)
   return polyStroke('rounded', pts, 3);
 }
 
-/** Verifies that no part of `box` touches or crosses any segment of `borders`. */
 function expectClearsBorders(box: Rect, borders: readonly StrokeElement[]): void {
   const corners: Point[] = [
     { x: box.x, y: box.y },
@@ -151,17 +141,17 @@ function expectClearsBorders(box: Rect, borders: readonly StrokeElement[]): void
       const a: Point = { x: stroke.x + stroke.points[i]!, y: stroke.y + stroke.points[i + 1]! };
       const b: Point = { x: stroke.x + stroke.points[i + 3]!, y: stroke.y + stroke.points[i + 4]! };
       const mid: Point = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      // Neither endpoint nor midpoint of any border segment may lie inside the placed box.
+
       for (const p of [a, b, mid]) {
         const inside =
           p.x >= box.x && p.x <= rectRight(box) && p.y >= box.y && p.y <= rectBottom(box);
         expect(inside).toBe(false);
       }
-      // Every box corner must stay clear of the stroke width.
+
       for (const c of corners) {
         expect(distanceToSegment(c, a, b)).toBeGreaterThan(stroke.size * 0.4);
       }
-      // No box edge may cross the segment.
+
       for (const [e0, e1] of edges) {
         const d1 = (e1.x - e0.x) * (a.y - e0.y) - (e1.y - e0.y) * (a.x - e0.x);
         const d2 = (e1.x - e0.x) * (b.y - e0.y) - (e1.y - e0.y) * (b.x - e0.x);
@@ -174,7 +164,6 @@ function expectClearsBorders(box: Rect, borders: readonly StrokeElement[]): void
   }
 }
 
-/** Realistic wrapping block measurer for typed-block tests under jsdom. */
 function realisticTypedWriters(): Writers {
   return {
     size: async (data, hint = 'medium') => {
@@ -230,7 +219,7 @@ describe('frame interior and default filling', () => {
     const placed = rectUnion(made.proposal.elements)!;
     expectClearsBorders(placed, frame);
     expect(rectContainsRect(inner, placed)).toBe(true);
-    // Must substantially fill the interior (at least 70% of the limiting dimension).
+
     const fillRatio = Math.max(placed.width / inner.width, placed.height / inner.height);
     expect(fillRatio).toBeGreaterThan(0.75);
   });
@@ -436,18 +425,18 @@ describe('frame interior and default filling', () => {
     if (made?.proposal?.kind !== 'add') throw new Error('Expected add');
     const placed = rectUnion(made.proposal.elements)!;
     expectClearsBorders(placed, [...frame, ...heading]);
-    // Short label next to ~26px user heading should stay reasonably capped (not 200px poster text).
+
     expect(placed.height).toBeLessThan(110);
   });
 
   it('works cleanly at 15% zoom with a huge world-unit frame', async () => {
     const zoom = 0.15;
-    const frame = ownersRectangle(5, 400, 400); // ~6250 x 2050 world units
+    const frame = ownersRectangle(5, 400, 400);
     const bounds = rectUnion(frame)!;
     const scene = sceneOf(...frame);
     const inner = innerBoxOf(bounds, scene);
     expectClearsBorders(inner, frame);
-    // Margin should scale with frame size at 15% zoom (not collapse to 20 world units = 3 screen px).
+
     expect(inner.y - bounds.y).toBeGreaterThan(100);
 
     const context = contextWith([{ id: 'ink-1', bounds, elementIds: frame.map((s) => s.id) }]);
@@ -553,7 +542,6 @@ describe('frame interior and default filling', () => {
     if (tinyMade?.proposal?.kind !== 'add') throw new Error('Expected tiny add');
     expectClearsBorders(rectUnion(tinyMade.proposal.elements)!, [tiny]);
 
-    // Huge frame next to normal-sized user writing: default caps "Hi", explicit "fill" fills it.
     const page = new WrittenPage();
     const notes = await page.write(['Notes on the side', 'small text here'], { x: 40, y: 40 }, 22);
     const huge = polyStroke('huge', [
@@ -616,7 +604,7 @@ describe('frame interior and default filling', () => {
         kind: 'write',
         style: 'handwriting',
         markdown: POEM,
-        // Model mistakenly supplies a tiny sub-box near the top of the empty rectangle.
+
         anchor: { regionId: 'ink-1', rect: rect(520, 210, 220, 90) },
         placement: 'inside',
         width: 'medium',
@@ -633,7 +621,6 @@ describe('frame interior and default filling', () => {
   });
 });
 
-/** Four small lines of writing, as a tiny poem of about 90 x 40 looks. */
 function tinyWriting(x: number, y: number): StrokeElement[] {
   return Array.from({ length: 4 }, (_, line) =>
     polyStroke(`tiny-${line}`, linePoints(x, y + line * 12, x + 90, y + line * 12 + 3, 6), 2),
@@ -644,8 +631,6 @@ describe('content at the edge of a slanted frame', () => {
   const frame = ownersRectangle();
   const bounds = rectUnion(frame)!;
 
-  // The slanted top border is at y = 180 above x = 480, and at y = 158 above x = 980. The left one runs
-  // from (100, 205) down to (175, 525).
   it.each([
     ['the top border', 435, 186],
     ['the right end of the top border', 1035, 160],
@@ -693,7 +678,6 @@ describe('content at the edge of a slanted frame', () => {
   });
 });
 
-/** Sizes of typed text as Markdown lays it out: it joins lines, unless two spaces end them. */
 function wrappingWriters(offered: (widths: readonly number[]) => readonly number[]): Writers {
   return {
     ...realisticTypedWriters(),
@@ -847,7 +831,6 @@ describe('relative sizing: larger twice, smaller, and fill', () => {
     expect(p2.letterHeight! / p1.letterHeight!).toBeCloseTo(1.5, 1);
     expect(p3.letterHeight! / p2.letterHeight!).toBeCloseTo(1 / 1.5, 1);
 
-    // Fill on free paper grows to fill the visible screen area.
     const filled = await resize(initial.proposal, 'fill', 'p-fill');
     const filledBounds = rectUnion(filled.elements)!;
     expect(filledBounds.width / viewport.width).toBeGreaterThan(0.65);
@@ -881,7 +864,6 @@ describe('relative sizing: larger twice, smaller, and fill', () => {
     ]);
     const viewport = rect(0, 0, 1450, 820);
 
-    // First "larger" on accepted strokes inside the frame grows by ~1.5x.
     const m1 = await materializeProposal(
       {
         id: 'm1',
@@ -899,7 +881,6 @@ describe('relative sizing: larger twice, smaller, and fill', () => {
     expect(b1.height / poemBounds.height).toBeCloseTo(1.5, 1);
     expectClearsBorders(b1, frame);
 
-    // Second "larger" referencing the pending move compounds from 1.5x to ~2.25x.
     const ctx2 = contextWith([
       { id: 'ink-1', bounds: frameBounds, elementIds: frame.map((s) => s.id) },
       {
@@ -920,7 +901,6 @@ describe('relative sizing: larger twice, smaller, and fill', () => {
     expect(b2.height / b1.height).toBeCloseTo(1.5, 1);
     expectClearsBorders(b2, frame);
 
-    // "fill" scales the accepted poem to fill the full frame interior (excluding itself as obstacle).
     const mFill = await materializeProposal(
       {
         id: 'm-fill',
@@ -1007,7 +987,7 @@ describe('relative sizing: larger twice, smaller, and fill', () => {
     const moved = made.proposal.elements.find((element) => element.type === 'block');
     if (moved?.type !== 'block') throw new Error('Expected the block');
     expect(moved.scale).not.toBe(1);
-    // The block is laid out at this width. A little less, and its longest line would wrap.
+
     expect(moved.width / (moved.scale ?? 1)).toBeCloseTo(typed.width, 6);
   });
 

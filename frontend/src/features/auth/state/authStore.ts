@@ -1,8 +1,3 @@
-/**
- * Auth state, fed by Supabase's session events (sign-in here or in another tab, token expiry,
- * sign-out). It also switches the persistence layer between guest data and the user's account,
- * so both always change together.
- */
 import type { AuthError, Session, User } from '@supabase/supabase-js';
 import { createStore } from 'zustand/vanilla';
 import { connectAccount, disconnectAccount } from '@/services/persistence';
@@ -11,23 +6,18 @@ import { returnAddress } from '../lib/authReturn';
 import { supabase, type Supabase } from '../lib/supabaseClient';
 import type { AuthApi, AuthPurpose, AuthUser } from '../model/types';
 
-/**
- * How long startup waits for a saved session. Supabase keeps retrying an expired one for much
- * longer when it is unreachable; until it succeeds, the app is usable as a guest.
- */
 const RESTORE_TIMEOUT_MS = 4000;
 
 export const authStore = createAuthStore(supabase);
 
 export function createAuthStore(client: Supabase | null) {
   return createStore<AuthApi>()((set, get) => {
-    /** Holds back "signed out" while a code is exchanged, or the guest's documents would flash by. */
     let isFinishingSignIn = false;
 
     const applySession = (session: Session | null) => {
       const { status, user } = get();
       const nextUser = session && toAuthUser(session.user);
-      // Token refreshes also arrive here. They must not reset the repositories.
+
       if (status !== 'loading' && user?.id === nextUser?.id) {
         if (!isSameUser(user, nextUser)) set({ user: nextUser });
         return;
@@ -67,7 +57,7 @@ export function createAuthStore(client: Supabase | null) {
 
       async signInWithGoogle(purpose) {
         const { auth } = requireClient(client);
-        // The browser would show its own error page in place of the app.
+
         if (!navigator.onLine) {
           throw new AuthFailure('You are offline. Connect to the internet and try again.');
         }
@@ -76,7 +66,7 @@ export function createAuthStore(client: Supabase | null) {
             provider: 'google',
             options: {
               redirectTo: returnTo(purpose),
-              // Otherwise Google picks the last account by itself, also on a shared device.
+
               queryParams: { prompt: 'select_account' },
             },
           }),
@@ -89,7 +79,7 @@ export function createAuthStore(client: Supabase | null) {
         const { error } = await auth.exchangeCodeForSession(code);
         isFinishingSignIn = false;
         if (!error) return;
-        // Whoever was signed in before still is.
+
         if (get().status === 'loading') applySession((await auth.getSession()).data.session);
         throw toAuthFailure(error);
       },
@@ -117,7 +107,6 @@ export function createAuthStore(client: Supabase | null) {
       },
 
       async setPassword(password) {
-        // Supabase does not tell whether an account that began with Google has a password by now.
         const data = { has_password: true };
         check(await requireClient(client).auth.updateUser({ password, data }));
       },
@@ -125,8 +114,6 @@ export function createAuthStore(client: Supabase | null) {
       async signOut(where) {
         if (!client) return;
         if (where === 'here') {
-          // Works without a connection. An error then only means that the server was not told, which
-          // the user can do nothing about.
           await client.auth.signOut({ scope: 'local' });
         } else {
           check(await client.auth.signOut({ scope: 'global' }));

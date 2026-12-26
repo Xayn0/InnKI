@@ -1,4 +1,3 @@
-/** The tabs of an editor group. Arrow keys move between tabs, Delete closes the focused one. */
 import { Fragment, useEffect, useRef, type KeyboardEvent } from 'react';
 import type { EditorGroup, TabRef } from '../../model/editorLayout';
 import { useEditorStore } from '../../state/editorStore';
@@ -8,9 +7,8 @@ import { useTabDragStore } from '../../state/tabDragStore';
 import { Tab } from './Tab';
 
 interface TabStripProps {
-  /** The group whose content is shown below the strip. */
   group: EditorGroup;
-  /** Usually the group's own tabs; on narrow screens those of both groups. */
+
   tabs: TabRef[];
 }
 
@@ -25,7 +23,7 @@ export function TabStrip({ group, tabs }: TabStripProps) {
   useEffect(() => {
     const strip = ref.current;
     if (!strip) return;
-    // Also reports the size it starts with. Later on, a split or a side panel can take away the room.
+
     const observer = new ResizeObserver(() => {
       const activeTab = strip.querySelector('[role=tab][aria-selected=true]')?.parentElement;
       activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -89,7 +87,6 @@ export function TabStrip({ group, tabs }: TabStripProps) {
   );
 }
 
-/** Takes no width, so that the tabs do not move away from under the pointer. */
 function DropMarker() {
   return <span aria-hidden className="relative z-10 -mx-px w-0.5 shrink-0 bg-accent" />;
 }

@@ -1,5 +1,3 @@
-"""Seeing and deleting an account."""
-
 import time
 
 import httpx
@@ -22,9 +20,6 @@ def signed_in(
 
 async def delete(client: httpx.AsyncClient, headers: dict | None = None, body: dict = EMAIL):
     return await client.request("DELETE", "/api/account", json=body, headers=headers or {})
-
-
-# -------------------------------------------- Usage ----------------------------------------------
 
 
 @pytest.mark.parametrize("limit", [100, None], ids=["limited", "unlimited"])
@@ -52,13 +47,10 @@ async def test_guests_have_no_account(client):
 
 async def test_an_outage_is_reported_as_one(client, supabase):
     user = signed_in(supabase)
-    await client.get("/api/account", headers=user)  # caches the signing keys
+    await client.get("/api/account", headers=user)
     supabase.is_down = True
 
     assert (await client.get("/api/account", headers=user)).status_code == 503
-
-
-# ------------------------------------------- Deletion --------------------------------------------
 
 
 async def test_deleting_an_account_removes_its_files_and_the_user(client, supabase):
@@ -111,7 +103,7 @@ async def test_nobody_can_name_another_account(client, supabase):
 
 
 async def test_a_session_that_was_ended_deletes_nothing(client, supabase):
-    supabase.users.clear()  # Supabase no longer knows the session
+    supabase.users.clear()
 
     assert (await delete(client, signed_in(supabase))).status_code == 401
 

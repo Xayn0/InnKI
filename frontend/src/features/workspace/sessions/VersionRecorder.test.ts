@@ -27,7 +27,6 @@ beforeEach(() => {
 
 describe('VersionRecorder', () => {
   it('records the opening state on the first change of the canvas, then one every 10 minutes', async () => {
-    // As when only the view or the conversation has changed.
     recorder.onSaved(INITIAL);
     await recorder.flush();
     expect(repositories.versions).toEqual([]);

@@ -1,4 +1,3 @@
-/** Text field that replaces a name in place. Enter or leaving it saves, Escape cancels. */
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { cn } from '@/shared/lib/cn';
 
@@ -19,12 +18,11 @@ export function NameInput({ name, onSubmit, onClose, className }: NameInputProps
   }, []);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    // The tree and the tab strip around the field have shortcuts for plain keys.
     event.stopPropagation();
     if (event.key === 'Escape') isCancelled.current = true;
     if (event.key === 'Escape' || event.key === 'Enter') {
       event.preventDefault();
-      // In the explorer, the keyboard goes on with the row. Leaving the field ends the renaming.
+
       const row = event.currentTarget.closest<HTMLElement>('[role=treeitem]');
       if (row) row.focus();
       else event.currentTarget.blur();

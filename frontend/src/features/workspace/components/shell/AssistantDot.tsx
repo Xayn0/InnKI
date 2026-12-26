@@ -3,10 +3,6 @@ import { cn } from '@/shared/lib/cn';
 import { selectFocusedDocumentId, useEditorStore } from '../../state/editorStore';
 import { selectIsPanelOpen, useIsCompactScreen, usePanelStore } from '../../state/panelStore';
 
-/**
- * On the button of the assistant: an answer is on its way, or changes are waiting. The open panel says
- * so itself.
- */
 export function AssistantDot() {
   const documentId = useEditorStore(selectFocusedDocumentId);
   const { isRunning, pendingCount } = useAssistantStatus(documentId ?? '');

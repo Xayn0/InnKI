@@ -1,12 +1,3 @@
-/**
- * Decides where new content goes, so that AI output lands next to the work it belongs to and
- * never on top of anything.
- *
- * For each side of the anchor, the content is slid along that side in steps. From every step it
- * is pushed straight outwards until it is clear of all obstacles, which always succeeds because
- * obstacles are finite. The cheapest of these free spots wins: close to the anchor, on the
- * preferred side, inside the viewport.
- */
 import { assertNever } from '@/shared/lib/assert';
 import {
   inflateRect,
@@ -22,22 +13,21 @@ import type { Point, Rect, Size } from '../model/types';
 export type PlacementSide = 'auto' | 'right' | 'below' | 'left' | 'above';
 
 export interface PlacementRequest {
-  /** World rect the new content relates to. */
   anchor: Rect;
-  /** Size of the new content in world units. */
+
   size: Size;
-  /** Occupied areas the content must not overlap. */
+
   obstacles: Rect[];
   preferred: PlacementSide;
-  /** Minimum clearance to the anchor and obstacles, beside and below them. Default 24. */
+
   gap?: number | Gap;
-  /** Positions completely inside this rect are preferred (soft constraint). */
+
   viewport?: Rect;
-  /** Where the lines start that the content continues. Below them, it starts there as well. */
+
   leftEdge?: number;
-  /** How much larger than usual everything around is. What counts as far away depends on it. */
+
   scale?: number;
-  /** The upper left corner of the paper, which ends there. */
+
   corner?: Point;
 }
 
@@ -46,7 +36,6 @@ export interface Gap {
   y: number;
 }
 
-/** The sides of an area. Infinite where it is open. */
 export interface Limits {
   left: number;
   top: number;
@@ -58,7 +47,6 @@ type Side = Exclude<PlacementSide, 'auto'>;
 
 const DEFAULT_GAP = 24;
 
-/** Which side to try next when the preferred one is taken. */
 const SIDES_BY_PREFERENCE: Record<Side, readonly Side[]> = {
   right: ['right', 'below', 'left', 'above'],
   below: ['below', 'right', 'left', 'above'],
@@ -66,37 +54,30 @@ const SIDES_BY_PREFERENCE: Record<Side, readonly Side[]> = {
   above: ['above', 'right', 'left', 'below'],
 };
 
-/*
- * Costs are in world units at the usual scale, so they read as "how much farther away is still better than ...".
- */
-/** Moving away from the anchor often means jumping over unrelated work, so distance is dear. */
 const DISTANCE_COST = 1.5;
-/** Being out of line with the anchor matters less than being far away... */
+
 const SLIDE_COST = 0.5;
-/** ...unless the content continues lines that all start at the same edge. */
+
 const SLIDE_COST_IN_TEXT = 2;
-/** Extra cost of the 1st, 2nd, 3rd and 4th choice of side when the caller asked for one. */
+
 const SIDE_COST_REQUESTED = [0, 160, 200, 240] as const;
-/** With "auto", the two natural sides (right and below) are nearly equivalent. */
+
 const SIDE_COST_AUTO = [0, 40, 180, 220] as const;
-/** Cost of being completely outside the viewport; partly outside costs its share. */
+
 const OFFSCREEN_COST = 600;
-/** Extra cost of being cut off at all: a table without its last column is not readable. */
+
 const CUT_OFF_COST = 200;
-/** Losing less than this share is losing only the frame. */
+
 const NEGLIGIBLE_SHARE = 0.02;
 
 const SLIDE_STEPS = 10;
-/** Absorbs floating point error, so a spot that exactly touches an obstacle counts as free. */
+
 const EPSILON = 0.001;
 
-/** Returns the top-left world position for the new content. */
 export function findPlacement(request: PlacementRequest): Point {
-  // To the right and below, the paper goes on for ever, so there is always a spot.
   return cheapestSpot(request, ENDLESS) ?? { x: request.anchor.x, y: rectBottom(request.anchor) };
 }
 
-/** As `findPlacement`, but only inside of `area`. Null when there is no room. */
 export function findPlacementIn(area: Limits, request: PlacementRequest): Point | null {
   return cheapestSpot(request, area);
 }
@@ -134,7 +115,7 @@ function cheapestSpot(request: PlacementRequest, area: Limits): Point | null {
         Math.abs(slide) * slideCost +
         (sideCosts[rank] ?? 0) * scale +
         (viewport ? costOutside(spot, viewport) * scale : 0);
-      // Strictly cheaper only: ties keep the earlier candidate, which makes this deterministic.
+
       if (!best || cost < best.cost) best = { position: { x: spot.x, y: spot.y }, cost };
     }
   }
@@ -160,12 +141,10 @@ function isWithin(rect: Rect, { left, top, right, bottom }: Limits): boolean {
   );
 }
 
-/** Tall results read best to the right of the work, wide ones (tables) below it. */
 function naturalSide(size: Size): Side {
   return size.width > size.height * 1.6 ? 'below' : 'right';
 }
 
-/** The content directly beside the anchor, shifted along that side by `slide`. */
 function startBeside(side: Side, anchor: Rect, size: Size, slide: number): Rect {
   switch (side) {
     case 'right':
@@ -181,7 +160,6 @@ function startBeside(side: Side, anchor: Rect, size: Size, slide: number): Rect 
   }
 }
 
-/** Moves `start` away from the anchor until it no longer overlaps any blocked area. */
 function pushClear(start: Rect, side: Side, blocked: readonly Rect[]): Rect {
   let spot = start;
   for (;;) {
@@ -207,10 +185,6 @@ function pushPast(spot: Rect, side: Side, hits: readonly Rect[]): Rect {
   }
 }
 
-/**
- * Shifts along a side worth trying, relative to being aligned with the anchor's top or left edge.
- * They range over every position where the content still sits next to the anchor.
- */
 function slideOffsets(side: Side, anchor: Rect, size: Size, viewport?: Rect): number[] {
   const sideways = side === 'right' || side === 'left';
   const anchorLength = sideways ? anchor.height : anchor.width;
@@ -221,7 +195,6 @@ function slideOffsets(side: Side, anchor: Rect, size: Size, viewport?: Rect): nu
   );
   const offsets = [0, anchorLength - contentLength, (anchorLength - contentLength) / 2, ...steps];
   if (viewport) {
-    // The shift that just brings the content into view along this axis.
     const start = sideways ? anchor.y : anchor.x;
     const viewStart = sideways ? viewport.y : viewport.x;
     const viewEnd = sideways ? rectBottom(viewport) : rectRight(viewport);

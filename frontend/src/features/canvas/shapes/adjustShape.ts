@@ -1,7 +1,3 @@
-/**
- * Adjusts a snapped shape as the user moves the pointer without lifting: lines and arrows turn and
- * stretch from their start, while closed shapes grow from their opposite corner or side. Pure.
- */
 import { assertNever } from '@/shared/lib/assert';
 import { clamp } from '@/shared/lib/clamp';
 import { distance } from '../model/geometry';
@@ -74,7 +70,6 @@ function adjustRectangle(
     return { x: initial.center.x + offset.x, y: initial.center.y + offset.y };
   };
 
-  // Anchor the corner opposite the one nearest where the pen rested.
   let nearX = -1;
   let nearY = -1;
   let nearDist = Infinity;
@@ -162,7 +157,7 @@ function adjustEllipse(
   const lu = dx0 * cos + dy0 * sin;
   const lv = -dx0 * sin + dy0 * cos;
   const radial = Math.hypot(lu / initial.rx, lv / initial.ry);
-  // Point on the boundary toward holdPoint, and its opposite anchor across the center.
+
   const hx = radial > 1e-6 ? lu / radial : initial.rx;
   const hy = radial > 1e-6 ? lv / radial : 0;
   const offset = unrotate(hx, hy, cos, sin);
@@ -187,7 +182,6 @@ function adjustEllipse(
     return { kind: 'ellipse', center, rx, ry, rotation: initial.rotation };
   }
 
-  // Held near a pole: scale uniformly and turn with the pointer while keeping the opposite pole fixed.
   const scale = Math.max(MIN_EXTENT, Math.hypot(dx, dy)) / Math.max(1e-6, 2 * Math.hypot(hx, hy));
   const [rx, ry] = snapRegular(
     Math.max(MIN_EXTENT, initial.rx * scale),

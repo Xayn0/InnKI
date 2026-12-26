@@ -1,13 +1,11 @@
-/** Shared fit-error limits, distance metrics and candidate selection for closed shapes. */
 import { distance, distanceToSegment } from '../model/geometry';
 import type { Point } from '../model/types';
 import { forEachEdge } from './geometry';
 import type { CleanShape } from './types';
 
-/** Fit-error limits normalized by `sqrt(loopArea)`. Ellipses are stricter so blobs stay ink. */
 export const MAX_ELLIPSE_RMS = 0.058;
 export const MAX_POLY_RMS = 0.068;
-/** Hand-drawn boxes often have rounded corners; prefer a polygon when it fits nearly as well. */
+
 const POLYGON_TIE_BIAS = 1.12;
 
 export interface Candidate {
@@ -32,7 +30,6 @@ export function polygonRms(
   return Math.sqrt(sumSq / loop.length) / scale;
 }
 
-/** First-order geometric (Sampson) distance from `point` to a rotated ellipse boundary. */
 export function ellipseDistance(
   point: Point,
   center: Point,
@@ -51,7 +48,6 @@ export function ellipseDistance(
   return grad < 1e-9 ? Math.min(rx, ry) : Math.abs(r - 1) * (r / grad);
 }
 
-/** Every polygon corner must be approached closely (separates polygons from circles and D-shapes). */
 export function cornersVisited(
   loop: readonly Point[],
   corners: readonly Point[],

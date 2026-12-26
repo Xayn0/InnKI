@@ -1,4 +1,3 @@
-/** What the explorer offers for its selection, shared by the context menu and the "More" menu. */
 import {
   CircleCheck,
   Columns2,
@@ -17,7 +16,7 @@ import {
 import { exportEntries } from '../../actions/exportActions';
 import { createDraft, createFolder, uploadPdfs } from '../../actions/libraryActions';
 import { openFiles, pickArchiveFiles, shareItems } from '../../actions/shareActions';
-import { pickPdfFiles } from '../../lib/pickPdfFiles';
+import { pickPdfFiles } from '../../lib/workspaceUtils';
 import type { LibraryItem } from '../../model/library';
 import { useEditorStore } from '../../state/editorStore';
 import { useExplorerStore } from '../../state/explorerStore';
@@ -29,12 +28,11 @@ export interface ItemAction {
   icon: LucideIcon;
   shortcut?: string;
   tone?: 'default' | 'danger';
-  /** Draws a separator above the action. */
+
   startsGroup?: boolean;
   run: () => void;
 }
 
-/** With several items, only what makes sense for all of them. */
 export function itemActions(items: LibraryItem[]): ItemAction[] {
   const { openDialog } = useUiStore.getState();
   const [item] = items;
@@ -70,7 +68,6 @@ const startChoosing: ItemAction = {
   run: () => useExplorerStore.getState().startChoosing(),
 };
 
-/** With a mouse, Ctrl and the selection rectangle do the same with less effort. */
 function canChooseByTouch(): boolean {
   const hasTouch = window.matchMedia('(any-pointer: coarse)').matches;
   return hasTouch && !useExplorerStore.getState().isChoosing;
@@ -122,7 +119,7 @@ function documentActions(documentId: string): ItemAction[] {
     icon: History,
     run: () => useUiStore.getState().openDialog({ type: 'version-history', documentId }),
   };
-  // Narrow screens show one editor group, so there is no side to open it on.
+
   const side = isCompactScreen() ? [] : [openToTheSide];
   return [...side, ...exportEntries(documentId), showHistory];
 }

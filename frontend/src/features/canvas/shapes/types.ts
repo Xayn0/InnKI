@@ -1,4 +1,3 @@
-/** Recognized geometric shapes for draw-and-hold, and the anchor used to adjust one by dragging. */
 import type { Point } from '../model/types';
 
 export type CleanShape =
@@ -9,8 +8,7 @@ export type CleanShape =
   | { kind: 'ellipse'; center: Point; rx: number; ry: number; rotation: number };
 
 export interface SnappedShape {
-  /** Shape as first recognized when the pen came to rest. */
   initial: CleanShape;
-  /** World position where the pen rested when the shape snapped. */
+
   holdPoint: Point;
 }

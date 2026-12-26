@@ -11,12 +11,10 @@ import { useLibraryStore } from '../../state/libraryStore';
 const MAX_LENGTH = 100;
 
 interface NotebookNameDialogProps {
-  /** The one to rename, LOOSE_NOTES to make one of them, or nothing for a new one. */
   notebookId?: string;
   onClose: () => void;
 }
 
-/** The only question about a notebook: what it is called. */
 export function NotebookNameDialog({ notebookId, onClose }: NotebookNameDialogProps) {
   const current = useLibraryStore((s) => s.folders.find(({ id }) => id === notebookId)?.name);
   const [name, setName] = useState(current ?? '');

@@ -1,7 +1,3 @@
-/**
- * Registry of the workspace's commands. The keyboard handler, the command palette and the
- * shortcuts list in the settings all read it, so a command and its shortcut are defined once.
- */
 import {
   ArrowLeftRight,
   CalendarPlus,
@@ -32,7 +28,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { openStudyDialog } from '@/features/study';
-import { pickPdfFiles } from '../lib/pickPdfFiles';
+import { pickPdfFiles } from '../lib/workspaceUtils';
 import { focusedGroup, isSameTab, mergedTabs, type TabRef } from '../model/editorLayout';
 import { useEditorStore } from '../state/editorStore';
 import { goHome } from '../state/navigation';
@@ -49,9 +45,9 @@ export interface WorkspaceAction {
   label: string;
   icon: LucideIcon;
   shortcut?: string;
-  /** An older shortcut that still works. It is not shown anywhere. */
+
   shortcutAlias?: string;
-  /** False when the action makes no sense right now, e.g. closing a tab when none is open. */
+
   isAvailable?: () => boolean;
   run: () => void;
 }
@@ -111,7 +107,7 @@ const ACTIONS = [
     id: 'new-folder',
     label: 'New folder',
     icon: FolderPlus,
-    // A folder next to the loose notes would be a notebook.
+
     isAvailable: () => currentRoot() !== null,
     run: () => void createFolder(),
   },
@@ -228,7 +224,7 @@ const ACTIONS = [
     label: 'Split right',
     icon: Columns2,
     shortcut: 'Alt+S',
-    // Narrow screens show one group, where a split would have no visible effect.
+
     isAvailable: () => hasOpenDocument() && !isCompactScreen(),
     run: () => withFocusedTab(({ documentId }) => useEditorStore.getState().splitRight(documentId)),
   },
@@ -263,7 +259,6 @@ export type WorkspaceActionId = (typeof ACTIONS)[number]['id'];
 
 export const WORKSPACE_ACTIONS: readonly WorkspaceAction[] = ACTIONS;
 
-/** For buttons that trigger an action, so that they share its label and shortcut. */
 export function getWorkspaceAction(id: WorkspaceActionId): WorkspaceAction {
   const action = WORKSPACE_ACTIONS.find((candidate) => candidate.id === id);
   if (!action) throw new Error(`Unknown workspace action: ${id}`);

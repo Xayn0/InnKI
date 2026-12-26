@@ -14,7 +14,6 @@ const VIEWS: ReadonlyArray<{ value: HomeView; label: string }> = [
   { value: 'study', label: 'Statistics' },
 ];
 
-/** As high as the header of a notebook, and with the timer in the same corner. */
 export function HomeHeader() {
   const homeView = usePlaceStore((s) => s.homeView);
   const settings = getWorkspaceAction('settings');
@@ -26,7 +25,7 @@ export function HomeHeader() {
         options={VIEWS}
         value={homeView}
         onValueChange={goHome}
-        // As wide as their labels, which differ a lot.
+
         className="justify-self-center pointer-coarse:p-0 [&>button]:flex-auto"
       />
       <div className="flex items-center justify-end gap-1">

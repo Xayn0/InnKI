@@ -53,7 +53,7 @@ test('the lasso selects ink, moves it and deletes it', async ({ page }) => {
 test('a color picked for selected ink changes it and keeps it selected', async ({ page }) => {
   await page.keyboard.press('Control+a');
   await tool(page, 'Blue').click();
-  // The buttons show what the selection looks like.
+
   await expect(tool(page, 'Blue')).toHaveAttribute('aria-pressed', 'true');
   await expect(tool(page, 'Lasso')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
@@ -64,7 +64,7 @@ test('a color picked for selected ink changes it and keeps it selected', async (
 
 test('there is a way back from empty paper to the notes', async ({ page }) => {
   const back = page.getByRole('button', { name: 'Back to your notes' });
-  // The view can go to where the notes end on both sides, but nothing has been written there.
+
   await drawWithPen(page, line({ x: 1000, y: 250 }, { x: 1100, y: 250 }));
   await page.mouse.move(500, 500);
   await page.mouse.wheel(3000, 3000);
@@ -74,7 +74,6 @@ test('there is a way back from empty paper to the notes', async ({ page }) => {
   await back.click();
   await expect(back).toBeHidden();
 
-  // The view is at the corner of the paper again, where it was at first.
   await expectInk(page, ON_UPPER);
   await expectInk(page, ON_LOWER);
 });

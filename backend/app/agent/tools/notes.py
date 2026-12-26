@@ -1,9 +1,3 @@
-"""The tool with which the model asks for other notes of the user.
-
-The server cannot reach documents, because they belong to the browser. So the call ends the run, and
-the app asks the same question again with the notes attached.
-"""
-
 from pydantic import BaseModel, Field
 
 from app.agent.protocol import MAX_OPENED_NOTES

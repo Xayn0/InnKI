@@ -12,7 +12,6 @@ export interface LocalRepositories extends Repositories {
   mode: 'local';
 }
 
-/** Tests use a database and a clock of their own. */
 export function createLocalRepositories(name = 'innki', now = Date.now): LocalRepositories {
   const database = createDatabaseProvider(name);
   const historyDatabase = createHistoryDatabaseProvider(`${name}-history`);

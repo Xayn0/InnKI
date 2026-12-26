@@ -1,5 +1,3 @@
-"""AI keys a signed-in user stores for their own runs. Keys go in; they never come out."""
-
 from typing import get_args
 
 from fastapi import APIRouter, status

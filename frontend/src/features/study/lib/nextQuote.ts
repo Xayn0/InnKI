@@ -4,7 +4,6 @@ import { pickQuote, type Outcome, type Quote } from '../model/quotes';
 const KEY = 'innki.quotes';
 const REMEMBERED = 20;
 
-/** A line for the end of a session, other than the latest ones in this browser. */
 export function nextQuote(outcome: Outcome): Quote {
   const recent = readRecent();
   const quote = pickQuote(outcome, recent);
@@ -12,7 +11,6 @@ export function nextQuote(outcome: Outcome): Quote {
   return quote;
 }
 
-/** Keeps the author attribution on a single-line toast, and leaves plain quips unquoted. */
 export function formatQuoteLine(quote: Quote): string {
   return quote.author ? `“${quote.text}” — ${quote.author}` : quote.text;
 }

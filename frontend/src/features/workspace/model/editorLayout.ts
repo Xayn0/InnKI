@@ -1,16 +1,8 @@
-/**
- * Which documents are open and where: one or two editor groups side by side, each with its tabs.
- * Pure functions; every change returns a new layout.
- *
- * Invariants: there is always at least one group, a group of a split is never empty, and a
- * document appears at most once per group.
- */
-
 export interface EditorGroup {
   id: string;
-  /** Document ids in tab order. */
+
   tabs: string[];
-  /** Null only when the group has no tabs. */
+
   activeTab: string | null;
 }
 
@@ -19,13 +11,11 @@ export interface EditorLayout {
   focusedGroupId: string;
 }
 
-/** A tab is identified by its group too, because both groups may show the same document. */
 export interface TabRef {
   groupId: string;
   documentId: string;
 }
 
-/** A place in a tab strip: before the tab that is now at `index`. */
 export interface TabPosition {
   groupId: string;
   index: number;
@@ -37,8 +27,6 @@ export function createEditorLayout(): EditorLayout {
   const group: EditorGroup = { id: GROUP_IDS[0], tabs: [], activeTab: null };
   return { groups: [group], focusedGroupId: group.id };
 }
-
-/* ---------------------------------- Queries ---------------------------------------------- */
 
 export function isSameTab(a: TabRef, b: TabRef): boolean {
   return a.groupId === b.groupId && a.documentId === b.documentId;
@@ -58,10 +46,6 @@ export function openDocumentIds(layout: EditorLayout): Set<string> {
   return new Set(layout.groups.flatMap((group) => group.tabs));
 }
 
-/**
- * The tabs of all groups as one list, for screens that show a single group. A document open in
- * both groups is listed once, as the focused group's tab.
- */
 export function mergedTabs(layout: EditorLayout): TabRef[] {
   const focused = focusedGroup(layout);
   return layout.groups.flatMap((group) =>
@@ -70,8 +54,6 @@ export function mergedTabs(layout: EditorLayout): TabRef[] {
       .map((documentId) => ({ groupId: group.id, documentId })),
   );
 }
-
-/* ---------------------------------- Changes ---------------------------------------------- */
 
 export function focusGroup(layout: EditorLayout, groupId: string): EditorLayout {
   const exists = layout.groups.some(({ id }) => id === groupId);
@@ -86,7 +68,6 @@ export function activateTab(layout: EditorLayout, { groupId, documentId }: TabRe
   return focusGroup(replaceGroup(layout, { ...group, activeTab: documentId }), groupId);
 }
 
-/** Shows the document: in the group that already has it, or in a new tab of the focused group. */
 export function openDocument(layout: EditorLayout, documentId: string): EditorLayout {
   const focused = focusedGroup(layout);
   const holder = [focused, ...layout.groups].find((group) => group.tabs.includes(documentId));
@@ -102,7 +83,6 @@ export function closeTab(layout: EditorLayout, { groupId, documentId }: TabRef):
   return withoutEmptyGroups(replaceGroup(layout, removeTab(group, documentId)));
 }
 
-/** Closes every tab whose document is not in `documentIds`. */
 export function retainDocuments(
   layout: EditorLayout,
   documentIds: ReadonlySet<string>,
@@ -115,7 +95,6 @@ export function retainDocuments(
   });
 }
 
-/** Also shows the document in the other group, creating that group if there is only one. */
 export function splitRight(layout: EditorLayout, documentId: string): EditorLayout {
   const other = layout.groups.find(({ id }) => id !== layout.focusedGroupId);
   if (!other) return addGroup(layout, documentId);
@@ -130,8 +109,6 @@ export function moveTab(layout: EditorLayout, tab: TabRef, position: TabPosition
   const target = layout.groups.find(({ id }) => id === position.groupId);
   if (!source?.tabs.includes(tab.documentId) || !target) return layout;
 
-  // The target group may already list the document: as the moved tab itself, or as a duplicate
-  // that the moved tab replaces. Taking it out shifts the positions after it by one.
   const oldIndex = target.tabs.indexOf(tab.documentId);
   const index = oldIndex >= 0 && oldIndex < position.index ? position.index - 1 : position.index;
   const cleared = removeTab(target, tab.documentId);
@@ -141,24 +118,20 @@ export function moveTab(layout: EditorLayout, tab: TabRef, position: TabPosition
   return withoutEmptyGroups({ ...moved, focusedGroupId: target.id });
 }
 
-/** Moves a tab to the other group, creating that group if there is only one. */
 export function moveToOtherGroup(layout: EditorLayout, tab: TabRef): EditorLayout {
   const group = layout.groups.find(({ id }) => id === tab.groupId);
   const other = layout.groups.find(({ id }) => id !== tab.groupId);
   if (other) return moveTab(layout, tab, { groupId: other.id, index: other.tabs.length });
-  // Moving the only tab away would leave nothing on the left.
+
   if (!group || group.tabs.length < 2) return layout;
   return addGroup(replaceGroup(layout, removeTab(group, tab.documentId)), tab.documentId);
 }
-
-/* ---------------------------------- Helpers ---------------------------------------------- */
 
 function insertTab(group: EditorGroup, documentId: string, index: number): EditorGroup {
   const tabs = [...group.tabs.slice(0, index), documentId, ...group.tabs.slice(index)];
   return { ...group, tabs, activeTab: documentId };
 }
 
-/** Closing the active tab activates its right neighbor, or the left one at the end. */
 function removeTab(group: EditorGroup, documentId: string): EditorGroup {
   const index = group.tabs.indexOf(documentId);
   if (index < 0) return group;
@@ -186,9 +159,6 @@ function withoutEmptyGroups(layout: EditorLayout): EditorLayout {
   return { groups, focusedGroupId: focused?.id ?? layout.focusedGroupId };
 }
 
-/* ---------------------------------- Persistence ------------------------------------------ */
-
-/** Reads a layout saved as JSON. Anything malformed yields an empty layout. */
 export function parseEditorLayout(json: string | null): EditorLayout {
   try {
     const value: unknown = JSON.parse(json ?? 'null');

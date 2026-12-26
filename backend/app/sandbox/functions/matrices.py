@@ -1,23 +1,14 @@
-"""Matrices and vectors in function form: ``det(M)`` instead of ``M.det()``.
-
-Every function accepts a ``Matrix`` or a plain list of rows, and returns immutable matrices so that
-results can be put in sets.
-"""
-
 from collections.abc import Callable
 from typing import Any
 
 import sympy
 from sympy.matrices import MatrixBase
 
-from ..errors import ExpressionError
-from ..limits import MAX_MATRIX_ENTRIES
-from ..values import Function, to_math
+from ..values import MAX_MATRIX_ENTRIES, ExpressionError, Function, to_math
 from .gate import helper_functions, whole_number
 
 
 def matrix(*arguments: Any) -> Any:
-    """``Matrix(rows)``, ``Matrix(column)`` or ``Matrix(rows, columns, lambda i, j: ...)``."""
     match arguments:
         case (MatrixBase() | list() | tuple() as rows,):
             return _checked(rows)
@@ -45,7 +36,6 @@ def _check_size(height: int, width: int) -> None:
 
 
 def _on_matrix(operation: Callable[..., Any]) -> Callable[..., Any]:
-    """Convert the first argument to a matrix and check the others."""
 
     def call(rows: Any, *arguments: Any) -> Any:
         return operation(_checked(rows), *(to_math(argument, "Matrix") for argument in arguments))

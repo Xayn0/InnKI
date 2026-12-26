@@ -1,8 +1,3 @@
-/**
- * Public API of the account feature: the parts of the settings about the user's profile, plan and data,
- * and the question whether the developer may read their notes. Signing in and out belongs to the auth
- * feature. See ARCHITECTURE.md §3.8.
- */
 export { Avatar } from './components/Avatar';
 export { DataSection } from './components/DataSection';
 export { DeleteAccountSection } from './components/DeleteAccountSection';

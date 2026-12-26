@@ -67,7 +67,7 @@ describe('row mapping', () => {
     expect(session).toMatchObject({ notebookId: 'f', plannedMinutes: 60, studiedSeconds: 90 });
     const { id: _id, studied_seconds: _seconds, ...columns } = row;
     expect(toStudyUpdate(session)).toEqual({ ...columns, starts_at: '2026-01-02T03:04:05.000Z' });
-    // What is not in a patch must not be overwritten.
+
     expect(JSON.stringify(toStudyUpdate({ reviewedAt: null }))).toBe('{"reviewed_at":null}');
   });
 

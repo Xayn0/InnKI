@@ -3,7 +3,6 @@ import type { BlockData } from '@/features/canvas/model/types';
 import { BLOCK_WIDTHS } from '../blockWidths';
 import { sizeBlockAt } from './sizeBlock';
 
-/** How wide the content of the block would like to be. jsdom has no layout, so the test plays it. */
 let contentWidth: number;
 
 beforeEach(() => {

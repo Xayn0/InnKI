@@ -1,4 +1,3 @@
-/** Decides which pictures of another note go along with a question. Pure. */
 import {
   inflateRect,
   intersection,
@@ -12,21 +11,14 @@ import { readPage } from '../page/readPage';
 import type { CanvasRegion } from './findRegions';
 import { legibleSide, planImages, type ImagePlan } from './planImages';
 
-/** Just enough that no stroke touches the edge of a picture. */
 const MARGIN = 16;
 
 export interface NotePictures {
-  /** World rects. */
   areas: Rect[];
-  /** Whether they show everything except for what is typed. */
+
   isComplete: boolean;
 }
 
-/**
- * What is typed goes along as text, so only the rest needs pictures. A draft that does not fit is shown
- * from its start, and where something was added last. The pictures of a PDF begin at `lastView`, which
- * is what the user saw of it last.
- */
 export function planNotePictures(
   scene: SceneData,
   lastView: Rect | null,
@@ -40,7 +32,7 @@ export function planNotePictures(
   if (!content) return { areas: [], isComplete: true };
 
   const page = inflateRect(content, MARGIN);
-  /** The part of the page that a picture from this corner shows. */
+
   const viewFrom = ({ x, y }: Point): Rect =>
     intersection({ x, y, width: maxSide, height: maxSide }, page) ?? page;
   const start = viewFrom(page);
@@ -63,7 +55,6 @@ function picturesOf({ images, isComplete }: ImagePlan): NotePictures {
   return { areas: images, isComplete };
 }
 
-/** The one with the newest element. */
 function latestRegion(
   regions: readonly CanvasRegion[],
   { elements }: SceneData,

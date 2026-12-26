@@ -10,10 +10,7 @@ type SessionView =
 
 const LOADING: SessionView = { status: 'loading' };
 
-/** The session of a document, loading it if needed. It ends when the document's tabs are closed. */
 export function useDocumentSession(documentId: string): SessionView {
-  // Without the save status, which changes all the time while the user writes. Rendering the canvas
-  // again for it would be felt in the pen.
   const view = useSessionStore(
     useShallow(({ entries }) => {
       const entry = entries[documentId];

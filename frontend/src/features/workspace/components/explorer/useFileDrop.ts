@@ -6,10 +6,6 @@ import { useExplorerDragStore } from '../../state/explorerDragStore';
 import { currentRoot } from '../../state/placeStore';
 import { createFolderOpener } from './createFolderOpener';
 
-/**
- * Lets the user drop `.innki` files, downloads and PDFs from the desktop onto a folder in the
- * explorer. Spread the result on the scroll area. `findRow` returns the row at a window y-position.
- */
 export function useFileDrop(findRow: (y: number) => ExplorerRow | null) {
   const [folderOpener] = useState(createFolderOpener);
   useEffect(() => folderOpener.stop, [folderOpener]);
@@ -33,7 +29,6 @@ export function useFileDrop(findRow: (y: number) => ExplorerRow | null) {
       }
     },
     onDragLeave: ({ currentTarget, relatedTarget }: DragEvent) => {
-      // Moving from one row to the next also leaves the first one.
       if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))) end();
     },
     onDrop: (event: DragEvent) => {
@@ -46,11 +41,6 @@ export function useFileDrop(findRow: (y: number) => ExplorerRow | null) {
   };
 }
 
-/**
- * Lets the user drop a `.innki` file or old `.zip` download anywhere on the app window, and stops
- * accidental file drops from navigating away from InnKI. Returns true while dragging over the app
- * outside the explorer so a drop hint can be shown.
- */
 export function useWindowFileDrop(isReady: boolean): boolean {
   const [isOverWindow, setIsOverWindow] = useState(false);
 
@@ -61,7 +51,6 @@ export function useWindowFileDrop(isReady: boolean): boolean {
     const handleDragOver = (event: globalThis.DragEvent) => {
       if (!carriesFiles(event)) return;
       if (event.defaultPrevented) {
-        // The explorer is already showing its own folder DropZone.
         setIsOverWindow(false);
         return;
       }

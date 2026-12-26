@@ -24,7 +24,7 @@ understand any file without a tour. No clever tricks, no dead code.
   `.ts` files with a colocated `*.test.ts`.
 - **State**: zustand stores in `state/`. Select narrowly (`useStore((s) => s.x)`). No prop drilling
   deeper than two levels. Don't mirror store state in `useState`.
-- **Types**: no `any`, no non-null `!` except at true invariants with a comment. Model variants as
+- **Types**: no `any`, no non-null `!` except at true invariants. Model variants as
   discriminated unions and switch exhaustively with `assertNever`.
 - **Styling**: Tailwind with the semantic tokens from `styles/globals.css` (`bg-surface`,
   `text-fg-muted`, `border-border`, `bg-ai-soft`, ...). No raw hex colors in components. Compose
@@ -32,8 +32,9 @@ understand any file without a tour. No clever tricks, no dead code.
 - **Touch**: every interactive control is at least 40×40 px on coarse pointers
   (`pointer-coarse:` variant) and has an `aria-label` if it is icon-only.
 - **Imports**: use the `@/` alias for cross-folder imports, relative for same-folder.
-- **Comments**: a short header comment on every non-trivial module explaining its role. Inline
-  comments explain *why*, never *what*. No commented-out code, no TODOs without context.
+- **Comments**: NO comments written by AI anywhere in the codebase (no line comments, block
+  comments, JSDoc, Python docstrings, or pragmas). Only the user may write comments. Refactor code
+  instead of adding comments or suppression pragmas.
 
 ## Backend rules
 - **Layers**: `api` (thin routes) → `agent` (domain) → `llm` / `sandbox` (infrastructure). Routes hold
@@ -47,8 +48,7 @@ understand any file without a tour. No clever tricks, no dead code.
 
 ## Both
 - Patterns we use on purpose (see ARCHITECTURE.md §7): Command, Strategy, Chain of Responsibility,
-  Adapter, Repository, Factory, Registry, Observer. Name the pattern in the module docstring when you
-  implement one. Don't introduce new architectural patterns casually.
+  Adapter, Repository, Factory, Registry, Observer. Don't introduce new architectural patterns casually.
 - The wire protocol is mirrored in `frontend/src/features/ai/protocol.ts` and
   `backend/app/agent/protocol.py`. Change both together.
 - Tests accompany logic. A change is done only when typecheck, lint, format and tests pass.

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Autosave, type SaveStatus } from './Autosave';
 
-/** A `save` whose promises are settled by the test. */
 function setup() {
   const pending: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
   const save = vi.fn(

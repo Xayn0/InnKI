@@ -16,7 +16,6 @@ const DRAWING = { center: { x: 420, y: 300 }, radius: 60 };
 const SIDEBAR_WIDTH = 248;
 const TITLE = 'Subsets of S = {1, 2}';
 
-/** Answers with a table to the right of whatever the first region is. */
 function answerWithTable({ canvas }: RunRequest) {
   return run('All 4 subsets are on the canvas.', {
     id: 'proposal-1',
@@ -65,7 +64,7 @@ test.beforeEach(async ({ page }) => {
 test('a result appears next to the ink, and stays once it is accepted', async ({ page }) => {
   const requests = await stubAgent(page, answerWithTable);
   await page.getByRole('button', { name: 'Show assistant' }).click();
-  // The sidebar makes room for the assistant, and the page goes along with it.
+
   await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeHidden();
   await ask(page, 'List all subsets');
 
@@ -77,7 +76,6 @@ test('a result appears next to the ink, and stays once it is accepted', async ({
     canvas: { focus: 'viewport', regions: [{ id: 'ink-1', kind: 'ink' }] },
   });
 
-  // Close to the drawing, but not on it.
   const box = await result.boundingBox();
   const { center, radius } = DRAWING;
   if (!box) throw new Error('The result is not on the canvas.');
@@ -145,7 +143,7 @@ test('cleaning up replaces the handwriting, after comparing both', async ({ page
   await page.getByRole('button', { name: 'Replace', exact: true }).click();
   await page.reload();
   await expect(clean).toBeVisible();
-  // The drawing is gone, and the block is all there is.
+
   await expectSavedElements(page, 1);
 });
 
@@ -175,7 +173,7 @@ test('a new canvas is offered in the thread, and opens in a tab', async ({ page 
   await expect(tab(page, 'Summary')).toHaveAttribute('aria-selected', 'true');
   await expect(block(page, 'Two lines')).toBeVisible();
   await expect(card).toHaveCount(0);
-  // The original drawing and the two sections.
+
   await expectSavedElements(page, 3);
 });
 
@@ -199,7 +197,7 @@ test('the assistant can read the whole canvas, also what is off screen', async (
   await page.mouse.move(600, 500);
   await page.mouse.wheel(0, 2400);
   await drawWithPen(page, line({ x: 360, y: 450 }, { x: 480, y: 450 }));
-  // The paper ends a screen after the notes, so only the line has made room to leave the circle.
+
   await page.mouse.wheel(0, 2400);
   await page.getByRole('button', { name: 'Show assistant' }).click();
   await page.getByRole('button', { name: 'Looks at: Visible area' }).click();
@@ -236,7 +234,7 @@ test('in a split, the assistant works on the document that was used last', async
   await expect(right.getByRole('tab', { name: 'Untitled 2' })).toBeVisible();
 
   await drawWithPen(page, line({ x: 360, y: 450 }, { x: 480, y: 450 }));
-  // The button is above the right document, but opening the assistant is not a switch to it.
+
   await page.getByRole('button', { name: 'Show assistant' }).click();
   await ask(page, 'What is this?');
   await expect(page.getByText('A circle and a line.')).toBeVisible();
@@ -334,7 +332,7 @@ test('redoing a pending result replaces it in place instead of duplicating it', 
   await ask(page, 'No, write it by hand');
   await expect(page.getByText('Redone by hand.')).toBeVisible();
   await expect(block(page, TITLE)).toHaveCount(0);
-  // One Accept button on the canvas pill and one in the assistant's pending bar.
+
   await expect(acceptButton(page)).toHaveCount(2);
   await acceptButton(page).first().click();
   await expect(acceptButton(page)).toHaveCount(0);
@@ -508,7 +506,7 @@ test('moves accepted handwritten text inside a drawn rectangle as one undo step'
         width: 'narrow',
       });
     }
-    // Next to the rectangle, there is not enough room for it on the screen.
+
     const poemRegion = canvas.regions.reduce((lowest, current) =>
       current.rect.y > lowest.rect.y ? current : lowest,
     );

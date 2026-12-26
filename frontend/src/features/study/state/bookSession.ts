@@ -5,10 +5,6 @@ import { formatDay, formatTime } from '../model/days';
 import { notebookName, useNotebookStore } from './notebookStore';
 import { useStudyStore } from './studyStore';
 
-/**
- * Stores a checked form as a session, or as the new state of `edited`. Creates the notebook first if it
- * is a new one. Resolves to false when something failed, which the user has then been told.
- */
 export async function bookSession(
   form: BookingForm,
   startsAt: Date,

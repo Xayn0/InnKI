@@ -7,13 +7,12 @@ import { ElementContent, type ContentElement } from './ElementContent';
 
 interface ContentItemProps {
   element: ContentElement;
-  /** On a white PDF page, where text must be dark in every theme. */
+
   onPage: boolean;
-  /** Part of a pending AI proposal. */
+
   ghost?: boolean;
 }
 
-/** Positions one HTML element in the world and shows whether it is dragged or about to go. */
 export const ContentItem = memo(function ContentItem({
   element,
   onPage,

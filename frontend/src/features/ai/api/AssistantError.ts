@@ -1,6 +1,4 @@
-/** Why something with the assistant failed, in words the user can act on. */
 export interface Failure {
-  /** Codes from the backend (`rate_limited`, `no_credit`, ...) plus the ones created below. */
   code: string;
   message: string;
 }
@@ -15,7 +13,6 @@ export class AssistantError extends Error implements Failure {
   }
 }
 
-/** The request never reached the server. */
 export function connectionError(): AssistantError {
   return navigator.onLine
     ? new AssistantError('unreachable', 'The AI server cannot be reached. Try again in a moment.')
@@ -25,7 +22,6 @@ export function connectionError(): AssistantError {
       );
 }
 
-/** The connection broke, or the server stopped, in the middle of an answer. */
 export function interruptedError(): AssistantError {
   return new AssistantError(
     'interrupted',

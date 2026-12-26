@@ -1,8 +1,3 @@
-/**
- * Decides which pictures an archive has of a document, so that people can read every letter in them. A small
- * draft is one picture. A large one becomes several parts, which follow the content instead of cutting
- * through lines. Pure.
- */
 import {
   clusterStrokes,
   groupIntoRows,
@@ -24,28 +19,23 @@ import {
 import type { DocumentKind } from '@/services/persistence';
 import { clamp } from '@/shared/lib/clamp';
 
-/** The longest side of a picture. */
 export const PICTURE_SIDE_PX = 1600;
 const MIN_LETTER_PX = 14;
-/** In units of the canvas, as everything below. */
+
 const PRINT_HEIGHT = 12;
 const WRITING_HEIGHTS = { min: 8, max: 28 };
 const EDGE_MARGIN = 16;
-/** Limits the time and memory that a very large canvas takes. */
+
 const MAX_PICTURES = 20;
-/**
- * How far apart things in the same picture may be, compared to its size. The next one is tried when there
- * would be too many pictures.
- */
+
 const REACHES = [1 / 8, 1 / 4, 1 / 2, 1];
 
 export interface PicturePart {
   bounds: Rect;
-  /** Whether the AI made any of its content. */
+
   hasAi: boolean;
 }
 
-/** `hasFile` tells whether a PDF is there. Without it, its pages would be empty. */
 export function planDocumentPictures(
   kind: DocumentKind,
   scene: SceneData,
@@ -61,7 +51,6 @@ export function planDocumentPictures(
   }));
 }
 
-/** How much of the canvas fits into one picture with letters that are large enough. */
 export function legibleSide(scene: SceneData): number {
   const elements = sceneElements(scene);
   const heights = elements
@@ -75,7 +64,6 @@ export function legibleSide(scene: SceneData): number {
   return (PICTURE_SIDE_PX / MIN_LETTER_PX) * clamp(letterHeight, min, max);
 }
 
-/** The pages that something is written on. The others can be read in the original. */
 export function findAnnotatedPages(
   elements: readonly CanvasElement[],
   hasFile: (assetId: string) => boolean,
@@ -114,7 +102,6 @@ function planPdf(
   ]);
 }
 
-/** Pieces that belong into one picture each, and are not higher than one. */
 function divideContent(elements: readonly CanvasElement[], maxSide: number): Rect[] {
   const strokes = elements.filter((element) => element.type === 'stroke');
   const writing = clusterStrokes(strokes).flatMap(({ bounds, elementIds }) => {
@@ -144,7 +131,6 @@ function divideBetweenLines(strokes: StrokeElement[], maxHeight: number): Rect[]
   return pieces;
 }
 
-/** For a long text, whose lines are not known here. */
 function cutIntoSlices(rect: Rect, maxHeight: number): Rect[] {
   if (rect.height <= maxHeight) return [rect];
   const slices: Rect[] = [];
@@ -154,7 +140,6 @@ function cutIntoSlices(rect: Rect, maxHeight: number): Rect[] {
   return slices;
 }
 
-/** As many pieces in one picture as possible, but no large gaps unless there are too many pictures. */
 function joinPieces(pieces: readonly Rect[], maxSide: number): Rect[] {
   let sheets: Rect[] = [];
   for (const reach of REACHES) {
@@ -164,7 +149,6 @@ function joinPieces(pieces: readonly Rect[], maxSide: number): Rect[] {
   return sheets;
 }
 
-/** Adds each piece to the sheet that grows the least by it, or begins a new one. */
 function joinNearby(pieces: readonly Rect[], maxSide: number, reach: number): Rect[] {
   const sheets: Rect[] = [];
   for (const piece of pieces) {

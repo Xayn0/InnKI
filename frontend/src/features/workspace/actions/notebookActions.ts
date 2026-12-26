@@ -1,16 +1,13 @@
-/** What users do with whole notebooks. Failures are reported here, so nothing rejects. */
 import { getRepositories, type FolderRecord } from '@/services/persistence';
 import { toast } from '@/shared/ui';
 import { createExampleDraft } from '../example/exampleDraft';
-import { errorMessage } from '../lib/errorMessage';
-import { isStillHere } from '../lib/isStillHere';
+import { errorMessage, isStillHere } from '../lib/workspaceUtils';
 import { documentItem, uniqueName } from '../model/library';
 import { notebookItem } from '../model/notebooks';
 import { useLibraryStore } from '../state/libraryStore';
 import { openInEditor, openNotebook } from '../state/navigation';
 import { renameItem } from './libraryActions';
 
-/** Null when it failed. */
 export async function createNotebook(name: string): Promise<FolderRecord | null> {
   try {
     return await useLibraryStore.getState().createFolder(name.trim(), null);
@@ -30,7 +27,6 @@ export function renameNotebook(id: string, name: string): Promise<void> {
   return notebook ? renameItem(notebookItem(notebook), name) : Promise.resolve();
 }
 
-/** Puts all loose notes into a new notebook. */
 export async function collectLooseNotes(name: string): Promise<void> {
   const { documents, move } = useLibraryStore.getState();
   const loose = documents.filter(({ folderId }) => folderId === null).map(documentItem);
@@ -47,7 +43,6 @@ export async function collectLooseNotes(name: string): Promise<void> {
   }
 }
 
-/** A notebook with one draft that shows what the app is for. */
 export async function openExample(): Promise<void> {
   const repositories = getRepositories();
   try {

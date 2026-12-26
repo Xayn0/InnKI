@@ -1,4 +1,3 @@
-/** Books a study session, or changes one that has not begun yet. */
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import type { StudySession } from '@/services/persistence';
 import {
@@ -178,7 +177,6 @@ function Field(props: { label: string; className?: string; children: ReactNode }
   );
 }
 
-/** For several controls, where a label would belong to the first one only. */
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
     <fieldset>

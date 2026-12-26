@@ -4,7 +4,6 @@ import { drawPlot, TICK_FONT_SIZE, type PlotDrawing } from '../plot/drawPlot';
 import { PlotLegend } from './PlotLegend';
 import { seriesStyle } from './seriesStyle';
 
-/** Line plot of pre-sampled functions. `width` is the space available, in world units. */
 export function PlotChart({ plot, width }: { plot: PlotSpec; width: number }) {
   const clipId = useId();
   const drawing = drawPlot(plot, width);
@@ -80,7 +79,6 @@ function Axes({ drawing: { area, xTicks, yTicks, origin } }: { drawing: PlotDraw
   );
 }
 
-/** Inside the plot at the end of each axis, as in a textbook. Drawn last to stay readable. */
 function AxisNames({ drawing, x, y }: { drawing: PlotDrawing; x?: string; y?: string }) {
   const { area, origin } = drawing;
   const right = area.x + area.width;

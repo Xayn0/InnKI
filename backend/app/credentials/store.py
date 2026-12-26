@@ -1,9 +1,3 @@
-"""Encrypted user keys in Supabase (Repository).
-
-Requests go through PostgREST with the user's own access token, so row-level security decides
-what is visible and this server needs no privileged database key.
-"""
-
 from dataclasses import dataclass
 from typing import Any
 

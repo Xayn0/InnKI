@@ -1,8 +1,3 @@
-/**
- * TrashRepository for guests (Repository pattern). Documents and Recently deleted are in two IndexedDB
- * databases, so nothing can move between them in one transaction. It is always stored in the new place
- * first: if the page closes in between, it is there twice, but never lost.
- */
 import { historyUnavailable, noRoomInTrash, PersistenceError } from '../errors';
 import { parentsFirst, subtreeIds } from '../lib/folderTree';
 import { isExpired } from '../lib/retention';
@@ -19,7 +14,6 @@ export function createLocalTrash(
 ): TrashRepository {
   const { database, historyDatabase, assets, now } = stores;
 
-  /** `deleteOriginals` runs once everything is stored in Recently deleted. */
   async function moveToTrash(
     items: LocalDeletedItems,
     deleteOriginals: () => Promise<void>,
@@ -126,7 +120,6 @@ export function createLocalTrash(
   };
 }
 
-/** A document, or a deleted folder with everything in it. */
 async function findOne({ historyDatabase }: LocalStores, id: string): Promise<LocalDeletedItems> {
   const db = await historyDatabase();
   const document = await db.get('deletedDocuments', id);
@@ -150,7 +143,6 @@ async function findWhere(
   return { folders: folders.filter(matches), documents: documents.filter(matches) };
 }
 
-/** One document after the other, because the contents of a whole folder can be large. */
 async function copyToTrash(
   { database, historyDatabase }: LocalStores,
   { folders, documents }: LocalDeletedItems,
@@ -190,7 +182,6 @@ async function removeFromTrash(
   ]);
 }
 
-/** Restoring creates a new document, so the old times are of no use. */
 function toTrashed({ createdAt: _created, updatedAt: _updated, ...document }: LocalDocument) {
   return document;
 }

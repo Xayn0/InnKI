@@ -53,7 +53,18 @@ const graph = block({
 });
 const plot = block({
   kind: 'plot',
-  plot: { xRange: [0, 1], series: [{ label: 'f', points: [[0, null], [1, 1e300]] }] }, // prettier-ignore
+  plot: {
+    xRange: [0, 1],
+    series: [
+      {
+        label: 'f',
+        points: [
+          [0, null],
+          [1, 1e300],
+        ],
+      },
+    ],
+  },
 });
 
 function block(data: BlockData): BlockElement {

@@ -1,7 +1,6 @@
 import { X } from 'lucide-react';
 import { removeNote, useChosenNotes } from '../../state/chosenNotes';
 
-/** The other documents that go along with the questions of this conversation. */
 export function ChosenNotes({ documentId }: { documentId: string }) {
   const notes = useChosenNotes(documentId);
   if (notes.length === 0) return null;

@@ -1,4 +1,3 @@
-/** The PDFs and pictures in an archive from outside. They are checked before they are stored. */
 import type { AssetStore } from '@/services/persistence';
 import type { ArchivedFile } from './format';
 import type { ArchiveLimits } from './limits';
@@ -10,23 +9,22 @@ interface ArchiveFilesOptions {
   listed: ArchivedFile[];
   assets: AssetStore;
   limits: ArchiveLimits;
-  /** Rejects when a PDF cannot be opened. */
+
   verifyPdf?: (file: Blob) => Promise<void>;
 }
 
 export interface StoredFiles {
-  /** An id for each file that was asked for, by the one in the archive. */
   newIds: ReadonlyMap<string, string>;
-  /** Those that were not stored before. */
+
   addedIds: string[];
-  /** False if one of them is missing or was refused. */
+
   isComplete: boolean;
 }
 
 export class ArchiveFiles {
   private readonly options: ArchiveFilesOptions;
   private readonly listed: ReadonlyMap<string, ArchivedFile>;
-  /** The new ids by those in the archive. Several documents can show the same file. */
+
   private readonly storedIds = new Map<string, string>();
 
   constructor(options: ArchiveFilesOptions) {
@@ -34,10 +32,6 @@ export class ArchiveFiles {
     this.listed = new Map(options.listed.map((file) => [file.id, file]));
   }
 
-  /**
-   * Stores what one document needs, once all of it is checked. A refused file counts as missing, unless
-   * there is no reason to open the document without it. Then this throws why it was refused.
-   */
   async store(
     wanted: ReadonlyMap<string, FileKind>,
     isWorthOpening: boolean,
@@ -55,14 +49,12 @@ export class ArchiveFiles {
 
     const ids = [...wanted.keys()];
     return {
-      // The old id of a missing file could be the one of something else here, so it is replaced as well.
       newIds: new Map(ids.map((id) => [id, this.storedIds.get(id) ?? crypto.randomUUID()])),
       addedIds,
       isComplete: ids.every((id) => this.storedIds.has(id)),
     };
   }
 
-  /** Deletes files again whose document could not be stored. */
   async discard(ids: readonly string[]): Promise<void> {
     for (const id of ids) {
       const storedId = this.storedIds.get(id);
@@ -72,7 +64,6 @@ export class ArchiveFiles {
     }
   }
 
-  /** Those that are there, good and not stored yet. */
   private async readAll(
     wanted: ReadonlyMap<string, FileKind>,
     isWorthOpening: boolean,
@@ -91,7 +82,6 @@ export class ArchiveFiles {
     return files;
   }
 
-  /** Null if the file is missing. */
   private async read(id: string, kind: FileKind): Promise<Blob | null> {
     const { zip, limits, verifyPdf } = this.options;
     const listed = this.listed.get(id);

@@ -3,7 +3,6 @@ import { DEEP, pickQuote, PLAYFUL, type Outcome } from './quotes';
 
 const deepTexts = new Set([...DEEP.good, ...DEEP.bad].map(({ text }) => text));
 
-/** The same numbers on every run. */
 function createRandom(seed = 1): () => number {
   let state = seed;
   return () => {

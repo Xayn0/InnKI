@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { Button } from '@/shared/ui';
-import { useAnswerView } from '../../hooks/useAnswerView';
+import { useAnswerView } from '../../hooks/assistantHooks';
 import { firstSubstituteId } from '../../lib/substitute';
 import { isDocument } from '../../proposals/PendingProposal';
 import { retryAssistant, stopAssistant } from '../../run/runAssistant';
@@ -13,11 +13,10 @@ import { ProposedDocument } from '../thread/ProposedDocument';
 interface InlineAnswerProps {
   documentId: string;
   documentTitle: string;
-  /** The assistant finished without words or a new document: its result is on the canvas. */
+
   onNothingToRead: () => void;
 }
 
-/** The latest answer of a document, shown inside the ask popover. */
 export function InlineAnswer({ documentId, documentTitle, onNothingToRead }: InlineAnswerProps) {
   const ref = useRef<HTMLDivElement>(null);
   useAnswerView(documentId, ref);

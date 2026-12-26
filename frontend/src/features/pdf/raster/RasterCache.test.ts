@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { RasterCache } from './RasterCache';
 import type { Raster } from './raster';
 
-/** A square bitmap, so its size in bytes is 4 * width². */
 function bitmap(width: number, isFullDetail = false) {
   const close = vi.fn();
   const raster: Raster = { image: { width, height: width, close }, isFullDetail };

@@ -1,12 +1,3 @@
-"""The value model of the expression language.
-
-A value is one of: ``int``, ``bool``, ``None``, a SymPy object, a list, tuple, set, frozenset, dict
-or range of values, a :class:`Function`, a :class:`Table`, or :class:`Text`.
-
-There is deliberately no ``str``. SymPy turns strings into code (``sympify`` calls ``eval``), so a
-quoted literal becomes a symbol, a number or an opaque ``Text`` before anything else can see it.
-"""
-
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -17,7 +8,37 @@ import sympy
 from sympy.logic.boolalg import Boolean
 from sympy.matrices import MatrixBase
 
-from .errors import ExpressionError
+MAX_EXPRESSION_LENGTH = 4_000
+MAX_PLOT_EXPRESSIONS = 12
+MAX_PLOT_SAMPLES = 2_000
+
+MAX_ITEMS = 100_000
+MAX_TOTAL_ITEMS = 1_000_000
+MAX_MATRIX_ENTRIES = 2_500
+MAX_INTEGER_BITS = 200_000
+MAX_SEQUENCE_INDEX = 20_000
+MAX_PRECISION_DIGITS = 1_000
+
+MAX_TEXT_LENGTH = 8_000
+MAX_LATEX_LENGTH = 16_000
+MAX_ERROR_LENGTH = 300
+MAX_RESPONSE_BYTES = 4_000_000
+
+WORKER_COUNT = 2
+MAX_PENDING_JOBS = 12
+MAX_JOBS_PER_WORKER = 200
+MAX_TIMEOUT_S = 30.0
+WORKER_STARTUP_TIMEOUT_S = 60.0
+WORKER_MEMORY_BYTES = 400 * 1024 * 1024
+
+
+class SandboxError(Exception):
+    pass
+
+
+class ExpressionError(SandboxError):
+    pass
+
 
 SAFE_LABEL = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[ _-][A-Za-z0-9]+)*")
 QUOTED_INTEGER = re.compile(r"0|-?[1-9][0-9]{0,30}")
@@ -25,8 +46,6 @@ QUOTED_INTEGER = re.compile(r"0|-?[1-9][0-9]{0,30}")
 
 @dataclass(frozen=True)
 class Function:
-    """A callable value: a function from the namespace or a lambda written in the expression."""
-
     name: str
     call: Callable[..., Any]
 
@@ -36,21 +55,16 @@ class Function:
 
 @dataclass(frozen=True)
 class Text:
-    """Quoted text that is not a plain name. It can be displayed but not computed with."""
-
     value: str
 
 
 @dataclass(frozen=True)
 class Table:
-    """Rows with optional headers, produced by ``table()`` and only meant to be displayed."""
-
     headers: tuple[Any, ...]
     rows: tuple[tuple[Any, ...], ...]
 
 
 def from_quoted(text: str) -> Any:
-    """Turn a quoted literal into a value: ``'A'`` is the symbol A and ``'3'`` is the number 3."""
     if QUOTED_INTEGER.fullmatch(text):
         return int(text)
     if SAFE_LABEL.fullmatch(text):
@@ -59,7 +73,6 @@ def from_quoted(text: str) -> Any:
 
 
 def describe(value: Any) -> str:
-    """Name the type of a value for an error message."""
     match value:
         case Function():
             return f"the function {value.name}"
@@ -88,18 +101,12 @@ def describe(value: Any) -> str:
 
 
 def is_scalar(value: Any) -> bool:
-    """Tell numbers and symbolic expressions from truth values, matrices and collections."""
     if isinstance(value, bool | MatrixBase):
         return False
     return isinstance(value, int | sympy.Expr)
 
 
 def to_math(value: Any, user: str) -> Any:
-    """Check that ``value`` may be handed to SymPy on behalf of the function called ``user``.
-
-    This is the gate in front of every SymPy call. Only known types pass, so callbacks and text
-    never reach code that might call or parse them.
-    """
     match value:
         case None | bool() | int() | sympy.Basic():
             return value
@@ -121,7 +128,6 @@ def to_math(value: Any, user: str) -> Any:
 
 
 def freeze(value: Any) -> Any:
-    """Return a hashable equivalent, so that sets of sets and sets of lists work."""
     match value:
         case list() | tuple() | range():
             return tuple(freeze(item) for item in value)
@@ -136,7 +142,6 @@ def freeze(value: Any) -> Any:
 
 
 def ordered(values: Iterable[Any]) -> list[Any]:
-    """Sort mixed values the way a person would: numbers, names, then collections by size."""
     return sorted(values, key=sort_key)
 
 
@@ -166,7 +171,6 @@ def _approximate(value: sympy.Expr) -> float:
 
 
 def items(value: Any) -> list[Any]:
-    """List the elements of a collection. Sets are visited in sorted order, not hash order."""
     match value:
         case list() | tuple() | range() | dict():
             return list(value)
@@ -177,12 +181,10 @@ def items(value: Any) -> list[Any]:
         case sympy.Tuple():
             return list(value.args)
         case sympy.Symbol() if len(value.name) > 1:
-            # A quoted word such as 'abc': its elements are its letters.
             return [from_quoted(letter) for letter in value.name]
         case _:
             raise ExpressionError(f"Expected a list or a set, got {describe(value)}.")
 
 
 def simplify_integer(value: Any) -> Any:
-    """Return a Python int when the value is a whole number, for fast indexing and counting."""
     return int(value) if isinstance(value, sympy.Integer) else value

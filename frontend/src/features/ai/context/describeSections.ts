@@ -1,4 +1,3 @@
-/** Tells the AI how the page is divided: which regions are in which section, and where it is free. */
 import { rectBottom, rectRight, rectUnion } from '@/features/canvas';
 import type { PageSection } from '../page/readPage';
 import type { ContextSection } from '../protocol';
@@ -7,11 +6,10 @@ import { toVisiblePixels, type PixelMapping } from './pixelMapping';
 
 export interface DescribedSection {
   section: ContextSection;
-  /** The same on the canvas, for results that name the section. */
+
   target: ShownSection;
 }
 
-/** Leaves out sections that no image shows. */
 export function describeSections(
   sections: readonly PageSection[],
   shown: ReadonlyMap<string, ShownRegion>,
@@ -19,7 +17,7 @@ export function describeSections(
 ): DescribedSection[] {
   return sections.flatMap(({ id, regions, bounds: whole, area }) => {
     const visible = regions.flatMap((region) => shown.get(region.id) ?? []);
-    // A long section can be spread over several images. Results are added at its end.
+
     const image = Math.max(...visible.map((region) => region.image));
     const mapping = images[image];
     const bounds = rectUnion(

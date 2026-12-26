@@ -1,7 +1,3 @@
-/**
- * How results fit into pages as people write them. Everything but the pictures is real: the regions, the
- * handwriting engine and the search for a place.
- */
 import { describe, expect, it } from 'vitest';
 import {
   getCanvas,
@@ -30,14 +26,12 @@ const MATRIX = '\\begin{pmatrix} 1 & 2 & 1 & 9 \\\\ 0 & 1 & 1 & 8 \\\\ 0 & 0 & 2
 const CHAIN = `$$${Array(6).fill(MATRIX).join(' \\to ')}$$`;
 
 interface Request {
-  /** The work that the model names, or the id of a section. */
   next: readonly StrokeElement[] | string;
   side?: Placement;
   markdown: string;
   screen?: Rect;
 }
 
-/** Everything on the page, and what was written on it for a request. */
 async function answer(page: WrittenPage, { next, side = 'auto', markdown, screen }: Request) {
   const scene = page.scene();
   const viewport = screen ?? rect(0, 0, 4000, 3000);
@@ -66,7 +60,6 @@ async function answer(page: WrittenPage, { next, side = 'auto', markdown, screen
   return { strokes, bounds: rectUnion(strokes)!, page: rectUnion(Object.values(scene.elements))! };
 }
 
-/** The region that holds the last of these strokes, as for a next step. */
 function regionOf(strokes: readonly StrokeElement[], { regions }: RunContext): string {
   const last = strokes.at(-1)!;
   return [...regions.values()].find(({ elementIds }) => elementIds.includes(last.id))!.id;
@@ -80,7 +73,6 @@ function expectClear(result: Rect, page: WrittenPage) {
 }
 
 describe.each([22, 150])('next to letters %s high', (letter) => {
-  /** Two topics below each other at the left of the page. */
   async function column() {
     const page = new WrittenPage();
     const at = (y: number) => ({ x: 4 * letter, y: y * letter });
@@ -103,7 +95,7 @@ describe.each([22, 150])('next to letters %s high', (letter) => {
     const size = capitalHeight(strokes)! / capitalHeight(second)!;
     expect(size).toBeGreaterThan(0.85);
     expect(size).toBeLessThan(1.2);
-    // Four lines, 1.8 letters from each other.
+
     expect(bounds.height / letter).toBeGreaterThan(5.5);
     expect(bounds.height / letter).toBeLessThan(8);
   });
@@ -139,7 +131,6 @@ describe.each([22, 150])('next to letters %s high', (letter) => {
 });
 
 describe('on a divided page', () => {
-  /** Matrices and code above a line, separated by another one, and sets below it. */
   async function divided() {
     const page = new WrittenPage();
     const matrices = await page.write(

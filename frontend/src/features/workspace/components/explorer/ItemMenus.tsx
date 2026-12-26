@@ -18,10 +18,6 @@ import { selectedItems, selectForAction, useExplorerStore } from '../../state/ex
 import { keepFocusForRenaming } from '../keepFocusForRenaming';
 import { itemActions } from './itemActions';
 
-/**
- * Opens a menu on right click, long press or the menu key anywhere on `children`. It is about the
- * whole selection if the item belongs to it.
- */
 export function ItemContextMenu({ item, children }: { item: LibraryItem; children: ReactElement }) {
   return (
     <ContextMenu {...useItemMenu(item, 'context')}>
@@ -33,7 +29,6 @@ export function ItemContextMenu({ item, children }: { item: LibraryItem; childre
   );
 }
 
-/** The same menu behind a visible button, for people who do not know about the long press. */
 export function ItemMoreButton({ item, className }: { item: LibraryItem; className?: string }) {
   return (
     <DropdownMenu {...useItemMenu(item, 'more')}>
@@ -49,7 +44,6 @@ export function ItemMoreButton({ item, className }: { item: LibraryItem; classNa
   );
 }
 
-/** Kept in the store, because a drag that grows out of a long press closes the menu again. */
 function useItemMenu(item: LibraryItem, kind: 'context' | 'more') {
   const open = useExplorerStore(
     ({ openMenu }) => openMenu?.itemId === item.id && openMenu.kind === kind,
@@ -60,8 +54,6 @@ function useItemMenu(item: LibraryItem, kind: 'context' | 'more') {
   };
   return { open, onOpenChange };
 }
-
-// The lists are components of their own, so that they are built when a menu opens, not per row.
 
 function ContextMenuItems() {
   return itemActions(selectedItems()).map(

@@ -17,7 +17,6 @@ interface BreaksCardProps {
   now: Date;
 }
 
-/** Shows break totals, breakdown by kind, on-target rate, and recent break history. */
 export function BreaksCard({ breaks, range, now }: BreaksCardProps) {
   const stats = useMemo(() => breakStats(breaks, range, now), [breaks, range, now]);
   const onTargetPct =

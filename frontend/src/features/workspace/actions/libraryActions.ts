@@ -1,4 +1,3 @@
-/** What users do with documents and folders. Failures are reported here, so nothing rejects. */
 import { readScene } from '@/features/canvas';
 import { createEmptyScene, type SceneData } from '@/features/canvas/model/types';
 import { importPdf } from '@/features/pdf';
@@ -9,8 +8,7 @@ import {
   type DocumentVersion,
 } from '@/services/persistence';
 import { toast } from '@/shared/ui';
-import { errorMessage } from '../lib/errorMessage';
-import { isStillHere } from '../lib/isStillHere';
+import { errorMessage, isStillHere } from '../lib/workspaceUtils';
 import { uniqueName, type LibraryItem } from '../model/library';
 import { ensureSession } from '../sessions/sessionStore';
 import { useLibraryStore } from '../state/libraryStore';
@@ -24,7 +22,6 @@ export async function createDraft(folderId = currentRoot()): Promise<void> {
   if (draft) openInEditor(draft.id);
 }
 
-/** Creates a draft without opening it. A number is added to a title that is already taken. */
 export async function addDraft(
   title: string,
   folderId: string | null,
@@ -48,7 +45,6 @@ export async function addDraft(
   return draft;
 }
 
-/** Creates a folder and lets the user type its name right away. */
 export async function createFolder(parentId = currentRoot()): Promise<void> {
   const siblings = useLibraryStore.getState().folders.filter((f) => f.parentId === parentId);
   const name = uniqueName(
@@ -63,7 +59,6 @@ export async function createFolder(parentId = currentRoot()): Promise<void> {
   });
 }
 
-/** Imports the files one after the other and opens each as soon as it is ready. */
 export async function uploadPdfs(files: File[], folderId = currentRoot()): Promise<void> {
   for (const file of files) await uploadPdf(file, folderId);
 }
@@ -87,14 +82,12 @@ async function uploadPdf(file: File, folderId: string | null): Promise<void> {
       revealFolder(folderId);
       openInEditor(document.id);
     } catch (error) {
-      // Without a document, nothing refers to the stored file.
       await assets.delete(assetId).catch(() => {});
       throw error;
     }
     toast.dismiss(toastId);
   } catch (error) {
     if (!isStillHere(repositories)) {
-      // Without the name, because someone else may be in front of the screen now.
       toast.info('A PDF was not added', {
         id: toastId,
         description: 'You signed in or out before it was stored. Add it again.',
@@ -116,7 +109,6 @@ export async function renameItem(item: LibraryItem, input: string): Promise<void
   );
 }
 
-/** Puts an earlier version onto the canvas, in one step that can be undone. */
 export async function restoreDocumentVersion(
   documentId: string,
   version: DocumentVersion,
@@ -129,7 +121,6 @@ export async function restoreDocumentVersion(
   });
 }
 
-/** Copies an earlier version into a new document beside the original. */
 export async function openVersionAsNewDraft(
   source: DocumentMeta,
   version: DocumentVersion,

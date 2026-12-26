@@ -5,7 +5,6 @@ import { WrittenPage } from '../testing/WrittenPage';
 import { readPage } from './readPage';
 import { readLines } from './textLines';
 
-/** For each block of writing, the number of the section that holds all of it. */
 function sectionsOf(page: WrittenPage, blocks: readonly StrokeElement[][]) {
   const { sections } = readPage(page.scene());
   return blocks.map((block) => {
@@ -24,7 +23,7 @@ describe('readPage', () => {
     const blocks = [
       await page.write(['Matrices', '$A = B$', '$B = C$', '$C = A$'], at(2, 1), letter),
       await page.write(['Code', 'for i in n:'], at(30, 1), letter),
-      // Close to the line above it, which is closer than the lines of a paragraph.
+
       await page.write(['Sets', '$S = T$'], at(2, 9.4), letter),
     ];
     page.draw(at(1, 9), at(58, 9.1), 0.1 * letter);

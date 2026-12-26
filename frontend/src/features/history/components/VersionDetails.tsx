@@ -1,4 +1,3 @@
-/** A picture of one version, and what can be done with it. Mount it with the id of the version as key. */
 import { Trash2 } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { getRepositories, type DocumentVersion } from '@/services/persistence';

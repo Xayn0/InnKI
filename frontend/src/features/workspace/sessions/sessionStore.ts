@@ -1,7 +1,3 @@
-/**
- * The open document sessions, one per document. Panes ask for a session with `openSession`; it
- * ends once no tab shows the document any more and its last changes are saved.
- */
 import { create } from 'zustand';
 import { forgetDocument } from '@/features/ai';
 import type { SceneData, SceneStore } from '@/features/canvas';
@@ -57,7 +53,6 @@ function rememberUndo(session: DocumentSession): void {
 
 export const useSessionStore = create<SessionState>(() => ({ entries: {} }));
 
-/** Loads the document unless it is already open or loading. Loading again after a failure works. */
 export function openSession(documentId: string): void {
   const existing = getEntry(documentId);
   if (existing && existing.status !== 'failed') return;
@@ -76,7 +71,6 @@ export function openSession(documentId: string): void {
     cached,
   ).then(
     (session) => {
-      // The tab was closed, or everything was reset, while the document was loading.
       if (getEntry(documentId) !== loading) return session.dispose();
       setEntry(documentId, { status: 'ready', session, saveStatus: 'saved' });
       if (session.damagedCount > 0) reportDamage(session);
@@ -88,10 +82,6 @@ export function openSession(documentId: string): void {
   );
 }
 
-/**
- * Ends the sessions of documents that no tab shows. One with unsaved changes stays until they are
- * saved, so closing a tab while offline loses nothing and reopening it continues where it was.
- */
 export function endUnusedSessions(): void {
   const open = openDocumentIds(useEditorStore.getState().layout);
   for (const [documentId, entry] of Object.entries(useSessionStore.getState().entries)) {
@@ -99,7 +89,6 @@ export function endUnusedSessions(): void {
   }
 }
 
-/** Drops everything about a document without saving, because it was deleted. */
 export function discardSession(documentId: string): void {
   recentUndo.delete(undoCacheKey(documentId, getRepositories().accountId));
   dropSession(documentId);
@@ -113,10 +102,6 @@ function dropSession(documentId: string): void {
   dismissSaveFailure(documentId);
 }
 
-/**
- * Closes documents that were deleted in another window or on another device. Saving them would fail
- * forever, so what is on screen is offered as new drafts instead.
- */
 export function closeDeletedDocuments(deleted: DocumentMeta[]): void {
   const leftovers = deleted.flatMap((document) => {
     const session = getSession(document.id);
@@ -131,10 +116,6 @@ export function closeDeletedDocuments(deleted: DocumentMeta[]): void {
   offerDeletedDocuments(deleted, leftovers);
 }
 
-/**
- * Saves everything that is not saved yet, in all windows of this browser, and returns the ids of the
- * documents for which that failed. Call it before the user signs out or leaves the page.
- */
 export async function flushSessions(): Promise<string[]> {
   const unsaved = await Promise.all([
     saveOpenSessions().then((sessions) => sessions.map(({ documentId }) => documentId)),
@@ -144,28 +125,21 @@ export async function flushSessions(): Promise<string[]> {
   return [...new Set(unsaved.flat())];
 }
 
-/** An open document saves its notes itself. Doing both would bring back what the user undoes now. */
 export function saveNotesOfClosedPages(): Promise<string[]> {
   return saveLeftNotes((documentId) => getSession(documentId) !== null);
 }
 
-/** Saves the documents of this window now, and returns the sessions that still have unsaved work. */
 export async function saveOpenSessions(): Promise<DocumentSession[]> {
   const sessions = readySessions();
   const saved = await Promise.all(sessions.map((session) => session.flush()));
   return sessions.filter((session, index) => !saved[index] && session.hasUnsavedWork());
 }
 
-/**
- * Saves all open documents, for when the page is hidden or closes. A closing page may cut the saves
- * off, so what is not saved yet is noted down first.
- */
 export function saveBeforeLeaving(): void {
   for (const session of readySessions()) session.noteUnsaved();
   void saveOpenSessions();
 }
 
-/** Saves and ends all sessions, because the user signs in or out. Returns what could not be saved. */
 export async function leaveSessions(): Promise<Leftover[]> {
   recentUndo.clear();
   const leftovers = (await saveOpenSessions()).map(leftoverOf);
@@ -189,14 +163,12 @@ function leftoverOf(session: DocumentSession): Leftover {
   };
 }
 
-/** Whether the page can close without losing anything, as far as its own documents are concerned. */
 export function isEverythingSaved(): boolean {
   const state = useSessionStore.getState();
   const isReceiving = readySessions().some((session) => session.isReceiving());
   return selectOverallSaveStatus(state) === 'saved' && !isReceiving;
 }
 
-/** The worst save status of all open documents, for a summary of the whole workspace. */
 export function selectOverallSaveStatus({ entries }: SessionState): SaveStatus {
   const statuses = Object.values(entries).map((entry) =>
     entry.status === 'ready' ? entry.saveStatus : 'saved',
@@ -213,11 +185,10 @@ async function endSession(documentId: string, entry: SessionEntry): Promise<void
   const saved = await entry.session.flush();
   const answer = unfinishedWork(documentId);
   if (answer) {
-    // The assistant is still writing. Its answer has to be saved, too.
     await answer;
     return endUnusedSessions();
   }
-  // The document may have been reopened while it was being saved.
+
   const isOpen = openDocumentIds(useEditorStore.getState().layout).has(documentId);
   if (!saved || isOpen || getSession(documentId) !== entry.session) return;
   rememberUndo(entry.session);
@@ -228,7 +199,7 @@ async function endSession(documentId: string, entry: SessionEntry): Promise<void
 function updateSaveStatus(documentId: string, saveStatus: SaveStatus, error: unknown): void {
   const entry = getEntry(documentId);
   if (entry?.status !== 'ready') return;
-  // Without its account, every document looks deleted. The workspace is about to change anyway.
+
   if (entry.session.repositories.workspace !== getRepositories().workspace) return;
   if (error instanceof PersistenceError && error.code === 'not-found') {
     const document = useLibraryStore.getState().documents.find(({ id }) => id === documentId);
@@ -238,12 +209,11 @@ function updateSaveStatus(documentId: string, saveStatus: SaveStatus, error: unk
   }
   setEntry(documentId, { ...entry, saveStatus });
 
-  // Not at the first change: the list of documents would then be rendered while the pen is moving.
   if (saveStatus === 'saving') useLibraryStore.getState().noteEdit(documentId);
   if (saveStatus === 'failed') reportSaveFailure(entry.session, error);
   if (saveStatus === 'saved') {
     dismissSaveFailure(documentId);
-    // A closed document whose save had failed can be released now.
+
     endUnusedSessions();
   }
 }
@@ -254,12 +224,10 @@ function readySessions(): DocumentSession[] {
   );
 }
 
-/** Returns the open session if it is already loaded. */
 export function getReadySession(documentId: string): DocumentSession | null {
   return getSession(documentId);
 }
 
-/** Opens the document session if needed and resolves once it is ready, or rejects if loading fails. */
 export function ensureSession(documentId: string): Promise<DocumentSession> {
   const ready = getSession(documentId);
   if (ready) return Promise.resolve(ready);

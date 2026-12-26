@@ -2,19 +2,16 @@ import { useState } from 'react';
 import { Button, DialogFooter } from '@/shared/ui';
 import { authStore } from '../state/authStore';
 import type { AuthView } from './AuthDialog';
-import { FormMessage } from './FormMessage';
-import { useAuthAction } from './useAuthAction';
-import { useCooldown } from './useCooldown';
+import { FormMessage } from './AuthParts';
+import { useAuthAction, useCooldown } from './authHooks';
 
 interface InboxNoticeProps {
   view: Extract<AuthView, { type: 'inbox' }>;
   onViewChange: (view: AuthView) => void;
 }
 
-/** Supabase sends one email per minute and address. */
 const SECONDS_BETWEEN_EMAILS = 60;
 
-/** Everything goes on in the user's inbox. What if nothing arrives there? */
 export function InboxNotice({ view, onViewChange }: InboxNoticeProps) {
   const { purpose, email, isJustSent } = view;
   const { isPending, error, run } = useAuthAction();

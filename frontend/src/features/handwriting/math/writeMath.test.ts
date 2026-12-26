@@ -38,7 +38,6 @@ function rangeOf({ lines }: Box, line: number) {
 
 describe('writeMath', () => {
   it('writes exponents small and high, and indices small and low', () => {
-    // "2" is a single line.
     const exponent = rangeOf(write('2^2'), 1);
     const index = rangeOf(write('2_2'), 1);
     expect(exponent.bottom - exponent.top).toBeLessThan(0.8 * SIZE);
@@ -104,7 +103,6 @@ describe('writeMath', () => {
   });
 
   it('leaves room around operators, but not after a sign', () => {
-    // Every hand is different, so this looks at what 30 of them do on average.
     const gapAfter = (line: number, latex: string) => {
       const math = parse(latex, true);
       const gaps = Array.from({ length: 30 }, (_, seed) => {
@@ -115,7 +113,7 @@ describe('writeMath', () => {
     };
     const afterSign = gapAfter(0, '-3');
     expect(gapAfter(1, '3-3')).toBeGreaterThan(afterSign + 0.1 * SIZE);
-    // The "=" consists of two lines.
+
     expect(gapAfter(3, '3=-3')).toBeCloseTo(afterSign, 0);
   });
 
@@ -140,7 +138,7 @@ describe('writeMath', () => {
     const box = write('\\boxed{2}');
     expect(rangeOf(box, 0).left).toBeLessThan(rangeOf(box, 1).left);
     expect(rangeOf(box, 0).bottom).toBeGreaterThan(rangeOf(box, 1).bottom);
-    // A shorter line would look like a part of the x.
+
     const [x, strike] = [write('x'), rangeOf(write('\\cancel{x}'), -1)];
     expect(strike.right - strike.left).toBeGreaterThan(x.width + 0.3 * SIZE);
   });

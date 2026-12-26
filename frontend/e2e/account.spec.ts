@@ -1,4 +1,3 @@
-/** Accounts from the first sign-in to their deletion, with a stubbed Supabase. */
 import { expect, type Page } from '@playwright/test';
 import { stubAccountApi } from './support/accountApi.ts';
 import { API_URL, stubAgent } from './support/agentApi.ts';
@@ -23,7 +22,6 @@ const PASSWORD = 'correct horse';
 const STROKE = line({ x: 400, y: 400 }, { x: 550, y: 400 });
 const ON_STROKE = { x: 470, y: 400 };
 
-/** The part of a stored document that the tests look at. */
 interface StoredContent {
   scene: { elements: object; order: string[] };
 }
@@ -43,11 +41,10 @@ async function enter(page: Page, password: string, email = EMAIL): Promise<void>
 
 async function expectSignedIn(page: Page, email = EMAIL): Promise<void> {
   await expect(page.getByRole('button', { name: email })).toBeVisible();
-  // Nothing that could sign someone in stays in the address or in the history.
+
   expect(page.url()).toMatch(/\/InnKI\/$/);
 }
 
-/** Starts signed in, with the account section of the settings open. */
 async function openAccountSettings(page: Page, supabase: FakeSupabase): Promise<void> {
   await supabase.serve(page);
   await page.goto('./');
@@ -63,7 +60,7 @@ test.describe('Google', () => {
     await supabase.serve(page);
     await page.route(PICTURE_URL, (route) => route.fulfill({ path: 'public/icons/icon-192.png' }));
     await openEmptyDraft(page);
-    // Right after drawing, before the document is saved by itself.
+
     await drawWithPen(page, STROKE);
     await openSignIn(page);
     await page.getByRole('button', { name: 'Continue with Google' }).click();
@@ -259,7 +256,6 @@ test.describe('the account settings', () => {
     await expect(page.getByText('12 of 100')).toBeVisible();
     await expect(page.getByText('5 MB of 100 MB')).toBeVisible();
 
-    // The last sign-in is too long ago, so the server wants to see the password again.
     api.isSignInTooOld = true;
     await page.getByRole('button', { name: 'Delete account…' }).click();
     const confirmation = dialog(page, 'Delete your account?');
@@ -303,11 +299,10 @@ test.describe('unsaved work and signing out', () => {
   const ON_SECOND_STROKE = { x: 470, y: 500 };
 
   const contentOf = (row: object | undefined) => (row as { content: StoredContent }).content;
-  /** How many strokes each document in the account has. */
+
   const strokes = (supabase: FakeSupabase) =>
     supabase.documents.map((row) => contentOf(row).scene.order.length);
 
-  /** Signs in and draws a stroke, which is saved. */
   const drawSignedIn = async (page: Page, supabase: FakeSupabase) => {
     await openAccountSettings(page, supabase);
     await page.keyboard.press('Escape');
@@ -318,7 +313,6 @@ test.describe('unsaved work and signing out', () => {
     await expect.poll(() => strokes(supabase)).toEqual([1]);
   };
 
-  /** What happens to the saves of open documents from now on. */
   const onSave = (page: Page, handle: (content: object) => 'fail' | 'no answer') =>
     page.route(`${SUPABASE_URL}/rest/v1/documents*`, async (route) => {
       const request = route.request();
@@ -341,7 +335,7 @@ test.describe('unsaved work and signing out', () => {
     await stubAccountApi(second);
     await second.goto('./');
     await second.getByRole('button', { name: EMAIL }).click();
-    // Not saved yet when the second window signs out.
+
     await drawWithPen(page, SECOND_STROKE);
     await second.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(second.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
@@ -405,7 +399,6 @@ test.describe('unsaved work and signing out', () => {
     await drawWithPen(page, STROKE);
     await expectSavedElements(page, 2);
 
-    // The first document takes until somebody else has signed in.
     let isNextHere = () => {};
     const next = new Promise<void>((resolve) => (isNextHere = resolve));
     await page.route(`${SUPABASE_URL}/rest/v1/documents*`, async (route) => {
@@ -484,7 +477,6 @@ test.describe('unsaved work and signing out', () => {
     await expect.poll(() => strokes(supabase)).toEqual([2]);
     await page.close();
 
-    // On another device, everything is erased.
     const content = contentOf(supabase.documents[0]);
     content.scene = { ...content.scene, elements: {}, order: [] };
 
@@ -497,7 +489,7 @@ test.describe('unsaved work and signing out', () => {
       reopened.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('unsaved')));
     await expect.poll(notes).toEqual([]);
     await expectInk(reopened, ON_SECOND_STROKE, false);
-    // Longer than it takes until a change is saved.
+
     await reopened.waitForTimeout(2500);
     expect(strokes(supabase)).toEqual([0]);
   });
@@ -518,7 +510,7 @@ test.describe('the question whether the developer may read notes', () => {
     await enter(page, PASSWORD);
 
     await expect(question(page)).toBeVisible();
-    // Neither answer looks like the right one.
+
     const looks = (name: string) =>
       question(page)
         .getByRole('button', { name, exact: true })
@@ -614,7 +606,7 @@ test('everything can be downloaded, and opened again', async ({ page }) => {
   await page.getByRole('button', { name: 'Open a download…' }).click();
   await (await choosing).setFiles(await download.path());
   await expect(page.getByText(/^1 document is in “Download opened on/)).toBeVisible();
-  // The original and its copy.
+
   await expectSavedElements(page, 2);
 });
 

@@ -27,6 +27,5 @@ it('stops waiting for a page as soon as it has failed', async () => {
   expect(done).toHaveBeenCalled();
   expect(listeners.size).toBe(0);
 
-  // The next snapshot does not wait at all.
   await waitForRasters([page], 1);
 });

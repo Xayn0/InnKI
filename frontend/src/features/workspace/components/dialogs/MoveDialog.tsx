@@ -10,7 +10,6 @@ interface MoveDialogProps {
   onClose: () => void;
 }
 
-/** Picks the folder or notebook that items move to. Places where they cannot go are left out. */
 export function MoveDialog({ items, onClose }: MoveDialogProps) {
   const folders = useLibraryStore((s) => s.folders);
   const targets = folders

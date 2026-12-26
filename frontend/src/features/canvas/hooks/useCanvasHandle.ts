@@ -5,7 +5,6 @@ import { clipToPaper } from '../model/paper';
 import { renderSnapshot } from '../snapshot/renderSnapshot';
 import type { CanvasContextValue } from './canvasContext';
 
-/** Offers this canvas to other features (AI, PDF) through the registry while it is mounted. */
 export function useCanvasHandle(
   documentId: string,
   rootRef: RefObject<HTMLElement | null>,
@@ -45,8 +44,6 @@ export function useCanvasHandle(
       },
     };
 
-    // The registry holds one canvas per document. When a document is open in both groups, the
-    // view used last answers, and the remaining one takes over when the other closes.
     let unregister = registerCanvas(handle);
     const takeOver = () => {
       if (getCanvas(documentId) !== handle) unregister = registerCanvas(handle);

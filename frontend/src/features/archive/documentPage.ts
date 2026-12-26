@@ -1,4 +1,3 @@
-/** A document as a web page of its own, which any browser shows without InnKI. */
 import { env } from '@/config/env';
 import { renderSvg } from '@/features/canvas';
 import type { DocumentContent, DocumentMeta, StoredChatMessage } from '@/services/persistence';
@@ -13,20 +12,18 @@ const STYLES = `
   .message { max-width: 45rem; white-space: pre-wrap; }
 `;
 
-/** The archive that the page is in. */
 export interface PageArchive {
   exportedAt: string;
-  /** Addresses of the other versions of the document, relative to the page. */
+
   markdownPath: string;
   pictures: readonly PictureLink[];
 }
 
 interface PageSources {
-  /** Address of a file of the document, relative to the page, or null if it is missing. */
   fileAddress: (assetId: string) => string | null;
-  /** Pictures of PDF pages, by the id of their element. */
+
   pageImages: ReadonlyMap<string, string>;
-  /** Missing if the page is not part of one. */
+
   archive?: PageArchive;
 }
 
@@ -102,7 +99,6 @@ function toDate(timestamp: string): string {
   return timestamp.slice(0, 'YYYY-MM-DD'.length);
 }
 
-/** `steps` is 10 for one decimal, 100 for two. */
 function round(value: number, steps: number): number {
   return Math.round(value * steps) / steps;
 }

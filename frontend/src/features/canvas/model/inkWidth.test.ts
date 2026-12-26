@@ -5,7 +5,6 @@ import type { Point } from './types';
 
 const PEN = { tool: 'pen', color: 'ink.default', size: 4, simulatePressure: false } as const;
 
-/** A line, and a loop that crosses itself. */
 const PATHS: Array<[string, (share: number) => Point]> = [
   ['a line', (share) => ({ x: 100 * share, y: 10 })],
   [

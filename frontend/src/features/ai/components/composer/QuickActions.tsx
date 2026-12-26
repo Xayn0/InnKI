@@ -10,11 +10,9 @@ interface QuickActionsProps {
   disabled?: boolean;
 }
 
-/** One-tap requests, so that common questions need no keyboard. */
 export function QuickActions({ onRun, hasSelection, isPdf, disabled }: QuickActionsProps) {
   return (
     <div
-      // On phones it scrolls sideways, which must not close the drawer it is in.
       data-no-swipe
       className="flex flex-wrap gap-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]"
     >

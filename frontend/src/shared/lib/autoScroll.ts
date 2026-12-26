@@ -1,10 +1,7 @@
-/** Scrolls a list while something is dragged near its upper or lower edge. */
-
-/** How close to an edge scrolling starts, in pixels. */
 const EDGE = 32;
-/** Pixels per second at the edge itself, and beyond it. */
+
 const MAX_SPEED = 900;
-/** After a pause of the page, the list must not jump. */
+
 const MAX_FRAME_MS = 50;
 
 interface Extent {
@@ -12,7 +9,6 @@ interface Extent {
   bottom: number;
 }
 
-/** Negative to scroll up. It gets faster toward the edge. */
 export function edgeScrollSpeed(y: number, { top, bottom }: Extent): number {
   const above = Math.min(1, (top + EDGE - y) / EDGE);
   const below = Math.min(1, (y - (bottom - EDGE)) / EDGE);
@@ -20,10 +16,6 @@ export function edgeScrollSpeed(y: number, { top, bottom }: Extent): number {
   return below > 0 ? below * MAX_SPEED : 0;
 }
 
-/**
- * Runs until the returned function is called. `getPointerY` returns null when the pointer should not
- * scroll. `onScroll` is also called when something else scrolled the list, such as the wheel.
- */
 export function startAutoScroll(
   scroller: HTMLElement,
   getPointerY: () => number | null,
@@ -31,7 +23,7 @@ export function startAutoScroll(
 ): () => void {
   let lastTop = scroller.scrollTop;
   let lastTime = performance.now();
-  // Browsers may round `scrollTop`, which would swallow slow movements.
+
   let remainder = 0;
 
   const step = (time: number) => {

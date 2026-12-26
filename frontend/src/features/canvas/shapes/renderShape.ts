@@ -1,7 +1,3 @@
-/**
- * Turns a CleanShape into flat `[x, y, pressure, ...]` stroke samples with even pressure so it
- * renders through the existing stroke pipeline with sharp corners and uniform thickness. Pure.
- */
 import { assertNever } from '@/shared/lib/assert';
 import { clamp } from '@/shared/lib/clamp';
 import { distance } from '../model/geometry';
@@ -9,7 +5,6 @@ import type { Point } from '../model/types';
 import { forEachEdge, rectangleCorners } from './geometry';
 import type { CleanShape } from './types';
 
-/** Neutral pressure: with `simulatePressure: false`, perfect-freehand draws at exact `size`. */
 export const SHAPE_PRESSURE = 0.5;
 
 const ARROW_HEAD_ANGLE = (28 * Math.PI) / 180;
@@ -63,7 +58,7 @@ export function shapeToPoints(shape: CleanShape, strokeSize: number): number[] {
     case 'ellipse': {
       const cos = Math.cos(shape.rotation);
       const sin = Math.sin(shape.rotation);
-      // Two overlap steps past 2π let perfect-freehand's streamlining close the seam cleanly.
+
       for (let i = 0; i <= ELLIPSE_STEPS + 2; i += 1) {
         const angle = (2 * Math.PI * i) / ELLIPSE_STEPS;
         const lx = shape.rx * Math.cos(angle);
@@ -87,10 +82,6 @@ function pushClosedPolygon(out: number[], vertices: readonly Point[], strokeSize
   });
 }
 
-/**
- * Samples a straight segment, placing closely spaced points near sharp corners so
- * perfect-freehand's streamlining settles into the exact vertex instead of rounding it off.
- */
 function pushSegment(
   out: number[],
   a: Point,

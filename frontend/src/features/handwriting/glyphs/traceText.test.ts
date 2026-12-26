@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PenLine } from '../pen/line';
 import { traceText } from './traceText';
 
-/** Stands in for the browser's text rendering, which jsdom does not have. */
 function drawInstead(isInk: (x: number, y: number) => boolean): void {
   const context = {
     measureText: () => ({ width: 60 }),

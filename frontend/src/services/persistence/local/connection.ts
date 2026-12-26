@@ -1,6 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 
-/** Returns the open database. Opens it on first use, and again if the browser closed it. */
 export type Connection<Schema extends DBSchema> = () => Promise<IDBPDatabase<Schema>>;
 
 export function createConnection<Schema extends DBSchema>(
@@ -17,7 +16,7 @@ export function createConnection<Schema extends DBSchema>(
   const open = async () => {
     const database = await openDB<Schema>(name, version, {
       upgrade: createStores,
-      // Another tab runs a newer app version and needs to upgrade: step aside.
+
       blocking: () => {
         database.close();
         reset();

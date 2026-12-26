@@ -3,7 +3,6 @@ import type { StrokeElement } from '@/features/canvas';
 import { WrittenPage } from '../testing/WrittenPage';
 import { letterSlant } from './writingSlant';
 
-/** The same writing, pushed to the right by `amount` for each unit of height. */
 function lean(strokes: readonly StrokeElement[], amount: number): StrokeElement[] {
   return strokes.map((stroke) => ({
     ...stroke,

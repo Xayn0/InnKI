@@ -1,10 +1,3 @@
-/**
- * Reads ZIP files that come from somewhere else. Nothing is unpacked before it is asked for, and unpacking
- * stops at a limit, so that a small file cannot fill the memory, whatever it says about its size.
- *
- * fflate does the decompression, but its own readers do not fit: the one that streams looks for the next
- * file by a signature, which can also be somewhere inside a PDF, and the other one cannot stop.
- */
 import { Inflate, strFromU8 } from 'fflate';
 
 export type ZipProblem = 'damaged' | 'too-large';
@@ -19,15 +12,14 @@ export class ZipError extends Error {
   }
 }
 
-/** What the directory of a ZIP says about a file in it. */
 export interface ZipEntry {
   path: string;
-  /** How it is packed. */
+
   method: number;
-  /** Unpacked. It may be a lie. */
+
   size: number;
   packedSize: number;
-  /** Where the entry begins, with a header of its own. */
+
   offset: number;
 }
 
@@ -37,15 +29,14 @@ const LOCATOR_64 = 0x07064b50;
 const DIRECTORY_ENTRY = 0x02014b50;
 const FILE_HEADER = 0x04034b50;
 const MAX_COMMENT_BYTES = 0xffff;
-/** Bit 11 of the flags. Names are in an old code page without it. */
+
 const UTF8_NAME = 0x800;
 
 const STORED = 0;
 const DEFLATED = 8;
-/** Packed bytes at a time. Unpacked, they are a thousand times as many at most. */
+
 const STEP_BYTES = 4096;
 
-/** The files in the order of the directory, one by one, because there may be too many of them. */
 export function* zipEntries(zip: Uint8Array): Generator<ZipEntry> {
   const view = viewOf(zip);
   let { count, at } = orDamaged(() => findDirectory(view));
@@ -56,7 +47,6 @@ export function* zipEntries(zip: Uint8Array): Generator<ZipEntry> {
   }
 }
 
-/** Unpacks a file. Throws a ZipError as soon as it gets larger than `maxBytes`. */
 export function unpackEntry(
   zip: Uint8Array,
   entry: ZipEntry,
@@ -101,7 +91,6 @@ function packedBytes(zip: Uint8Array, { offset, packedSize }: ZipEntry): Uint8Ar
   return zip.subarray(start, end);
 }
 
-/** The end of a ZIP says where its directory is. Only a comment may follow. */
 function findDirectory(view: DataView): { count: number; at: number } {
   let end = view.byteLength - 22;
   const earliest = end - MAX_COMMENT_BYTES;
@@ -110,7 +99,6 @@ function findDirectory(view: DataView): { count: number; at: number } {
     if (end < earliest) throw new ZipError('damaged');
   }
 
-  // Some programs write the wider numbers of ZIP64 even if nothing needs them.
   if (end >= 20 && view.getUint32(end - 20, true) === LOCATOR_64) {
     const wideEnd = readUint64(view, end - 12);
     requireSignature(view, wideEnd, END_OF_DIRECTORY_64);
@@ -129,7 +117,7 @@ function readDirectoryEntry(
   const isUtf8 = (view.getUint16(at + 8, true) & UTF8_NAME) !== 0;
 
   let wideAt: number | null = null;
-  // With ZIP64, a number can be in the extra field instead. Those that are come in the order below.
+
   const readNumber = (field: number) => {
     const value = view.getUint32(at + field, true);
     if (value !== 0xffffffff) return value;
@@ -153,7 +141,6 @@ function readDirectoryEntry(
   };
 }
 
-/** The extra field is a list of parts with an id and a length. The one of ZIP64 has the id 1. */
 function findWideNumbers(view: DataView, extraStart: number): number {
   let at = extraStart;
   while (view.getUint16(at, true) !== 1) at += 4 + view.getUint16(at + 2, true);
@@ -172,7 +159,6 @@ function viewOf({ buffer, byteOffset, byteLength }: Uint8Array): DataView {
   return new DataView(buffer, byteOffset, byteLength);
 }
 
-/** A file that is cut off, or numbers that lead out of it, cause errors of all kinds. */
 function orDamaged<T>(read: () => T): T {
   try {
     return read();

@@ -1,18 +1,14 @@
-/** Turns the few points of a pen line into a smooth curve. */
 import type { Point } from '@/features/canvas/model/types';
 import type { PenPoint } from './line';
 
-/** Samples may turn by about this much (in radians) before the curve looks like a polygon. */
 const TURN_PER_SAMPLE = 0.42;
 const MAX_SAMPLES_PER_SEGMENT = 12;
 
-/** Points along the line, at most `maxStep` apart. */
 export function sampleCurve(points: readonly PenPoint[], maxStep: number): Point[] {
   const [first] = points;
   if (!first) return [];
   const samples: Point[] = [{ x: first.x, y: first.y }];
   points.slice(1).forEach((end, index) => {
-    // `index` counts from the second point, so it is the position of the segment's start.
     const start = points[index]!;
     const before = start.corner ? undefined : points[index - 1];
     const after = end.corner ? undefined : points[index + 2];
@@ -21,7 +17,6 @@ export function sampleCurve(points: readonly PenPoint[], maxStep: number): Point
   return samples;
 }
 
-/** Adds the curve from `start` to `end`, without `start` itself. */
 function addSegment(
   samples: Point[],
   before: Point | undefined,
@@ -30,7 +25,6 @@ function addSegment(
   after: Point | undefined,
   maxStep: number,
 ): void {
-  // At the ends of a curve, the control point halfway to the other one gives a plain arc.
   let a = before ? controlPoint(before, start, end) : undefined;
   let b = after ? controlPoint(after, end, start) : undefined;
   a ??= b ? middle(start, b) : middle(start, end);
@@ -45,10 +39,6 @@ function addSegment(
   for (let step = 1; step <= steps; step += 1) samples.push(bezier(start, a, b, end, step / steps));
 }
 
-/**
- * The control point next to `point` on the way to `next`, for a centripetal Catmull-Rom spline.
- * Unlike the usual uniform one, it makes no loops where the points are unevenly spaced.
- */
 function controlPoint(previous: Point, point: Point, next: Point): Point {
   const d1 = Math.sqrt(lengthBetween(previous, point));
   const d2 = Math.sqrt(lengthBetween(point, next));
@@ -73,7 +63,6 @@ function bezier(start: Point, a: Point, b: Point, end: Point, t: number): Point 
   };
 }
 
-/** By how much a path a-b-c changes its direction, in radians. */
 export function turnBetween(a: Point, b: Point, c: Point): number {
   const x1 = b.x - a.x;
   const y1 = b.y - a.y;
@@ -82,7 +71,6 @@ export function turnBetween(a: Point, b: Point, c: Point): number {
   return Math.abs(Math.atan2(x1 * y2 - y1 * x2, x1 * x2 + y1 * y2));
 }
 
-/** Math.hypot is several times slower, which shows for the thousands of letters on a page. */
 export function lengthBetween(a: Point, b: Point): number {
   const x = b.x - a.x;
   const y = b.y - a.y;

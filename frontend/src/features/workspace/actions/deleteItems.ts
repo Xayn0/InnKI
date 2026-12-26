@@ -1,9 +1,7 @@
-/** Deletes folders and documents, in a way that can be undone or for good. Failures are reported here. */
 import { refreshTrash } from '@/features/history';
 import { getRepositories, PersistenceError } from '@/services/persistence';
 import { toast } from '@/shared/ui';
-import { errorMessage } from '../lib/errorMessage';
-import { isStillHere } from '../lib/isStillHere';
+import { errorMessage, isStillHere } from '../lib/workspaceUtils';
 import type { LibraryItem } from '../model/library';
 import { describeItems, listNames } from '../model/moving';
 import { discardSession, saveOpenSessions } from '../sessions/sessionStore';
@@ -19,15 +17,10 @@ interface Failure {
 
 const TOAST_ID = 'delete-items';
 
-/** Takes the message about the latest deletion off the screen, where it covers questions. */
 export function dismissDeleteMessage(): void {
   toast.dismiss(TOAST_ID);
 }
 
-/**
- * Moves the items to Recently deleted, folders with everything in them. What cannot be kept there stays
- * where it is, and the user is asked whether to delete it for good.
- */
 export async function deleteItems(items: LibraryItem[]): Promise<void> {
   const repositories = getRepositories();
   const { deleted, failures } = await removeAll(items, 'can-be-restored');
@@ -56,7 +49,6 @@ export async function deleteItems(items: LibraryItem[]): Promise<void> {
   }
 }
 
-/** Call it only after the user was told that nothing of this can be restored. */
 export async function deleteForGood(items: LibraryItem[]): Promise<void> {
   const repositories = getRepositories();
   const { deleted, failures } = await removeAll(items, 'for-good');
@@ -69,7 +61,6 @@ async function removeAll(
   items: LibraryItem[],
   how: 'can-be-restored' | 'for-good',
 ): Promise<{ deleted: LibraryItem[]; failures: Failure[] }> {
-  // A picture that was just copied to another document must not be deleted along with this one.
   await saveOpenSessions();
   const deleted: LibraryItem[] = [];
   const failures: Failure[] = [];
@@ -99,7 +90,6 @@ function reportFailure(failures: Failure[]): void {
   });
 }
 
-/** Why the first of them failed. */
 function reasonOf(failures: Failure[]): string {
   return errorMessage(failures[0]?.error, 'Something went wrong. Try again.');
 }

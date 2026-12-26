@@ -1,7 +1,3 @@
-/**
- * An outline of OneNote on the canvas. Plain text stays plain, formatted text and tables become Markdown
- * blocks, and all parts are placed one below the other, as they were there.
- */
 import {
   rectBottom,
   rectUnion,
@@ -16,23 +12,27 @@ import { mapPicture, type StoredPictures } from './mapPicture';
 import { mapPlainText } from './mapPlainText';
 import { mapStroke } from './mapStroke';
 import { isFormatted, paragraphsToMarkdown, tableToMarkdown } from './markdown';
-import { moveTo } from './moveTo';
-import { newElement } from './newElement';
+import { newElement, HALF_INCH, round } from './oneNoteHelpers';
 import type { OutlineBlock, ParsedOutline, ParsedParagraph } from './parsedSection';
-import { HALF_INCH, round } from './units';
 
-/** Between the parts of an outline. */
+export function moveTo(elements: readonly CanvasElement[], corner: Point): CanvasElement[] {
+  const bounds = rectUnion(elements);
+  if (!bounds) return [];
+  return elements.map((element) => ({
+    ...element,
+    x: round(element.x - bounds.x + corner.x),
+    y: round(element.y - bounds.y + corner.y),
+  }));
+}
+
 const GAP = 12;
 const WIDTHS = { min: 220, usual: 440, max: 760 };
 
-/** How large a Markdown block has to be if it should be about that wide. */
 export type MeasureMarkdown = (markdown: string, width: number) => Promise<Size>;
 
-/** Paragraphs in a row belong together. */
 type OutlinePart =
   { kind: 'text'; paragraphs: ParsedParagraph[] } | Exclude<OutlineBlock, ParsedParagraph>;
 
-/** The free place for the next part. */
 interface Place extends Point {
   width: number;
 }
@@ -102,7 +102,6 @@ function widthOnCanvas(halfInches: number): number {
   return clamp(halfInches * HALF_INCH, WIDTHS.min, WIDTHS.max);
 }
 
-/** Text on the canvas has one color and no other format. */
 function isPlain(paragraphs: readonly ParsedParagraph[]): boolean {
   const runs = paragraphs.flatMap((paragraph) => paragraph.runs);
   const colors = new Set(runs.map(({ color }) => String(color)));

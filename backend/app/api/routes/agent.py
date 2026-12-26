@@ -1,5 +1,3 @@
-"""Runs the assistant and streams what it does as Server-Sent Events."""
-
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
@@ -20,8 +18,6 @@ async def create_run(
     user_id = None if isinstance(caller, Guest) else caller.id
     chain = services.gateway.open_chain(run.model, own_keys.by_account)
     record = services.run_ledger.open(chain, user_id)
-    # Checks the request, so an invalid one does not use up the allowance. The work begins when the
-    # events are read.
     events = services.runner.start(
         run, chain, misses_own_keys=own_keys.is_incomplete, on_end=record.finish
     )
@@ -30,8 +26,6 @@ async def create_run(
 
 
 async def _frames(events: AgentEvents) -> AsyncGenerator[ServerSentEvent, None]:
-    # The response cancels this generator when the client disconnects. Closing `events` along
-    # with it is what stops the model call.
     async with aclosing(events):
         async for event in events:
             data = event.model_dump_json(by_alias=True, exclude_none=True)

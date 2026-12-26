@@ -1,7 +1,3 @@
-/**
- * Draws a function plot by hand: two axes with arrows, a few ticks and the curves with their names
- * next to them. No grid and no legend.
- */
 import type { PlotSpec, Point, Rect } from '@/features/canvas/model/types';
 import { distance, rectContainsPoint } from '@/features/canvas/model/geometry';
 import { clamp } from '@/shared/lib/clamp';
@@ -12,27 +8,24 @@ import type { Hand } from '../pen/Hand';
 import type { PenLine } from '../pen/line';
 import { arrowhead, looseLine } from '../pen/shapes';
 
-/** All lengths are relative to the height of a capital. */
 const WIDTH = 13;
 const NARROWEST = 6;
 const ASPECT = 0.66;
 const TICK_SIZE = 0.62;
 const TICK_SPACING = { x: 2.6, y: 1.9 };
-/** Curves are drawn through points that are this far apart, or closer where they bend. */
+
 const CURVE_STEP = { straight: 0.8, bent: 0.2 };
-/** In radians. */
+
 const BEND = 0.3;
 
 type Range = readonly [min: number, max: number];
 
-/** Where the values are on the page. */
 interface Axes {
   area: Rect;
   x(value: number): number;
   y(value: number): number;
 }
 
-/** `names` are the labels of the curves, already written. Empty if there is only one curve. */
 export function drawPlot(
   plot: PlotSpec,
   names: readonly Box[],
@@ -67,7 +60,6 @@ function drawAxes(
   size: number,
   hand: Hand,
 ): Placed[] {
-  // Through the origin if it is in view, else at the edge.
   const origin = { x: x(clamp(0, ...xRange)), y: y(clamp(0, ...yRange)) };
   const right = { x: area.width + 0.5 * size, y: origin.y };
   const top = { x: origin.x, y: -0.5 * size };
@@ -82,7 +74,7 @@ function drawAxes(
   const write = (text: string) => writeText(text, { size: TICK_SIZE * size }, hand);
   for (const value of ticks(xRange, area.width / (TICK_SPACING.x * size))) {
     const at = x(value);
-    // The name of the axis is there.
+
     if (at > area.width - 0.6 * size) continue;
     lines.push(looseLine({ x: at, y: origin.y - tick }, { x: at, y: origin.y + tick }, size, hand));
     const label = write(formatTick(value));
@@ -105,7 +97,6 @@ function drawAxes(
   return [lineArt(lines), ...parts];
 }
 
-/** One line for each part of the curve that is defined and in view. */
 function curveLines(
   points: PlotSpec['series'][number]['points'],
   axes: Axes,
@@ -121,7 +112,6 @@ function curveLines(
   return runs.filter((run) => run.length > 1).map((run) => ({ points: thinOut(run, size, hand) }));
 }
 
-/** Drops samples that are close together: a hand does not follow each of them. */
 function thinOut(run: readonly Point[], size: number, hand: Hand): Point[] {
   const kept: Point[] = [];
   run.forEach((point, index) => {
@@ -137,7 +127,6 @@ function thinOut(run: readonly Point[], size: number, hand: Hand): Point[] {
   return kept.map(({ x, y }) => ({ x: x + hand.vary(sway), y: y + hand.vary(sway) }));
 }
 
-/** At the right end of each curve, beyond the axis, and moved down where two would overlap. */
 function placeNames(
   names: readonly Box[],
   curves: ReadonlyArray<readonly PenLine[]>,
@@ -154,8 +143,6 @@ function placeNames(
     });
 }
 
-/* -------------------------------------------- Ranges -------------------------------------------- */
-
 function rangeOfValues({ series }: PlotSpec): Range {
   const values = series.flatMap(({ points }) => points.flatMap(([, y]) => y ?? []));
   if (values.length === 0) return [-1, 1];
@@ -165,14 +152,12 @@ function rangeOfValues({ series }: PlotSpec): Range {
   return widen([min - air, max + air]);
 }
 
-/** A constant function still needs an axis with some height. */
 function widen([min, max]: Range): Range {
   if (min < max) return [min, max];
   const half = Math.abs(min) / 2 || 1;
   return [min - half, min + half];
 }
 
-/** Round numbers in the range, about `count` of them. The axes cross at 0, so that has none. */
 export function ticks([min, max]: Range, count: number): number[] {
   const rough = (max - min) / Math.max(1, count);
   const power = 10 ** Math.floor(Math.log10(rough));

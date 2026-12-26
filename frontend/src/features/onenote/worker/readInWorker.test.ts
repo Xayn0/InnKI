@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ONENOTE_LIMITS } from '../model/limits';
+import { ONENOTE_LIMITS } from '../model/oneNoteHelpers';
 import type { WorkerMessage } from './protocol';
 import { readInWorker } from './readInWorker';
 
@@ -31,7 +31,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Reads everything, and spends `storingMs` on each message. */
 async function start(storingMs = 0) {
   const file = Object.assign(new File([], 'a.one'), {
     arrayBuffer: async () => new ArrayBuffer(1),
@@ -43,7 +42,7 @@ async function start(storingMs = 0) {
       await new Promise((resolve) => setTimeout(resolve, storingMs));
     }
   })();
-  // Handled here, so that a test may look at it later.
+
   reading.catch(() => {});
   await vi.advanceTimersByTimeAsync(0);
   return { reading, received };

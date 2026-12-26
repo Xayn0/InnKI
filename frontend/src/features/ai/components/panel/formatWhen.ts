@@ -1,4 +1,3 @@
-/** Says when something happened, as briefly as a list allows: "14:05", "Yesterday", "3 Dec". */
 export function formatWhen(date: Date, now: Date): string {
   if (isSameDay(date, now)) {
     return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });

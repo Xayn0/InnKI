@@ -1,4 +1,3 @@
-/** Draws a graph by hand: loops that do not quite close, and edges that nearly touch them. */
 import { distance, rectCenter } from '@/features/canvas/model/geometry';
 import type { Point, Size } from '@/features/canvas/model/types';
 import { combine, lineArt, scaleBox, type Box, type Placed } from '../layout/box';
@@ -8,23 +7,20 @@ import type { PenLine } from '../pen/line';
 import { arrowhead, loop } from '../pen/shapes';
 import type { Diagram } from './readDiagram';
 
-/** All lengths are relative to the height of a capital. */
 const NODE_SIZE = 2.1;
 const NODE_PADDING = 1.1;
 const EDGE_LABEL_SIZE = 0.85;
-/** Space around the labels, which are written on the edges. */
+
 const LABEL_MARGIN = 0.5;
-/** One em of the typeset diagram. Its distances would look too wide by hand. */
+
 const EM = 0.8;
 
 const SAMPLES_PER_EDGE = 40;
 
-/** An ellipse that edges do not enter. */
 interface Obstacle extends Size {
   center: Point;
 }
 
-/** `size` is the height of a capital letter. A drawing that is too wide gets smaller letters. */
 export function drawDiagram(diagram: Diagram, size: number, maxWidth: number, hand: Hand): Box {
   const scale = (EM * size) / (diagram.fontSize || 1);
   const onPage = ({ x, y }: Point): Point => ({
@@ -57,7 +53,6 @@ export function drawDiagram(diagram: Diagram, size: number, maxWidth: number, ha
   return scaleBox(drawing, Math.min(1, maxWidth / (drawing.width || 1)));
 }
 
-/** `curve` is a Bézier curve from node to node. It leaves room for the labels on it. */
 function drawEdge(
   curve: readonly Point[],
   isDirected: boolean,
@@ -81,9 +76,6 @@ function drawEdge(
   return [...lines, arrowhead(tip, angle, size, hand)];
 }
 
-/**
- * A hand aims for a few points of a curve and does not hit them exactly. The run must not be empty.
- */
 function relaxed(run: readonly Point[], size: number, hand: Hand): Point[] {
   const last = run.length - 1;
   const length = distance(run[0]!, run[last]!);
@@ -107,7 +99,6 @@ function isInside({ x, y }: Point, { center, width, height }: Obstacle): boolean
   return ((x - center.x) / width) ** 2 + ((y - center.y) / height) ** 2 < 0.25;
 }
 
-/** De Casteljau's construction: halfway between points that are halfway, for any share t. */
 function pointOnCurve(points: readonly Point[], t: number): Point {
   const [first, second, ...rest] = points;
   if (!first || !second) return first ?? { x: 0, y: 0 };

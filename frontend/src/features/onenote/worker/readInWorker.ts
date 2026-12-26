@@ -1,16 +1,9 @@
-/** Reads a OneNote file in a worker of its own, which ends with the import, whatever happens. */
-import { ONENOTE_LIMITS } from '../model/limits';
-import type { SourceKind } from '../model/sourceKind';
+import { ONENOTE_LIMITS, type SourceKind } from '../model/oneNoteHelpers';
 import type { ReadingMessage, StartMessage, WorkerMessage } from './protocol';
 
 const TIMEOUT_MESSAGE =
   'This file took too long to read and was stopped. Try exporting one section at a time.';
 
-/**
- * What the worker finds, one after the other. While the caller stores a section, the next ones wait.
- * Throws an error with a message for users when the file cannot be read or the worker is silent for too
- * long, and an AbortError when `signal` stops it.
- */
 export async function* readInWorker(
   file: File,
   kind: SourceKind,
@@ -46,7 +39,6 @@ export async function* readInWorker(
   }
 }
 
-/** Resolves when there is something in the inbox or `signal` stops the import. */
 async function nextNews(worker: Worker, signal: AbortSignal): Promise<void> {
   const listening = new AbortController();
   const options = { signal: listening.signal };

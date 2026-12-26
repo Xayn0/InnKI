@@ -1,4 +1,3 @@
-/** Exporting a document as a PDF or a picture. The files are opened again and looked into. */
 import { readFile } from 'node:fs/promises';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { expect, type Page } from '@playwright/test';
@@ -26,7 +25,6 @@ async function fromCanvasMenu(page: Page, entry: string): Promise<void> {
   await page.getByRole('menuitem', { name: entry }).click();
 }
 
-/** What pdf.js reads from a PDF: per page its size, its text, and what it draws. */
 async function readPdf(bytes: Buffer) {
   const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const document = await getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise;
@@ -80,7 +78,6 @@ test('the notes on a PDF are exported onto its pages, whose text stays text', as
   await drawWithPen(page, line({ x: 600, y: 600 }, { x: 750, y: 600 }));
   await expectSavedElements(page, 3);
 
-  // From the explorer, where a PDF offers no picture of all its pages.
   await page.getByRole('button', { name: 'More for Sheet' }).click();
   await expect(page.getByRole('menuitem', { name: 'Export as picture' })).toHaveCount(0);
   const { bytes } = await downloaded(page, () =>
@@ -152,7 +149,7 @@ test('an export can be cancelled', async ({ page }) => {
   await openEmptyDraft(page);
   await drawWithPen(page, STROKE);
   await expectSavedElements(page, 1);
-  // Presses Cancel as soon as it is there, which is before the PDF can be ready.
+
   await page.evaluate(() => {
     new MutationObserver((_, observer) => {
       const buttons = [...document.querySelectorAll('button')];
@@ -167,7 +164,7 @@ test('an export can be cancelled', async ({ page }) => {
 
   await fromCanvasMenu(page, 'Export as PDF');
   await expect(page.getByText('Exporting “Untitled”…')).toHaveCount(0);
-  // The next export works, and it is the only one that arrives.
+
   await downloaded(page, () => fromCanvasMenu(page, 'Export as PDF'));
 
   expect(downloads).toBe(1);
