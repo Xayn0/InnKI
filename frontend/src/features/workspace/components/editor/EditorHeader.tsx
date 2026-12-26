@@ -1,10 +1,11 @@
-import { Columns2, Plus } from 'lucide-react';
+import { ChartNoAxesColumn, Columns2, Plus } from 'lucide-react';
 import { TimerButton } from '@/features/study';
 import { IconButton } from '@/shared/ui';
 import { getWorkspaceAction } from '../../actions/workspaceActions';
 import type { EditorGroup, TabRef } from '../../model/editorLayout';
 import { roomInGroup } from '../../model/panelRoom';
 import { useEditorStore } from '../../state/editorStore';
+import { goHome } from '../../state/navigation';
 import { useIsCompactScreen } from '../../state/panelStore';
 import { usePanelRoomContext } from '../shell/panelRoomContext';
 import { TabStrip } from '../tabs/TabStrip';
@@ -43,7 +44,14 @@ export function EditorHeader({ group, tabs, isLeftmost, isRightmost }: EditorHea
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1 pr-1.5">
         {isLeftmost && isRightmost && !isCompact && group.activeTab && <SplitButton />}
-        {isRightmost && <TimerButton />}
+        {isRightmost && (
+          <>
+            <IconButton label="Statistics" onClick={() => goHome('study')}>
+              <ChartNoAxesColumn />
+            </IconButton>
+            <TimerButton onOpenStatistics={() => goHome('study')} />
+          </>
+        )}
       </div>
     </header>
   );

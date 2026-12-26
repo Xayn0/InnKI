@@ -51,6 +51,9 @@ export async function importLocalDocuments(
   await moveStudySessions(local, cloud).catch((error: unknown) => {
     console.warn('The study sessions could not be moved', error);
   });
+  await moveStudyBreaks(local, cloud).catch((error: unknown) => {
+    console.warn('The study breaks could not be moved', error);
+  });
   return result;
 }
 
@@ -58,6 +61,13 @@ async function moveStudySessions(local: LocalRepositories, cloud: Repositories):
   for (const session of await local.study.listSessions()) {
     await cloud.study.addSession(session);
     await local.study.deleteSession(session.id);
+  }
+}
+
+async function moveStudyBreaks(local: LocalRepositories, cloud: Repositories): Promise<void> {
+  for (const studyBreak of await local.study.listBreaks()) {
+    await cloud.study.addBreak(studyBreak);
+    await local.study.deleteBreak(studyBreak.id);
   }
 }
 

@@ -55,6 +55,7 @@ export class FakeSupabase {
   readonly deletedDocuments: Row[] = [];
   readonly deletedFolders: Row[] = [];
   readonly studySessions: Row[] = [];
+  readonly studyBreaks: Row[] = [];
   /** While true, there is no version history and no Recently deleted, as before their migration. */
   isHistoryMissing = false;
   /** While true, nothing more fits into Recently deleted. */
@@ -249,6 +250,8 @@ export class FakeSupabase {
         return { rows: this.deletedFolders, ownerColumn: 'owner_id' };
       case 'study_sessions':
         return { rows: this.studySessions, ownerColumn: 'owner_id' };
+      case 'study_breaks':
+        return { rows: this.studyBreaks, ownerColumn: 'owner_id' };
       case 'reading_permissions':
         return { rows: this.readingPermissions, ownerColumn: 'user_id' };
       case 'pro_waitlist':

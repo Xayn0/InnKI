@@ -390,6 +390,98 @@ async def test_oversized_tool_arguments_fail():
     assert error.reason == "unavailable"
 
 
+async def test_tool_calls_without_index_are_kept_separate_and_continuations_attach():
+    upstream = Upstream(
+        chat_stream(
+            choice(
+                {
+                    "tool_calls": [
+                        {
+                            "id": "g1",
+                            "type": "function",
+                            "function": {"name": "compute", "arguments": '{"expression":'},
+                        }
+                    ]
+                }
+            ),
+            choice({"tool_calls": [{"function": {"arguments": ' "1 + 1"}'}}]}),
+            choice(
+                {
+                    "tool_calls": [
+                        {
+                            "id": "g2",
+                            "type": "function",
+                            "function": {"name": "compute", "arguments": '{"expression": "2 + 2"}'},
+                        }
+                    ]
+                }
+            ),
+            choice({}, finish_reason="tool_calls"),
+        )
+    )
+
+    events = await collect(upstream.chain("own:google:gemini", "google"), [QUESTION])
+    finished = events[-1]
+    assert isinstance(finished, TurnFinished)
+    assert [(c.id, c.name, c.arguments_json) for c in finished.message.tool_calls] == [
+        ("g1", "compute", '{"expression": "1 + 1"}'),
+        ("g2", "compute", '{"expression": "2 + 2"}'),
+    ]
+
+
+async def test_extra_content_is_replayed_only_when_present():
+    sig = {"google": {"thought_signature": "sig-123"}}
+    first = chat_stream(
+        choice(
+            {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "g1",
+                        "type": "function",
+                        "function": {"name": "compute", "arguments": "{}"},
+                        "extra_content": sig,
+                    },
+                    {
+                        "index": 1,
+                        "id": "g2",
+                        "type": "function",
+                        "function": {"name": "compute", "arguments": "{}"},
+                    },
+                ]
+            }
+        ),
+        choice({}, finish_reason="tool_calls"),
+    )
+    upstream = Upstream(first, chat_stream(choice({"content": "Done"}, "stop")))
+    chain = upstream.chain("own:google:gemini", "google")
+    message = (await collect(chain, [QUESTION]))[-1].message
+
+    results = ToolResultsMessage((ToolResult("g1", "1"), ToolResult("g2", "2")))
+    await collect(chain, [QUESTION, message, results])
+
+    replayed = next(m for m in upstream.body(1)["messages"] if m["role"] == "assistant")
+    assert replayed["tool_calls"][0]["extra_content"] == sig
+    assert "extra_content" not in replayed["tool_calls"][1]
+
+
+async def test_reasoning_details_are_replayed_when_present():
+    details = [{"type": "reasoning.encrypted", "data": "abc"}]
+    first = chat_stream(
+        choice({"reasoning_details": details}),
+        tool_fragment(0, "{}", id="r1", name="compute"),
+        choice({}, finish_reason="tool_calls"),
+    )
+    upstream = Upstream(first, chat_stream(choice({"content": "Done"}, "stop")))
+    chain = upstream.chain("free", "openrouter")
+    message = (await collect(chain, [QUESTION]))[-1].message
+
+    await collect(chain, [QUESTION, message, ToolResultsMessage((ToolResult("r1", "1"),))])
+
+    replayed = next(m for m in upstream.body(1)["messages"] if m["role"] == "assistant")
+    assert replayed["reasoning_details"] == details
+
+
 # ------------------------------------------ Stopping ---------------------------------------------
 
 

@@ -9,6 +9,7 @@ const REASONS: Record<VersionReason, string> = {
   open: 'Before editing',
   auto: 'Saved snapshot',
   'before-restore': 'Before restore',
+  'before-ai': 'Before AI change',
 };
 
 interface VersionListProps {
@@ -59,7 +60,7 @@ export function VersionList({ versions, selectedId, currentHash, onSelect }: Ver
               {formatPlainTime(savedAt)}
             </span>
             <span className="truncate text-xs text-fg-muted">
-              {REASONS[reason]}
+              {REASONS[reason] ?? 'Saved snapshot'}
               {sceneHash === currentHash && ' · Same as current'}
             </span>
           </button>

@@ -72,7 +72,7 @@ export function ModelPicker({ onConnect }: ModelPickerProps) {
           size="sm"
           variant="ghost"
           aria-label={`Model: ${label}`}
-          className="min-w-0 shrink font-normal text-fg-muted pointer-coarse:px-2"
+          className="min-w-0 shrink overflow-hidden font-normal text-fg-muted pointer-coarse:px-2"
         >
           <CompanyIcon
             modelId={selected}

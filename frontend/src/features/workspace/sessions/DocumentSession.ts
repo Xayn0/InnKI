@@ -3,7 +3,12 @@
  * to the repository they were loaded from. There is one session per document, however many panes
  * show it (see sessionStore).
  */
-import { getThread, hydrateThread, subscribeToThread } from '@/features/ai';
+import {
+  getThread,
+  hydrateThread,
+  onBeforeDestructiveAccept,
+  subscribeToThread,
+} from '@/features/ai';
 import { loadRichText } from '@/features/blocks';
 import {
   createSceneStore,
@@ -16,6 +21,7 @@ import {
 import { ReplaceSceneCommand } from '@/features/history';
 import {
   canBelongTo,
+  deepEqual,
   forgetNote,
   getRepositories,
   listLeftNotes,
@@ -26,6 +32,7 @@ import {
   type DocumentContent,
   type Repositories,
 } from '@/services/persistence';
+import { toast } from '@/shared/ui';
 import { Autosave, type AutosaveOptions } from './Autosave';
 import {
   applyChanges,
@@ -70,10 +77,18 @@ export class DocumentSession {
     documentId: string,
     repositories: Repositories,
     onStatusChange: AutosaveOptions['onStatusChange'],
+    cached?: { sceneStore: SceneStore; savedScene: SceneData },
   ): Promise<DocumentSession> {
     const content = await repositories.workspace.loadContent(documentId);
     const notes = await notesAbout(documentId, repositories);
-    const session = new DocumentSession(documentId, content, notes, repositories, onStatusChange);
+    const session = new DocumentSession(
+      documentId,
+      content,
+      notes,
+      repositories,
+      onStatusChange,
+      cached,
+    );
     // Otherwise the source of blocks and formulas would flash up first.
     if (hasRichText(session.scene.getState().scene)) await loadRichText();
     return session;
@@ -85,6 +100,7 @@ export class DocumentSession {
     notes: DeviceNote[],
     repositories: Repositories,
     onStatusChange: AutosaveOptions['onStatusChange'],
+    cached?: { sceneStore: SceneStore; savedScene: SceneData },
   ) {
     this.documentId = documentId;
     this.repositories = repositories;
@@ -104,7 +120,10 @@ export class DocumentSession {
     );
     this.conflictCount = current.conflicts;
     this.camera = changes.findLast(({ camera }) => camera !== null)?.camera ?? content.camera;
-    this.scene = createSceneStore(current.scene);
+    this.scene =
+      cached && deepEqual(cached.savedScene, current.scene)
+        ? cached.sceneStore
+        : createSceneStore(current.scene);
 
     hydrateThread(documentId, current.thread);
     this.saved = { scene: shown, thread: this.readableThread(content, current) };
@@ -121,6 +140,15 @@ export class DocumentSession {
         if (state.scene !== previous.scene) this.autosave.contentChanged();
       }),
       subscribeToThread(documentId, () => this.autosave.contentChanged()),
+      onBeforeDestructiveAccept((id, beforeScene) => {
+        if (id !== this.documentId) return;
+        void this.versions.recordBeforeAi(beforeScene);
+        toast.info('Change applied', {
+          id: 'ai-accept-undo',
+          action: { label: 'Undo', onClick: () => this.scene.getState().undo() },
+          duration: 8_000,
+        });
+      }),
     ];
     // From a note, or an answer that arrived while the document was closed.
     if (this.hasUnsavedWork()) this.autosave.contentChanged();

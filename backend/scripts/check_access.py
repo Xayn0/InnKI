@@ -35,6 +35,7 @@ PRIVATE_TABLES = (
     "deleted_documents",
     "deleted_folders",
     "study_sessions",
+    "study_breaks",
     "provider_credentials",
     "reading_permissions",
     "pro_waitlist",
@@ -57,6 +58,7 @@ CONTENT_TABLES = (
     "deleted_documents",
     "deleted_folders",
     "study_sessions",
+    "study_breaks",
     "provider_credentials",
     "reading_permissions",
     "pro_waitlist",
@@ -68,6 +70,7 @@ LONG_AGO = "2000-01-01T00:00:00Z"
 FAR_FUTURE = "2099-01-01T00:00:00Z"
 UPSERT = {"Prefer": "resolution=merge-duplicates"}
 STUDY_SESSION = {"title": "Sets", "plan": "pomodoro", "starts_at": LONG_AGO}
+STUDY_BREAK = {"kind": "standalone", "starts_at": LONG_AGO, "target_seconds": 300}
 AGREED = {"is_granted": True, "text_version": 1}
 # The limits from supabase/migrations.
 MAX_FOLDERS = 2_000
@@ -290,6 +293,12 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
             "put a fake created_at on a study session": rest.post(
                 "/rest/v1/study_sessions", json={**STUDY_SESSION, "created_at": LONG_AGO}
             ),
+            "record a study break for others": rest.post(
+                "/rest/v1/study_breaks", json={**STUDY_BREAK, "owner_id": victim.id}
+            ),
+            "put a fake created_at on a study break": rest.post(
+                "/rest/v1/study_breaks", json={**STUDY_BREAK, "created_at": LONG_AGO}
+            ),
             "let the developer read the notes of others": rest.post(
                 "/rest/v1/reading_permissions",
                 json={**AGREED, "user_id": victim.id},
@@ -344,6 +353,7 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
             "deleted_documents",
             "deleted_folders",
             "study_sessions",
+            "study_breaks",
         ):
             report.no_rows(
                 f"delete the {table} of others",
@@ -457,6 +467,23 @@ def check_tampering(project: Project, attacker: User, victim: User, report: Repo
             json={"owner_id": victim.id},
         )
         report.refused("give a study session to others", given_session)
+        report.no_rows(
+            "change the study breaks of others",
+            rest.patch(
+                "/rest/v1/study_breaks",
+                params={"owner_id": f"eq.{victim.id}"},
+                json={"duration_seconds": 999},
+            ),
+        )
+        own_break = (
+            rest.post("/rest/v1/study_breaks", json=STUDY_BREAK).raise_for_status().json()[0]
+        )
+        given_break = rest.patch(
+            "/rest/v1/study_breaks",
+            params={"id": f"eq.{own_break['id']}"},
+            json={"owner_id": victim.id},
+        )
+        report.refused("give a study break to others", given_break)
 
     with project.as_visitor() as rest:
         public = rest.get(f"/storage/v1/object/public/assets/{path}")
@@ -488,6 +515,16 @@ def check_history_and_trash(project: Project, user: User, report: Report) -> Non
             },
         )
         report.check("save a document version", saved.status_code == 201, saved)
+        before_ai = rest.post(
+            "/rest/v1/document_versions",
+            json={
+                "document_id": doc_id,
+                "reason": "before-ai",
+                "scene": {"version": 1, "paper": "dots", "elements": {}, "order": []},
+                "scene_hash": "before-ai-check",
+            },
+        )
+        report.check("save a before-ai document version", before_ai.status_code == 201, before_ai)
         version_id = saved.json()[0]["id"] if saved.status_code == 201 else None
 
         report.refused(
@@ -621,6 +658,10 @@ def fill_account(project: Project, user: User) -> None:
         rest.post(
             "/rest/v1/study_sessions",
             json={**STUDY_SESSION, "notebook_id": folder.json()[0]["id"]},
+        ).raise_for_status()
+        rest.post(
+            "/rest/v1/study_breaks",
+            json={**STUDY_BREAK, "notebook_id": folder.json()[0]["id"]},
         ).raise_for_status()
         for name in FILES:
             _upload(rest, user.id, name).raise_for_status()

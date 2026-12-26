@@ -371,6 +371,43 @@ export type Database = {
         };
         Relationships: [];
       };
+      study_breaks: {
+        Row: {
+          created_at: string;
+          duration_seconds: number;
+          id: string;
+          kind: string;
+          notebook_id: string | null;
+          owner_id: string;
+          session_id: string | null;
+          starts_at: string;
+          target_seconds: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          duration_seconds?: number;
+          id?: string;
+          kind: string;
+          notebook_id?: string | null;
+          owner_id?: string;
+          session_id?: string | null;
+          starts_at: string;
+          target_seconds?: number | null;
+        };
+        Update: {
+          created_at?: string;
+          duration_seconds?: number;
+          id?: string;
+          kind?: string;
+          notebook_id?: string | null;
+          owner_id?: string;
+          session_id?: string | null;
+          starts_at?: string;
+          target_seconds?: number | null;
+        };
+        Relationships: [];
+      };
       study_sessions: {
         Row: {
           created_at: string;

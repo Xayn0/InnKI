@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(20);
+select plan(21);
 
 -- Two accounts. Ada has a folder in a folder and a PDF in it, Bob has a draft.
 insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data)
@@ -42,6 +42,18 @@ insert into document_versions (owner_id, document_id, reason, scene, scene_hash)
   '00000000-0000-0000-0000-00000000000a',
   '00000000-0000-0000-0000-0000000000d1',
   'open', '{"elements": {"i": {"assetId": "erased-picture"}}}', 'first'
+);
+
+insert into document_versions (owner_id, document_id, reason, scene, scene_hash) values (
+  '00000000-0000-0000-0000-00000000000a',
+  '00000000-0000-0000-0000-0000000000d1',
+  'before-ai', '{"elements": {}}', 'before-ai-test'
+);
+
+select is(
+  (select count(*) from document_versions where reason = 'before-ai'),
+  1::bigint,
+  'before-ai is an allowed version reason'
 );
 
 -- Access -----------------------------------------------------------------------------------------

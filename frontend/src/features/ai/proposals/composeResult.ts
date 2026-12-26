@@ -90,6 +90,9 @@ export async function composeResult(
 ): Promise<Composed> {
   const content = options.fitInside ? withOwnLines(data) : data;
   const byHand = options.style === 'handwriting' ? await write(content, options, writers) : null;
+  if (options.style === 'handwriting' && byHand === null) {
+    console.warn('Handwriting produced no strokes; falling back to typeset.', data.kind);
+  }
   return byHand ?? typeset(content, options, writers);
 }
 
@@ -324,9 +327,14 @@ async function writeInside(
     const choice = fitToBox(fitInside, candidates, bounds, 1, {
       preserveLines: data.kind === 'markdown' && hasExplicitLines(data.markdown),
     });
-    if (!choice) return null;
-    let letterHeight = choice.scale;
-    const lineEm = choice.widthHint;
+    const finiteEms = ems.filter(Number.isFinite);
+    const letterHeightStart = choice ? choice.scale : bounds.min;
+    const lineEm = choice
+      ? choice.widthHint
+      : finiteEms.length > 0
+        ? Math.min(...finiteEms)
+        : Infinity;
+    let letterHeight = letterHeightStart;
     let output = await writers.write(
       data,
       styleForLetter(hand, letterHeight),

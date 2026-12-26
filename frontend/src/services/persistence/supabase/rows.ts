@@ -11,6 +11,8 @@ import type {
   DocumentVersionMeta,
   FolderRecord,
   NewVersion,
+  StudyBreak,
+  StudyBreakKind,
   StudyGoal,
   StudyPlanId,
   StudySession,
@@ -25,6 +27,7 @@ type VersionRow = Tables<'document_versions'>;
 type DeletedFolderRow = Tables<'deleted_folders'>;
 type DeletedDocumentRow = Tables<'deleted_documents'>;
 type StudyRow = Tables<'study_sessions'>;
+type StudyBreakRow = Tables<'study_breaks'>;
 
 export const FOLDER_COLUMNS = 'id, parent_id, name, created_at, updated_at';
 export const DOCUMENT_META_COLUMNS =
@@ -33,6 +36,8 @@ export const ASSET_REFERENCE_COLUMNS = 'id, folder_id, asset_id, scene_asset_ids
 export const VERSION_META_COLUMNS = 'id, document_id, reason, scene_hash, saved_at';
 export const STUDY_COLUMNS =
   'id, notebook_id, title, plan, starts_at, planned_minutes, goals, studied_seconds, reviewed_at';
+export const STUDY_BREAK_COLUMNS =
+  'id, session_id, notebook_id, kind, starts_at, target_seconds, duration_seconds';
 export const DELETED_FOLDER_COLUMNS = 'id, root_folder_id, name, deleted_at';
 export const DELETED_DOCUMENT_COLUMNS = 'id, folder_id, root_folder_id, kind, title, deleted_at';
 
@@ -172,6 +177,34 @@ export function toStudyUpdate(patch: StudySessionPatch): TablesUpdate<'study_ses
     planned_minutes: patch.plannedMinutes,
     goals: patch.goals as unknown as NonNullable<Json> | undefined,
     reviewed_at: patch.reviewedAt,
+  };
+}
+
+export function toStudyBreak(row: Omit<StudyBreakRow, 'owner_id' | 'created_at'>): StudyBreak {
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    notebookId: row.notebook_id,
+    kind: row.kind as StudyBreakKind,
+    startsAt: toIsoUtc(row.starts_at),
+    targetSeconds: row.target_seconds,
+    durationSeconds: row.duration_seconds,
+  };
+}
+
+export function toStudyBreakInsert(
+  studyBreak: StudyBreak,
+  userId: string,
+): TablesInsert<'study_breaks'> {
+  return {
+    id: studyBreak.id,
+    owner_id: userId,
+    session_id: studyBreak.sessionId,
+    notebook_id: studyBreak.notebookId,
+    kind: studyBreak.kind,
+    starts_at: studyBreak.startsAt,
+    target_seconds: studyBreak.targetSeconds,
+    duration_seconds: studyBreak.durationSeconds,
   };
 }
 

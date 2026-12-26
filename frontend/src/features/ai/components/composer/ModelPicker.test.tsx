@@ -114,4 +114,11 @@ describe('ModelPicker', () => {
     await openMenu();
     expect(item(/nemotron-nano/)).toBeChecked();
   });
+
+  it('allows the trigger label to shrink and truncate without overflowing the footer', () => {
+    render(<ModelPicker onConnect={vi.fn()} />);
+    const button = screen.getByRole('button', { name: /^Model/ });
+    expect(button).toHaveClass('min-w-0', 'shrink', 'overflow-hidden');
+    expect(button.querySelector('span')).toHaveClass('min-w-0', 'max-w-full');
+  });
 });

@@ -1,13 +1,26 @@
 /**
- * What the dashboard says about somebody's studying. Only what can change what they do next: how much,
- * on what, and at which time of the day they keep what they booked.
+ * What the Statistics dashboard says about somebody's studying and breaks. Only what helps decide
+ * what to do next: how much focus and break time, where it went, and which hours work best.
  */
-import type { StudySession } from '@/services/persistence';
-import { addDays, startOfWeek } from './days';
+import type { StudyBreak, StudySession } from '@/services/persistence';
+import { addDays, dayKey, formatDate, formatWeekday, startOfDay, startOfWeek } from './days';
 import { isBooked, startOf, statusOf, type BookedSession } from './sessions';
 
 /** Habits change, so older sessions say little about the present ones. */
 export const RECENT_DAYS = 30;
+
+export type StatsRange = '7d' | '30d' | 'all';
+
+export function rangeDays(range: StatsRange): number | null {
+  if (range === '7d') return 7;
+  if (range === '30d') return 30;
+  return null;
+}
+
+function rangeCutoffMs(range: StatsRange, now: Date): number {
+  const days = rangeDays(range);
+  return days === null ? -Infinity : addDays(startOfDay(now), -(days - 1)).getTime();
+}
 
 export interface WeekHours {
   thisWeek: number;
@@ -26,6 +39,203 @@ export function weekHours(sessions: readonly StudySession[], now: Date): WeekHou
     thisWeek: between(monday, addDays(monday, 7)),
     lastWeekByNow: between(addDays(monday, -7), addDays(now, -7)),
   };
+}
+
+export interface SummaryMetrics {
+  focusSeconds: number;
+  sessionCount: number;
+  breakSeconds: number;
+  breakCount: number;
+  avgBreakSeconds: number;
+  /** Share of focus+break time spent focusing, from 0 to 1, or null when neither happened. */
+  focusShare: number | null;
+  bookedKept: number;
+  bookedTotal: number;
+  currentStreakDays: number;
+  bestStreakDays: number;
+}
+
+export function summaryMetrics(
+  sessions: readonly StudySession[],
+  breaks: readonly StudyBreak[],
+  range: StatsRange,
+  now: Date,
+): SummaryMetrics {
+  const since = rangeCutoffMs(range, now);
+  const nowMs = now.getTime();
+  const inRangeSessions = sessions.filter((s) => startOf(s) >= since && startOf(s) <= nowMs);
+  const inRangeBreaks = breaks.filter((b) => {
+    const start = new Date(b.startsAt).getTime();
+    return start >= since && start <= nowMs;
+  });
+
+  const focusSeconds = inRangeSessions.reduce((sum, s) => sum + s.studiedSeconds, 0);
+  const sessionCount = inRangeSessions.filter((s) => s.studiedSeconds >= 60).length;
+  const breakSeconds = inRangeBreaks.reduce((sum, b) => sum + b.durationSeconds, 0);
+  const breakCount = inRangeBreaks.length;
+  const avgBreakSeconds = breakCount > 0 ? breakSeconds / breakCount : 0;
+  const total = focusSeconds + breakSeconds;
+  const focusShare = total > 0 ? focusSeconds / total : null;
+
+  const overBooked = inRangeSessions
+    .filter(isBooked)
+    .filter((session) => !['upcoming', 'running'].includes(statusOf(session, nowMs)));
+  const bookedKept = overBooked.filter((session) => isKept(session, now)).length;
+  const { current, best } = studyStreaks(sessions, now);
+
+  return {
+    focusSeconds,
+    sessionCount,
+    breakSeconds,
+    breakCount,
+    avgBreakSeconds,
+    focusShare,
+    bookedKept,
+    bookedTotal: overBooked.length,
+    currentStreakDays: current,
+    bestStreakDays: best,
+  };
+}
+
+function studyStreaks(
+  sessions: readonly StudySession[],
+  now: Date,
+): { current: number; best: number } {
+  const activeDays = new Set<string>();
+  const totals = new Map<string, number>();
+  for (const session of sessions) {
+    const key = dayKey(session.startsAt);
+    totals.set(key, (totals.get(key) ?? 0) + session.studiedSeconds);
+  }
+  for (const [key, seconds] of totals) {
+    if (seconds >= 60) activeDays.add(key);
+  }
+  if (activeDays.size === 0) return { current: 0, best: 0 };
+
+  let current = 0;
+  const today = startOfDay(now);
+  let cursor = activeDays.has(dayKey(today)) ? today : addDays(today, -1);
+  while (activeDays.has(dayKey(cursor))) {
+    current += 1;
+    cursor = addDays(cursor, -1);
+  }
+
+  const sorted = [...activeDays].sort();
+  let best = 0;
+  let run = 0;
+  let prev: Date | null = null;
+  for (const key of sorted) {
+    const date = new Date(`${key}T12:00:00`);
+    if (prev && Math.round((date.getTime() - prev.getTime()) / 86_400_000) === 1) run += 1;
+    else run = 1;
+    best = Math.max(best, run);
+    prev = date;
+  }
+  return { current, best };
+}
+
+export interface DailyActivityPoint {
+  key: string;
+  label: string;
+  shortDate: string;
+  focusSeconds: number;
+  breakSeconds: number;
+  breakCount: number;
+}
+
+export function dailyActivity(
+  sessions: readonly StudySession[],
+  breaks: readonly StudyBreak[],
+  daysCount: number,
+  now: Date,
+): DailyActivityPoint[] {
+  const today = startOfDay(now);
+  const focusByDay = new Map<string, number>();
+  const breakByDay = new Map<string, { seconds: number; count: number }>();
+
+  for (const session of sessions) {
+    const key = dayKey(session.startsAt);
+    focusByDay.set(key, (focusByDay.get(key) ?? 0) + session.studiedSeconds);
+  }
+  for (const studyBreak of breaks) {
+    const key = dayKey(studyBreak.startsAt);
+    const prev = breakByDay.get(key) ?? { seconds: 0, count: 0 };
+    breakByDay.set(key, {
+      seconds: prev.seconds + studyBreak.durationSeconds,
+      count: prev.count + 1,
+    });
+  }
+
+  return Array.from({ length: daysCount }, (_, index) => {
+    const date = addDays(today, index - daysCount + 1);
+    const key = dayKey(date);
+    const b = breakByDay.get(key);
+    return {
+      key,
+      label: formatWeekday(date),
+      shortDate: formatDate(date),
+      focusSeconds: focusByDay.get(key) ?? 0,
+      breakSeconds: b?.seconds ?? 0,
+      breakCount: b?.count ?? 0,
+    };
+  });
+}
+
+export interface BreakStats {
+  totalSeconds: number;
+  count: number;
+  avgSeconds: number;
+  plannedCount: number;
+  midSessionCount: number;
+  standaloneCount: number;
+  onTargetCount: number;
+  targetTotalCount: number;
+  recent: StudyBreak[];
+}
+
+export function breakStats(
+  breaks: readonly StudyBreak[],
+  range: StatsRange,
+  now: Date,
+): BreakStats {
+  const since = rangeCutoffMs(range, now);
+  const nowMs = now.getTime();
+  const filtered = breaks
+    .filter((b) => {
+      const start = new Date(b.startsAt).getTime();
+      return start >= since && start <= nowMs;
+    })
+    .sort((a, b) => new Date(b.startsAt).getTime() - new Date(a.startsAt).getTime());
+
+  const totalSeconds = filtered.reduce((sum, b) => sum + b.durationSeconds, 0);
+  const withTarget = filtered.filter((b) => b.targetSeconds !== null && b.targetSeconds > 0);
+  const onTargetCount = withTarget.filter(
+    (b) => b.durationSeconds <= (b.targetSeconds ?? 0),
+  ).length;
+
+  return {
+    totalSeconds,
+    count: filtered.length,
+    avgSeconds: filtered.length > 0 ? totalSeconds / filtered.length : 0,
+    plannedCount: filtered.filter((b) => b.kind === 'planned').length,
+    midSessionCount: filtered.filter((b) => b.kind === 'mid-session').length,
+    standaloneCount: filtered.filter((b) => b.kind === 'standalone').length,
+    onTargetCount,
+    targetTotalCount: withTarget.length,
+    recent: filtered.slice(0, 6),
+  };
+}
+
+export function breaksByDay(
+  breaks: readonly StudyBreak[],
+): Map<string, { seconds: number; count: number }> {
+  const map = new Map<string, { seconds: number; count: number }>();
+  for (const b of breaks) {
+    const key = dayKey(b.startsAt);
+    const prev = map.get(key) ?? { seconds: 0, count: 0 };
+    map.set(key, { seconds: prev.seconds + b.durationSeconds, count: prev.count + 1 });
+  }
+  return map;
 }
 
 export type PartOfDay = 'morning' | 'afternoon' | 'evening' | 'night';
@@ -47,8 +257,12 @@ const PARTS: ReadonlyArray<{ part: PartOfDay; label: string; hours: string; from
 ];
 
 /** The booked sessions of the last weeks that are over, by when they began. */
-export function followThrough(sessions: readonly StudySession[], now: Date): PartOfDayRecord[] {
-  const since = addDays(now, -RECENT_DAYS).getTime();
+export function followThrough(
+  sessions: readonly StudySession[],
+  now: Date,
+  days: number | null = RECENT_DAYS,
+): PartOfDayRecord[] {
+  const since = days === null ? -Infinity : addDays(now, -days).getTime();
   const over = sessions
     .filter(isBooked)
     .filter((session) => startOf(session) >= since)
@@ -97,13 +311,14 @@ export interface NotebookTime {
   seconds: number;
 }
 
-/** Where the time of the last weeks went, most first. */
+/** Where the time of the selected window went, most first. */
 export function timeByNotebook(
   sessions: readonly StudySession[],
   notebooks: ReadonlyArray<{ id: string; name: string }>,
   now: Date,
+  days: number | null = RECENT_DAYS,
 ): NotebookTime[] {
-  const since = addDays(now, -RECENT_DAYS).getTime();
+  const since = days === null ? -Infinity : addDays(now, -days).getTime();
   const names = new Map(notebooks.map(({ id, name }) => [id, name]));
   const totals = new Map<string | null, NotebookTime>();
   for (const { notebookId, studiedSeconds, title, ...session } of sessions) {

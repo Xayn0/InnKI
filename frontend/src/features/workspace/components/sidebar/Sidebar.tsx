@@ -1,11 +1,19 @@
 /** The left panel of a notebook: the way back to the others, search, its documents and the account. */
-import { ChevronLeft, FilePlus2, FolderPlus, Search, type LucideIcon } from 'lucide-react';
+import {
+  ChartNoAxesColumn,
+  ChevronLeft,
+  FilePlus2,
+  FolderPlus,
+  Search,
+  type LucideIcon,
+} from 'lucide-react';
 import { RecentlyDeletedEntry } from '@/features/history';
 import { IconButton, Kbd } from '@/shared/ui';
 import { getWorkspaceAction, type WorkspaceActionId } from '../../actions/workspaceActions';
 import { LOOSE_NOTES, LOOSE_NOTES_NAME } from '../../model/notebooks';
 import { useExplorerStore } from '../../state/explorerStore';
 import { useLibraryStore } from '../../state/libraryStore';
+import { goHome } from '../../state/navigation';
 import { usePlaceStore } from '../../state/placeStore';
 import { useUiStore } from '../../state/uiStore';
 import { ChoosingBar } from '../explorer/ChoosingBar';
@@ -33,7 +41,7 @@ export function Sidebar() {
         </button>
       </div>
 
-      <div className="px-2 pt-1 pb-3">
+      <div className="space-y-0.5 px-2 pt-1 pb-3">
         <button
           type="button"
           onClick={quickOpen.run}
@@ -42,6 +50,14 @@ export function Sidebar() {
           <Search aria-hidden className="size-4 shrink-0" />
           <span className="flex-1 text-left">Go to document</span>
           <Kbd shortcut={quickOpen.shortcut ?? ''} className="pointer-coarse:hidden" />
+        </button>
+        <button
+          type="button"
+          onClick={() => goHome('study')}
+          className="pressable flex h-7.5 w-full items-center gap-2 rounded-md px-2 text-fg-muted hover:bg-surface-hover hover:text-fg active:bg-surface-active pointer-coarse:h-10"
+        >
+          <ChartNoAxesColumn aria-hidden className="size-4 shrink-0" />
+          <span className="flex-1 text-left">Statistics</span>
         </button>
       </div>
 

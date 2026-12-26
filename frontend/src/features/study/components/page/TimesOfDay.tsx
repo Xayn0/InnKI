@@ -1,36 +1,56 @@
 /** At which time of the day somebody keeps what they booked, one box per session. */
 import { useMemo } from 'react';
 import type { StudySession } from '@/services/persistence';
-import { findPattern, followThrough, RECENT_DAYS, type Pattern } from '../../model/insights';
+import {
+  findPattern,
+  followThrough,
+  rangeDays,
+  type Pattern,
+  type StatsRange,
+} from '../../model/insights';
 import { statusOf } from '../../model/sessions';
 import { StatusMark } from '../StatusMark';
 
 /** More would not fit into a row on a phone. The latest ones say the most. */
 const MAX_BOXES = 14;
 
-export function TimesOfDay({ sessions, now }: { sessions: StudySession[]; now: Date }) {
-  const records = useMemo(() => followThrough(sessions, now), [sessions, now]);
+interface TimesOfDayProps {
+  sessions: readonly StudySession[];
+  range?: StatsRange;
+  now: Date;
+}
+
+export function TimesOfDay({ sessions, range = '30d', now }: TimesOfDayProps) {
+  const days = rangeDays(range);
+  const records = useMemo(() => followThrough(sessions, now, days), [sessions, now, days]);
   const pattern = findPattern(records);
   const used = records.filter((record) => record.sessions.length > 0);
 
   return (
-    <section aria-labelledby="times-of-day">
+    <section
+      aria-labelledby="times-of-day"
+      className="rounded-xl border border-border bg-surface-raised p-5 shadow-xs"
+    >
       <h2 id="times-of-day" className="text-sm font-semibold">
         When you show up
       </h2>
       {used.length === 0 ? (
-        <p className="mt-2 text-pretty text-fg-muted">
-          After a few booked sessions, this shows which time of the day works for you.
+        <p className="mt-4 rounded-lg bg-surface-hover px-3 py-4 text-center text-xs text-pretty text-fg-muted">
+          After a few booked sessions, this shows which time of the day works best for you.
         </p>
       ) : (
         <>
-          <p className="mt-1 text-pretty text-fg-muted">
-            {pattern ? describe(pattern) : `Your booked sessions of the last ${RECENT_DAYS} days.`}
+          <p className="mt-0.5 text-xs text-pretty text-fg-muted">
+            {pattern
+              ? describe(pattern)
+              : days === null
+                ? 'All booked sessions.'
+                : `Your booked sessions of the last ${days} days.`}
           </p>
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-4 space-y-2.5">
             {used.map((record) => (
-              <li key={record.part} className="flex items-center gap-3">
-                <span title={`${record.hours} o’clock`} className="w-19 shrink-0">
+              <li key={record.part} className="flex items-center gap-3 text-sm">
+                <span title={`${record.hours} o’clock`} className="w-19 shrink-0 font-medium">
                   {record.label}
                 </span>
                 <span aria-hidden className="flex min-w-0 flex-1 flex-wrap gap-1">

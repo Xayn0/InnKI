@@ -59,6 +59,13 @@ export class VersionRecorder {
     });
   }
 
+  recordBeforeAi(currentScene: SceneData): Promise<void> {
+    return this.enqueue(async () => {
+      await this.recordOpening(currentScene);
+      await this.record('before-ai', currentScene);
+    });
+  }
+
   /** Resolves once all queued background history writes have settled (never rejects). */
   flush(): Promise<void> {
     return this.pending;

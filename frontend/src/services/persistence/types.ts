@@ -107,7 +107,7 @@ export interface AssetStore {
 }
 
 /** Why an earlier state of a canvas was kept. */
-export type VersionReason = 'open' | 'auto' | 'before-restore';
+export type VersionReason = 'open' | 'auto' | 'before-restore' | 'before-ai';
 
 export interface NewVersion {
   documentId: string;
@@ -220,6 +220,23 @@ export interface StudySession {
 
 export type StudySessionPatch = Partial<Omit<StudySession, 'id' | 'studiedSeconds'>>;
 
+/** How a break started. */
+export type StudyBreakKind = 'planned' | 'mid-session' | 'standalone';
+
+/** A break counted upward by the user, either between rounds, mid-session, or standalone. */
+export interface StudyBreak {
+  id: string;
+  /** The study session it belonged to. Null for standalone breaks. */
+  sessionId: string | null;
+  /** The notebook open when the break began, if any. */
+  notebookId: string | null;
+  kind: StudyBreakKind;
+  startsAt: string;
+  /** Planned target length in seconds (used for half-break beeps). Null if unset. */
+  targetSeconds: number | null;
+  durationSeconds: number;
+}
+
 export interface StudyRepository {
   listSessions(): Promise<StudySession[]>;
   /** Does nothing if there is a session with this id already. */
@@ -228,6 +245,13 @@ export interface StudyRepository {
   /** The time in total. A smaller number than the stored one is ignored: another device counted more. */
   recordStudied(id: string, seconds: number): Promise<void>;
   deleteSession(id: string): Promise<void>;
+  listBreaks(): Promise<StudyBreak[]>;
+  /** Does nothing if there is a break with this id already. */
+  addBreak(studyBreak: StudyBreak): Promise<void>;
+  /** The total break duration. A smaller number than the stored one is ignored. */
+  recordBreak(id: string, seconds: number): Promise<void>;
+  updateBreakTarget?(id: string, targetSeconds: number | null): Promise<void>;
+  deleteBreak(id: string): Promise<void>;
 }
 
 export interface Repositories {

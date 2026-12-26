@@ -38,6 +38,12 @@ _MATH_SPAN = re.compile(r"(?<!\\)\$[^$\n]+\$")
 # A line that starts something other than a paragraph.
 _BLOCK_START = re.compile(r"\||#|>|[-*+] |\d+[.)] |\$\$|```")
 
+_FENCE_LINE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
+_INDENTED_CODE = re.compile(r"^(?:[ ]{4}|\t)")
+_STANDALONE_DOLLARS = re.compile(r"^([ \t]*)\$\$[ \t]*$")
+_OPEN_DISPLAY = re.compile(r"^(?P<prefix>[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?)\$\$(?P<rest>.+)$")
+_CLOSE_DISPLAY = re.compile(r"^(?P<body>.*?)(?<!\\)\$\$(?P<punct>[.,;]?)[ \t]*$")
+
 
 def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
     """Return `source` ready to render. Raise ToolInputError when it cannot be repaired."""
@@ -48,6 +54,7 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
     text = _LOST_RETURN.sub(lambda _: r"\r", text)
     text = _DISPLAY_MATH.sub(lambda match: f"$${match[1]}$$", text)
     text = _INLINE_MATH.sub(lambda match: f"${match[1].strip()}$", text)
+    text = _map_outside(_CODE_BLOCK, text, _own_line_display_math)
     text = _map_outside(_CODE, text, _normalize_html_color)
     text = _map_outside(_CODE_OR_MATH, text, _strip_color_space_escape)
     text = _TABLE_ROW.sub(_protect_pipes, text).strip()
@@ -60,6 +67,80 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
         text = _map_outside(_CODE_BLOCK, text, _fence_programs)
         text = _map_outside(_CODE_BLOCK, text, _keep_line_breaks)
     return text
+
+
+def _own_line_display_math(text: str) -> str:
+    """Put opening and closing `$$` of multiline display math on their own lines.
+
+    remark-math drops anything after the opening `$$` as fence metadata and ignores closing `$$`
+    unless it sits alone on its line. Runs in a single O(n) pass with anchored line regexes.
+    """
+    out: list[str] = []
+    fence: tuple[str, int] | None = None
+    in_math = False
+    math_indent = ""
+
+    for line in text.split("\n"):
+        if fence is not None:
+            out.append(line)
+            if (
+                (match := _FENCE_LINE.match(line))
+                and match[1][0] == fence[0]
+                and len(match[1]) >= fence[1]
+                and not line[match.end() :].strip()
+            ):
+                fence = None
+            continue
+
+        if not in_math:
+            if match := _FENCE_LINE.match(line):
+                fence = (match[1][0], len(match[1]))
+                out.append(line)
+                continue
+            stripped = line.lstrip()
+            if _INDENTED_CODE.match(line) or stripped.startswith((">", "|")):
+                out.append(line)
+                continue
+            if standalone := _STANDALONE_DOLLARS.match(line):
+                in_math = True
+                math_indent = standalone[1]
+                out.append(line)
+                continue
+            if opened := _OPEN_DISPLAY.match(line):
+                rest = opened.group("rest")
+                if rest.strip() and not _DISPLAY_DOLLARS.search(rest):
+                    prefix = opened.group("prefix")
+                    has_list = prefix.strip() != ""
+                    indent = " " * len(prefix) if has_list else prefix
+                    out.append(f"{prefix}$$")
+                    out.append(f"{indent}{rest.lstrip()}")
+                    in_math = True
+                    math_indent = indent
+                    continue
+            out.append(line)
+            continue
+
+        if _STANDALONE_DOLLARS.match(line):
+            in_math = False
+            math_indent = ""
+            out.append(line)
+            continue
+        if (closed := _CLOSE_DISPLAY.match(line)) and closed.group("body").strip():
+            body = closed.group("body").rstrip()
+            punct = closed.group("punct")
+            if math_indent and not body.startswith(math_indent):
+                body = f"{math_indent}{body}"
+            out.append(f"{body}{punct}")
+            out.append(f"{math_indent}$$")
+            in_math = False
+            math_indent = ""
+            continue
+        if math_indent and line.strip() and not line.startswith(math_indent):
+            out.append(f"{math_indent}{line}")
+        else:
+            out.append(line)
+
+    return "\n".join(out)
 
 
 def _has_open_math(text: str) -> bool:

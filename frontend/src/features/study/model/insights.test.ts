@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import type { StudyBreak } from '@/services/persistence';
 import { booked, daysAgo, NOON, timed } from '../testing/fixtures';
-import { findPattern, followThrough, timeByNotebook, weekHours } from './insights';
+import {
+  breakStats,
+  dailyActivity,
+  findPattern,
+  followThrough,
+  summaryMetrics,
+  timeByNotebook,
+  weekHours,
+} from './insights';
 
 describe('weekHours', () => {
   it('compares with the week before up to the same moment', () => {
@@ -65,5 +74,66 @@ describe('timeByNotebook', () => {
       { notebookId: 'math', name: 'Maths', seconds: 50 * 60 },
       { notebookId: null, name: 'No notebook', seconds: 10 * 60 },
     ]);
+  });
+});
+
+describe('break analytics and summary metrics', () => {
+  const sampleBreaks: StudyBreak[] = [
+    {
+      id: 'b1',
+      sessionId: 's1',
+      notebookId: 'math',
+      kind: 'planned',
+      startsAt: daysAgo(1, 10).toISOString(),
+      targetSeconds: 300,
+      durationSeconds: 280,
+    },
+    {
+      id: 'b2',
+      sessionId: 's1',
+      notebookId: 'math',
+      kind: 'mid-session',
+      startsAt: daysAgo(0, 9).toISOString(),
+      targetSeconds: 300,
+      durationSeconds: 420,
+    },
+    {
+      id: 'b3',
+      sessionId: null,
+      notebookId: null,
+      kind: 'standalone',
+      startsAt: daysAgo(15, 11).toISOString(),
+      targetSeconds: 600,
+      durationSeconds: 600,
+    },
+  ];
+
+  it('computes break counts, on-target rate, and respects range', () => {
+    const week = breakStats(sampleBreaks, '7d', NOON);
+    expect(week).toMatchObject({
+      totalSeconds: 700,
+      count: 2,
+      plannedCount: 1,
+      midSessionCount: 1,
+      standaloneCount: 0,
+      onTargetCount: 1,
+      targetTotalCount: 2,
+    });
+    expect(breakStats(sampleBreaks, 'all', NOON).count).toBe(3);
+  });
+
+  it('computes summary metrics, focus ratio, streak, and daily chart points', () => {
+    const sessions = [booked(daysAgo(0, 8), 50), booked(daysAgo(1, 8), 40)];
+    const metrics = summaryMetrics(sessions, sampleBreaks, '7d', NOON);
+    expect(metrics.focusSeconds).toBe(90 * 60);
+    expect(metrics.breakSeconds).toBe(700);
+    expect(metrics.currentStreakDays).toBe(2);
+    expect(metrics.bestStreakDays).toBe(2);
+    expect(metrics.focusShare).toBeCloseTo(5400 / 6100, 4);
+
+    const chart = dailyActivity(sessions, sampleBreaks, 7, NOON);
+    expect(chart).toHaveLength(7);
+    expect(chart.at(-1)).toMatchObject({ focusSeconds: 50 * 60, breakSeconds: 420, breakCount: 1 });
+    expect(chart.at(-2)).toMatchObject({ focusSeconds: 40 * 60, breakSeconds: 280, breakCount: 1 });
   });
 });

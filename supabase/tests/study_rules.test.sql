@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(11);
+select plan(17);
 
 insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data)
 values
@@ -147,6 +147,84 @@ select is(
   (select count(*) from study_sessions where owner_id = '00000000-0000-0000-0000-00000000000b'),
   1::bigint,
   'Deleting one account leaves the study sessions of others alone'
+);
+
+-- Study breaks -----------------------------------------------------------------------------------
+
+insert into study_breaks (id, owner_id, kind, starts_at, target_seconds, duration_seconds)
+values
+  (
+    '00000000-0000-0000-0000-0000000000b2',
+    '00000000-0000-0000-0000-00000000000b',
+    'standalone', now(), 300, 120
+  );
+
+select is_empty(
+  $$
+    select name
+    from unnest(array['created_at']) as name
+    where has_column_privilege('authenticated', 'public.study_breaks', name, 'insert')
+  $$,
+  'Users cannot say when a study break was created'
+);
+
+select is_empty(
+  $$
+    select name
+    from unnest(array['id', 'owner_id', 'created_at']) as name
+    where has_column_privilege('authenticated', 'public.study_breaks', name, 'update')
+  $$,
+  'Users cannot change id, owner_id, or created_at on a study break'
+);
+
+select is_empty(
+  $$
+    select privilege
+    from unnest(array['select', 'insert', 'update', 'delete']) as privilege
+    where case privilege
+      when 'delete' then has_table_privilege('service_role', 'public.study_breaks', privilege)
+      else has_any_column_privilege('service_role', 'public.study_breaks', privilege)
+    end
+  $$,
+  'The server key has no access to study breaks'
+);
+
+insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data)
+values ('00000000-0000-0000-0000-00000000000c', 'carl@example.com', now(), '{}', '{}');
+
+insert into study_breaks (id, owner_id, kind, starts_at, target_seconds, duration_seconds)
+values (
+  '00000000-0000-0000-0000-0000000000c1',
+  '00000000-0000-0000-0000-00000000000c',
+  'planned', now(), 300, 300
+);
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-00000000000c"}';
+
+select results_eq(
+  'select id from study_breaks order by id',
+  $$ values ('00000000-0000-0000-0000-0000000000c1'::uuid) $$,
+  'Users see only their own study breaks'
+);
+
+select throws_ok(
+  $$
+    insert into study_breaks (owner_id, kind, starts_at)
+    values ('00000000-0000-0000-0000-00000000000b', 'standalone', now())
+  $$,
+  '42501',
+  null,
+  'Users cannot insert study breaks for others'
+);
+
+reset role;
+
+delete from auth.users where id = '00000000-0000-0000-0000-00000000000c';
+
+select is_empty(
+  $$ select id from study_breaks where owner_id = '00000000-0000-0000-0000-00000000000c' $$,
+  'Deleting an account removes its study breaks'
 );
 
 select finish();
