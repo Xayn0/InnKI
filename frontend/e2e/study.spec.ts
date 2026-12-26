@@ -1,4 +1,4 @@
-/** Study booking, plan sources, timer controls, goal review, quotes, tracker, and insights. */
+/** Study booking, plan sources, timer + break controls, goal review, quotes, tracker, and Statistics. */
 import { expect, type Page } from '@playwright/test';
 import { openEmptyDraft } from './support/app.ts';
 import { test } from './support/test.ts';
@@ -97,6 +97,20 @@ async function seedStudyHistory(page: Page): Promise<void> {
       ],
     });
     await new Promise((resolve) => (store.transaction.oncomplete = resolve));
+
+    if (studyDb.objectStoreNames.contains('breaks')) {
+      const breakStore = studyDb.transaction('breaks', 'readwrite').objectStore('breaks');
+      breakStore.put({
+        id: 'b-1',
+        sessionId: 'm-1',
+        notebookId: 'la',
+        kind: 'planned',
+        startsAt: day(-1, 10),
+        targetSeconds: 300,
+        durationSeconds: 290,
+      });
+      await new Promise((resolve) => (breakStore.transaction.oncomplete = resolve));
+    }
     studyDb.close();
   });
 }
@@ -105,7 +119,7 @@ test('books a session with a new notebook by default, blocks overlaps, edits, an
   page,
 }) => {
   await page.goto('./');
-  await page.getByRole('radio', { name: 'Study' }).click();
+  await page.getByRole('radio', { name: 'Statistics' }).click();
   await page.getByRole('button', { name: 'Book a study session' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Book a study session' });
@@ -146,7 +160,7 @@ test('books a session with a new notebook by default, blocks overlaps, edits, an
   ).toBeVisible();
 
   // Edit and then cancel the booked session.
-  await page.getByRole('radio', { name: 'Study' }).click();
+  await page.getByRole('radio', { name: 'Statistics' }).click();
   await page
     .getByRole('button', { name: /Linear algebra/ })
     .first()
@@ -169,7 +183,9 @@ test('books a session with a new notebook by default, blocks overlaps, edits, an
   await expect(page.getByRole('button', { name: /Matrices/ })).toHaveCount(0);
 });
 
-test('runs, pauses, resumes, and finishes the study timer inside a notebook', async ({ page }) => {
+test('runs, pauses for a break, resumes, and finishes the study timer inside a notebook', async ({
+  page,
+}) => {
   await openEmptyDraft(page);
   await page.getByRole('button', { name: 'Study timer' }).click();
   const popover = page.getByRole('dialog', { name: 'Study timer' });
@@ -185,15 +201,23 @@ test('runs, pauses, resumes, and finishes the study timer inside a notebook', as
   await expect(page.getByRole('button', { name: 'Study timer, paused' })).toBeVisible();
   await timerDialog.getByRole('button', { name: 'Go on' }).click();
   await expect(page.getByRole('button', { name: 'Study timer, focus' })).toBeVisible();
-  await timerDialog.getByRole('button', { name: 'Finish' }).click();
+
+  // Mid-session break pauses studying and counts upward.
+  await timerDialog.getByRole('button', { name: 'Break' }).click();
+  await expect(page.getByRole('button', { name: 'Study timer, break' })).toBeVisible();
+  await expect(timerDialog.getByText(/Mid-session break/)).toBeVisible();
+  await timerDialog.getByRole('button', { name: 'End break' }).click();
+  // Ending a break never auto-starts studying.
+  await expect(page.getByRole('button', { name: 'Study timer, paused' })).toBeVisible();
+  await timerDialog.getByRole('button', { name: 'Finish session' }).click();
   await expect(page.getByRole('button', { name: 'Study timer', exact: true })).toBeVisible();
 });
 
-test('reviews finished goals with a quote and displays tracker and time-of-day insights', async ({
+test('reviews finished goals with a quote and displays Statistics with breaks tracker', async ({
   page,
 }) => {
   await page.goto('./');
-  await page.getByRole('radio', { name: 'Study' }).click();
+  await page.getByRole('radio', { name: 'Statistics' }).click();
   await expect(page.getByRole('heading', { name: 'A fresh week' })).toBeVisible();
   await seedStudyHistory(page);
   await page.reload();
@@ -221,8 +245,11 @@ test('reviews finished goals with a quote and displays tracker and time-of-day i
   await page.reload();
   await expect(page.getByText('How did it go?')).toHaveCount(0);
 
-  // Study page renders daily tracker (green & red dot), notebook hours, and morning/evening pattern.
-  await page.getByRole('radio', { name: 'Study' }).click();
+  // Statistics dashboard renders KPIs, activity chart, breaks tracker, daily heatmap, notebooks, and pattern.
+  await page.getByRole('radio', { name: 'Statistics' }).click();
+  await expect(page.getByRole('heading', { name: 'Daily focus & breaks' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Breaks tracker' })).toBeVisible();
+  await expect(page.getByText('On target', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Did you show up?' })).toBeVisible();
   await expect(page.locator(`[data-day="${dateInput(-1)}"] [data-status="done"]`)).toBeVisible();
   await expect(page.locator(`[data-day="${dateInput(-6)}"] [data-status="missed"]`)).toBeVisible();

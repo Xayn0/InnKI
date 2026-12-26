@@ -11,7 +11,7 @@ import { Wordmark } from '../Wordmark';
 
 const VIEWS: ReadonlyArray<{ value: HomeView; label: string }> = [
   { value: 'notebooks', label: 'Notebooks' },
-  { value: 'study', label: 'Study' },
+  { value: 'study', label: 'Statistics' },
 ];
 
 /** As high as the header of a notebook, and with the timer in the same corner. */
@@ -30,7 +30,7 @@ export function HomeHeader() {
         className="justify-self-center pointer-coarse:p-0 [&>button]:flex-auto"
       />
       <div className="flex items-center justify-end gap-1">
-        <TimerButton />
+        <TimerButton onOpenStatistics={() => goHome('study')} />
         <IconButton label={settings.label} shortcut={settings.shortcut} onClick={settings.run}>
           <Settings />
         </IconButton>

@@ -8,6 +8,7 @@ import {
   type FolderRecord,
   type NewVersion,
   type Repositories,
+  type StudyBreak,
   type StudySession,
 } from '@/services/persistence';
 
@@ -17,6 +18,7 @@ export interface MemoryRepositories extends Repositories {
   versions: NewVersion[];
   deleted: DeletedItems;
   sessions: StudySession[];
+  breaks: StudyBreak[];
   /** While true, every save and every load of the lists is rejected. */
   isOffline: boolean;
   /** While true, the version history and Recently deleted take nothing. */
@@ -47,6 +49,7 @@ export function createMemoryRepositories(mode: Repositories['mode']): MemoryRepo
     versions,
     deleted,
     sessions: [],
+    breaks: [],
     isOffline: false,
     isHistoryUnavailable: false,
 
@@ -136,6 +139,35 @@ export function createMemoryRepositories(mode: Repositories['mode']): MemoryRepo
       async deleteSession(id) {
         requireConnection();
         repositories.sessions = repositories.sessions.filter((session) => session.id !== id);
+      },
+      async listBreaks() {
+        requireConnection();
+        return repositories.breaks;
+      },
+      async addBreak(studyBreak) {
+        requireConnection();
+        repositories.breaks = [...repositories.breaks, studyBreak];
+      },
+      async recordBreak(id, durationSeconds) {
+        requireConnection();
+        repositories.breaks = repositories.breaks.map((studyBreak) =>
+          studyBreak.id === id
+            ? {
+                ...studyBreak,
+                durationSeconds: Math.max(studyBreak.durationSeconds, durationSeconds),
+              }
+            : studyBreak,
+        );
+      },
+      async updateBreakTarget(id, targetSeconds) {
+        requireConnection();
+        repositories.breaks = repositories.breaks.map((studyBreak) =>
+          studyBreak.id === id ? { ...studyBreak, targetSeconds } : studyBreak,
+        );
+      },
+      async deleteBreak(id) {
+        requireConnection();
+        repositories.breaks = repositories.breaks.filter((studyBreak) => studyBreak.id !== id);
       },
     },
 

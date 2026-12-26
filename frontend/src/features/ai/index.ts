@@ -14,6 +14,7 @@ export { completeOpenRouterConnection } from './openrouter/connectOpenRouter';
 
 /** For making room for a change that the assistant has put on the canvas. */
 export { onChangePlaced } from './run/changePlaced';
+export { onBeforeDestructiveAccept } from './run/pendingChanges';
 
 /** For creating the documents that the assistant proposes. */
 export {

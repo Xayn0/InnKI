@@ -49,7 +49,10 @@ export function Button({
       {...props}
     >
       <span
-        className={cn('inline-flex items-center gap-1.5 [&_svg]:size-4', loading && 'opacity-0')}
+        className={cn(
+          'inline-flex min-w-0 max-w-full items-center gap-1.5 [&_svg]:size-4',
+          loading && 'opacity-0',
+        )}
       >
         {children}
       </span>

@@ -4,6 +4,7 @@
  */
 import { create } from 'zustand';
 import { forgetDocument } from '@/features/ai';
+import type { SceneData, SceneStore } from '@/features/canvas';
 import {
   forgetNotesAbout,
   getRepositories,
@@ -35,6 +36,25 @@ interface SessionState {
   entries: Record<string, SessionEntry>;
 }
 
+const MAX_RECENT_UNDO = 6;
+const recentUndo = new Map<string, { sceneStore: SceneStore; savedScene: SceneData }>();
+
+function undoCacheKey(documentId: string, accountId?: string): string {
+  return `${accountId ?? 'guest'}:${documentId}`;
+}
+
+function rememberUndo(session: DocumentSession): void {
+  const { canUndo, canRedo, scene } = session.scene.getState();
+  if (!canUndo && !canRedo) return;
+  const key = undoCacheKey(session.documentId, session.repositories.accountId);
+  recentUndo.delete(key);
+  recentUndo.set(key, { sceneStore: session.scene, savedScene: scene });
+  if (recentUndo.size > MAX_RECENT_UNDO) {
+    const oldest = recentUndo.keys().next().value;
+    if (oldest !== undefined) recentUndo.delete(oldest);
+  }
+}
+
 export const useSessionStore = create<SessionState>(() => ({ entries: {} }));
 
 /** Loads the document unless it is already open or loading. Loading again after a failure works. */
@@ -42,10 +62,18 @@ export function openSession(documentId: string): void {
   const existing = getEntry(documentId);
   if (existing && existing.status !== 'failed') return;
 
+  const repositories = getRepositories();
+  const cachedKey = undoCacheKey(documentId, repositories.accountId);
+  const cached = recentUndo.get(cachedKey);
+  recentUndo.delete(cachedKey);
+
   const loading: SessionEntry = { status: 'loading' };
   setEntry(documentId, loading);
-  DocumentSession.load(documentId, getRepositories(), (status, error) =>
-    updateSaveStatus(documentId, status, error),
+  DocumentSession.load(
+    documentId,
+    repositories,
+    (status, error) => updateSaveStatus(documentId, status, error),
+    cached,
   ).then(
     (session) => {
       // The tab was closed, or everything was reset, while the document was loading.
@@ -73,6 +101,7 @@ export function endUnusedSessions(): void {
 
 /** Drops everything about a document without saving, because it was deleted. */
 export function discardSession(documentId: string): void {
+  recentUndo.delete(undoCacheKey(documentId, getRepositories().accountId));
   dropSession(documentId);
   forgetNotesAbout(documentId, getRepositories().accountId ?? null);
 }
@@ -138,6 +167,7 @@ export function saveBeforeLeaving(): void {
 
 /** Saves and ends all sessions, because the user signs in or out. Returns what could not be saved. */
 export async function leaveSessions(): Promise<Leftover[]> {
+  recentUndo.clear();
   const leftovers = (await saveOpenSessions()).map(leftoverOf);
   for (const documentId of Object.keys(useSessionStore.getState().entries)) dropSession(documentId);
   return leftovers;
@@ -190,6 +220,7 @@ async function endSession(documentId: string, entry: SessionEntry): Promise<void
   // The document may have been reopened while it was being saved.
   const isOpen = openDocumentIds(useEditorStore.getState().layout).has(documentId);
   if (!saved || isOpen || getSession(documentId) !== entry.session) return;
+  rememberUndo(entry.session);
   entry.session.dispose();
   removeEntry(documentId);
 }

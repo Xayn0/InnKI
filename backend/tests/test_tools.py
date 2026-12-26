@@ -473,7 +473,7 @@ def test_markdown_is_repaired_where_the_intent_is_clear(written, rendered):
         ("$x + 1", "$x + 1$"),
         (r"from $R_3$: $2z = 0 \implies z = 0", r"from $R_3$: $2z = 0 \implies z = 0$"),
         ("- x^2$\n- $y$", "- $x^2$\n- $y$"),
-        ("$$a = b\n\nso $c$", "$$a = b\n$$\n\nso $c$"),
+        ("$$a = b\n\nso $c$", "$$\na = b\n$$\n\nso $c$"),
         ("it costs $5 today", r"it costs \$5 today"),
         ("`$` and $a", "`$` and $a$"),
         ("Let $n$ be\n$$\na\n$$\nand $b = 2", "Let $n$ be\n$$\na\n$$\nand $b = 2$"),
@@ -739,3 +739,37 @@ def test_schemas_are_self_contained_and_keep_the_title_field():
     assert schemas["write_on_canvas"]["required"] == ["markdown"]
     assert "description" in schemas["write_on_canvas"]["properties"]["title"]
     assert "from" in schemas["draw_graph"]["properties"]["edges"]["items"]["properties"]
+
+
+def test_clean_markdown_puts_multiline_display_math_delimiters_on_own_lines():
+    pmatrix = "$$\n\\begin{pmatrix}\na & b \\\\ c & d\n\\end{pmatrix}\n$$"
+    assert clean_markdown("$$\\begin{pmatrix}\na & b \\\\ c & d\n\\end{pmatrix}$$") == pmatrix
+
+    bracket = "\\[\\begin{aligned}\nr &= 5 \\\\ x &= 1\n\\end{aligned}\\]"
+    assert clean_markdown(bracket) == "$$\n\\begin{aligned}\nr &= 5 \\\\ x &= 1\n\\end{aligned}\n$$"
+
+    punct = "$$\\begin{aligned}\na &= b\n\\end{aligned}$$."
+    assert clean_markdown(punct) == "$$\n\\begin{aligned}\na &= b\n\\end{aligned}.\n$$"
+
+    listed = "- $$\\begin{aligned}\n  a &= b\n  \\end{aligned}$$"
+    assert clean_markdown(listed) == "- $$\n  \\begin{aligned}\n  a &= b\n  \\end{aligned}\n  $$"
+
+    unchanged = (
+        "$$x^2$$\n\n"
+        "inline $$x$$\n\n"
+        "escaped \\$$\\begin{aligned}\nfoo\n\\end{aligned}$$\n\n"
+        "```\n$$\\begin{aligned}\nx\n\\end{aligned}$$\n```\n\n"
+        "~~~\n$$\\begin{aligned}\ny\n\\end{aligned}$$\n~~~\n\n"
+        "    $$\\begin{aligned}\n    z\n    \\end{aligned}$$\n\n"
+        "> $$\\begin{aligned}\n> q\n> \\end{aligned}$$\n\n"
+        "| col |\n| $$\\begin{aligned} |"
+    )
+    cleaned = clean_markdown(unchanged)
+    assert "```\n$$\\begin{aligned}\nx\n\\end{aligned}$$\n```" in cleaned
+    assert "~~~\n$$\\begin{aligned}\ny\n\\end{aligned}$$\n~~~" in cleaned
+    assert "    $$\\begin{aligned}\n    z\n    \\end{aligned}$$" in cleaned
+    assert "> $$\\begin{aligned}\n> q\n> \\end{aligned}$$" in cleaned
+    assert "| $$\\begin{aligned} |" in cleaned
+    assert "$$x^2$$" in cleaned
+    assert "inline $$x$$" in cleaned
+    assert "\\$$\\begin{aligned}" in cleaned

@@ -54,6 +54,15 @@ describe('VersionRecorder', () => {
     ]);
   });
 
+  it('records the current state before a destructive AI change', async () => {
+    const current = sceneWith('s0', 's1');
+    await recorder.recordBeforeAi(current);
+    expect(repositories.versions).toMatchObject([
+      { reason: 'open', scene: INITIAL },
+      { reason: 'before-ai', scene: current },
+    ]);
+  });
+
   it('never fails, and records the opening state once the history works again', async () => {
     const edited = sceneWith('s0', 's1');
     repositories.isHistoryUnavailable = true;

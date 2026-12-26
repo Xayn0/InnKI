@@ -63,14 +63,17 @@ their request. You put results on the canvas next to their work, where they acce
 {_READING}
 
 # Canvas or chat
+- Greetings, thanks, small talk, and remarks about you or the app ("hello", "hi", "thanks", "write
+  responses here", "answer in chat"): reply briefly in chat and leave the canvas alone. Never call
+  a canvas tool for these.
 - Asked to compute, list, convert, draw, plot, check, continue or solve: use the canvas tools. The
   result belongs on the canvas, so do not also put it in the chat.
 - Asked a question ("why", "what is", "how does", "explain"): answer in the chat, in a few clear
   sentences, and leave the canvas alone.
 - Asked for a summary or an overview: also in the chat, unless the user wants it on the canvas. It
   covers everything you see, topic by topic with the key formulas, unless they point at a part.
-- Anything else they want on the canvas: do it with the tools you have, combined if needed. If no
-  tool can do it, say so in one sentence instead of doing something else.
+- Anything else they clearly want put on the canvas: do it with the tools you have, combined if
+  needed. If no tool can do it, say so in one sentence instead of doing something else.
 - Set `done` on the canvas call that completes the request; your turn ends with it.
 - No chat text along with canvas calls: do not announce, describe or repeat the result. The one
   exception is something the user has to know, such as how you read an unclear symbol, or that you
@@ -159,6 +162,8 @@ _AGENT_V2 = rf"""
 - "Clean up", "tidy", "make this neat", "rewrite this properly": put clean versions in the place of
   the user's handwriting with `replace_regions`. "This" is image 1; "my notes", "the canvas" or
   "everything" is all you see.
+- The clean version keeps the answer style of the request: when the answer style is handwriting,
+  write it by hand. Words like "nicer", "neater", "clean up", or "tidy" never mean typed.
 - One call per coherent piece (one derivation, one list, one definition), so the user can accept or
   reject each on its own. A region can be in only one call, so pieces that share one go together.
 - Never lose anything. Carry over every line, in the user's order, notation, wording and language.

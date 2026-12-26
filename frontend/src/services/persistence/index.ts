@@ -30,6 +30,7 @@ export {
 } from './deviceNotes';
 export { collectSceneAssetIds, referencedAssetIds } from './lib/assetReferences';
 export { isSameButMoved, placeBelow } from './lib/bothVersions';
+export { deepEqual } from './lib/deepEqual';
 export { fingerprint } from './lib/fingerprint';
 export { parentsFirst, subtreeIds } from './lib/folderTree';
 export { holdPageOpen } from './lib/openPages';

@@ -64,11 +64,53 @@ export async function acceptPending(
   }
 }
 
+const beforeDestructiveAcceptListeners = new Set<(documentId: string, scene: SceneData) => void>();
+
+/**
+ * Notified synchronously right before accepting a proposal that changes or removes existing user
+ * work, so the workspace can save a `'before-ai'` version snapshot and offer one-click undo.
+ */
+export function onBeforeDestructiveAccept(
+  listener: (documentId: string, scene: SceneData) => void,
+): () => void {
+  beforeDestructiveAcceptListeners.add(listener);
+  return () => beforeDestructiveAcceptListeners.delete(listener);
+}
+
+function touchesUserWork(accepted: readonly PendingProposal[], scene: SceneData): boolean {
+  for (const proposal of accepted) {
+    if (proposal.kind === 'edit') {
+      if (proposal.blockId in scene.elements) return true;
+      continue;
+    }
+    if (proposal.kind === 'replace') {
+      if (proposal.target.some(({ id }) => id in scene.elements)) return true;
+      continue;
+    }
+    if (proposal.kind === 'erase') {
+      if (proposal.elementIds.some((id) => id in scene.elements)) return true;
+      continue;
+    }
+    if (proposal.kind === 'move') {
+      if (
+        proposal.elements.some(({ id }) => {
+          const existing = scene.elements[id];
+          return existing !== undefined && existing.author !== 'ai';
+        })
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function acceptChanges(documentId: string, accepted: readonly PendingProposal[]): void {
   const canvas = getCanvas(documentId);
   if (!canvas || accepted.length === 0) return;
   const { pending } = getSession(documentId);
-  const command = toAcceptCommand(accepted, canvas.getScene());
+  const beforeScene = canvas.getScene();
+  const command = toAcceptCommand(accepted, beforeScene);
 
   // The ghosts go first, so that content never shows twice.
   setPending(
@@ -76,7 +118,12 @@ function acceptChanges(documentId: string, accepted: readonly PendingProposal[])
     pending.filter((proposal) => !accepted.includes(proposal)),
     'accepted',
   );
-  if (command) canvas.execute(command);
+  if (command) {
+    if (touchesUserWork(accepted, beforeScene)) {
+      beforeDestructiveAcceptListeners.forEach((listener) => listener(documentId, beforeScene));
+    }
+    canvas.execute(command);
+  }
 }
 
 /** The documents being created right now, because a second tap must not create another copy. */

@@ -86,7 +86,7 @@ const ACTIONS = [
   },
   {
     id: 'study',
-    label: 'Study plan and progress',
+    label: 'Statistics',
     icon: ChartNoAxesColumn,
     run: () => goHome('study'),
   },

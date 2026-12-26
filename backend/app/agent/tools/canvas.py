@@ -77,7 +77,9 @@ class StyledInput(BaseModel):
     """Mixin for tools whose result can be written by hand."""
 
     style: AnswerStyle | None = Field(
-        default=None, description="Only to differ from the answer style of the request."
+        default=None,
+        description="Omit this field by default. Set it only when the user explicitly asks for the "
+        "other style (e.g. 'typed'/'printed' or 'by hand'/'handwritten').",
     )
 
     def style_in(self, context: ToolContext) -> AnswerStyle:
@@ -195,7 +197,8 @@ class WriteOnCanvas(Tool[WriteInput]):
     name = "write_on_canvas"
     description = (
         "Put a result next to the user's work: a list, table, matrix, value or the next lines of "
-        "a derivation. One call per distinct result."
+        "a derivation. One call per distinct result. Only for a canvas result the user asked for; "
+        "never for greetings, small talk, or conversational replies."
     )
     input_type = WriteInput
     running_label = "Writing on the canvas"

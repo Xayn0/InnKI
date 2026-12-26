@@ -1,12 +1,14 @@
 /**
- * The study sessions of whoever is here, mirrored from the active repository. Changes show at once and
- * are taken back if they cannot be stored. Actions report failures themselves, so nothing rejects.
+ * The study sessions and breaks of whoever is here, mirrored from the active repository. Changes show
+ * at once and are taken back if they cannot be stored. Actions report failures themselves, so nothing
+ * rejects.
  */
 import { create } from 'zustand';
 import {
   getRepositories,
   PersistenceError,
   type Repositories,
+  type StudyBreak,
   type StudySession,
   type StudySessionPatch,
 } from '@/services/persistence';
@@ -15,7 +17,8 @@ import { toast } from '@/shared/ui';
 interface StudyState {
   status: 'loading' | 'ready' | 'failed';
   sessions: StudySession[];
-  /** Where the sessions come from. It stays the old one while the user signs in or out. */
+  breaks: StudyBreak[];
+  /** Where the data comes from. It stays the old one while the user signs in or out. */
   source: Repositories | null;
 
   /** Resolves to false when the sessions could not be loaded, which is then the status. */
@@ -25,11 +28,18 @@ interface StudyState {
   remove(id: string): Promise<boolean>;
   /** Only here. The study clock stores it. */
   setStudied(id: string, seconds: number): void;
+
+  addBreak(studyBreak: StudyBreak): Promise<boolean>;
+  updateBreakTarget(id: string, targetSeconds: number | null): Promise<boolean>;
+  removeBreak(id: string): Promise<boolean>;
+  /** Only here. The study clock stores it. */
+  setBreakDuration(id: string, seconds: number): void;
+
   clear(): void;
 }
 
 export const useStudyStore = create<StudyState>()((set, get) => {
-  /** Shows a change right away. `undo` gets the list of the moment when storing it has failed. */
+  /** Shows a session change right away. `undo` runs when storing it has failed. */
   async function save(
     change: (sessions: StudySession[]) => StudySession[],
     undo: (sessions: StudySession[]) => StudySession[],
@@ -54,25 +64,64 @@ export const useStudyStore = create<StudyState>()((set, get) => {
     }
   }
 
+  async function saveBreak(
+    change: (breaks: StudyBreak[]) => StudyBreak[],
+    undo: (breaks: StudyBreak[]) => StudyBreak[],
+    store: (source: Repositories) => Promise<void>,
+  ): Promise<boolean> {
+    const { source } = get();
+    if (!source) return false;
+    set(({ breaks }) => ({ breaks: change(breaks) }));
+    try {
+      await store(source);
+      return true;
+    } catch (error) {
+      if (get().source === source) {
+        set(({ breaks }) => ({ breaks: undo(breaks) }));
+        toast.error('Your break was not saved', {
+          id: 'study-break-not-saved',
+          description:
+            error instanceof PersistenceError ? error.message : 'Something went wrong. Try again.',
+        });
+      }
+      return false;
+    }
+  }
+
   return {
     status: 'loading',
     sessions: [],
+    breaks: [],
     source: null,
 
     async load() {
       const source = getRepositories();
       const isNew = get().source?.study !== source.study;
-      set(isNew ? { status: 'loading', sessions: [], source } : { source });
+      set(isNew ? { status: 'loading', sessions: [], breaks: [], source } : { source });
       try {
-        const stored = await source.study.listSessions();
+        const [storedSessions, storedBreaks] = await Promise.all([
+          source.study.listSessions(),
+          source.study.listBreaks().catch((error: unknown) => {
+            console.warn('The study breaks could not be loaded', error);
+            return get().breaks;
+          }),
+        ]);
         if (get().source !== source) return false;
         // What was counted here and is not stored yet must not go back.
         const counted = new Map(get().sessions.map((s) => [s.id, s.studiedSeconds]));
-        const sessions = stored.map((session) => ({
+        const sessions = storedSessions.map((session) => ({
           ...session,
           studiedSeconds: Math.max(session.studiedSeconds, counted.get(session.id) ?? 0),
         }));
-        set({ status: 'ready', sessions });
+        const countedBreaks = new Map(get().breaks.map((b) => [b.id, b.durationSeconds]));
+        const breaks = storedBreaks.map((studyBreak) => ({
+          ...studyBreak,
+          durationSeconds: Math.max(
+            studyBreak.durationSeconds,
+            countedBreaks.get(studyBreak.id) ?? 0,
+          ),
+        }));
+        set({ status: 'ready', sessions, breaks });
         return true;
       } catch (error) {
         console.warn('The study sessions could not be loaded', error);
@@ -116,10 +165,53 @@ export const useStudyStore = create<StudyState>()((set, get) => {
       }));
     },
 
-    clear: () => set({ status: 'loading', sessions: [], source: null }),
+    addBreak(studyBreak) {
+      return saveBreak(
+        (breaks) => [...breaks, studyBreak],
+        (breaks) => breaks.filter(({ id }) => id !== studyBreak.id),
+        ({ study }) => study.addBreak(studyBreak),
+      );
+    },
+
+    updateBreakTarget(id, targetSeconds) {
+      const before = get().breaks.find((studyBreak) => studyBreak.id === id);
+      return saveBreak(
+        (breaks) => breaks.map((b) => (b.id === id ? { ...b, targetSeconds } : b)),
+        (breaks) =>
+          breaks.map((b) =>
+            b.id === id ? { ...b, targetSeconds: before?.targetSeconds ?? null } : b,
+          ),
+        async ({ study }) => {
+          if (study.updateBreakTarget) await study.updateBreakTarget(id, targetSeconds);
+        },
+      );
+    },
+
+    removeBreak(id) {
+      const before = get().breaks.find((studyBreak) => studyBreak.id === id);
+      return saveBreak(
+        (breaks) => breaks.filter((b) => b.id !== id),
+        (breaks) => (before ? [...breaks, before] : breaks),
+        ({ study }) => study.deleteBreak(id),
+      );
+    },
+
+    setBreakDuration(id, durationSeconds) {
+      set(({ breaks }) => ({
+        breaks: breaks.map((studyBreak) =>
+          studyBreak.id === id ? { ...studyBreak, durationSeconds } : studyBreak,
+        ),
+      }));
+    },
+
+    clear: () => set({ status: 'loading', sessions: [], breaks: [], source: null }),
   };
 });
 
 export function findSession(id: string): StudySession | undefined {
   return useStudyStore.getState().sessions.find((session) => session.id === id);
+}
+
+export function findBreak(id: string): StudyBreak | undefined {
+  return useStudyStore.getState().breaks.find((studyBreak) => studyBreak.id === id);
 }

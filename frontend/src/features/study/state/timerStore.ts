@@ -9,7 +9,13 @@ import { parseTimer, type Timer } from '../model/timer';
 
 export const TIMER_KEY = 'innki.timer';
 
-export const useTimerStore = create<{ timer: Timer | null }>(() => ({ timer: null }));
+interface TimerState {
+  timer: Timer | null;
+  /** Incremented whenever a round ends or a break hits its target so the timer popover auto-opens. */
+  popoverPromptVersion: number;
+}
+
+export const useTimerStore = create<TimerState>(() => ({ timer: null, popoverPromptVersion: 0 }));
 
 export function getTimer(): Timer | null {
   return useTimerStore.getState().timer;
@@ -22,6 +28,11 @@ export function setTimer(timer: Timer | null, { isStored = true } = {}): void {
   else removeStorage(TIMER_KEY);
 }
 
+/** Opens the timer popover automatically (never starts a timer by itself). */
+export function requestTimerPopoverOpen(): void {
+  useTimerStore.setState((state) => ({ popoverPromptVersion: state.popoverPromptVersion + 1 }));
+}
+
 /** Takes over what another window, or this page before a reload, has stored. */
 export function adoptStoredTimer(): void {
   useTimerStore.setState({ timer: parseTimer(readStorage(TIMER_KEY)) });
@@ -32,7 +43,7 @@ interface SoundState {
   setSoundOn(isSoundOn: boolean): void;
 }
 
-/** Whether a soft bell says that a break begins or ends. */
+/** Whether a soft bell says that a break begins, hits its half-interval, or ends. */
 export const useSoundStore = create<SoundState>()(
   persist((set) => ({ isSoundOn: true, setSoundOn: (isSoundOn) => set({ isSoundOn }) }), {
     name: 'innki.timer-sound',

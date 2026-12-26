@@ -10,5 +10,13 @@ const MODES = [
 export function ModeSwitch() {
   const mode = useSettingsStore((state) => state.mode);
   const setMode = useSettingsStore((state) => state.setMode);
-  return <SegmentedControl label="Mode" options={MODES} value={mode} onValueChange={setMode} />;
+  return (
+    <SegmentedControl
+      label="Mode"
+      options={MODES}
+      value={mode}
+      onValueChange={setMode}
+      className="shrink-0"
+    />
+  );
 }

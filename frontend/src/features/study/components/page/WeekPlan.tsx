@@ -36,7 +36,10 @@ export function WeekPlan({ days, now }: WeekPlanProps) {
     `${formatDate(first)} to ${formatDate(last)}`;
 
   return (
-    <section aria-labelledby="week-plan">
+    <section
+      aria-labelledby="week-plan"
+      className="rounded-xl border border-border bg-surface-raised p-5 shadow-xs"
+    >
       <div className="flex items-center gap-1">
         <h2 id="week-plan" aria-live="polite" className="mr-auto text-sm font-semibold">
           {title}
@@ -53,7 +56,7 @@ export function WeekPlan({ days, now }: WeekPlanProps) {
           <ChevronRight />
         </IconButton>
       </div>
-      <ol className="mt-2 flex flex-col sm:grid sm:grid-cols-7 sm:gap-1.5">
+      <ol className="mt-3 flex flex-col sm:grid sm:grid-cols-7 sm:gap-1.5">
         {week.map((day) => (
           <Day
             key={dayKey(day)}

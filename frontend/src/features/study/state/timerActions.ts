@@ -1,18 +1,33 @@
-/** What users do with a running timer. */
+/** What users do with a running or waiting study/break timer. */
+import type { StudyBreak, StudyBreakKind } from '@/services/persistence';
 import { toast } from '@/shared/ui';
 import { prepareBell } from '../lib/bell';
 import { formatQuoteLine, nextQuote } from '../lib/nextQuote';
 import { formatMinutes } from '../model/days';
 import { isBooked, isMostlyStudied } from '../model/sessions';
-import { nextPhase, setRunning, type Timer } from '../model/timer';
+import {
+  DEFAULT_BREAK_SECONDS,
+  finishBreak,
+  isBreakWaiting,
+  nextPhase,
+  setBreakTarget,
+  setRunning,
+  startMidSessionBreak,
+  startReadyBreak,
+  startStandaloneBreak,
+  type Timer,
+} from '../model/timer';
+import { useNotebookStore } from './notebookStore';
 import { SESSION_TOAST } from './startTimers';
 import { saveStudyTime, tick } from './studyClock';
 import { openStudyDialog } from './studyDialogStore';
-import { findSession, useStudyStore } from './studyStore';
+import { findBreak, findSession, useStudyStore } from './studyStore';
 import { getTimer, setTimer } from './timerStore';
 
 /** A timer that was started by mistake leaves no session behind. */
 const MIN_SECONDS = 60;
+/** Accidental taps under 5 seconds are dropped from break stats. */
+const MIN_BREAK_SECONDS = 5;
 
 export function pauseTimer(): void {
   change((timer) => setRunning(timer, false, Date.now()));
@@ -23,9 +38,95 @@ export function resumeTimer(): void {
   change((timer) => setRunning(timer, true, Date.now()));
 }
 
-/** Ends the break, or goes on break early. */
+/** Moves to a waiting break (or next waiting focus round) without auto-starting it. */
 export function skipPhase(): void {
-  change((timer) => setRunning(nextPhase(timer), true, Date.now()));
+  change((timer) => nextPhase(timer));
+}
+
+/** Starts counting up a break: standalone, mid-session (pausing focus), or planned (after focus). */
+export async function startBreakNow(targetSeconds = DEFAULT_BREAK_SECONDS): Promise<void> {
+  prepareBell();
+  tick();
+  const now = Date.now();
+  const current = getTimer();
+  const { currentId } = useNotebookStore.getState();
+
+  let kind: StudyBreakKind = 'standalone';
+  let sessionId: string | null = null;
+  let notebookId: string | null = currentId;
+  let plannedTarget = targetSeconds;
+
+  if (current) {
+    if (current.phase === 'break' && !isBreakWaiting(current)) return;
+    sessionId = current.sessionId;
+    const session = sessionId ? findSession(sessionId) : undefined;
+    if (session) notebookId = session.notebookId;
+    if (current.phase === 'focus') {
+      kind = 'mid-session';
+    } else {
+      kind = current.breakKind ?? 'planned';
+      plannedTarget = current.breakTargetSeconds ?? targetSeconds;
+    }
+  }
+
+  const studyBreak: StudyBreak = {
+    id: crypto.randomUUID(),
+    sessionId,
+    notebookId,
+    kind,
+    startsAt: new Date(now).toISOString(),
+    targetSeconds: plannedTarget,
+    durationSeconds: 0,
+  };
+
+  let next: Timer;
+  if (!current) {
+    next = startStandaloneBreak(now, studyBreak.id, plannedTarget);
+  } else if (current.phase === 'focus') {
+    next = startMidSessionBreak(current, now, studyBreak.id);
+    studyBreak.targetSeconds = next.breakTargetSeconds ?? plannedTarget;
+  } else {
+    next = startReadyBreak(current, now, studyBreak.id);
+    studyBreak.targetSeconds = next.breakTargetSeconds ?? plannedTarget;
+  }
+
+  setTimer(next);
+  const added = await useStudyStore.getState().addBreak(studyBreak);
+  if (!added && getTimer()?.breakId === studyBreak.id) {
+    setTimer(current ?? null);
+  }
+}
+
+/**
+ * Stops the active break and persists (or drops <5s accidental taps). Never starts studying unless
+ * `startFocus` is explicitly true (from clicking "Continue studying" / "Start round N").
+ */
+export async function endBreak({ startFocus }: { startFocus: boolean }): Promise<void> {
+  if (startFocus) prepareBell();
+  tick();
+  const timer = getTimer();
+  if (!timer || timer.phase !== 'break') return;
+  const breakId = timer.breakId;
+  const next = finishBreak(timer, Date.now(), { startFocus });
+  setTimer(next);
+  await settleBreak(breakId);
+}
+
+/** Dismisses a waiting break prompt when no session is attached. */
+export function dismissReadyBreak(): void {
+  const timer = getTimer();
+  if (timer && isBreakWaiting(timer) && timer.sessionId === null) setTimer(null);
+}
+
+/** Updates the target duration of the active or waiting break (re-baselines half-break beeps). */
+export function changeBreakTarget(seconds: number): void {
+  tick();
+  const timer = getTimer();
+  if (!timer || timer.phase !== 'break') return;
+  setTimer(setBreakTarget(timer, seconds));
+  if (timer.breakId) {
+    void useStudyStore.getState().updateBreakTarget(timer.breakId, seconds);
+  }
 }
 
 function change(update: (timer: Timer) => Timer): void {
@@ -35,12 +136,24 @@ function change(update: (timer: Timer) => Timer): void {
   if (timer) setTimer(update(timer));
 }
 
-/** Ends the session of the timer, and says something about it. */
+async function settleBreak(breakId: string | null | undefined): Promise<void> {
+  if (!breakId) return;
+  const studyBreak = findBreak(breakId);
+  if (!studyBreak) return;
+  if (studyBreak.durationSeconds < MIN_BREAK_SECONDS) {
+    await useStudyStore.getState().removeBreak(breakId);
+    return;
+  }
+  saveStudyTime();
+}
+
+/** Ends the session of the timer, commits any active break, and says something about it. */
 export async function finishTimer(): Promise<void> {
   tick();
   const timer = getTimer();
   setTimer(null);
-  const session = timer && findSession(timer.sessionId);
+  if (timer?.breakId) await settleBreak(timer.breakId);
+  const session = timer?.sessionId ? findSession(timer.sessionId) : undefined;
   if (!session) return;
   const { update, remove } = useStudyStore.getState();
 

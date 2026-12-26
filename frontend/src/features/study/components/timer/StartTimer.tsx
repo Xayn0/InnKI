@@ -1,4 +1,4 @@
-import { CalendarPlus } from 'lucide-react';
+import { CalendarPlus, ChartNoAxesColumn, Coffee } from 'lucide-react';
 import { useState } from 'react';
 import type { StudyPlanId } from '@/services/persistence';
 import { readStorage, writeStorage } from '@/shared/lib/storage';
@@ -9,12 +9,18 @@ import { useNotebookStore } from '../../state/notebookStore';
 import { startStudying } from '../../state/startTimers';
 import { openStudyDialog } from '../../state/studyDialogStore';
 import { useStudyStore } from '../../state/studyStore';
+import { startBreakNow } from '../../state/timerActions';
 import { PlanPicker } from './PlanPicker';
 
 const LAST_PLAN_KEY = 'innki.study-plan';
 
-/** Starts a timer without any planning. */
-export function StartTimer({ onDone }: { onDone: () => void }) {
+interface StartTimerProps {
+  onDone: () => void;
+  onOpenStatistics?: () => void;
+}
+
+/** Starts a study timer or a counting-up break without any planning. */
+export function StartTimer({ onDone, onOpenStatistics }: StartTimerProps) {
   const booked = useStudyStore((s) => startableSession(s.sessions, Date.now()));
   const isReady = useStudyStore((s) => s.status === 'ready');
   const { notebooks, currentId } = useNotebookStore();
@@ -58,7 +64,16 @@ export function StartTimer({ onDone }: { onDone: () => void }) {
         <Button variant="primary" onClick={start} disabled={!isReady} className="flex-1">
           Start
         </Button>
+        <Button onClick={() => void startBreakNow()} disabled={!isReady}>
+          <Coffee />
+          Take a break
+        </Button>
+      </div>
+      <div className="flex items-center gap-2 border-t border-border pt-2.5">
         <Button
+          size="sm"
+          variant="ghost"
+          className="flex-1 justify-center text-fg-muted hover:text-fg"
           onClick={() => {
             onDone();
             openStudyDialog({ type: 'book', notebookId: currentId ?? undefined });
@@ -67,6 +82,20 @@ export function StartTimer({ onDone }: { onDone: () => void }) {
           <CalendarPlus />
           Book for later
         </Button>
+        {onOpenStatistics && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="flex-1 justify-center text-fg-muted hover:text-fg"
+            onClick={() => {
+              onDone();
+              onOpenStatistics();
+            }}
+          >
+            <ChartNoAxesColumn />
+            Statistics
+          </Button>
+        )}
       </div>
     </div>
   );

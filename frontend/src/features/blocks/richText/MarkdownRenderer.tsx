@@ -14,6 +14,7 @@ import { cssColorOf } from '@/shared/lib/inkColor';
 import type { MarkdownProps } from '../components/Markdown';
 import { fitToWidth } from './fitToWidth';
 import { Formula } from './Formula';
+import { healDisplayMath } from './healDisplayMath';
 import './markdown.css';
 import { MarkdownErrorBoundary } from './MarkdownErrorBoundary';
 import { remarkColorSpans } from './remarkColorSpans';
@@ -96,7 +97,7 @@ export function MarkdownRenderer({ children, minScale = 0.8, className }: Markdo
     <div ref={ref} className={cn('markdown', className)}>
       <MarkdownErrorBoundary source={children}>
         <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
-          {children}
+          {healDisplayMath(children)}
         </ReactMarkdown>
       </MarkdownErrorBoundary>
     </div>

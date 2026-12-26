@@ -6,6 +6,7 @@ export type Connection<Schema extends DBSchema> = () => Promise<IDBPDatabase<Sch
 export function createConnection<Schema extends DBSchema>(
   name: string,
   createStores: (database: IDBPDatabase<Schema>) => void,
+  version = 1,
 ): Connection<Schema> {
   let connection: Promise<IDBPDatabase<Schema>> | null = null;
 
@@ -14,7 +15,7 @@ export function createConnection<Schema extends DBSchema>(
   };
 
   const open = async () => {
-    const database = await openDB<Schema>(name, 1, {
+    const database = await openDB<Schema>(name, version, {
       upgrade: createStores,
       // Another tab runs a newer app version and needs to upgrade: step aside.
       blocking: () => {
