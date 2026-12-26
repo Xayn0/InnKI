@@ -1,8 +1,3 @@
-/**
- * Getting around between the dashboard and the notebooks, each of which remembers its own tabs. The app
- * opens on the dashboard, but a tab that is only reloaded comes back to where it was. The back button of
- * the browser works as well.
- */
 import { getRepositories } from '@/services/persistence';
 import { readStorage, readTabStorage, writeStorage, writeTabStorage } from '@/shared/lib/storage';
 import { createEditorLayout, parseEditorLayout, retainDocuments } from '../model/editorLayout';
@@ -24,7 +19,6 @@ export function goHome(homeView: HomeView = usePlaceStore.getState().homeView): 
   remember();
 }
 
-/** Opens a document in its notebook, and on narrow screens closes the drawer that covers it. */
 export function openInEditor(documentId: string): void {
   const { folders, documents } = useLibraryStore.getState();
   const document = documents.find(({ id }) => id === documentId);
@@ -33,35 +27,27 @@ export function openInEditor(documentId: string): void {
   usePanelStore.setState({ drawer: null });
 }
 
-/**
- * Once the lists are there: back to where this tab was before a reload. If that is gone, or somebody else
- * is here now, to the dashboard.
- */
 export function restorePlace({ isSameUser }: { isSameUser: boolean }): void {
   const { notebookId, homeView } = parsePlace(isSameUser ? readTabStorage(PLACE_KEY) : null);
   go({ notebookId: notebookId !== null && exists(notebookId) ? notebookId : null, homeView }, true);
 }
 
-/** Call it after the lists have changed, because the open notebook can be gone. */
 export function leaveMissingNotebook(): void {
   const { notebookId } = usePlaceStore.getState();
   if (notebookId !== null && !exists(notebookId)) goHome('notebooks');
 }
 
-/** Closes the tabs of documents that are now in another notebook. */
 export function closeTabsOfOthers(): void {
   const { notebookId } = usePlaceStore.getState();
   if (notebookId !== null) useEditorStore.getState().retain(idsIn(notebookId));
 }
 
-/** Remembers the open tabs, separately for guest and account. Call it on every tab change. */
 export function saveOpenTabs(): void {
   const { notebookId } = usePlaceStore.getState();
   if (notebookId === null || useLibraryStore.getState().status !== 'ready') return;
   writeStorage(tabsKey(notebookId), JSON.stringify(useEditorStore.getState().layout));
 }
 
-/** Follows the back and forward buttons. Call it once, when the app starts. */
 export function followHistory(): void {
   window.addEventListener('popstate', ({ state }) => {
     if (useLibraryStore.getState().status !== 'ready') return;
@@ -73,7 +59,7 @@ export function followHistory(): void {
 
 function go(place: Partial<Place>, shouldLoadTabs = false): void {
   const before = usePlaceStore.getState().notebookId;
-  // Before the tabs, whose changes are saved for the place of the moment.
+
   usePlaceStore.setState(place);
   const { notebookId } = usePlaceStore.getState();
   if (!shouldLoadTabs && notebookId === before && notebookId !== null) return;
@@ -93,7 +79,6 @@ function remember(): void {
 }
 
 function savedLayout(notebookId: string) {
-  // Before version 1.3, all documents shared one list of tabs.
   const saved =
     readStorage(tabsKey(notebookId)) ?? readStorage(`innki.tabs.${getRepositories().mode}`);
   return retainDocuments(parseEditorLayout(saved), idsIn(notebookId));

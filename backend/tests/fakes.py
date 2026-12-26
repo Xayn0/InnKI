@@ -1,5 +1,3 @@
-"""Stand-ins for what lies outside this server (AI providers, the math engine), and builders."""
-
 import base64
 import json
 from collections.abc import AsyncGenerator, Sequence
@@ -36,7 +34,6 @@ def turn(
     stop_reason: StopReason | None = None,
     raw: Any = None,
 ) -> Turn:
-    """What a provider streams for one model turn. A call is (tool name, arguments)."""
     tool_calls = tuple(
         ToolCall(f"call-{i}", name, args if isinstance(args, str) else json.dumps(args))
         for i, (name, args) in enumerate(calls)
@@ -54,8 +51,6 @@ def turn(
 
 
 class ScriptedProvider:
-    """Plays one scripted turn per call and records the requests it received."""
-
     def __init__(self, *turns: Turn) -> None:
         self._turns = list(turns)
         self.requests: list[ModelRequest] = []
@@ -74,15 +69,13 @@ class ScriptedProvider:
 
 
 def prompts(*messages: Message, tools: Sequence[ToolSpec] = ()) -> dict[PromptForm, Prompt]:
-    """The same prompt for every route."""
     prompt = Prompt("Be exact.", tuple(tools), messages)
-    return {"full": prompt, "short": prompt}
+    return {"full": prompt}
 
 
 def chain_of(
     *providers: ScriptedProvider, own_key: bool = False, prompt_form: PromptForm = "full"
 ) -> FallbackChain:
-    """A chain with one route per provider, on models named model-0, model-1, ..."""
     routes = []
     for i, provider in enumerate(providers):
         spec = RouteSpec("openrouter", f"free-model-{i}", prompt_form=prompt_form)
@@ -128,10 +121,6 @@ SNAPSHOT = {
 
 
 def run_payload(**overrides: Any) -> dict[str, Any]:
-    """A valid request as the client sends it: one handwritten region and one block, both in view.
-
-    Without a `version`, it is one of the first apps.
-    """
     canvas = {
         "documentTitle": "Homework",
         "focus": "viewport",
@@ -168,7 +157,6 @@ def run_request(**overrides: Any) -> AgentRunRequest:
 
 
 def document_canvas() -> dict[str, Any]:
-    """The canvas of a document in three images. The user sees the first."""
     return {
         "snapshot": {**SNAPSHOT},
         "moreSnapshots": [{**SNAPSHOT, "widthPx": 700}, {**SNAPSHOT, "widthPx": 800}],
@@ -181,12 +169,10 @@ def document_canvas() -> dict[str, Any]:
 
 
 def attached_note(**fields: Any) -> dict[str, Any]:
-    """Another document of the user that goes along with the question."""
     return {"title": "Lecture 4", "kind": "draft", "snapshots": [{**SNAPSHOT}], **fields}
 
 
 def divided_canvas() -> dict[str, Any]:
-    """A page in two sections, with two regions in the first one."""
     rect = {"x": 100, "y": 100, "width": 200, "height": 150}
     return {
         "regions": [

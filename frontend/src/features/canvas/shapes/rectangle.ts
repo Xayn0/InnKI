@@ -1,4 +1,3 @@
-/** Fits a rotated or axis-aligned rectangle (snapping near-squares to exact squares). */
 import type { Point } from '../model/types';
 import { cornersVisited, MAX_POLY_RMS, polygonRms, type Candidate } from './fit';
 import {
@@ -12,7 +11,6 @@ import {
   unrotate,
 } from './geometry';
 
-/** Every corner must be approached within this share of the shorter side (excludes circles / D-shapes). */
 const MAX_RECT_CORNER_DIST = 0.155;
 
 export function fitRectangle(
@@ -23,7 +21,6 @@ export function fitRectangle(
   const angle = snapAngle(bestOrientation(loop, hull), Math.PI / 2, AXIS_SNAP_RAD);
   const { minU, maxU, minV, maxV, cos, sin } = projectBounds(loop, angle);
 
-  // Refine each side by the median of points closest to it, resisting single-bump wobble.
   const left: number[] = [];
   const right: number[] = [];
   const top: number[] = [];
@@ -72,7 +69,6 @@ export function fitRectangle(
   };
 }
 
-/** Tests each convex-hull edge angle (plus 0°) and returns the one with lowest box-boundary RMS. */
 function bestOrientation(loop: readonly Point[], hull: readonly Point[]): number {
   const angles = [0];
   forEachEdge(hull, (a, b) => angles.push(Math.atan2(b.y - a.y, b.x - a.x)));

@@ -7,7 +7,6 @@ interface ThreadIntroProps {
   isPdf: boolean;
 }
 
-/** The empty thread. A tap on an example puts it into the text field, ready to adapt. */
 export function ThreadIntro({ documentId, isPdf }: ThreadIntroProps) {
   return (
     <div className="pt-1 text-sm">

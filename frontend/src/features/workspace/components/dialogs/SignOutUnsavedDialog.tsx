@@ -6,7 +6,6 @@ interface SignOutUnsavedDialogProps {
   onClose: () => void;
 }
 
-/** Asked before signing out while some changes have not reached the account. */
 export function SignOutUnsavedDialog({ place, onClose }: SignOutUnsavedDialogProps) {
   const { signOut } = useAuth();
   const leave = () => {

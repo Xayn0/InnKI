@@ -1,13 +1,8 @@
-/** The text of the PDF pages that a question is about, those in view first. */
 import { rectsIntersect, type CanvasElement, type Rect, type SceneData } from '@/features/canvas';
 import { extractPdfText } from '@/features/pdf';
 import { truncate } from '@/shared/lib/truncate';
 import { LIMITS, type CanvasContext } from '../protocol';
 
-/**
- * With the scope `document`, the text of all other pages follows, up to the limit. It tells the AI
- * what is on the pages that there are no pictures of. Undefined when there is no text.
- */
 export async function readPdfText(
   scene: SceneData,
   visible: Rect | null,

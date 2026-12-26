@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Command, defaultFilter } from 'cmdk';
 import { Check } from 'lucide-react';
 import { Spinner } from '@/shared/ui';
-import { useOwnModels } from '../../hooks/useOwnModels';
+import { useOwnModels } from '../../hooks/assistantHooks';
 import { ownModelId, type ProviderId } from '../../protocol';
 import { useSettingsStore } from '../../state/settingsStore';
 
@@ -11,13 +11,8 @@ interface ModelChooserProps {
   onChosen: () => void;
 }
 
-/** Marks the entry for a name that the user has typed. No model is called like that. */
 const TYPED = 'typed ';
 
-/**
- * All models of one of the user's accounts, to search or to choose from. Any other name works, too:
- * not every provider lists all of its models.
- */
 export function ModelChooser({ provider, onChosen }: ModelChooserProps) {
   const list = useOwnModels(provider);
   const selected = useSettingsStore((state) => state.model);

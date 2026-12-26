@@ -1,5 +1,3 @@
-"""The reference is all the model knows about the language, so everything it mentions must work."""
-
 import re
 
 import pytest

@@ -1,7 +1,7 @@
--- What version history and Recently deleted promise: nothing gets lost on the way there and back, what does
--- not fit is refused, and everything is gone after 30 days.
---
--- Run together with access_rules.test.sql by `supabase test db` (needs Docker).
+
+
+
+
 
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -9,7 +9,7 @@ set local search_path = public, extensions;
 
 select plan(21);
 
--- Two accounts. Ada has a folder in a folder and a PDF in it, Bob has a draft.
+
 insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data)
 values
   ('00000000-0000-0000-0000-00000000000a', 'ada@example.com', now(), '{}', '{}'),
@@ -56,7 +56,7 @@ select is(
   'before-ai is an allowed version reason'
 );
 
--- Access -----------------------------------------------------------------------------------------
+
 
 select is_empty(
   $$
@@ -91,7 +91,7 @@ select throws_ok(
   'Nobody can delete the documents of others'
 );
 
--- There and back ---------------------------------------------------------------------------------
+
 
 select move_to_trash('00000000-0000-0000-0000-0000000000f1');
 
@@ -141,7 +141,7 @@ select results_eq(
   'A document whose folder is gone comes back on the top level'
 );
 
--- An import has brought the document back while an older state of it is still in Recently deleted.
+
 insert into deleted_documents (id, kind, title, content)
 values ('00000000-0000-0000-0000-0000000000d1', 'draft', 'Induction, older', '{}');
 select restore_from_trash('00000000-0000-0000-0000-0000000000d1');
@@ -153,7 +153,7 @@ select results_eq(
 );
 delete from documents where title = 'Induction, older';
 
--- Deleting for good ------------------------------------------------------------------------------
+
 
 select move_to_trash('00000000-0000-0000-0000-0000000000d1');
 
@@ -172,7 +172,7 @@ select is_empty(
   'Afterwards nothing is left'
 );
 
--- Limits -----------------------------------------------------------------------------------------
+
 
 insert into document_versions (document_id, reason, scene, scene_hash)
 select gen_random_uuid(), 'auto', '{}', 'hash' from generate_series(1, 505);
@@ -199,8 +199,8 @@ select results_eq(
   'Then nothing has changed'
 );
 
--- Every night ------------------------------------------------------------------------------------
--- What is left is a document with a version, both of today, and the same of a month ago.
+
+
 
 reset role;
 delete from deleted_documents;

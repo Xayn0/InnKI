@@ -11,7 +11,6 @@ function strokesOf(page: WrittenPage): StrokeElement[] {
   return Object.values(page.scene().elements) as StrokeElement[];
 }
 
-/** The strokes of each frame on a page. */
 function framesOf(page: WrittenPage): string[][] {
   return findFrames(strokesOf(page), LETTER).map(({ elementIds }) => elementIds.toSorted());
 }
@@ -164,7 +163,7 @@ describe('a page with a frame', () => {
     const page = new WrittenPage();
     await page.write(['$S = 4(k+1)$', '$4 | S$'], { x: -1200, y: 100 }, LETTER);
     const sides = drawLooseFrame(page, { x: 0, y: 0 }, LETTER);
-    // The pen leaves dots like this one all the time.
+
     page.draw({ x: 200, y: 150 }, { x: 201, y: 151 });
 
     const { regions, sections } = readPage(page.scene());
@@ -173,7 +172,7 @@ describe('a page with a frame', () => {
     expect(frame).toMatchObject({ id: 'frame-1', kind: 'ink' });
     expect(frame?.elementIds.toSorted()).toEqual(idsOf(sides));
     expect(frame?.content).toContain('still empty');
-    // Its long sides do not divide the page.
+
     expect(others.some(({ content }) => content)).toBe(false);
     expect(sections.filter((section) => section.regions.includes(frame!))).toHaveLength(1);
   });

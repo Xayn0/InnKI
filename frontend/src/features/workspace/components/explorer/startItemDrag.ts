@@ -1,8 +1,3 @@
-/**
- * Dragging items of the explorer into a folder. If the item under the pointer is selected, the whole
- * selection moves. A finger has to rest first, because a plain swipe scrolls. When it rests longer the
- * item's menu opens, and moving on closes the menu again and drags.
- */
 import type { Point } from '@/features/canvas/model/types';
 import { startAutoScroll } from '@/shared/lib/autoScroll';
 import { trackDrag } from '@/shared/lib/trackDrag';
@@ -69,7 +64,6 @@ export function startItemDrag(
   });
 }
 
-/** Returns `previous` while the folder stays the same, so that nothing renders in vain. */
 function findTarget(
   items: LibraryItem[],
   row: ExplorerRow | null,

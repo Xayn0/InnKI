@@ -1,15 +1,3 @@
-"""Claude through the official SDK (Adapter).
-
-Serves both the Anthropic API and OpenRouter's Anthropic-compatible endpoint; only the client's
-base URL and key differ. Behavior of current Claude models that shapes this file:
-
-- Thinking is always on, so depth is controlled with `effort` alone.
-- Thinking blocks must be sent back unchanged between tool steps (see AssistantMessage.raw).
-- Forcing a tool returns 400, so `tool_choice` keeps its default (auto) and the prompt steers.
-- Notes longer than a sentence or two before a tool call arrive as thinking, whose text is not
-  returned. The prompt asks for one short sentence, which arrives as text.
-"""
-
 import json
 from collections.abc import AsyncGenerator, Iterable
 from typing import Any
@@ -46,7 +34,6 @@ from app.llm.types import (
 )
 
 CACHE_BREAKPOINT: Any = {"type": "ephemeral"}
-# This API has no default of its own.
 DEFAULT_MAX_TOKENS = 16_000
 
 STOP_REASONS: dict[str | None, StopReason] = {
@@ -58,7 +45,6 @@ STOP_REASONS: dict[str | None, StopReason] = {
     "refusal": "refusal",
 }
 
-# An error inside a started stream still has HTTP status 200, so its type has to tell what it is.
 STATUS_FOR_ERROR_TYPE: dict[str | None, int] = {
     "billing_error": 402,
     "rate_limit_error": 429,
@@ -73,8 +59,6 @@ class AnthropicProvider:
         self._client = client
 
     async def stream(self, request: ModelRequest) -> AsyncGenerator[StreamEvent, None]:
-        # The system prompt and tools are the same for every run, so they are cached separately
-        # from the conversation, which grows by one breakpoint per step.
         system: TextBlockParam = {
             "type": "text",
             "text": request.system,
@@ -121,7 +105,6 @@ class AnthropicProvider:
 
 def _to_llm_error(error: anthropic.APIError) -> LLMError:
     if isinstance(error, anthropic.EnforcedSpendLimitReachedError):
-        # Also a 429, but it lasts until the account's next billing period.
         return LLMError("no_credit", error.status_code)
     if isinstance(error, anthropic.APIStatusError):
         status = STATUS_FOR_ERROR_TYPE.get(error.type, error.status_code)
@@ -163,7 +146,6 @@ def _to_tool(tool: ToolSpec) -> ToolParam:
 
 def _to_messages(messages: Iterable[Message]) -> list[MessageParam]:
     params = [_to_message(message) for message in messages]
-    # The last message is always ours (a user turn or tool results), built just now as dicts.
     last_content: Any = params[-1]["content"]
     last_content[-1]["cache_control"] = CACHE_BREAKPOINT
     return params

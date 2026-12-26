@@ -3,7 +3,6 @@ import { drawGraph } from '../graph/drawGraph';
 import { EDGE_FONT_SIZE, NODE_FONT_SIZE } from '../graph/labels';
 import type { EdgeDrawing, PlacedNode } from '../graph/types';
 
-/** Node-link diagram. Drawn at its natural size and scaled down when the block is narrower. */
 export function GraphDiagram({ graph }: { graph: GraphSpec }) {
   const { extent, nodes, edges } = drawGraph(graph);
   return (
@@ -15,7 +14,6 @@ export function GraphDiagram({ graph }: { graph: GraphSpec }) {
       height={extent.height}
       className="mx-auto h-auto max-w-full"
     >
-      {/* Drawings never change in place, so the index identifies an edge or a node. */}
       {edges.map((edge, index) => (
         <EdgeLine key={index} edge={edge} />
       ))}
@@ -79,7 +77,7 @@ function EdgeText({ edge: { label } }: { edge: EdgeDrawing }) {
       textAnchor="middle"
       dominantBaseline="central"
       fontSize={EDGE_FONT_SIZE}
-      // A paper-colored outline behind the letters interrupts the line, as on a hand drawing.
+
       strokeWidth={5}
       strokeLinejoin="round"
       paintOrder="stroke"

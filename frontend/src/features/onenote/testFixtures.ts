@@ -1,4 +1,3 @@
-/** What the parser returns, for the tests of the import. */
 import type { ParsedImage, ParsedPage, ParsedParagraph, ParsedStroke } from './model/parsedSection';
 
 export function parsedPage(parts: Partial<ParsedPage> = {}): ParsedPage {
@@ -13,7 +12,6 @@ export function parsedPage(parts: Partial<ParsedPage> = {}): ParsedPage {
   };
 }
 
-/** Black ink with real pressure. */
 export function parsedStroke(parts: Partial<ParsedStroke> = {}): ParsedStroke {
   return {
     points: [0, 0, 0.4, 254, 127, 0.8],

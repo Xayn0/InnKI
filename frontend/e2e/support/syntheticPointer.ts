@@ -1,8 +1,3 @@
-/**
- * Pointer events made in the page, for browsers that Playwright cannot send pen or touch input to.
- * They reach the app like real ones, but the browser does not act on them: nothing scrolls or is
- * clicked.
- */
 import type { Page } from '@playwright/test';
 
 export interface PointerAction {
@@ -10,11 +5,10 @@ export interface PointerAction {
   pointerType: 'pen' | 'touch';
   x: number;
   y: number;
-  /** Tells fingers apart. */
+
   finger?: number;
 }
 
-/** Sends the events of one moment and waits for the next frame, as a screen delivers them. */
 export function dispatchPointers(page: Page, actions: PointerAction[]): Promise<void> {
   return page.evaluate(async (actions) => {
     const FIRST_ID = 9000;
@@ -22,7 +16,7 @@ export function dispatchPointers(page: Page, actions: PointerAction[]): Promise<
     if (!holder.syntheticCaptures) {
       const captures = new Map<number, Element>();
       holder.syntheticCaptures = captures;
-      // Browsers refuse to capture a pointer that they do not know themselves.
+
       const capture = Element.prototype.setPointerCapture;
       Element.prototype.setPointerCapture = function (pointerId) {
         if (pointerId >= FIRST_ID) captures.set(pointerId, this);

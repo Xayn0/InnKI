@@ -1,19 +1,14 @@
-/** Soft bells and break interval beeps made in the browser. */
 import { useSoundStore } from '../state/timerStore';
 
 let context: AudioContext | null = null;
 
-/** Browsers allow sound only after the user did something. Call it from the click that starts a timer. */
 export function prepareBell(): void {
   try {
     context ??= new AudioContext();
     void context.resume().catch(() => {});
-  } catch {
-    // No sound here. The app also says it in writing.
-  }
+  } catch {}
 }
 
-/** Rises when work begins, falls when a break does. */
 export function ringBell(begins: 'focus' | 'break'): void {
   if (!context || !useSoundStore.getState().isSoundOn) return;
   void context.resume().catch(() => {});
@@ -21,11 +16,6 @@ export function ringBell(begins: 'focus' | 'break'): void {
   notes.forEach((frequency, index) => playNote(context!, frequency, index * 0.22));
 }
 
-/**
- * Beeps at every half-break interval:
- * - 'half': crisp double pip (2:30, 7:30, ...)
- * - 'target': warm rising two-note chime (5:00, 10:00, ...)
- */
 export function ringBreakBeep(kind: 'half' | 'target'): void {
   if (!context || !useSoundStore.getState().isSoundOn) return;
   void context.resume().catch(() => {});

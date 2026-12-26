@@ -1,25 +1,19 @@
-/**
- * How far a glyph reaches to the left and right at each height. Letters are spaced by the gap that
- * the eye sees between two shapes, so that "To" or "r." move closer together than "ll".
- */
 import type { PenLine } from '../pen/line';
 
-/** Relative to the height of a capital: the horizontal bands in which the shape is measured... */
 const BAND = 0.12;
-/** ...and how far a letter may reach over or under its neighbor. */
+
 const MAX_OVERLAP = 0.14;
 
 export interface Outline {
   left: number;
   right: number;
-  /** y points down: `top` is the smallest y. */
+
   top: number;
   bottom: number;
-  /** The leftmost and rightmost x in each band that the shape touches. */
+
   bands: ReadonlyMap<number, { left: number; right: number }>;
 }
 
-/** Two outlines can only be compared if they were measured with the same letter height. */
 export function outlineOf(lines: readonly PenLine[], letterHeight: number): Outline {
   const bandHeight = BAND * letterHeight;
   const bands = new Map<number, { left: number; right: number }>();
@@ -49,7 +43,6 @@ export function outlineOf(lines: readonly PenLine[], letterHeight: number): Outl
   return outline;
 }
 
-/** The distance between the origins of two neighbors that leaves `gap` between their shapes. */
 export function advance(
   first: Outline,
   second: Outline,

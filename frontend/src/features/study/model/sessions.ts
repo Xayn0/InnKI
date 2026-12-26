@@ -1,20 +1,14 @@
-/** What a study session is right now, and what a day looks like in the tracker. */
 import type { StudySession } from '@/services/persistence';
 import { dayKey } from './days';
 
 export type BookedSession = StudySession & { plannedMinutes: number };
 
-/**
- * `done` when the user was here for a considerable part of it, `partly` for less, and `missed` for not
- * at all.
- */
 export type SessionStatus = 'upcoming' | 'running' | 'done' | 'partly' | 'missed';
 
-/** What counts as considerable. Breaks belong to a session, so this cannot be close to all of it. */
 const DONE_SHARE = 0.5;
-/** Opening the app for a moment is not studying. */
+
 const MIN_STUDIED_SECONDS = 60;
-/** A booked session can be started this early. */
+
 const EARLY_START_MS = 15 * 60 * 1000;
 
 export function isBooked(session: StudySession): session is BookedSession {
@@ -36,19 +30,17 @@ export function isMostlyStudied({ studiedSeconds, plannedMinutes }: BookedSessio
 export function statusOf(session: BookedSession, now: number): SessionStatus {
   const { studiedSeconds, reviewedAt } = session;
   if (isMostlyStudied(session)) return 'done';
-  // Whoever has said how it went is finished with it.
+
   if (now < endOf(session) && reviewedAt === null) {
     return now < startOf(session) ? 'upcoming' : 'running';
   }
   return studiedSeconds >= MIN_STUDIED_SECONDS ? 'partly' : 'missed';
 }
 
-/** Whether the session still lies ahead or goes on, also when enough of it is done already. */
 export function isOpen(session: BookedSession, now: number): boolean {
   return session.reviewedAt === null && now < endOf(session);
 }
 
-/** The booked session that time spent now belongs to. */
 export function currentSession(
   sessions: readonly StudySession[],
   now: number,
@@ -59,7 +51,6 @@ export function currentSession(
   );
 }
 
-/** The same, or one that begins so soon that it can be started early. */
 export function startableSession(
   sessions: readonly StudySession[],
   now: number,
@@ -72,7 +63,6 @@ export function nextSession(sessions: readonly StudySession[], now: number): Boo
   return ahead.sort((a, b) => startOf(a) - startOf(b))[0] ?? null;
 }
 
-/** The latest session with goals that is over and that the user has not said anything about. */
 export function sessionToReview(
   sessions: readonly StudySession[],
   now: number,
@@ -84,7 +74,6 @@ export function sessionToReview(
   return waiting.sort((a, b) => startOf(b) - startOf(a))[0] ?? null;
 }
 
-/** Two sessions at once would both count the same time. */
 export function findOverlap(
   sessions: readonly StudySession[],
   { id, startsAt, minutes }: { id?: string; startsAt: Date; minutes: number },
@@ -105,19 +94,17 @@ export function findOverlap(
   );
 }
 
-/** `none` when nothing was booked, `ahead` when what is booked has not happened yet. */
 export type DayStatus = 'none' | 'ahead' | 'done' | 'partly' | 'missed';
 
 export interface DaySummary {
   key: string;
   status: DayStatus;
-  /** In the order of time. */
+
   booked: BookedSession[];
-  /** All time, also what was not booked. */
+
   studiedSeconds: number;
 }
 
-/** What happened on each day that has a session, by its key. */
 export function summarizeDays(
   sessions: readonly StudySession[],
   now: number,
@@ -136,7 +123,6 @@ function summarizeDay(key: string, sessions: StudySession[], now: number): DaySu
   return { key, booked, studiedSeconds, status: statusOfDay(booked, now) };
 }
 
-/** A day is judged by the sessions that are over: done if at least half of them are. */
 function statusOfDay(booked: BookedSession[], now: number): DayStatus {
   if (booked.length === 0) return 'none';
   const over = booked

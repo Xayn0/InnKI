@@ -1,4 +1,3 @@
-/** Explains the example, for as long as it is on the canvas. */
 import { useStore } from 'zustand';
 import { Button } from '@/shared/ui';
 import { clearExample } from '../../example/clearExample';

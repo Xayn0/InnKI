@@ -1,8 +1,3 @@
-/**
- * Writes a block by hand. The renderers of the blocks feature read the Markdown, the LaTeX and the
- * graph, and the result is written down from the elements they produce. Those are never shown or
- * measured, because handwriting has its own proportions: only their structure counts.
- */
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -29,9 +24,8 @@ import { toStrokes } from './pen/toStrokes';
 import { writeInline, type Writing } from './prose/writeInline';
 import { writeProse, writeTitle } from './prose/writeProse';
 
-/** Space under the title, relative to the height of a capital. */
 const TITLE_GAP = 0.7;
-/** Reference capital height used while probing candidate line widths. */
+
 const MEASURE_REF = 20;
 
 export async function writeBlock(
@@ -39,23 +33,17 @@ export async function writeBlock(
   style: HandwritingStyle,
   maxWidth: number,
 ): Promise<Handwriting> {
-  // Without the renderers, for example offline on the first visit, the source text is written.
-  // Waiting also takes us out of the React effect we may be called from: flushSync needs that.
   await loadRichText();
   const { letterHeight: size, lineDistance, slant } = style;
   const hand = new Hand(JSON.stringify(data), slant);
   const lineGap = lineDistance === undefined ? LINE_GAP : lineGapFor(lineDistance);
   const writing: Writing = { size, maxWidth, lineGap, hand };
   const { lines } = writeWithTitle(data, writing);
-  // On a phone, a page takes about a tenth of a second. A pause halfway keeps the pen responsive.
+
   await nextTask();
   return toHandwriting(toStrokes(lines, style, hand));
 }
 
-/**
- * Measures the stroke-point bounds per unit of capital height across candidate line widths (in
- * capital heights). Mounts the rendered DOM once so the size search stays fast.
- */
 export async function measureBlock(
   data: BlockData,
   style: Pick<HandwritingStyle, 'slant' | 'lineDistance'>,
@@ -141,7 +129,6 @@ function writeGraph(graph: GraphSpec, { size, maxWidth, hand }: Writing): Box {
 }
 
 function writePlot(plot: PlotSpec, writing: Writing): Box {
-  // With a single curve, the title says what it is.
   const labels = plot.series.length > 1 ? plot.series.map(({ label }) => label) : [];
   const names = labels.map((text) =>
     render(label(text), (root) => joinPieces(writeInline(root.childNodes, writing))),
@@ -149,12 +136,10 @@ function writePlot(plot: PlotSpec, writing: Writing): Box {
   return drawPlot(plot, names, writing.size, writing.maxWidth, writing.hand);
 }
 
-/** Titles and labels are plain text, unless the model put a $formula$ in them. */
 function label(text: string): ReactNode {
   return text.includes('$') ? <Markdown>{text}</Markdown> : text;
 }
 
-/** Renders into an element that is not part of the page, so the browser never has to lay it out. */
 function render<T>(node: ReactNode, read: (root: Element) => T): T {
   const container = document.createElement('div');
   const root = createRoot(container);
@@ -166,7 +151,6 @@ function render<T>(node: ReactNode, read: (root: Element) => T): T {
   }
 }
 
-/** Bounding size of all drawn pen points in a Box (excluding pen thickness). */
 function boxExtent(box: Box): Size {
   let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const line of box.lines) {
@@ -181,7 +165,6 @@ function boxExtent(box: Box): Size {
   return { width: right - left, height: bottom - top };
 }
 
-/** Moves everything so that it starts at (0, 0). */
 function toHandwriting(strokes: StrokeElement[]): Handwriting {
   const bounds = rectUnion(strokes) ?? { x: 0, y: 0, width: 0, height: 0 };
   return {

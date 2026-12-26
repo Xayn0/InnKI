@@ -6,11 +6,10 @@ import { usePanelStore } from '../../state/panelStore';
 
 interface FolderArrowProps {
   row: ExplorerRow;
-  /** Taps on the row choose it, so that only the arrow opens the folder. */
+
   isChoosing: boolean;
 }
 
-/** Tells whether a folder is open. Documents have an empty place there, to line up. */
 export function FolderArrow({ row: { item, expanded }, isChoosing }: FolderArrowProps) {
   const toggle = (event: MouseEvent) => {
     event.stopPropagation();

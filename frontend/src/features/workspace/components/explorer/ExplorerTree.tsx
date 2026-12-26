@@ -1,4 +1,3 @@
-/** The rows of the explorer, with the mouse, touch and keyboard input that selects and moves them. */
 import { useMemo, type RefObject } from 'react';
 import { cn } from '@/shared/lib/cn';
 import type { ExplorerRow } from '../../model/library';
@@ -41,7 +40,7 @@ export function ExplorerTree({ ref, scrollerRef, rows }: ExplorerTreeProps) {
   const isVisible = (id: string | null) => rows.some(({ item }) => item.id === id);
   const tabStopId = [lastFocusedId, currentId].find(isVisible) ?? rows[0]?.item.id;
   const hasFolders = rows.some(({ item }) => item.type === 'folder');
-  // The open document stands out anyway. Selecting it alone, as a click does, adds nothing to that.
+
   const hidesSelection = !isChoosing && selectedIds.size === 1;
 
   return (
@@ -50,11 +49,10 @@ export function ExplorerTree({ ref, scrollerRef, rows }: ExplorerTreeProps) {
       role="tree"
       aria-label="Documents"
       aria-multiselectable
-      // Takes the focus after a click on the empty space, so that the keyboard keeps working.
+
       tabIndex={-1}
       onKeyDown={handleKeyDown}
       onClick={(event) => {
-        // While choosing by touch or with a key held, a click that misses must not lose everything.
         const isAdding = isChoosing || event.ctrlKey || event.metaKey || event.shiftKey;
         const isEmptySpace = event.target === event.currentTarget;
         if (isEmptySpace && !isAdding) useExplorerStore.getState().clear();
@@ -92,7 +90,6 @@ export function ExplorerTree({ ref, scrollerRef, rows }: ExplorerTreeProps) {
   );
 }
 
-/** What is being moved, including the visible content of folders. Null while nothing is dragged. */
 function useDraggedIds(rows: ExplorerRow[]): Set<string> | null {
   const items = useExplorerDragStore((s) => s.drag?.items);
   return useMemo(() => {

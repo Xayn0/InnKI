@@ -1,8 +1,3 @@
-/**
- * Structural equality for JSON data. Key order is ignored and `undefined` counts as missing,
- * because content that went through Postgres comes back with its keys reordered and without
- * undefined values.
- */
 export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!isObject(a) || !isObject(b) || Array.isArray(a) !== Array.isArray(b)) return false;

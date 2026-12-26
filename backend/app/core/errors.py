@@ -1,8 +1,4 @@
-"""Domain errors that callers of the API can act on.
-
-They carry a stable ``code`` and a message fit for a user, and know nothing about HTTP.
-``api/error_handlers.py`` maps each class to a status code.
-"""
+import math
 
 
 class AppError(Exception):
@@ -22,8 +18,6 @@ class SignInRequired(AppError):
 
 
 class ReauthenticationRequired(AppError):
-    """The user is signed in, but not recently enough for what they want to do."""
-
     code = "reauthentication_required"
 
 
@@ -44,18 +38,19 @@ class InvalidRequest(AppError):
 
 
 class ProviderFailed(AppError):
-    """The AI service of the user's own account did not do what was asked."""
-
     code = "provider_failed"
 
 
 class ModelNotSetUp(AppError):
-    """This server offers the model, but its owner has not added the key for it yet."""
-
     code = "model_not_set_up"
 
 
 class ServiceUnavailable(AppError):
-    """Something this server depends on is down or not configured."""
-
     code = "service_unavailable"
+
+
+def describe_seconds(seconds: float) -> str:
+    seconds = max(1, math.ceil(seconds))
+    if seconds < 90:
+        return "1 second" if seconds == 1 else f"{seconds} seconds"
+    return f"{math.ceil(seconds / 60)} minutes"

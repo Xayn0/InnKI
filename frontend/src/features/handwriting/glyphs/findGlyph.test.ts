@@ -7,7 +7,7 @@ const ACCENTED = 'äöüÄÖÜßéèêëàâáãåæœøçñíîïìóôõòúû
 const GREEK = 'αβγδεζηθικλμνξοπρστυφχψωϕϵϑΓΔΘΛΞΠΣΦΨΩ';
 const MATH =
   '−±∓×·⋅÷∘∗≠≤≥≪≫≈∼≃≅≡∝∈∉∋⊂⊃⊆⊇∪∩∧∨¬∅∞∀∃∄∂∇∑∏∫∮∬→←↔⇒⇐⇔↦↑↓∥⊥∠⟨⟩⌊⌋⌈⌉⋯⋮⋱′″ℓℏ⊕⊗∖∣□✓✗∴∵≐∤∦⊲⊳⊴⊵⋉⋊↗↘↙↖↕⇑⇓↪↩⇌';
-/** The letters that students need most in these styles. */
+
 const SPECIAL = { script: 'BCFLNOPT', 'double-struck': 'CFHKNPQRZ1' };
 
 function only(glyphs: readonly Glyph[] | null): Glyph {
@@ -22,7 +22,6 @@ describe('findGlyph', () => {
       const glyphs = findGlyph(character) ?? [];
       expect(glyphs.length).toBeGreaterThan(0);
       for (const { outline } of glyphs) {
-        // Within the room that a line of writing has. A typo in the data would show here.
         expect(outline.top).toBeGreaterThan(-1.4 * GLYPH_HEIGHT);
         expect(outline.bottom).toBeLessThan(0.5 * GLYPH_HEIGHT);
         expect(outline.left).toBeGreaterThan(-0.25 * GLYPH_HEIGHT);

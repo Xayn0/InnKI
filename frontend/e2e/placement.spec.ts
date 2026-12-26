@@ -1,4 +1,3 @@
-/** Large writing on a page that the user has divided, seen from far away. */
 import { expect, type Page } from '@playwright/test';
 import { run, stubAgent, type RunRequest } from './support/agentApi.ts';
 import { block, expectSavedElements, openEmptyDraft } from './support/app.ts';
@@ -12,13 +11,10 @@ interface Section {
   freeBelow?: number;
 }
 
-// Drawing a page full of strokes takes most of the usual 30 seconds when other tests run as well.
 test.describe.configure({ timeout: 60_000 });
 
-/** Where the line across the page is. */
 const DIVIDER_Y = 420;
 
-/** A capital "E", which takes four strokes. */
 async function writeLetter(page: Page, { x, y }: Point, height: number): Promise<void> {
   const width = height * 0.6;
   await drawWithPen(page, line({ x, y }, { x, y: y + height }));
@@ -36,7 +32,6 @@ interface Stroke {
   height: number;
 }
 
-/** What this browser has stored, in the order in which it was written. */
 async function savedStrokes(page: Page, author: 'user' | 'ai'): Promise<Stroke[]> {
   const strokes = await page.evaluate(async () => {
     const settle = <T>(request: IDBRequest<T>) =>
@@ -88,7 +83,6 @@ async function writeDividedPage(page: Page): Promise<void> {
   await expectSavedElements(page, 65);
 }
 
-/** A slanted box in five strokes, with gaps at two corners, as in a bug report. */
 async function drawLooseBox(page: Page): Promise<void> {
   const sides: Point[][] = [
     [
@@ -226,7 +220,6 @@ test('typed answers and notes of marks are as large as the writing', async ({ pa
   });
   await ask(page, 'Is this right?');
 
-  // The capitals are 22 pixels high on the screen, and the screen is far away from the paper.
   for (const text of ['So E is even', 'Sign error']) {
     const line = await block(page, text).getByText(text).boundingBox();
     expect(line?.height).toBeGreaterThan(14);

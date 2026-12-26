@@ -1,4 +1,3 @@
-/** Imports local documents in the background and reports the outcome in a toast. */
 import { importDocumentsFromDevice, PersistenceError } from '@/services/persistence';
 import { toast } from '@/shared/ui';
 

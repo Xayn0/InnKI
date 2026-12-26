@@ -1,4 +1,3 @@
-/** VersionRepository for guests (Repository pattern), in the IndexedDB database `innki-history`. */
 import { nextTask } from '@/shared/lib/nextTask';
 import { PersistenceError } from '../errors';
 import { collectSceneAssetIds } from '../lib/assetReferences';
@@ -10,7 +9,6 @@ import type { HistoryDatabaseProvider, LocalVersion } from './historyDatabase';
 import { isQuotaError } from './isQuotaError';
 import type { LocalAssetStore } from './LocalAssetStore';
 
-/** What the history of guests is built on. */
 export interface LocalStores {
   database: DatabaseProvider;
   historyDatabase: HistoryDatabaseProvider;
@@ -18,7 +16,6 @@ export interface LocalStores {
   now: () => number;
 }
 
-/** Of all documents together, as in an account. */
 const MAX_VERSIONS = 500;
 
 export function createLocalVersions(stores: LocalStores): VersionRepository {
@@ -70,7 +67,6 @@ export function createLocalVersions(stores: LocalStores): VersionRepository {
   };
 }
 
-/** Removes what is older than 30 days, and the versions of documents that are gone for good. */
 export async function removeObsoleteVersions(stores: LocalStores): Promise<void> {
   const [db, history] = await Promise.all([stores.database(), stores.historyDatabase()]);
   const [versions, ...documentIds] = await Promise.all([
@@ -111,7 +107,6 @@ async function storeVersion(
   }
 }
 
-/** The oldest versions make room, whichever documents they belong to. */
 async function keepNewestVersions(stores: LocalStores, limit: number): Promise<void> {
   const db = await stores.historyDatabase();
   await removeVersions(stores, newestFirst(await db.getAll('versions')).slice(limit));

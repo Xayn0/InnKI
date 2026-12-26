@@ -1,4 +1,3 @@
-/** Whether what the AI adds has the size and the thickness of what is on the page. */
 import { describe, expect, it } from 'vitest';
 import { inkWidth, rectUnion, type SceneData, type StrokeElement, median } from '@/features/canvas';
 import { writeByHand } from '@/features/handwriting';
@@ -71,7 +70,6 @@ describe('the scale of typed answers and marks', () => {
   };
   const edit: CanvasProposal = { id: 'p', kind: 'edit', blockId: 'work', markdown: 'new' };
 
-  /** What a proposal about everything on the page adds to it. */
   async function addTo(scene: SceneData, proposal: CanvasProposal, zoom = 1) {
     const elements = Object.values(scene.elements);
     const bounds = rectUnion(elements) ?? rect(0, 0, 0, 0);

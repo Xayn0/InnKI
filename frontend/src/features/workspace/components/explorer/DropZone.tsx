@@ -2,10 +2,6 @@ import type { ExplorerRow } from '../../model/library';
 import { subtreeSpan } from '../../model/rowGeometry';
 import { selectDropFolderId, useExplorerDragStore } from '../../state/explorerDragStore';
 
-/**
- * Outlines the folder that would take what is being dropped, together with what it shows inside. For
- * the first level of the notebook that is the whole explorer.
- */
 export function DropZone({ rows }: { rows: ExplorerRow[] }) {
   const folderId = useExplorerDragStore(selectDropFolderId);
   if (folderId === undefined) return null;

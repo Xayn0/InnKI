@@ -3,9 +3,8 @@ import { decodeColorRef, isHighlighterStroke, mapHighlighterColor, mapPenColor }
 
 describe('OneNote color mapping', () => {
   it('decodes Win32 COLORREF (0x00BBGGRR) correctly', () => {
-    // 0x0020F3FA from Schnelle Notizen.one yellow highlighter
     expect(decodeColorRef(0x0020f3fa)).toEqual([0xfa, 0xf3, 0x20]);
-    // 0x008B4F00 from onenote_desktop.one dark blue pen
+
     expect(decodeColorRef(0x008b4f00)).toEqual([0x00, 0x4f, 0x8b]);
   });
 
@@ -13,7 +12,7 @@ describe('OneNote color mapping', () => {
     expect(mapPenColor(null)).toBe('ink.default');
     expect(mapPenColor([0, 0, 0])).toBe('ink.default');
     expect(mapPenColor([30, 30, 32])).toBe('ink.default');
-    expect(mapPenColor([64, 64, 64])).toBe('ink.default'); // OneNote default charcoal pen
+    expect(mapPenColor([64, 64, 64])).toBe('ink.default');
     expect(mapPenColor([128, 128, 128])).toBe('#808080');
   });
 

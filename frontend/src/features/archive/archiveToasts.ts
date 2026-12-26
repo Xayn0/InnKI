@@ -1,10 +1,8 @@
-/** What an archive action says while it runs and when it is done. Each toast replaces the one before. */
 import { toast, type ToastOptions } from '@/shared/ui';
 import { ArchiveError } from './safeZip';
 
 const TOAST_ID = 'archive';
 
-/** Somebody else is signed in now. They must neither get the documents nor read their names. */
 export class UserChanged extends Error {}
 
 export function reportProgress(message: string): void {
@@ -24,7 +22,6 @@ export function reportIncomplete(message: string, titles: string[]): void {
   toast.error(message, untilRead(description));
 }
 
-/** Trying again would not help: the archive itself lacks the files. */
 export function reportMissingFiles(message: string, titles: string[]): void {
   const missing = `A PDF or picture was missing in the file: ${listTitles(titles)}.`;
   toast.info(message, untilRead(`${missing} Everything else is there.`));

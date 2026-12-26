@@ -1,4 +1,3 @@
-/** Bottom of the sidebar: who is signed in, where the work is saved, and the settings button. */
 import { HardDrive, Settings } from 'lucide-react';
 import { Avatar, useProfile } from '@/features/account';
 import { useAuth } from '@/features/auth';

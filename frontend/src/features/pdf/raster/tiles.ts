@@ -1,25 +1,18 @@
-/**
- * Divides a page at a given zoom level into a grid of tiles. Rendering only the tiles on screen
- * keeps pages sharp at zoom levels where a bitmap of the whole page would be far too large. Pure.
- */
 import { inflateRect, intersection, rectCenter } from '@/features/canvas/model/geometry';
 import type { Rect, Size } from '@/features/canvas/model/types';
 
 export interface Tile {
-  /** Unique among the tiles of one page, over all zoom levels. */
   id: string;
-  /** Pixels per world unit. */
+
   scale: number;
-  /** In whole pixels from the page's top-left corner at this scale. */
+
   region: Rect;
 }
 
-/** Small enough that putting a finished tile on screen does not disturb a running pan. */
 export const TILE_SIDE = 768;
-/** Tiles this close to the screen, in pixels, are rendered ahead of a pan. */
+
 const MARGIN = 256;
 
-/** The tiles that show the `visible` part of a page and its surroundings, the central ones first. */
 export function tilesAround(page: Size, visible: Rect, scale: number): Tile[] {
   const pagePixels = {
     x: 0,
@@ -50,7 +43,6 @@ export function tilesAround(page: Size, visible: Rect, scale: number): Tile[] {
   return tiles.sort((a, b) => distanceToCenter(a) - distanceToCenter(b));
 }
 
-/** The part of the page a tile shows, in world units from the page's top-left corner. */
 export function tileArea({ scale, region }: Tile): Rect {
   return scaleRect(region, 1 / scale);
 }

@@ -14,7 +14,7 @@ test.use({ serviceWorkers: 'allow' });
 
 const STROKE = line({ x: 400, y: 400 }, { x: 550, y: 400 });
 const ON_STROKE = { x: 470, y: 400 };
-/** Strokes and answer of the example draft, which stays next to the new one. */
+
 const EXAMPLE_ELEMENTS = 20;
 
 test('the installed app starts and saves without a network', async ({ page, context }) => {
@@ -34,7 +34,6 @@ test('the installed app starts and saves without a network', async ({ page, cont
   await page.reload();
   await expectInk(page, ON_STROKE);
 
-  // The service worker answers with this page and not with the app.
   await page.goto('./privacy.html');
   await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible();
 });

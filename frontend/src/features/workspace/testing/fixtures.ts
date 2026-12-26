@@ -1,4 +1,3 @@
-/** Records for tests. Ids double as names unless a name is given. */
 import type { StrokeElement } from '@/features/canvas/model/types';
 import type { DocumentMeta, FolderRecord } from '@/services/persistence';
 

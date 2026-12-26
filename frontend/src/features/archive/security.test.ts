@@ -1,7 +1,3 @@
-/**
- * Archives that somebody made to do harm: they must be refused with a clear message, and nothing of them may
- * stay. Bombs whose headers lie are tested in shared/lib/readZip.test.ts.
- */
 import { strToU8 } from 'fflate';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { CanvasElement } from '@/features/canvas';
@@ -55,7 +51,6 @@ async function expectRefusal(file: Blob, message: string, options?: ReadArchiveO
   expect(await repositories.workspace.listDocuments()).toEqual([]);
 }
 
-/** An archive with one document. */
 function documentOf(content: object | string): Blob {
   return archiveOf({ documents: [{ id: 'd', title: 'Notes' }] }, { d: content });
 }
@@ -147,7 +142,6 @@ it('refuses folders that are nested too deeply or in a circle', async () => {
 });
 
 it('allows as many levels of folders as the limit says, in any order', async () => {
-  // The parent of the last one is missing, so that one is at the top.
   const folders = NUMBERS.slice(0, LIMITS.maxFolderDepth).map((n) => ({
     id: `${n}`,
     parentId: `${n + 1}`,

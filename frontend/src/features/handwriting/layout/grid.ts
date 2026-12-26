@@ -1,4 +1,3 @@
-/** Arranges boxes in rows and columns, for matrices as well as for tables. */
 import type { Hand } from '../pen/Hand';
 import { looseLine } from '../pen/shapes';
 import { combine, lineArt, type Box, type Placed } from './box';
@@ -8,14 +7,13 @@ export type Alignment = 'left' | 'center' | 'right';
 export interface GridLayout {
   rowGap: number;
   align(column: number): Alignment;
-  /** The space before a column. */
+
   gap(column: number): number;
   hasLineBefore: { column(index: number): boolean; row(index: number): boolean };
 }
 
 const SHARE_BEFORE: Record<Alignment, number> = { left: 0, center: 0.5, right: 1 };
 
-/** The baseline of the result is that of the first row. `size` is the height of a capital. */
 export function arrangeGrid(
   rows: readonly Box[][],
   layout: GridLayout,
@@ -54,7 +52,6 @@ export function arrangeGrid(
     y += Math.max(0.05 * size, ...row.map((cell) => cell.descent));
   });
 
-  // Nobody starts and ends their lines exactly at the edge.
   const loose = () => hand.vary(0.15 * size);
   const lines = [
     ...rowLines.map((at) =>

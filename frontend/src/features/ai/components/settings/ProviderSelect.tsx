@@ -8,7 +8,6 @@ interface ProviderSelectProps {
   onChange: (provider: ProviderId) => void;
 }
 
-/** The browser's own list, which is the easiest one to use on a phone. */
 export function ProviderSelect({ id, value, onChange }: ProviderSelectProps) {
   return (
     <div className="relative">

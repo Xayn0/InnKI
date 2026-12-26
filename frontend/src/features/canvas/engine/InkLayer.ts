@@ -1,13 +1,3 @@
-/**
- * Keeps the ink canvas up to date while painting as little as possible.
- *
- * Filling strokes is by far the slowest thing the canvas does: a dense page of 1,000 takes about
- * 60 ms on an integrated GPU, while moving existing pixels is nearly free. Therefore:
- *   - panning scrolls the bitmap and paints only the strips that come into view;
- *   - a new stroke is painted over what is there, so writing on a full page is as fast as on an
- *     empty one, and any other change repaints only the area around it;
- *   - zooming a dense page stretches the bitmap and repaints it sharply once the zoom rests.
- */
 import { inflateRect, rectsIntersect } from '../model/geometry';
 import type { Rect } from '../model/types';
 import { changedArea, exposedStrips, strokesOnTop } from './damage';
@@ -18,28 +8,26 @@ import { applyProjection, type Projection } from './projection';
 export interface InkFrame {
   items: readonly MarkItem[];
   projection: Projection;
-  /** Device pixels per CSS pixel. */
+
   pixelRatio: number;
   resolveColor: ColorResolver;
   haloColor: string;
 }
 
-/** Up to this many marks can be repainted on every frame of a pinch. */
 const MAX_MARKS_PER_ZOOM_FRAME = 120;
-/** A zoom counts as resting after this long without another step. */
+
 const ZOOM_REST_MS = 120;
 
 export class InkLayer {
   private readonly canvas: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
   private readonly requestPaint: () => void;
-  /** What the bitmap currently shows, or null when it has to be painted from scratch. */
+
   private painted: Pick<InkFrame, 'items' | 'projection'> | null = null;
   private restTimer = 0;
-  /** The scale the bitmap is currently stretched to, or null while it is sharp. */
+
   private stretchedScale: number | null = null;
 
-  /** `requestPaint` is called when the layer wants another frame by itself. */
   constructor(
     canvas: HTMLCanvasElement,
     context: CanvasRenderingContext2D,
@@ -54,12 +42,10 @@ export class InkLayer {
     clearTimeout(this.restTimer);
   }
 
-  /** Forces a full repaint, e.g. after a resize or a theme change. */
   reset(): void {
     this.painted = null;
   }
 
-  /** `contentChanged` is false when only the camera moved, which saves comparing all items. */
   paint(frame: InkFrame, contentChanged: boolean): void {
     const { painted } = this;
     const isZooming = painted !== null && painted.projection.scale !== frame.projection.scale;
@@ -90,7 +76,6 @@ export class InkLayer {
     if (area) this.repaint(toPixels(area, frame.projection), frame);
   }
 
-  /** Moves the existing pixels to where the camera now shows them; returns what is missing. */
   private scroll(from: Projection, to: Projection): Rect[] {
     const shift = {
       x: Math.round((from.originX - to.originX) * to.scale),
@@ -98,14 +83,13 @@ export class InkLayer {
     };
     if (shift.x === 0 && shift.y === 0) return [];
     this.context.setTransform(1, 0, 0, 1, 0, 0);
-    // "copy" replaces all pixels, so nothing of the old position remains.
+
     this.context.globalCompositeOperation = 'copy';
     this.context.drawImage(this.canvas, shift.x, shift.y);
     this.context.globalCompositeOperation = 'source-over';
     return exposedStrips(shift, this.canvas);
   }
 
-  /** Clears a rect given in whole device pixels and paints everything that reaches into it. */
   private repaint(rect: Rect, { items, projection, resolveColor, haloColor }: InkFrame): void {
     const { context } = this;
     context.save();
@@ -121,12 +105,11 @@ export class InkLayer {
     context.restore();
   }
 
-  /** Shows the old bitmap scaled to the new camera. Slightly blurred, but keeps up with fingers. */
   private stretch(from: Projection, { projection: to, pixelRatio }: InkFrame): void {
     const x = ((from.originX - to.originX) * to.scale) / pixelRatio;
     const y = ((from.originY - to.originY) * to.scale) / pixelRatio;
     this.canvas.style.transform = `translate(${x}px, ${y}px) scale(${to.scale / from.scale})`;
-    // Panning on after a pinch must not postpone the sharp repaint.
+
     if (to.scale === this.stretchedScale) return;
     this.stretchedScale = to.scale;
     clearTimeout(this.restTimer);
@@ -137,7 +120,6 @@ export class InkLayer {
   }
 }
 
-/** The whole device pixels covering a world rect, with one spare for antialiased edges. */
 function toPixels(rect: Rect, { originX, originY, scale }: Projection): Rect {
   const x = Math.floor((rect.x - originX) * scale);
   const y = Math.floor((rect.y - originY) * scale);

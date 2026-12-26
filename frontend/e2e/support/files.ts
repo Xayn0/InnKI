@@ -1,4 +1,3 @@
-/** Files that go into the app and come out of it. */
 import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import type { Point } from './input.ts';
@@ -9,7 +8,6 @@ export interface TestFile {
   bytes: Uint8Array;
 }
 
-/** Drops a file from another program, at a certain place if that matters. */
 export async function dropFile(
   page: Page,
   target: Locator,
@@ -31,7 +29,6 @@ export async function dropFile(
   await target.dispatchEvent('drop', event);
 }
 
-/** The file that the app downloads because of `action`. */
 export async function downloadedFile(
   page: Page,
   action: () => Promise<void>,
@@ -40,7 +37,6 @@ export async function downloadedFile(
   await action();
   const download = await downloading;
   return {
-    // WebKit for Linux writes spaces in names of downloads as underscores.
     name: download.suggestedFilename().replaceAll('_', ' '),
     bytes: new Uint8Array(await readFile(await download.path())),
   };

@@ -9,12 +9,10 @@ interface FailureNoticeProps {
   onRetry?: () => void;
 }
 
-/** Checked when written down, but a newer server may send codes that this version does not know. */
 function codes(...known: Array<RunErrorCode | 'invalid_token'>): ReadonlySet<string> {
   return new Set(known);
 }
 
-/** Failures that the user can get around with an AI account of their own. */
 const SOLVED_BY_OWN_ACCOUNT = codes(
   'rate_limited',
   'no_credit',
@@ -22,10 +20,9 @@ const SOLVED_BY_OWN_ACCOUNT = codes(
   'no_model',
   'plan_limit',
 );
-/** Asking the same question again would end the same way. */
+
 const NOT_WORTH_RETRYING = codes('declined', 'invalid_token', 'bad_key', 'no_model', 'plan_limit');
 
-/** What went wrong, and the most useful next step. */
 export function FailureNotice({ failure, onRetry }: FailureNoticeProps) {
   const canRetry = onRetry && !NOT_WORTH_RETRYING.has(failure.code);
   const needsAccount = SOLVED_BY_OWN_ACCOUNT.has(failure.code);

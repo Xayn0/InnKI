@@ -1,9 +1,9 @@
-//! Turns a parsed section into what the frontend needs: pages with ink, text, tables and images, and a
-//! count of what was left out. It drops numbers that are not finite and cuts what is too much, so the
-//! frontend does not check again.
-//!
-//! The `Serialize` types are the wire format. `frontend/src/features/onenote/model/parsedSection.ts`
-//! describes the fields that the frontend uses. Change both together.
+
+
+
+
+
+
 
 use std::io::Read;
 
@@ -17,7 +17,7 @@ use onenote_parser::property::embedded_file::FileType;
 use onenote_parser::section::Section;
 use serde::Serialize;
 
-/// Defensive caps against pathological or malicious `.one` files.
+
 pub const MAX_PAGES_PER_SECTION: usize = 500;
 pub const MAX_STROKES_PER_PAGE: usize = 25_000;
 pub const MAX_POINTS_PER_PAGE: usize = 500_000;
@@ -57,18 +57,18 @@ pub struct ParsedPage {
 
 #[derive(Debug, Serialize)]
 pub struct ParsedStroke {
-    /// Flat `[x0, y0, p0, x1, y1, p1, ...]` in HIMETRIC ink units; `p` is in `0..=1` or `-1.0` if absent.
+    
     pub points: Vec<f32>,
     pub has_pressure: bool,
     pub ignore_pressure: bool,
     pub width: f32,
     pub height: f32,
-    /// Raw Win32 COLORREF (`0x00BBGGRR`).
+    
     pub color: Option<u32>,
     pub transparency: Option<u8>,
     pub pen_tip: Option<u8>,
     pub raster_operation: Option<u8>,
-    /// Accumulated container offset in half-inches (`* 48.0` CSS px at 96 DPI).
+    
     pub offset_x: f32,
     pub offset_y: f32,
     pub scaling_x: Option<f32>,
@@ -82,7 +82,7 @@ pub struct ParsedImage {
     pub extension: String,
     pub offset_x: f32,
     pub offset_y: f32,
-    /// Dimensions in half-inches, when recorded by OneNote.
+    
     pub width: Option<f32>,
     pub height: Option<f32>,
     pub is_background: bool,
@@ -142,7 +142,7 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
-/// The files of the images in a section. Pages refer to them by their index.
+
 struct ImageCollector {
     blobs: Vec<Vec<u8>>,
     total_bytes: usize,
@@ -156,8 +156,8 @@ impl ImageCollector {
         }
     }
 
-    /// Prefers the original file. If browsers cannot show it, OneNote may have a second version for the
-    /// web. `None` if there is no usable file or too much of them.
+    
+    
     fn push_from_image(&mut self, img: &Image, offset_x: f32, offset_y: f32) -> Option<ParsedImage> {
         if self.blobs.len() >= MAX_IMAGES_PER_SECTION {
             return None;
@@ -231,7 +231,7 @@ fn read_bounded(reader: Box<dyn Read>, max_bytes: usize) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// Only formats that browsers show.
+
 fn normalize_image_ext(ext: Option<&str>) -> Option<String> {
     let clean = ext?.trim().trim_start_matches('.').to_ascii_lowercase();
     match clean.as_str() {
@@ -250,7 +250,7 @@ fn sniff_image_ext_from_reader(mut reader: Box<dyn Read>) -> Option<String> {
     sniff_image_ext(&head[..n])
 }
 
-/// Does not know AVIF, for which the recorded extension counts.
+
 fn sniff_image_ext(bytes: &[u8]) -> Option<String> {
     if bytes.len() >= 8 && bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         return Some("png".to_string());
@@ -267,7 +267,7 @@ fn sniff_image_ext(bytes: &[u8]) -> Option<String> {
     None
 }
 
-/// Extract a `Section` into a serializable `ParsedSection` plus raw image byte buffers.
+
 pub fn extract_section(section: &Section) -> (ParsedSection, Vec<Vec<u8>>) {
     let mut images = ImageCollector::new();
     let mut pages = Vec::new();
@@ -280,7 +280,7 @@ pub fn extract_section(section: &Section) -> (ParsedSection, Vec<Vec<u8>>) {
         .map(|w| w.message().to_string())
         .collect();
 
-    // Count pages skipped by onenote_parser itself (from page-series warning messages).
+    
     for w in &warnings {
         if w.contains("skipping page") || w.contains("failed to parse page") {
             skipped_pages += 1;
@@ -306,7 +306,7 @@ pub fn extract_section(section: &Section) -> (ParsedSection, Vec<Vec<u8>>) {
     (parsed, images.blobs)
 }
 
-/// What counts for a whole page, however deep its content is nested.
+
 struct PageBuildState {
     stroke_count: usize,
     point_count: usize,
@@ -380,8 +380,8 @@ fn finite_or_zero(v: Option<f32>) -> f32 {
     }
 }
 
-/// Adds the strokes of an ink container and those inside of it. The offsets of containers add up.
-/// `embedded` ink is part of a line of text, whose place is not known here, so it has none.
+
+
 fn collect_ink(
     ink: &Ink,
     parent_x: f32,
@@ -515,7 +515,7 @@ fn extract_outline(
     })
 }
 
-/// `indent` is how far OneNote indents the items. Groups do not count.
+
 fn walk_outline_items(
     items: &[OutlineItem],
     indent: u8,
@@ -565,7 +565,7 @@ fn walk_outline_element(
                         font_size_pt,
                     });
                 }
-                // Also extract inline handwritten ink embedded in rich text paragraphs.
+                
                 let mut inline_strokes = Vec::new();
                 for emb in rt.embedded_objects() {
                     if let EmbeddedObject::Ink(container) = emb {
@@ -657,7 +657,7 @@ fn extract_table(
     ExtractedTable { rows, col_widths }
 }
 
-/// A cell can only have text. Images and ink in it go to `extra_blocks`, before the table.
+
 fn collect_cell_text(
     elements: &[OutlineElement],
     ox: f32,
@@ -716,14 +716,14 @@ fn collect_cell_text(
 
 fn list_marker_of(lists: &[List]) -> Option<String> {
     let list = lists.first()?;
-    // Per [MS-ONE] 2.3.20, numbered lists encode a numbering format code (0..=5) in list_format.
+    
     let fmt = list.list_format();
     let is_numbered = fmt.len() >= 2 && matches!(fmt.get(1), Some('\u{0000}'..='\u{0005}'));
     Some(if is_numbered { "1." } else { "-" }.to_string())
 }
 
-/// The runs of a paragraph, its heading level, and its font size in points. OneNote counts text in UTF-16
-/// units and font sizes in half points.
+
+
 fn extract_rich_text(rt: &RichText) -> (Vec<TextRun>, Option<u8>, Option<f32>) {
     let base_style = rt.paragraph_style();
     let heading_level = heading_level_of(base_style.style_id());
@@ -807,7 +807,7 @@ fn extract_rich_text(rt: &RichText) -> (Vec<TextRun>, Option<u8>, Option<f32>) {
 }
 
 fn strip_control_chars(raw: &str) -> String {
-    // Strip OneNote hyperlink markers if any slipped through, object replacement chars, and vertical tabs.
+    
     let mut s = raw.replace('\u{000B}', "\n");
     const HYPERLINK_MARKER: &str = "\u{fddf}HYPERLINK \"";
     while let Some((before, after)) = s.split_once(HYPERLINK_MARKER) {

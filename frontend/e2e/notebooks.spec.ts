@@ -1,4 +1,3 @@
-/** Notebooks dashboard, per-notebook isolation, moving across notebooks, Loose notes, and reload. */
 import { expect, type Page } from '@playwright/test';
 import { createDraft, createNotebook, openNotebook, tab } from './support/app.ts';
 import { row } from './support/explorer.ts';
@@ -46,7 +45,6 @@ test('scopes sidebar, tabs, and Quick open to the open notebook, and searches al
   await page.keyboard.press('Enter');
   await expect(row(page, 'Sheets')).toBeVisible();
 
-  // Back to dashboard via button, create a second notebook.
   await page.getByRole('button', { name: 'All notebooks' }).click();
   await expect(card(page, 'Linear algebra')).toBeVisible();
   await createNotebook(page, 'Physics II');
@@ -57,7 +55,6 @@ test('scopes sidebar, tabs, and Quick open to the open notebook, and searches al
   await page.keyboard.press('Enter');
   await expect(tab(page, 'Waves')).toBeVisible();
 
-  // Sidebar and Quick open inside Physics II only show Physics II's items.
   await expect(row(page, 'Eigenvalues')).toHaveCount(0);
   await expect(row(page, 'Sheets')).toHaveCount(0);
   await page.keyboard.press('Control+p');
@@ -65,12 +62,10 @@ test('scopes sidebar, tabs, and Quick open to the open notebook, and searches al
   await expect(quickOpen(page).getByRole('option', { name: /Eigenvalues/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  // Reloading inside Physics II restores Physics II and its tab.
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Physics II' })).toBeVisible();
   await expect(tab(page, 'Waves')).toHaveAttribute('aria-selected', 'true');
 
-  // Browser back button returns to the dashboard, where Quick open searches every notebook.
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Notebooks' })).toBeVisible();
   await page.keyboard.press('Control+p');
@@ -90,7 +85,6 @@ test('renames notebooks, moves drafts across notebooks, deletes a notebook, and 
   await createNotebook(page, 'Math');
   await createDraft(page, 'Untitled');
 
-  // Seed a loose root document (from pre-1.3 layout) directly into IndexedDB.
   await page.evaluate(async () => {
     const settle = <T>(request: IDBRequest<T>) =>
       new Promise<T>((resolve, reject) => {
@@ -110,7 +104,6 @@ test('renames notebooks, moves drafts across notebooks, deletes a notebook, and 
   await page.getByRole('button', { name: 'All notebooks' }).click();
   await expect(card(page, 'Loose notes')).toBeVisible();
 
-  // Create a second notebook and rename it from the card menu.
   await createNotebook(page, 'Drafts');
   await page.getByRole('button', { name: 'All notebooks' }).click();
   await moreFor(page, 'Drafts').click();
@@ -119,7 +112,6 @@ test('renames notebooks, moves drafts across notebooks, deletes a notebook, and 
   await page.keyboard.press('Enter');
   await expect(card(page, 'Physics')).toBeVisible();
 
-  // Move Untitled from Math into Physics via "Move to…".
   await openNotebook(page, 'Math');
   await row(page, 'Untitled').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Move to…' }).click();
@@ -130,7 +122,6 @@ test('renames notebooks, moves drafts across notebooks, deletes a notebook, and 
   await expect(page.getByText('Moved “Untitled” to “Physics”')).toBeVisible();
   await expect(row(page, 'Untitled')).toHaveCount(0);
 
-  // Collect Loose notes into a new notebook.
   await page.getByRole('button', { name: 'All notebooks' }).click();
   await moreFor(page, 'Loose notes').click();
   await page.getByRole('menuitem', { name: 'Put all into a new notebook' }).click();
@@ -139,7 +130,6 @@ test('renames notebooks, moves drafts across notebooks, deletes a notebook, and 
   await expect(page.getByRole('heading', { name: 'Archive' })).toBeVisible();
   await expect(row(page, 'Old note')).toBeVisible();
 
-  // Delete Physics notebook from dashboard.
   await page.getByRole('button', { name: 'All notebooks' }).click();
   await expect(card(page, 'Loose notes')).toHaveCount(0);
   await moreFor(page, 'Physics').click();

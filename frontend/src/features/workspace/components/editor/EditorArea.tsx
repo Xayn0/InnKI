@@ -1,4 +1,3 @@
-/** The middle of the workspace: one editor group, or two with a divider between them. */
 import { useLayoutEffect, useRef } from 'react';
 import { focusedGroup, mergedTabs } from '../../model/editorLayout';
 import { evenSplit } from '../../model/panelRoom';
@@ -9,7 +8,6 @@ import { ResizeHandle } from '../shell/ResizeHandle';
 import { TabDragPreview } from '../tabs/TabDragPreview';
 import { EditorGroupView } from './EditorGroupView';
 
-/** Neither editor group gets narrower than this next to an open panel. */
 const MIN_GROUP_WIDTH = '15rem';
 
 export function EditorArea() {
@@ -30,7 +28,7 @@ export function EditorArea() {
 
   const [first, second] = isCompact ? [focusedGroup(layout)] : layout.groups;
   if (!first) return null;
-  // The divider keeps its place in the window when a panel opens, unless a group gets too narrow.
+
   const dividerLeft =
     `clamp(${settled.left}px + ${MIN_GROUP_WIDTH}, ${splitRatio * 100}%, ` +
     `100% - ${settled.right}px - ${MIN_GROUP_WIDTH})`;

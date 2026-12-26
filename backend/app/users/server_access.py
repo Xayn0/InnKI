@@ -1,9 +1,3 @@
-"""Requests to Supabase with the server's own key.
-
-The key bypasses row-level security, so everything that uses it is in this folder: the run ledger
-and the deletion of accounts. What users ask for about themselves goes out with their own token.
-"""
-
 from typing import Any
 
 import httpx
@@ -26,7 +20,6 @@ class ServerAccess:
         prefer: str | None = None,
         timeout_s: float = 5.0,
     ) -> httpx.Response:
-        """The answer to a successful request. Raises httpx.HTTPError for any other."""
         key = self._secret_key.get_secret_value()
         headers = {"apikey": key, "Authorization": f"Bearer {key}"}
         if prefer:

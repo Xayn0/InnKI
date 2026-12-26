@@ -5,10 +5,9 @@ import { createAuthStore } from './authStore';
 
 const ACCOUNT = { id: '6f0c8f0e-2f0a-4c43-9d0a-0a3d8f0c1b11', email: 'ada@example.com' };
 const USER = { ...ACCOUNT, hasPassword: true, hasGoogle: false };
-/** Fresh for every test: clients with the same key share their session across tabs. */
+
 let storageKey: string;
 
-/** Answers the client's requests like the Supabase auth server would. */
 const server = vi.fn<(path: string) => Response>();
 
 function createTestStore() {
@@ -82,7 +81,6 @@ describe('authStore', () => {
     expect(store.getState()).toMatchObject({ status: 'signed-in', user: USER });
     expect(getRepositories().mode).toBe('cloud');
 
-    // Signing out must work without a connection too.
     server.mockImplementation(() => {
       throw new TypeError('Failed to fetch');
     });

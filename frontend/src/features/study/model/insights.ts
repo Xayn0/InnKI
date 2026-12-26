@@ -1,12 +1,7 @@
-/**
- * What the Statistics dashboard says about somebody's studying and breaks. Only what helps decide
- * what to do next: how much focus and break time, where it went, and which hours work best.
- */
 import type { StudyBreak, StudySession } from '@/services/persistence';
 import { addDays, dayKey, formatDate, formatWeekday, startOfDay, startOfWeek } from './days';
 import { isBooked, startOf, statusOf, type BookedSession } from './sessions';
 
-/** Habits change, so older sessions say little about the present ones. */
 export const RECENT_DAYS = 30;
 
 export type StatsRange = '7d' | '30d' | 'all';
@@ -24,11 +19,10 @@ function rangeCutoffMs(range: StatsRange, now: Date): number {
 
 export interface WeekHours {
   thisWeek: number;
-  /** Up to the same moment of the week before, or every Monday would look like a failure. */
+
   lastWeekByNow: number;
 }
 
-/** In seconds. */
 export function weekHours(sessions: readonly StudySession[], now: Date): WeekHours {
   const monday = startOfWeek(now);
   const between = (from: Date, to: Date) =>
@@ -47,7 +41,7 @@ export interface SummaryMetrics {
   breakSeconds: number;
   breakCount: number;
   avgBreakSeconds: number;
-  /** Share of focus+break time spent focusing, from 0 to 1, or null when neither happened. */
+
   focusShare: number | null;
   bookedKept: number;
   bookedTotal: number;
@@ -244,7 +238,7 @@ export interface PartOfDayRecord {
   part: PartOfDay;
   label: string;
   hours: string;
-  /** Oldest first. */
+
   sessions: BookedSession[];
   kept: number;
 }
@@ -256,7 +250,6 @@ const PARTS: ReadonlyArray<{ part: PartOfDay; label: string; hours: string; from
   { part: 'night', label: 'Night', hours: '22 to 5', from: 22 },
 ];
 
-/** The booked sessions of the last weeks that are over, by when they began. */
 export function followThrough(
   sessions: readonly StudySession[],
   now: Date,
@@ -280,11 +273,10 @@ export function isKept(session: BookedSession, now: Date): boolean {
 
 function partOf(session: StudySession): PartOfDay {
   const hour = new Date(session.startsAt).getHours();
-  // Before the first part of a day, it is still the night.
+
   return PARTS.findLast(({ from }) => hour >= from)?.part ?? 'night';
 }
 
-/** With fewer sessions than this, a difference is chance. */
 const MIN_FOR_PATTERN = 4;
 const MIN_DIFFERENCE = 0.35;
 
@@ -293,7 +285,6 @@ export interface Pattern {
   worst: PartOfDayRecord;
 }
 
-/** The time of the day that works and the one that does not, if there is a clear difference. */
 export function findPattern(records: readonly PartOfDayRecord[]): Pattern | null {
   const share = ({ kept, sessions }: PartOfDayRecord) => kept / sessions.length;
   const known = records
@@ -305,13 +296,11 @@ export function findPattern(records: readonly PartOfDayRecord[]): Pattern | null
 }
 
 export interface NotebookTime {
-  /** Null for time that belongs to no notebook. */
   notebookId: string | null;
   name: string;
   seconds: number;
 }
 
-/** Where the time of the selected window went, most first. */
 export function timeByNotebook(
   sessions: readonly StudySession[],
   notebooks: ReadonlyArray<{ id: string; name: string }>,
@@ -324,7 +313,7 @@ export function timeByNotebook(
   for (const { notebookId, studiedSeconds, title, ...session } of sessions) {
     if (startOf({ ...session, notebookId, studiedSeconds, title }) < since) continue;
     if (studiedSeconds === 0) continue;
-    // A notebook that is gone keeps the name of what was studied in it.
+
     const name = notebookId === null ? 'No notebook' : (names.get(notebookId) ?? title);
     const total = totals.get(notebookId) ?? { notebookId, name, seconds: 0 };
     totals.set(notebookId, { ...total, seconds: total.seconds + studiedSeconds });

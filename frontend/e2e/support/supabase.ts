@@ -1,8 +1,3 @@
-/**
- * A stand-in for Supabase: accounts with passwords, Google and email links, and the tables the app
- * reads and writes. Codes work as they do there, only together with the secret of the browser that
- * asked for them (PKCE).
- */
 import { createHash, randomUUID } from 'node:crypto';
 import type { Page, Request, Route } from '@playwright/test';
 import {
@@ -14,7 +9,6 @@ import {
   type Row,
 } from './trashFunctions.ts';
 
-/** Does not exist, so a request that is not stubbed fails instead of reaching a real server. */
 export const SUPABASE_URL = 'http://supabase.innki.test';
 
 const HEADERS = {
@@ -31,7 +25,6 @@ interface Account {
   providers: string[];
 }
 
-/** An email with a link, as the user would find it in their inbox. */
 export interface Email {
   to: string;
   link: string;
@@ -40,11 +33,10 @@ export interface Email {
 interface FakeSupabaseOptions {
   isGoogleEnabled?: boolean;
   mustConfirmEmail?: boolean;
-  /** Otherwise everyone has already said that the developer may not read their notes. */
+
   asksAboutNotes?: boolean;
 }
 
-/** Where Google keeps profile pictures. */
 export const PICTURE_URL = 'https://lh3.googleusercontent.com/a/ada';
 
 export class FakeSupabase {
@@ -56,20 +48,20 @@ export class FakeSupabase {
   readonly deletedFolders: Row[] = [];
   readonly studySessions: Row[] = [];
   readonly studyBreaks: Row[] = [];
-  /** While true, there is no version history and no Recently deleted, as before their migration. */
+
   isHistoryMissing = false;
-  /** While true, nothing more fits into Recently deleted. */
+
   isTrashFull = false;
-  /** What users have answered about reading their notes, and who is on the waitlist. */
+
   readonly readingPermissions: Row[] = [];
   readonly waitlist: Row[] = [];
-  /** What the user does at Google: sign in with this address, or cancel. */
+
   atGoogle: string | 'cancel' = 'ada@example.com';
   private readonly profiles: Row[] = [];
   readonly folders: Row[] = [];
   readonly files = new Map<string, { body: Buffer; contentType: string }>();
   private readonly codes = new Map<string, { accountId: string; challenge: string }>();
-  /** The links in the emails that nobody has opened yet. */
+
   private readonly links = new Map<string, { account: Account; back: URL; challenge: string }>();
   private readonly options: FakeSupabaseOptions;
   private lastTime = 0;
@@ -78,7 +70,6 @@ export class FakeSupabase {
     this.options = options;
   }
 
-  /** Call it for every page that should reach this Supabase, also in another browser. */
   async serve(page: Page): Promise<void> {
     await page.route(`${SUPABASE_URL}/auth/v1/**`, (route) => this.handleAuth(route));
     await page.route(`${SUPABASE_URL}/rest/v1/**`, (route) => this.handleTable(route));
@@ -97,7 +88,6 @@ export class FakeSupabase {
     return account;
   }
 
-  /** The link in the latest email. */
   lastLink(): string {
     const email = this.inbox.at(-1);
     if (!email) throw new Error('No email was sent.');
@@ -138,7 +128,6 @@ export class FakeSupabase {
     }
   }
 
-  /** Google itself is left out: the browser goes straight back to the app, as if the user had chosen. */
   private async visitGoogle(route: Route, params: URLSearchParams): Promise<void> {
     const back = new URL(params.get('redirect_to') ?? '');
     if (this.atGoogle === 'cancel') {
@@ -152,7 +141,6 @@ export class FakeSupabase {
     await sendTo(route, back);
   }
 
-  /** A link works once. It confirms the address wherever it is opened. */
   private async openLink(route: Route, token: string): Promise<void> {
     const link = this.links.get(token);
     this.links.delete(token);
@@ -169,10 +157,10 @@ export class FakeSupabase {
       if (existing) return json(route, 422, { code: 'user_already_exists' });
       return json(route, 200, toSession(this.addAccount(email, password)));
     }
-    // The same answer in both cases, but no email for an address that has an account.
+
     if (existing?.isConfirmed)
       return json(route, 200, { ...toUser(existing), id: randomUUID(), identities: [] });
-    // Signing up again before confirming sends a new link, but the first password stays.
+
     const account = existing ?? this.addAccount(email, password);
     account.isConfirmed = false;
     this.sendLink(account, url, body);
@@ -216,7 +204,6 @@ export class FakeSupabase {
     return code;
   }
 
-  /** No two changes have the same time, as in Postgres, which counts microseconds. */
   private nextTime(): string {
     this.lastTime = Math.max(Date.now(), this.lastTime + 1);
     return new Date(this.lastTime).toISOString();
@@ -233,7 +220,6 @@ export class FakeSupabase {
     return this.accounts.find(({ id }) => id === sub);
   }
 
-  /** The rows of a table, and the column that says whose they are. */
   private open(table: string): { rows: Row[]; ownerColumn: string } {
     switch (table) {
       case 'profiles':
@@ -261,7 +247,6 @@ export class FakeSupabase {
     }
   }
 
-  /** Just enough of PostgREST: the simplest filters, and only the rows of the caller. */
   private async handleTable(route: Route): Promise<void> {
     const request = route.request();
     const url = new URL(request.url());
@@ -379,7 +364,6 @@ export class FakeSupabase {
   }
 }
 
-/** Knows `eq`, `lt`, and `in`. */
 function matchesFilters(row: Row, params: URLSearchParams): boolean {
   return [...params].every(([column, condition]) => {
     if (condition.startsWith('eq.')) return `${row[column]}` === condition.slice(3);
@@ -393,7 +377,6 @@ function isSameVersion(a: Row, b: Row): boolean {
   return a.document_id === b.document_id && a.scene_hash === b.scene_hash;
 }
 
-/** What Postgres generates for documents and their versions. */
 function sceneAssetIds({ content, scene = (content as Row | undefined)?.scene }: Row): string[] {
   const { elements = {} } = (scene ?? {}) as { elements?: Record<string, { assetId?: string }> };
   return Object.values(elements).flatMap(({ assetId }) => assetId ?? []);
@@ -415,7 +398,6 @@ function toSession(account: Account): Row {
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
   const encode = (part: object) => Buffer.from(JSON.stringify(part)).toString('base64url');
   return {
-    // Nobody checks the signature here.
     access_token: `${encode({ alg: 'ES256' })}.${encode({ sub: account.id, exp: expiresAt })}.c2ln`,
     refresh_token: randomUUID(),
     token_type: 'bearer',
@@ -425,7 +407,6 @@ function toSession(account: Account): Row {
   };
 }
 
-/** A redirect in a stubbed answer would not be followed. */
 function sendTo(route: Route, address: URL): Promise<void> {
   const body = `<script>location.replace(${JSON.stringify(address.href)})</script>`;
   return route.fulfill({ contentType: 'text/html', body });

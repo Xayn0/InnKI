@@ -1,4 +1,3 @@
-/** A picture of a stored canvas, one page or part at a time. */
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { renderPart } from '@/features/archive';
@@ -12,7 +11,7 @@ const MAX_SIDE_PX = 1200;
 
 interface VersionPreviewProps {
   scene: SceneData;
-  /** Says which version it is, for example "24 Dec 2026, 14:20". */
+
   versionLabel: string;
 }
 

@@ -1,8 +1,3 @@
-/**
- * Keyboard navigation of the explorer, following the ARIA tree pattern with multiple selection: plain
- * arrow keys only move the focus, Shift extends the selection, and Ctrl+Space adds or removes a row.
- * Ctrl+Z takes back the latest move, since the canvas does not get the keys that are pressed here.
- */
 import type { KeyboardEvent } from 'react';
 import { selectAll, selectRange, toggleSelected } from '../../model/explorerSelection';
 import type { ExplorerRow } from '../../model/library';
@@ -23,9 +18,9 @@ export function useTreeKeyboard({ rows, onActivate, onExpand }: TreeKeyboardOpti
   return (event: KeyboardEvent<HTMLElement>) => {
     const tree = event.currentTarget;
     const target = event.target as HTMLElement;
-    // The menus of the rows are elsewhere in the document, but React passes their events on.
+
     if (!tree.contains(target)) return;
-    // The focus is on the tree itself after a click on the empty space, which leaves no row.
+
     const index = rows.findIndex(({ item }) => item.id === target.dataset.itemId);
     const row = rows[index];
     if (!row && target !== tree) return;
@@ -40,7 +35,6 @@ export function useTreeKeyboard({ rows, onActivate, onExpand }: TreeKeyboardOpti
     };
 
     if (event.key === 'Escape') {
-      // With nothing to clear, Escape closes the drawer that the explorer may be in.
       if (isChoosing || selection.ids.size > 0) handle(clear);
       return;
     }
@@ -63,7 +57,6 @@ export function useTreeKeyboard({ rows, onActivate, onExpand }: TreeKeyboardOpti
       const next = destinations[event.key];
       return handle(() => {
         if (event.shiftKey && row && next) {
-          // A range starts where the user is, unless they are extending one.
           const { id } = row.item;
           const anchorId = selection.ids.has(id) ? selection.anchorId : id;
           select(selectRange(rows, anchorId, next.item.id));

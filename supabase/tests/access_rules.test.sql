@@ -1,8 +1,8 @@
--- Rules that every table, view and function has to follow, those of later migrations included. Each
--- test asks the catalog of the database for exceptions and prints them. What the rules achieve is
--- tested from the outside by backend/scripts/check_access.py.
---
--- Run by .github/workflows/access-rules.yml, or with `supabase test db` (needs Docker).
+
+
+
+
+
 
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -10,7 +10,7 @@ set local search_path = public, extensions;
 
 select plan(12);
 
--- Our tables and views, and the table behind the files. Extensions bring some of their own.
+
 create temporary view our_relations as
 select pg_class.oid, relnamespace::regnamespace::text as schema, relkind, relrowsecurity, reloptions
 from pg_class
@@ -32,18 +32,18 @@ from pg_proc
 where pronamespace::regnamespace::text in ('public', 'private', 'admin')
   and not exists (select from pg_depend where objid = pg_proc.oid and deptype = 'e');
 
--- Without this, most tests below would also pass on an empty database.
+
 select isnt_empty('select polname from our_policies', 'The migrations were applied');
 
--- Tables -----------------------------------------------------------------------------------------
+
 
 select is_empty(
   $$ select oid::regclass from our_relations where relkind in ('r', 'p') and not relrowsecurity $$,
   'Every table has row-level security'
 );
 
--- This is how a policy that was removed by mistake shows: users still have the right, but no policy
--- lets them use it.
+
+
 select is_empty(
   $$
     select our_relations.oid::regclass, command
@@ -75,7 +75,7 @@ select is_empty(
   'Policies are for signed-in users only'
 );
 
--- Only the plans are the same for everyone. Think twice before you add a table here.
+
 select is_empty(
   $$
     select polrelid::regclass, polname
@@ -111,7 +111,7 @@ select is_empty(
   'Signed-in users cannot empty a table, which row-level security would not prevent'
 );
 
--- Views and functions ----------------------------------------------------------------------------
+
 
 select is_empty(
   $$
@@ -142,7 +142,7 @@ select is_empty(
   'Nobody can call a function that runs with the rights of its owner'
 );
 
--- Everything else --------------------------------------------------------------------------------
+
 
 select is_empty(
   $$

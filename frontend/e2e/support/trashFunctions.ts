@@ -1,10 +1,5 @@
-/**
- * A stand-in for the database functions behind Recently deleted. The real ones are in supabase/migrations
- * and tested by supabase/tests/history_rules.test.sql.
- */
 export type Row = Record<string, unknown>;
 
-/** The rows of the tables that the functions work on. */
 export interface TrashTables {
   folders: Row[];
   documents: Row[];
@@ -13,7 +8,6 @@ export interface TrashTables {
   deletedDocuments: Row[];
 }
 
-/** `item` is the id of a document, or of a folder with everything in it. Only rows of `owner` count. */
 export function moveToTrash(tables: TrashTables, owner: string, item: string): void {
   const deleted_at = new Date().toISOString();
   const { folders, documents } = takeWithContent(tables, owner, item);
@@ -29,7 +23,6 @@ export function moveToTrash(tables: TrashTables, owner: string, item: string): v
   );
 }
 
-/** Removes a document, or a folder with everything in it, as deleting a folder does in any case. */
 export function takeWithContent(
   tables: TrashTables,
   owner: string,
@@ -49,7 +42,6 @@ export function takeWithContent(
   };
 }
 
-/** Returns the ids of the documents. */
 export function restoreFromTrash(tables: TrashTables, owner: string, item: string): unknown[] {
   tables.folders.push(...take(tables.deletedFolders, isPartOf(owner, item)));
   const documents = take(tables.deletedDocuments, isPartOf(owner, item));
@@ -60,7 +52,6 @@ export function restoreFromTrash(tables: TrashTables, owner: string, item: strin
   return documents.map(({ id }) => id);
 }
 
-/** Null stands for everything. Returns the files that were used. */
 export function deleteFromTrash(tables: TrashTables, owner: string, item: string | null): string[] {
   take(tables.deletedFolders, isPartOf(owner, item));
   const documents = take(tables.deletedDocuments, isPartOf(owner, item));
@@ -78,7 +69,6 @@ function isPartOf(owner: string, item: string | null): (row: Row) => boolean {
     owner_id === owner && (item === null || id === item || root_folder_id === item);
 }
 
-/** Removes the matching rows from a table and returns them. */
 function take(rows: Row[], matches: (row: Row) => boolean): Row[] {
   const taken = rows.filter(matches);
   for (const row of taken) rows.splice(rows.indexOf(row), 1);

@@ -8,7 +8,6 @@ import { pendingRegions, withPending } from './pendingRegions';
 import { toPixelRect, toVisiblePixels, toWorldRect } from './pixelMapping';
 
 describe('pixel mapping', () => {
-  // 800 x 400 world units shown in 400 x 200 pixels.
   const mapping = { worldRect: rect(100, -50, 800, 400), widthPx: 400, heightPx: 200 };
 
   it('converts world to pixels and back', () => {
@@ -88,7 +87,6 @@ describe('buildRunContext', () => {
   const FAR = rect(100, 9000, 200, 30);
   const scene = sceneOf(stroke('near', NEAR), stroke('far', FAR));
 
-  /** Builds the context of a document whose top is on screen. */
   async function build(
     content: SceneData,
     settings: Partial<RunSettings> = {},
@@ -159,7 +157,6 @@ describe('buildRunContext', () => {
       sceneOf(...lines('a', 100, 100), ...lines('b', 600, 100), ...lines('c', 100, 400)),
     );
     expect(canvas.sections).toMatchObject([
-      // Two in the left column, and one to the right of both.
       { id: 'section-1', image: 0, freeRight: 470, freeBelow: 170 },
       { id: 'section-2', image: 0, freeRight: 470, freeBelow: undefined },
       { id: 'section-3', image: 0, freeRight: undefined, freeBelow: undefined },

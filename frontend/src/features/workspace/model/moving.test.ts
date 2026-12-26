@@ -3,7 +3,6 @@ import { draft, folder } from '../testing/fixtures';
 import { explorerRows, type LibraryItem } from './library';
 import { checkMove, describeItems, dropFolderId, listNames, topmostItems } from './moving';
 
-/** math > sets > subsets, math > sums, code, loose */
 const folders = [folder('math'), folder('sets', 'math'), folder('code')];
 const documents = [draft('subsets', 'sets'), draft('sums', 'math'), draft('loose')];
 const rows = explorerRows(folders, documents, new Set(['math', 'sets']));

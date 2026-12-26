@@ -1,9 +1,3 @@
-"""The one place where errors become HTTP responses.
-
-Every error body has the shape ``{"error": {"code": ..., "message": ...}}``, the same object
-that ``run.failed`` events carry.
-"""
-
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -53,7 +47,6 @@ async def _handle_app_error(_: Request, error: AppError) -> JSONResponse:
 
 
 async def _handle_validation_error(_: Request, error: RequestValidationError) -> JSONResponse:
-    """Names the invalid fields. FastAPI's default would echo their content, snapshot included."""
     problems = [
         f"{'.'.join(str(part) for part in problem['loc'])}: {problem['msg']}"
         for problem in error.errors()

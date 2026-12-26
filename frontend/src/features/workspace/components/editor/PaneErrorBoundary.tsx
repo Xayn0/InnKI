@@ -1,4 +1,3 @@
-/** Keeps a document that fails to render from taking the rest of the app down with it. */
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Button, EmptyState } from '@/shared/ui';
 

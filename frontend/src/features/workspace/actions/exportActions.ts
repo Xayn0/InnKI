@@ -1,7 +1,3 @@
-/**
- * Exporting a document from the workspace, as a PDF or a picture: an open one as it is on screen, any
- * other as it was saved. Also the entries that the menus of a document show for it.
- */
 import { FileDown, ImageDown, type LucideIcon } from 'lucide-react';
 import { getCanvas, readScene, type ElementId } from '@/features/canvas';
 import { copyAsPicture, exportAsPdf, exportAsPicture, type ExportSource } from '@/features/export';
@@ -16,7 +12,6 @@ export interface ExportEntry {
   run: () => void;
 }
 
-/** A selection is offered as a picture. A whole PDF is not, because it is many pages long. */
 export function exportEntries(
   documentId: string,
   selection: readonly ElementId[] = [],
@@ -50,7 +45,6 @@ export function isDraft(documentId: string): boolean {
   return findDocument(documentId)?.kind === 'draft';
 }
 
-/** Call it directly from a click, see `copyAsPicture`. */
 export function copySelectionAsPicture(documentId: string): void {
   const source = openSource(documentId);
   const selection = getCanvas(documentId)?.getSelection() ?? [];
@@ -72,7 +66,6 @@ async function exportDocument(
   }
 }
 
-/** Null when the document is not open. */
 function openSource(documentId: string): ExportSource | null {
   const entry = useSessionStore.getState().entries[documentId];
   if (entry?.status !== 'ready') return null;

@@ -1,5 +1,3 @@
-"""Composition root: builds every dependency once and wires the HTTP app (Factory)."""
-
 import asyncio
 import logging
 from collections.abc import AsyncGenerator
@@ -22,9 +20,8 @@ from app.core.auth import TokenVerifier
 from app.core.config import Settings
 from app.core.logging import configure_logging
 from app.core.rate_limit import RateLimiter
-from app.credentials.cipher import KeyCipher
 from app.credentials.store import CredentialStore
-from app.credentials.vault import CredentialVault
+from app.credentials.vault import CredentialVault, KeyCipher
 from app.llm.accounts import CLOUDFLARE_URL, Account, AccountKey, ServerService
 from app.llm.budget import DailyBudget
 from app.llm.gateway import ModelGateway
@@ -37,7 +34,6 @@ logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
-    """Tests pass `services` to replace the parts that reach the network."""
     settings = settings or Settings()
     configure_logging(settings.log_level)
     services = services or build_services(settings)
@@ -61,7 +57,6 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.add_middleware(
         BodyLimitMiddleware, max_bytes_by_path={"/api/agent/runs": settings.max_request_bytes}
     )
-    # Added last, so it is outermost and error responses carry CORS headers too.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
@@ -108,13 +103,11 @@ def build_services(settings: Settings) -> Services:
 
 
 def server_keys(settings: Settings) -> dict[Account | ServerService, AccountKey]:
-    """The accounts that this server pays for or has a free allowance at."""
     secrets: dict[Account | ServerService, SecretStr | None] = {
         "anthropic": settings.anthropic_api_key,
         "openrouter": settings.openrouter_api_key,
         "groq": settings.groq_api_key,
         "requesty": settings.requesty_api_key,
-        "vercel": settings.vercel_ai_gateway_api_key,
         "zai": settings.zai_api_key,
         "google": settings.google_api_key,
         "nvidia": settings.nvidia_api_key,

@@ -15,7 +15,7 @@ import {
   stroke,
   typedResult,
 } from '../testing/fixtures';
-import { setDocumentCreator, type CreateDocument } from './documentCreator';
+import { setDocumentCreator, type CreateDocument } from './runBridge';
 import {
   acceptPending,
   addPending,

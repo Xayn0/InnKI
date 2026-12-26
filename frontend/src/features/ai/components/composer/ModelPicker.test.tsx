@@ -28,6 +28,19 @@ const CLAUDE: ModelInfo = {
   tier: 'balanced',
   available: false,
   isFree: false,
+  service: 'OpenRouter',
+  priceIn: 4,
+  priceOut: 20,
+};
+const QWEN: ModelInfo = {
+  id: 'or-qwen-4-35b',
+  label: 'Qwen 4 35B',
+  tier: 'fast',
+  available: true,
+  isFree: false,
+  service: 'OpenRouter',
+  priceIn: 0.02,
+  priceOut: 0.15,
 };
 
 const fetchModels = vi.hoisted(() => vi.fn<() => Promise<ModelsResponse>>());
@@ -37,10 +50,10 @@ vi.mock('../../api/accountApi', async (importOriginal) => ({
 }));
 
 const openMenu = () => userEvent.click(screen.getByRole('button', { name: /^Model/ }));
-const item = (name: RegExp) => screen.getByRole('menuitemradio', { name });
+const radioItem = (name: RegExp) => screen.getByRole('menuitemradio', { name });
+const menuItem = (name: RegExp) => screen.getByRole('menuitem', { name });
 
 beforeEach(() => {
-  // jsdom has no layout, so there is nothing to scroll.
   Element.prototype.scrollIntoView = vi.fn();
   const models = [CLAUDE, FREE, GEMMA];
   useModelStore.setState({ models });
@@ -54,40 +67,70 @@ afterEach(() => {
 });
 
 describe('ModelPicker', () => {
-  it('chooses an available model', async () => {
+  it('shows Auto as free models only and allows selecting it', async () => {
+    useSettingsStore.setState({ model: 'free' });
     render(<ModelPicker onConnect={vi.fn()} />);
     await openMenu();
-    await userEvent.click(item(/Free model/));
-    expect(useSettingsStore.getState().model).toBe('free');
+    const auto = radioItem(/Auto/);
+    expect(auto).toHaveTextContent('Free models only');
+    await userEvent.click(auto);
+    expect(useSettingsStore.getState().model).toBe(AUTO_MODEL);
   });
 
-  it('hides free models that are not set up yet and locked paid models', async () => {
+  it('hides providers with no available or unlocked models', async () => {
     render(<ModelPicker onConnect={vi.fn()} />);
     await openMenu();
-    expect(screen.queryByRole('menuitemradio', { name: /Gemma/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('menuitemradio', { name: /Claude Opus/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /Cloudflare/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /OpenRouter/ })).not.toBeInTheDocument();
     expect(screen.getByText('Connect your account')).toBeInTheDocument();
+    expect(radioItem(/^Free model/)).toBeInTheDocument();
   });
 
-  it('shows a model with its provider and allowance once the server has a key', async () => {
-    fetchModels.mockResolvedValue({ models: [CLAUDE, FREE, { ...GEMMA, available: true }] });
+  it('navigates from provider list into models with prices and back', async () => {
+    fetchModels.mockResolvedValue({
+      models: [CLAUDE, QWEN, FREE, { ...GEMMA, available: true }],
+    });
+    useConnectionStore.setState({ stored: ['openrouter'] });
     render(<ModelPicker onConnect={vi.fn()} />);
     await openMenu();
     await waitFor(() => {
-      const option = item(/Gemma/);
-      expect(option).toHaveTextContent('Cloudflare');
-      expect(option).toHaveTextContent('about 50 answers a day');
+      expect(menuItem(/OpenRouter/)).toHaveTextContent('2 · $0.02–$4/M');
+      expect(menuItem(/Cloudflare/)).toHaveTextContent('1 · Free');
     });
-    await userEvent.click(item(/Gemma/));
+
+    await userEvent.click(menuItem(/OpenRouter/));
+    expect(radioItem(/Claude Opus/)).toHaveTextContent('$4 / $20');
+    expect(radioItem(/Qwen 4 35B/)).toHaveTextContent('$0.02 / $0.15');
+
+    await userEvent.click(menuItem(/Providers/));
+    await userEvent.click(menuItem(/Cloudflare/));
+    expect(radioItem(/Gemma/)).toHaveTextContent('Free');
+    expect(radioItem(/Gemma/)).toHaveTextContent('about 50 answers a day');
+
+    await userEvent.click(radioItem(/Gemma/));
     expect(useSettingsStore.getState().model).toBe('free-gemma');
     expect(screen.getByRole('button', { name: 'Model: Gemma · Cloudflare' })).toBeInTheDocument();
+  });
+
+  it('resets back to the providers list when the menu closes', async () => {
+    const models = [CLAUDE, FREE, { ...GEMMA, available: true }];
+    useModelStore.setState({ models });
+    fetchModels.mockResolvedValue({ models });
+    render(<ModelPicker onConnect={vi.fn()} />);
+    await openMenu();
+    await userEvent.click(menuItem(/Cloudflare/));
+    expect(radioItem(/Gemma/)).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await openMenu();
+    expect(menuItem(/Cloudflare/)).toBeInTheDocument();
   });
 
   it('keeps the selected model visible even if it becomes unavailable', async () => {
     useSettingsStore.setState({ model: 'free-gemma' });
     render(<ModelPicker onConnect={vi.fn()} />);
     await openMenu();
-    expect(item(/Gemma/)).toHaveTextContent('not set up yet');
+    await userEvent.click(menuItem(/Cloudflare/));
+    expect(radioItem(/Gemma/)).toHaveTextContent('not set up yet');
   });
 
   it('keeps the list when the server cannot be asked again', async () => {
@@ -95,15 +138,17 @@ describe('ModelPicker', () => {
     fetchModels.mockRejectedValue(new Error('offline'));
     render(<ModelPicker onConnect={vi.fn()} />);
     await openMenu();
-    expect(item(/Gemma/)).toBeInTheDocument();
+    await userEvent.click(menuItem(/Cloudflare/));
+    expect(radioItem(/Gemma/)).toBeInTheDocument();
   });
 
-  it('offers Claude once an account is connected', async () => {
-    useConnectionStore.setState({ stored: ['openrouter'] });
+  it('groups locked Claude models under Anthropic when only Anthropic is connected', async () => {
+    useConnectionStore.setState({ stored: ['anthropic'] });
     render(<ModelPicker onConnect={vi.fn()} />);
     await openMenu();
     expect(screen.queryByText('Connect your account')).not.toBeInTheDocument();
-    await userEvent.click(item(/Claude Opus/));
+    await userEvent.click(menuItem(/Anthropic/));
+    await userEvent.click(radioItem(/Claude Opus/));
     expect(useSettingsStore.getState().model).toBe('claude-opus');
   });
 
@@ -112,7 +157,7 @@ describe('ModelPicker', () => {
     render(<ModelPicker onConnect={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Model: nemotron-nano' })).toBeInTheDocument();
     await openMenu();
-    expect(item(/nemotron-nano/)).toBeChecked();
+    expect(radioItem(/nemotron-nano/)).toBeChecked();
   });
 
   it('allows the trigger label to shrink and truncate without overflowing the footer', () => {

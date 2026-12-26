@@ -13,7 +13,6 @@ interface StatsCardsProps {
   range: StatsRange;
 }
 
-/** Four compact KPI summary cards at the top of the Statistics dashboard. */
 export function StatsCards({ metrics, range }: StatsCardsProps) {
   const focusPct = metrics.focusShare !== null ? Math.round(metrics.focusShare * 100) : null;
   const breakPct = focusPct !== null ? 100 - focusPct : null;

@@ -1,5 +1,3 @@
-"""The agent loop, driven by a scripted model."""
-
 import asyncio
 
 import pytest
@@ -14,19 +12,18 @@ from app.agent.protocol import (
     RunFailed,
     RunStarted,
 )
-from app.agent.runner import MISSING_NOTES_ACTIVITY, AgentRunner, RunLimits
+from app.agent.runner import AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
 from app.core.errors import InvalidRequest
 from app.llm.base import LLMError
 from app.llm.catalog import CLOUDFLARE_GEMMA, FREE, GOOGLE_FLASH_LITE_35
 from app.llm.chain import FallbackChain, Route
-from app.llm.types import ImagePart, TextDelta, ToolResultsMessage, TurnStarted
+from app.llm.types import TextDelta, ToolResultsMessage, TurnStarted
 from tests.fakes import (
     FakeMathEngine,
     ScriptedProvider,
     attached_note,
     chain_of,
-    document_canvas,
     run_request,
     turn,
 )
@@ -44,7 +41,6 @@ async def collect(
 
 
 def tool_results(provider: ScriptedProvider, step: int) -> list[tuple[str, bool]]:
-    """What the model was told before its call number `step`."""
     last = provider.requests[step].messages[-1]
     assert isinstance(last, ToolResultsMessage)
     return [(result.content, result.is_error) for result in last.results]
@@ -57,12 +53,12 @@ async def test_a_run_reports_model_then_reading_then_work_then_completion():
 
     assert [type(event) for event in events] == [
         RunStarted,
-        Activity,  # reading, running
-        Activity,  # reading, done
+        Activity,
+        Activity,
         MessageDelta,
-        Activity,  # writing, running
+        Activity,
         ProposalEvent,
-        Activity,  # writing, done
+        Activity,
         RunCompleted,
     ]
     assert events[0].model.label == "Model 0"
@@ -137,17 +133,6 @@ async def test_a_bad_tool_call_goes_back_to_the_model_which_can_repair_it(name, 
     assert is_error
     assert hint in message
     assert len([event for event in events if isinstance(event, ProposalEvent)]) == 1
-    assert isinstance(events[-1], RunCompleted)
-
-
-async def test_a_service_that_reads_little_is_not_asked_again_after_a_result():
-    """It would refuse the second request, and a finished answer would look like a failure."""
-    not_done = (WRITE[0], {**WRITE[1], "done": False})
-    provider = ScriptedProvider(turn(calls=[not_done]))
-
-    events = await collect(chain_of(provider, prompt_form="short"))
-
-    assert len(provider.requests) == 1
     assert isinstance(events[-1], RunCompleted)
 
 
@@ -248,7 +233,7 @@ async def test_tool_calls_of_a_cut_off_turn_are_not_executed():
 
 
 async def test_the_providers_own_message_is_replayed_untouched():
-    raw = object()  # stands for Claude's content blocks, thinking included
+    raw = object()
     provider = ScriptedProvider(turn(calls=[COMPUTE], raw=raw), turn("4"))
 
     await collect(chain_of(provider))
@@ -318,7 +303,6 @@ async def test_losing_the_model_after_the_request_was_done_is_not_a_failure():
 )
 async def test_the_advice_when_to_retry_is_as_exact_as_the_providers_were(waits, advice):
     limited = [LLMError("rate_limited", 429, retry_after_s=wait) for wait in waits]
-    # Each provider refuses the first try and both retries.
     providers = [ScriptedProvider(*[[error]] * 3) for error in limited]
 
     events = await collect(chain_of(*providers))
@@ -423,27 +407,6 @@ async def test_ask_mode_offers_no_way_to_touch_the_canvas():
     assert [tool.name for tool in provider.requests[0].tools] == ["compute"]
 
 
-REWORK_TOOLS = {"replace_regions", "create_canvas"}
-
-
-@pytest.mark.parametrize(
-    ("version", "prompt_form", "can_rework"),
-    [(1, "full", False), (2, "full", True), (2, "short", False), (3, "full", True)],
-)
-async def test_only_new_apps_and_long_prompts_get_the_tools_that_rework_a_document(
-    version, prompt_form, can_rework
-):
-    provider = ScriptedProvider(turn("Hello"))
-    chain = chain_of(provider, prompt_form=prompt_form)
-
-    await collect(chain, run_request(version=version))
-
-    [request] = provider.requests
-    assert ({tool.name for tool in request.tools} >= REWORK_TOOLS) is can_rework
-    assert (not REWORK_TOOLS & {tool.name for tool in request.tools}) is not can_rework
-    assert all((name in request.system) is can_rework for name in REWORK_TOOLS)
-
-
 async def test_a_mistake_found_while_tidying_is_told_in_the_chat():
     def replace(region: str, mistake: str) -> tuple[str, dict]:
         return "replace_regions", {"regions": [region], "markdown": "x", "mistakes": [mistake]}
@@ -451,7 +414,7 @@ async def test_a_mistake_found_while_tidying_is_told_in_the_chat():
     calls = [replace("ink-1", "Line 2 is wrong."), replace("block-7", "2 + 2 is 4.")]
     provider = ScriptedProvider(turn(calls=calls), turn())
 
-    events = await collect(chain_of(provider), run_request(version=2))
+    events = await collect(chain_of(provider), run_request(version=5))
 
     chat = "".join(event.text for event in events if isinstance(event, MessageDelta))
     assert chat == "Line 2 is wrong.\n\n2 + 2 is 4."
@@ -459,57 +422,12 @@ async def test_a_mistake_found_while_tidying_is_told_in_the_chat():
     assert all("mistakes" not in proposal.to_wire() for proposal in proposals)
 
 
-async def test_an_old_app_never_receives_a_proposal_it_does_not_know():
-    replace = ("replace_regions", {"regions": ["ink-1"], "markdown": "x", "mistakes": []})
-    provider = ScriptedProvider(turn(calls=[replace]), turn("Not possible."))
-
-    events = await collect(chain_of(provider), run_request(version=1))
-
-    assert not [event for event in events if isinstance(event, ProposalEvent)]
-    assert "There is no tool 'replace_regions'" in tool_results(provider, step=1)[0][0]
-
-
-@pytest.mark.parametrize(
-    ("version", "prompt_form", "can_move"),
-    [(1, "full", False), (2, "full", False), (3, "short", False), (3, "full", True)],
-)
-async def test_only_v3_apps_and_long_prompts_get_move_regions(version, prompt_form, can_move):
+async def test_agent_mode_exposes_rework_and_move_tools():
     provider = ScriptedProvider(turn("Hello"))
-    chain = chain_of(provider, prompt_form=prompt_form)
-
-    await collect(chain, run_request(version=version))
-
+    await collect(chain_of(provider), run_request(version=5))
     [request] = provider.requests
-    assert ("move_regions" in {tool.name for tool in request.tools}) is can_move
-    assert ("move_regions" in request.system) is can_move
-
-
-async def test_a_v2_app_never_receives_move_or_inside_placement():
-    move = ("move_regions", {"regions": ["ink-1"], "to_region": "block-7", "side": "inside"})
-    write_inside = (
-        "write_on_canvas",
-        {"markdown": "x", "region": "ink-1", "side": "inside", "done": True},
-    )
-    provider = ScriptedProvider(turn(calls=[move]), turn(calls=[write_inside]))
-
-    events = await collect(chain_of(provider), run_request(version=2))
-
-    assert "There is no tool 'move_regions'" in tool_results(provider, step=1)[0][0]
-    proposals = [event.proposal for event in events if isinstance(event, ProposalEvent)]
-    assert len(proposals) == 1
-    assert proposals[0].kind == "write"
-    assert proposals[0].placement == "auto"
-
-
-async def test_a_short_prompt_stays_short_in_every_step():
-    provider = ScriptedProvider(turn(calls=[COMPUTE]), turn("4"))
-    request = run_request(version=2, canvas=document_canvas())
-
-    await collect(chain_of(provider, prompt_form="short"), request)
-
-    for request in provider.requests:
-        images = [part for part in request.messages[0].parts if isinstance(part, ImagePart)]
-        assert len(images) == 1
+    names = {tool.name for tool in request.tools}
+    assert {"replace_regions", "create_canvas", "move_regions"} <= names
 
 
 async def test_closing_the_stream_closes_the_model_call():
@@ -547,8 +465,6 @@ def test_a_snapshot_that_is_not_an_image_is_refused_before_the_run_starts():
         runner.start(request, chain_of())
 
 
-# ----------------------------------------- Other notes -------------------------------------------
-
 LIBRARY = [{"id": f"note-{number}", "title": f"Lecture {number}"} for number in range(1, 6)]
 OPEN_NOTES = ("open_notes", {"notes": ["note-4"]})
 
@@ -564,7 +480,6 @@ async def test_asking_for_notes_ends_the_run_so_that_the_app_can_bring_them():
 
     assert events[-1] == NotesRequested(note_ids=["note-4"])
     assert len(provider.requests) == 1
-    # The same question comes again, so a result would be there twice.
     assert not [event for event in events if isinstance(event, ProposalEvent)]
 
 
@@ -614,18 +529,3 @@ async def test_the_tool_for_notes_is_there_only_with_notes_to_open(fields, is_of
 
     [request] = provider.requests
     assert ("open_notes" in [tool.name for tool in request.tools]) is is_offered
-
-
-@pytest.mark.parametrize("fields", [{"library": LIBRARY}, {"notes": [attached_note()]}])
-@pytest.mark.parametrize("mode", ["agent", "ask"])
-async def test_the_user_hears_that_a_model_with_little_room_got_no_other_notes(fields, mode):
-    provider = ScriptedProvider(turn("Hi"))
-
-    events = await collect(
-        chain_of(provider, prompt_form="short"), run_request(version=4, mode=mode, **fields)
-    )
-
-    [notice] = [e for e in events if isinstance(e, Activity) and e.id == MISSING_NOTES_ACTIVITY]
-    assert "without your other notes" in notice.label
-    [request] = provider.requests
-    assert "open_notes" not in [tool.name for tool in request.tools]

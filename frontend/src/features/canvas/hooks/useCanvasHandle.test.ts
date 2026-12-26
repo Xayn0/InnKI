@@ -1,7 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { getCanvas } from '../api';
-import { AddElementsCommand } from '../commands/AddElementsCommand';
+import { AddElementsCommand } from '../commands/commands';
 import { CameraController } from '../engine/CameraController';
 import { createEmptyScene } from '../model/types';
 import { createSceneStore, type SceneStore } from '../state/sceneStore';
@@ -11,7 +11,6 @@ import { useCanvasHandle } from './useCanvasHandle';
 
 const block = blockOf('a', { x: 0, y: 0, width: 10, height: 10 });
 
-/** Mounts the handle of one canvas view looking at world x = `cameraX`. */
 function mountCanvas(store: SceneStore, cameraX: number) {
   const root = document.createElement('div');
   const view = createViewStore({ x: cameraX, y: 0, zoom: 1 });

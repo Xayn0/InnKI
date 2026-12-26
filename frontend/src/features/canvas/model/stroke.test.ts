@@ -14,7 +14,6 @@ function line(pressure: number): number[] {
   return Array.from({ length: 21 }, (_, index) => [index * 5, 0, pressure]).flat();
 }
 
-/** Height of the outline, i.e. the thickness of a horizontal line. */
 function thickness(points: number[], style: StrokeStyle): number {
   const ys = strokeOutline(points, style).map((point) => point.y);
   return Math.max(...ys) - Math.min(...ys);
@@ -54,7 +53,6 @@ describe('strokeOutline', () => {
   });
 
   it('keeps the shape of tiny writing', () => {
-    // A 3-unit tall "v": its bottom must survive although it is smaller than typical smoothing.
     const v = [0, 0, 0.5, 0.75, 1.5, 0.5, 1.5, 3, 0.5, 2.25, 1.5, 0.5, 3, 0, 0.5];
     const ys = strokeOutline(v, { ...pen, size: 0.5 }).map((point) => point.y);
     expect(Math.max(...ys)).toBeGreaterThan(2);
@@ -63,7 +61,7 @@ describe('strokeOutline', () => {
 
 describe('cutStroke', () => {
   const CORNER = { x: 0, y: 0 };
-  /** Leaves the paper at the top and comes back farther to the right. */
+
   const loop = createStrokeElement([50, 40, 0.5, 100, -40, 0.5, 150, 40, 0.5], pen);
   const cut = (points: number[], style = pen) =>
     cutStroke(createStrokeElement(points, style), CORNER);
@@ -83,7 +81,7 @@ describe('cutStroke', () => {
     expect(stroke.points).toHaveLength(loop.points.length);
     expect(stroke.y + (stroke.points[1] ?? 0)).toBeCloseTo(40);
     expect(Math.min(...inkOf(stroke).map(({ y }) => y))).toBe(0);
-    // The rest has the same shape as before.
+
     const lower = (points: { y: number }[]) => points.filter(({ y }) => y > 10).length;
     expect(lower(inkOf(stroke))).toBe(lower(inkOf(loop)));
   });

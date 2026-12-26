@@ -1,16 +1,13 @@
-/** Renders the two raster sources, a PDF page and an image file, to a bitmap of a given width. */
 import type { PDFPageProxy } from 'pdfjs-dist';
 import type { Rect } from '@/features/canvas/model/types';
 import { releaseRaster, type Raster } from './raster';
 
 export interface PageRenderSize {
-  /** Width of the whole page in pixels. */
   width: number;
-  /** The part to render, in pixels of the page at that width. Default: all of it. */
+
   region?: Rect;
 }
 
-/** Rejects when `signal` aborts. */
 export async function renderPdfPage(
   page: PDFPageProxy,
   { width, region }: PageRenderSize,
@@ -38,7 +35,7 @@ export async function renderPdfPage(
     throw error;
   } finally {
     signal.removeEventListener('abort', cancel);
-    // Drops the decoded fonts and images of the page, which can be far larger than the bitmap.
+
     page.cleanup();
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatShortcut } from './formatShortcut';
+import { formatShortcut } from '@/shared/lib/shortcut';
 
 describe('formatShortcut', () => {
   it('uses symbols without separators on Apple devices', () => {

@@ -1,4 +1,3 @@
-/** "Import from OneNote": explains how to export from there, takes the files, and shows the progress. */
 import { useEffect } from 'react';
 import { Button, Dialog, DialogContent, DialogFooter } from '@/shared/ui';
 import { importOneNoteFiles, type ImportOneNoteFilesOptions } from '../actions/importOneNoteFiles';
@@ -8,7 +7,6 @@ import { FileDropArea } from './FileDropArea';
 import { RunningImport } from './RunningImport';
 
 interface OneNoteImportDialogProps {
-  /** The folder that everything goes into. Null for the top level. */
   folderId: string | null;
   onImported: ImportOneNoteFilesOptions['onImported'];
   onClose: () => void;
@@ -17,7 +15,6 @@ interface OneNoteImportDialogProps {
 export function OneNoteImportDialog({ folderId, onImported, onClose }: OneNoteImportDialogProps) {
   const running = useImportStore((s) => s.running);
 
-  // Not when the import returns: this dialog may be closed by then, and another one open.
   useEffect(
     () =>
       useImportStore.subscribe((now, before) => {

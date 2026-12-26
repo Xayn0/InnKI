@@ -3,11 +3,9 @@ import { Button, DialogFooter } from '@/shared/ui';
 import { emailProblem } from '../lib/validateFields';
 import { authStore } from '../state/authStore';
 import type { AuthViewProps } from './AuthDialog';
-import { AuthField } from './AuthField';
-import { FormMessage } from './FormMessage';
-import { useAuthAction } from './useAuthAction';
+import { AuthField, FormMessage } from './AuthParts';
+import { useAuthAction } from './authHooks';
 
-/** Sends a link to set a new password. It does not say whether the address has an account. */
 export function ForgotPasswordForm({ email, onEmailChange, onViewChange }: AuthViewProps) {
   const [problem, setProblem] = useState<string | null>(null);
   const { isPending, error, run } = useAuthAction();

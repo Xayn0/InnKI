@@ -31,12 +31,6 @@ interface RunningTimerProps {
   onOpenStatistics?: () => void;
 }
 
-/**
- * The timer menu for all active and waiting states:
- *   1. Waiting break prompt (after focus finishes — never starts automatically)
- *   2. Active/paused break stopwatch (always counts up, beeps every half interval)
- *   3. Focus countdown/stopwatch (with one-click Break button that pauses study)
- */
 export function RunningTimer({ timer, onDone, onOpenStatistics }: RunningTimerProps) {
   const session = useStudyStore((s) =>
     timer.sessionId ? s.sessions.find(({ id }) => id === timer.sessionId) : undefined,
@@ -111,17 +105,75 @@ export function RunningTimer({ timer, onDone, onOpenStatistics }: RunningTimerPr
   );
 }
 
+function TimerClock({
+  value,
+  note,
+  noteClassName = 'text-fg-muted',
+  progress,
+  barClassName,
+}: {
+  value: string;
+  note: string;
+  noteClassName?: string;
+  progress?: number;
+  barClassName?: string;
+}) {
+  return (
+    <>
+      <p role="timer" className="text-4xl font-semibold tracking-tight tabular-nums">
+        {value}
+      </p>
+      <p className={cn('mt-1 text-xs', noteClassName)}>{note}</p>
+      {progress !== undefined && (
+        <div aria-hidden className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-active">
+          <div
+            style={{ width: `${Math.min(100, progress * 100)}%` }}
+            className={cn('h-full', barClassName)}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+function FinishButton({
+  onDone,
+  label = 'Finish',
+  variant,
+  size,
+  className,
+}: {
+  onDone: () => void;
+  label?: string;
+  variant?: 'ghost';
+  size?: 'sm';
+  className?: string;
+}) {
+  return (
+    <Button
+      variant={variant}
+      size={size}
+      className={className}
+      onClick={() => {
+        onDone();
+        void finishTimer();
+      }}
+    >
+      {label}
+    </Button>
+  );
+}
+
 function WaitingBreakBody({ timer, onDone }: { timer: Timer; onDone: () => void }) {
   const target = breakTargetOf(timer);
   return (
     <>
       <div className="py-4 text-center">
-        <p role="timer" className="text-4xl font-semibold tracking-tight tabular-nums">
-          0:00
-        </p>
-        <p className="mt-1 text-xs text-warning">
-          Break ready · beeps every {formatInterval(target / 2)}
-        </p>
+        <TimerClock
+          value="0:00"
+          note={`Break ready · beeps every ${formatInterval(target / 2)}`}
+          noteClassName="text-warning"
+        />
       </div>
       <div className="flex flex-col gap-2">
         <Button variant="primary" onClick={() => void startBreakNow(target)} className="w-full">
@@ -135,14 +187,7 @@ function WaitingBreakBody({ timer, onDone }: { timer: Timer; onDone: () => void 
                 <Play />
                 Start round {timer.round + 1}
               </Button>
-              <Button
-                onClick={() => {
-                  onDone();
-                  void finishTimer();
-                }}
-              >
-                Finish
-              </Button>
+              <FinishButton onDone={onDone} />
             </>
           ) : (
             <Button
@@ -165,51 +210,41 @@ function WaitingBreakBody({ timer, onDone }: { timer: Timer; onDone: () => void 
 function ActiveBreakBody({ timer, onDone }: { timer: Timer; onDone: () => void }) {
   const target = breakTargetOf(timer);
   const elapsed = shownSeconds(timer);
-  const overSeconds = Math.max(0, elapsed - target);
   const isOver = elapsed >= target;
   const isStandalone = timer.sessionId === null;
-  const resumeLabel =
-    timer.breakKind === 'mid-session' ? 'Continue studying' : `Start round ${timer.round + 1}`;
+  const note = !timer.isRunning
+    ? 'Paused'
+    : isOver
+      ? `+${formatClock(Math.max(0, elapsed - target))} over ${formatMinutes(target / 60)}`
+      : `Target ${formatMinutes(target / 60)} · beeps every ${formatInterval(target / 2)}`;
 
   return (
     <>
       <div className="py-4 text-center">
-        <p role="timer" className="text-4xl font-semibold tracking-tight tabular-nums">
-          {formatClock(elapsed)}
-        </p>
-        <p className={cn('mt-1 text-xs', isOver ? 'font-medium text-warning' : 'text-fg-muted')}>
-          {!timer.isRunning
-            ? 'Paused'
-            : isOver
-              ? `+${formatClock(overSeconds)} over ${formatMinutes(target / 60)}`
-              : `Target ${formatMinutes(target / 60)} · beeps every ${formatInterval(target / 2)}`}
-        </p>
-        <div aria-hidden className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-active">
-          <div
-            style={{ width: `${Math.min(100, (timer.elapsed / Math.max(target, 1)) * 100)}%` }}
-            className={isOver ? 'h-full bg-warning' : 'h-full bg-studied'}
-          />
-        </div>
+        <TimerClock
+          value={formatClock(elapsed)}
+          note={note}
+          noteClassName={isOver ? 'font-medium text-warning' : 'text-fg-muted'}
+          progress={timer.elapsed / Math.max(target, 1)}
+          barClassName={isOver ? 'bg-warning' : 'bg-studied'}
+        />
         {isStandalone && (
           <div className="mt-3 flex justify-center gap-1" role="group" aria-label="Break target">
-            {BREAK_PRESETS.map((minutes) => {
-              const selected = Math.round(target / 60) === minutes;
-              return (
-                <button
-                  key={minutes}
-                  type="button"
-                  onClick={() => changeBreakTarget(minutes * 60)}
-                  className={cn(
-                    'pressable rounded-md px-2 py-0.5 text-xs font-medium tabular-nums',
-                    selected
-                      ? 'bg-warning-soft text-warning'
-                      : 'text-fg-muted hover:bg-surface-hover hover:text-fg',
-                  )}
-                >
-                  {minutes}m
-                </button>
-              );
-            })}
+            {BREAK_PRESETS.map((minutes) => (
+              <button
+                key={minutes}
+                type="button"
+                onClick={() => changeBreakTarget(minutes * 60)}
+                className={cn(
+                  'pressable rounded-md px-2 py-0.5 text-xs font-medium tabular-nums',
+                  Math.round(target / 60) === minutes
+                    ? 'bg-warning-soft text-warning'
+                    : 'text-fg-muted hover:bg-surface-hover hover:text-fg',
+                )}
+              >
+                {minutes}m
+              </button>
+            ))}
           </div>
         )}
       </div>
@@ -247,20 +282,15 @@ function ActiveBreakBody({ timer, onDone }: { timer: Timer; onDone: () => void }
               onClick={() => void endBreak({ startFocus: true })}
             >
               <Play />
-              {resumeLabel}
+              {timer.breakKind === 'mid-session'
+                ? 'Continue studying'
+                : `Start round ${timer.round + 1}`}
             </Button>
             <div className="flex gap-2">
               <Button className="flex-1" onClick={() => void endBreak({ startFocus: false })}>
                 End break
               </Button>
-              <Button
-                onClick={() => {
-                  onDone();
-                  void finishTimer();
-                }}
-              >
-                Finish
-              </Button>
+              <FinishButton onDone={onDone} />
             </div>
           </>
         )}
@@ -284,23 +314,16 @@ function FocusBody({
     : timer.elapsed === 0
       ? `Ready for round ${timer.round}`
       : 'Paused';
-  const resumeText = timer.elapsed === 0 ? `Start round ${timer.round}` : 'Go on';
 
   return (
     <>
       <div className="py-4 text-center">
-        <p role="timer" className="text-4xl font-semibold tracking-tight tabular-nums">
-          {formatClock(shownSeconds(timer))}
-        </p>
-        <p className="mt-1 text-xs text-fg-muted">{statusText}</p>
-        {total !== null && (
-          <div aria-hidden className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-active">
-            <div
-              style={{ width: `${Math.min(100, (timer.elapsed / total) * 100)}%` }}
-              className="h-full bg-accent"
-            />
-          </div>
-        )}
+        <TimerClock
+          value={formatClock(shownSeconds(timer))}
+          note={statusText}
+          progress={total !== null ? timer.elapsed / total : undefined}
+          barClassName="bg-accent"
+        />
       </div>
 
       <div className="flex gap-2">
@@ -312,7 +335,7 @@ function FocusBody({
         ) : (
           <Button variant="primary" onClick={resumeTimer} className="flex-1">
             <Play />
-            {resumeText}
+            {timer.elapsed === 0 ? `Start round ${timer.round}` : 'Go on'}
           </Button>
         )}
         <Button onClick={() => void startBreakNow()} title="Pause studying and start a break">
@@ -326,17 +349,13 @@ function FocusBody({
         )}
       </div>
       <div className="mt-2">
-        <Button
+        <FinishButton
+          onDone={onDone}
+          label="Finish session"
           variant="ghost"
           size="sm"
           className="w-full justify-center text-fg-muted hover:text-fg"
-          onClick={() => {
-            onDone();
-            void finishTimer();
-          }}
-        >
-          Finish session
-        </Button>
+        />
       </div>
     </>
   );

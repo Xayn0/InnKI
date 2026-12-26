@@ -1,12 +1,3 @@
-/**
- * Counts study and break time once a second for as long as the app is open.
- *
- * Strict click-to-start rule: nothing counts until the user clicks to start a focus timer or a
- * break timer. Focus rounds never auto-start breaks, and breaks always count up and never auto-start
- * study sessions.
- *
- * Only one window counts, the one that holds a lock (Web Locks). The others show the same timer.
- */
 import { truncate } from '@/shared/lib/truncate';
 import { readTabStorage, writeTabStorage } from '@/shared/lib/storage';
 import { toast } from '@/shared/ui';
@@ -44,18 +35,17 @@ import {
 } from './timerStore';
 
 const TICK_MS = 1000;
-/** How often the time goes to the notes of this browser, and to the repository. */
+
 const NOTE_EVERY = 5;
 const STORE_EVERY = 60;
-/** The booked session that this window has announced last. */
+
 const ANNOUNCED_KEY = 'innki.study-announced';
 
 let isCounting = false;
 let ticks = 0;
-/** The booked session that was going on at the last tick. */
+
 let attended: BookedSession | null = null;
 
-/** Call it once, when the app starts. Returns how to stop it, for tests. */
 export function startStudyClock(): () => void {
   const count = () => {
     isCounting = true;
@@ -70,7 +60,6 @@ export function startStudyClock(): () => void {
   return () => clearInterval(interval);
 }
 
-/** Loads the sessions and breaks of whoever is here now, and goes on with their timer. */
 export async function loadStudy(): Promise<void> {
   if (!(await useStudyStore.getState().load())) return;
   const { source, setStudied, setBreakDuration } = useStudyStore.getState();
@@ -91,7 +80,6 @@ export async function loadStudy(): Promise<void> {
   if (timer && timer.sessionId !== null && !findSession(timer.sessionId)) setTimer(null);
 }
 
-/** Before somebody else is here. Stores the time of the previous user and forgets everything of them. */
 export async function leaveStudy(): Promise<void> {
   const { source, clear } = useStudyStore.getState();
   if (!source) return;
@@ -106,7 +94,6 @@ export async function leaveStudy(): Promise<void> {
   clear();
 }
 
-/** Before the page goes away or into the background. */
 export function saveStudyTime(): void {
   tick();
   const { source } = useStudyStore.getState();
@@ -146,7 +133,7 @@ function countTimer(now: number): void {
   const timer = getTimer();
   if (!timer) return;
   const session = timer.sessionId ? findSession(timer.sessionId) : undefined;
-  // Nothing after the end of a booked session belongs to its focus count.
+
   const end = timer.phase === 'focus' && session && isBooked(session) ? endOf(session) : Infinity;
   const step = advance(timer, Math.min(now, Math.max(end, timer.countedUntil)));
   if (step.timer !== timer) setTimer(step.timer, { isStored: ticks % NOTE_EVERY === 0 });
@@ -216,7 +203,6 @@ function noteAll(): void {
   unnotedBreaks.clear();
 }
 
-/** Announces when a booked session begins and when it ends (never auto-counts without a click). */
 function announceSessions(now: number): void {
   const current = currentSession(useStudyStore.getState().sessions, now);
   if (current?.id === attended?.id) return;
@@ -224,7 +210,7 @@ function announceSessions(now: number): void {
   attended = current;
   if (previous && isBooked(previous) && now >= endOf(previous)) endSession(previous, now);
   if (!current || getTimer()?.sessionId === current.id) return;
-  // Once is enough, also after a reload.
+
   if (readTabStorage(ANNOUNCED_KEY) === current.id) return;
   writeTabStorage(ANNOUNCED_KEY, current.id);
   if (isCounting) ringBell('focus');
@@ -237,7 +223,6 @@ function announceSessions(now: number): void {
   });
 }
 
-/** Never opens a modal dialog by itself: pops open the non-blocking timer break button instead. */
 function endSession(session: BookedSession, now: number): void {
   const activeTimer = getTimer();
   if (activeTimer?.sessionId === session.id) {

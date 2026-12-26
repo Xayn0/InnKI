@@ -4,20 +4,17 @@ import { Button } from '@/shared/ui';
 import { MIN_PASSWORD_LENGTH } from '../lib/authFailure';
 import { emailProblem, newPasswordProblem, passwordProblem } from '../lib/validateFields';
 import { authStore } from '../state/authStore';
-import { AuthField } from './AuthField';
 import type { AuthViewProps } from './AuthDialog';
-import { FormMessage } from './FormMessage';
-import { PasswordField } from './PasswordField';
-import { useAuthAction } from './useAuthAction';
+import { AuthField, FormMessage, PasswordField } from './AuthParts';
+import { useAuthAction } from './authHooks';
 
 interface CredentialsFormProps extends AuthViewProps {
   mode: 'sign-in' | 'sign-up';
   onSignedIn: () => void;
-  /** Optional gate checked before creating an account (e.g. sign-up terms checkbox). */
+
   onBeforeSubmit?: () => boolean;
 }
 
-/** Email and password, for both signing in and creating an account. */
 export function CredentialsForm(props: CredentialsFormProps) {
   const { mode, email, onEmailChange, onViewChange, onSignedIn, onBeforeSubmit } = props;
   const isSignUp = mode === 'sign-up';
@@ -42,7 +39,7 @@ export function CredentialsForm(props: CredentialsFormProps) {
 
     const { signIn, signUp } = authStore.getState();
     const result = await run(() => (isSignUp ? signUp : signIn)(email.trim(), password));
-    // Signing in reloads the workspace, which closes its dialogs. Another one may be open by now.
+
     if (!form.isConnected) return;
     if (authStore.getState().status === 'signed-in') onSignedIn();
     else if (result === 'done') {
@@ -59,7 +56,7 @@ export function CredentialsForm(props: CredentialsFormProps) {
           label="Email"
           name="email"
           type="email"
-          // Password managers save the password under this name.
+
           autoComplete="username"
           spellCheck={false}
           value={email}

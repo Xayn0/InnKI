@@ -1,16 +1,10 @@
-/**
- * Reads the graph diagram of the blocks feature back from its SVG. Where the nodes go and how the
- * edges bend around them has been worked out there already.
- */
 import type { Point, Rect } from '@/features/canvas/model/types';
 
 export interface Diagram {
-  /** Everything lies in here. */
   extent: Rect;
   fontSize: number;
   nodes: Array<{ box: Rect; label: string }>;
   edges: Array<{
-    /** Start, two control points and end of a Bézier curve. */
     curve: [Point, Point, Point, Point];
     isDirected: boolean;
   }>;
@@ -33,7 +27,7 @@ export function readDiagram(svg: Element): Diagram {
     const [start, a, b, end] = pointsIn(path, 'd');
     if (!start || !a || !b || !end) return [];
     const arrowhead = path.nextElementSibling;
-    // The path ends where the arrowhead begins, whose first point is the tip.
+
     const [tip] = arrowhead?.localName === 'polygon' ? pointsIn(arrowhead, 'points') : [];
     return [{ curve: [start, a, b, tip ?? end], isDirected: tip !== undefined }];
   });
@@ -55,7 +49,6 @@ function numbersIn(element: Element, attribute: string): number[] {
   return element.getAttribute(attribute)?.split(' ').map(Number) ?? [];
 }
 
-/** The points in an attribute such as "M1,2 C3,4 5,6 7,8". */
 function pointsIn(element: Element, attribute: string): Point[] {
   const pairs = element.getAttribute(attribute)?.matchAll(/(-?[\d.]+),(-?[\d.]+)/g) ?? [];
   return [...pairs].map(([, x, y]) => ({ x: Number(x), y: Number(y) }));

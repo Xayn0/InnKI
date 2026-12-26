@@ -1,14 +1,12 @@
-/** A line drawn in OneNote as ink on the canvas. */
 import { createStrokeElement, type StrokeElement } from '@/features/canvas';
 import { clamp } from '@/shared/lib/clamp';
 import { decodeColorRef, isHighlighterStroke, mapHighlighterColor, mapPenColor } from './color';
 import type { ParsedStroke } from './parsedSection';
-import { HALF_INCH, HIMETRIC, round } from './units';
+import { HALF_INCH, HIMETRIC, round } from './oneNoteHelpers';
 
-/** `usual` is for strokes without a size. */
 const PEN_SIZES = { min: 1.8, usual: 2.5, max: 28 };
 const HIGHLIGHTER_SIZES = { min: 10, usual: 18, max: 44 };
-/** Light and fast strokes get thinner here than in OneNote. */
+
 const PEN_BOOST = 1.25;
 const USUAL_PRESSURE = 0.5;
 

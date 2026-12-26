@@ -6,7 +6,6 @@ import { readDiagram, type Diagram } from './readDiagram';
 
 const SIZE = 10;
 
-/** Two nodes next to each other, 100 units apart, as GraphDiagram draws them. */
 const SVG = `
   <svg viewBox="-20 -20 140 40">
     <path d="M18.0,0.0 C38.0,0.0 62.0,0.0 72.0,0.0" />
@@ -28,7 +27,6 @@ function draw(source: Diagram, maxWidth = 1000) {
   return drawDiagram(source, SIZE, maxWidth, new Hand('x'));
 }
 
-/** The farthest that the points are apart horizontally. */
 function widthOf(points: readonly Point[]): number {
   const xs = points.map(({ x }) => x);
   return Math.max(...xs) - Math.min(...xs);
@@ -45,7 +43,6 @@ describe('readDiagram', () => {
       ],
       edges: [
         {
-          // Up to the tip of the arrow.
           curve: [
             { x: 18, y: 0 },
             { x: 38, y: 0 },
@@ -66,7 +63,7 @@ describe('drawDiagram', () => {
       ...diagram(),
       nodes: diagram().nodes.map((n) => ({ ...n, label: '0' })),
     });
-    // Per node a loop and a letter, two parts of the edge, the arrowhead, and two lines for "7".
+
     expect(lines).toHaveLength(4 + 2 + 1 + 2);
   });
 

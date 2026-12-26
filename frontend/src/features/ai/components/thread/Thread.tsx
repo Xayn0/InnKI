@@ -1,6 +1,5 @@
 import { useRef } from 'react';
-import { useAnswerView } from '../../hooks/useAnswerView';
-import { useFollowEnd } from '../../hooks/useFollowEnd';
+import { useAnswerView, useFollowEnd } from '../../hooks/assistantHooks';
 import { firstSubstituteId } from '../../lib/substitute';
 import { isDocument } from '../../proposals/PendingProposal';
 import { retryAssistant } from '../../run/runAssistant';
@@ -16,7 +15,6 @@ interface ThreadProps {
   isPdf: boolean;
 }
 
-/** The open conversation, as a transcript: questions stand out softly, answers are plain text. */
 export function Thread({ documentId, documentTitle, isPdf }: ThreadProps) {
   const thread = useSession(documentId, (session) => session.thread);
   const proposedDocuments = useSession(documentId, ({ pending }) => pending).filter(isDocument);

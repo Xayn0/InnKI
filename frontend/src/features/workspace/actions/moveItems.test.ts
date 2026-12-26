@@ -21,7 +21,6 @@ let math: FolderRecord;
 let algebra: FolderRecord;
 let archive: FolderRecord;
 
-/** The notebook Math: Algebra (Matrices), Archive, Loose */
 beforeEach(async () => {
   persistence.active = createMemoryRepositories('local');
   const { workspace } = persistence.active;
@@ -51,7 +50,6 @@ const items = (...names: string[]): LibraryItem[] =>
 
 const lastToast = () => useToastStore.getState().toasts.at(-1);
 
-/** The folder of each document. The explorer has to show what is stored. */
 async function places() {
   const stored = await persistence.active.workspace.listDocuments();
   const shown = useLibraryStore.getState().documents;

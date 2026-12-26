@@ -10,14 +10,13 @@ interface ProposalActionsProps {
 }
 
 const DEFAULT_LABELS = { accept: 'Accept', reject: 'Reject' };
-/** What takes something away from the user says so. */
+
 const LABELS: Partial<Record<PendingProposal['kind'], typeof DEFAULT_LABELS>> = {
   erase: { accept: 'Erase', reject: 'Keep it' },
   replace: { accept: 'Replace', reject: 'Keep the original' },
   move: { accept: 'Move', reject: 'Keep it here' },
 };
 
-/** The accept / reject pill shown next to a pending proposal on the canvas. */
 export function ProposalActions({ documentId, proposalId }: ProposalActionsProps) {
   const proposal = useSession(documentId, ({ pending }) =>
     pending.find(({ id }) => id === proposalId),
@@ -29,7 +28,6 @@ export function ProposalActions({ documentId, proposalId }: ProposalActionsProps
   return (
     <div className="flex items-center gap-0.5 rounded-lg bg-surface-raised p-0.5 shadow-popover">
       {kind === 'mark' ? (
-        // Marks sit between lines of handwriting, where there is little room.
         <IconButton size="sm" label="Accept" className="text-ai hover:text-ai" onClick={accept}>
           <Check />
         </IconButton>

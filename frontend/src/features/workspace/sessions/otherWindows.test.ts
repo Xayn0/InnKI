@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-/** Every window has a copy of the module of its own. */
 async function openWindow() {
   vi.resetModules();
   return import('./otherWindows');
@@ -8,7 +7,6 @@ async function openWindow() {
 
 const answering: BroadcastChannel[] = [];
 
-/** Node waits for open channels at the end of the tests. */
 class ClosableChannel extends BroadcastChannel {
   constructor(name: string) {
     super(name);
@@ -25,7 +23,6 @@ it('asks every other window to save, and collects what they could not save', asy
   here.answerOtherWindows(saveHere);
   second.answerOtherWindows(async () => []);
   third.answerOtherWindows(async () => {
-    // Longer than a window has to react.
     await new Promise((resolve) => setTimeout(resolve, 400));
     return ['unsaved'];
   });

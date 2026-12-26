@@ -1,8 +1,3 @@
-"""Verifies Supabase access tokens against the project's public signing keys (JWKS).
-
-Supabase signs access tokens with an asymmetric key, so this server needs no shared secret.
-"""
-
 import asyncio
 import logging
 import time
@@ -19,29 +14,19 @@ logger = logging.getLogger(__name__)
 
 ALGORITHMS = ["ES256", "RS256"]
 AUDIENCE = "authenticated"
-# The one entry of the `amr` claim that says nothing about who is at the keyboard.
 TOKEN_REFRESH = "token_refresh"
 
 
 @dataclass(frozen=True)
 class AuthenticatedUser:
     id: str
-    # Kept to call Supabase as this user (row-level security applies). Never log it.
     access_token: str = field(repr=False)
-    # When this session last saw a password, a Google sign-in or an emailed link (Unix time). Zero
-    # if the token does not say.
     signed_in_at: float = 0
 
 
 class TokenVerifier:
-    """Checks signature, issuer, audience and expiry. Caches the signing keys."""
-
     KEYS_TTL_S = 600
-    # A token with an unknown key id triggers a refetch, in case keys were rotated. This floor
-    # keeps garbage tokens from turning into one JWKS request each.
     MIN_REFRESH_INTERVAL_S = 30
-    # How soon to ask again after Supabase could not be reached. Without this pause, every request
-    # during an outage would wait for a timeout of its own.
     RETRY_INTERVAL_S = 5
 
     def __init__(
@@ -112,6 +97,5 @@ class TokenVerifier:
 
 
 def _signed_in_at(claims: dict[str, Any]) -> float:
-    """From `amr`, the list of the ways and times the user proved who they are."""
     proofs = [proof for proof in claims.get("amr") or () if proof["method"] != TOKEN_REFRESH]
     return max((proof["timestamp"] for proof in proofs), default=0)

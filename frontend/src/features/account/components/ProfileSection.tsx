@@ -5,7 +5,6 @@ import { Avatar } from './Avatar';
 
 const MAX_NAME_LENGTH = 100;
 
-/** Picture, name and address. Only the name can be changed here. */
 export function ProfileSection({ email }: { email: string }) {
   const profile = useProfile();
   return (
@@ -24,7 +23,6 @@ export function ProfileSection({ email }: { email: string }) {
   );
 }
 
-/** Starts anew when another name was saved. */
 function NameForm({ profile }: { profile: Profile }) {
   const id = useId();
   const [isEditing, setIsEditing] = useState(false);

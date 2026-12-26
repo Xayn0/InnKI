@@ -1,4 +1,3 @@
-/** Turns sampled functions into axes, ticks and paths for a given width. Free of React. */
 import type { PlotSpec, Point, Rect, Size } from '@/features/canvas/model/types';
 import { clamp } from '@/shared/lib/clamp';
 import { niceTicks } from './ticks';
@@ -6,17 +5,15 @@ import { niceTicks } from './ticks';
 export const TICK_FONT_SIZE = 12;
 
 export interface PlotTick {
-  /** Position along the axis, in drawing units. */
   at: number;
   text: string;
 }
 
 export interface PlotDrawing extends Size {
-  /** The area inside the axes. Curves are clipped to it. */
   area: Rect;
   xTicks: PlotTick[];
   yTicks: PlotTick[];
-  /** Where the lines x = 0 and y = 0 are, when they are in range. */
+
   origin: { x?: number; y?: number };
   curves: PlotCurve[];
 }
@@ -24,7 +21,7 @@ export interface PlotDrawing extends Size {
 export interface PlotCurve {
   label: string;
   path: string;
-  /** Samples between two gaps, which a path would not show. */
+
   dots: Point[];
 }
 
@@ -66,13 +63,12 @@ export function drawPlot(spec: PlotSpec, width: number): PlotDrawing {
     },
     curves: spec.series.map(({ label, points }) => ({
       label,
-      // Far outside points only need the right direction; huge coordinates break some renderers.
+
       ...toCurve(points, toX, (y) => clamp(toY(y), -height, 2 * height)),
     })),
   };
 }
 
-/** Lines through consecutive samples, interrupted where the function has no value. */
 function toCurve(
   points: PlotSpec['series'][number]['points'],
   toX: (x: number) => number,
@@ -92,7 +88,6 @@ function toCurve(
   };
 }
 
-/** Covers all values, with a little air above and below. */
 function fitRange({ series }: PlotSpec): Range {
   const values = series.flatMap(({ points }) => points.flatMap(([, y]) => y ?? []));
   const min = values.reduce((a, b) => Math.min(a, b), Infinity);
@@ -102,7 +97,6 @@ function fitRange({ series }: PlotSpec): Range {
   return widen([min - air, max + air]);
 }
 
-/** A constant function still needs an axis with some height. */
 function widen([min, max]: readonly [number, number]): Range {
   if (min < max) return [min, max];
   const half = Math.abs(min) / 2 || 1;

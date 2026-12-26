@@ -1,4 +1,3 @@
-/** Turns any CSS color into numbers from 0 to 1, by letting the browser paint a pixel of it. */
 export interface Rgba {
   red: number;
   green: number;
@@ -18,7 +17,7 @@ export function createColorReader(): (color: string) => Rgba {
     if (!rgba) {
       context.clearRect(0, 0, 1, 1);
       context.fillStyle = '#000000';
-      // A color that the browser does not know leaves black, as on the canvas.
+
       context.fillStyle = color;
       context.fillRect(0, 0, 1, 1);
       const [red = 0, green = 0, blue = 0, alpha = 0] = context.getImageData(0, 0, 1, 1).data;

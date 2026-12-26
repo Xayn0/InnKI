@@ -1,10 +1,3 @@
-/**
- * Markdown with KaTeX math and GFM tables, used for blocks on the canvas and answers in the chat.
- *
- * The text comes from a language model, so it is untrusted: raw HTML is shown as text, and images
- * are replaced by their description (loading an image URL could leak what is on the canvas to
- * another server).
- */
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -12,14 +5,12 @@ import remarkMath from 'remark-math';
 import { cn } from '@/shared/lib/cn';
 import { cssColorOf } from '@/shared/lib/inkColor';
 import type { MarkdownProps } from '../components/Markdown';
-import { fitToWidth } from './fitToWidth';
+import { fitToWidth, remarkMaxDepth, remarkOwnLineMath } from './markdownHelpers';
 import { Formula } from './Formula';
 import { healDisplayMath } from './healDisplayMath';
 import './markdown.css';
 import { MarkdownErrorBoundary } from './MarkdownErrorBoundary';
 import { remarkColorSpans } from './remarkColorSpans';
-import { remarkMaxDepth } from './remarkMaxDepth';
-import { remarkOwnLineMath } from './remarkOwnLineMath';
 
 const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkMaxDepth, remarkOwnLineMath, remarkColorSpans];
 
@@ -29,7 +20,6 @@ function SafeLink({ href, children }: { href?: string; children?: ReactNode }) {
   try {
     url = new URL(href);
   } catch {
-    // Relative paths and `#...` fragments only reopen the app itself.
     return <>{children}</>;
   }
   if (url.protocol === 'mailto:') return <a href={href}>{children}</a>;
@@ -45,7 +35,6 @@ function SafeLink({ href, children }: { href?: string; children?: ReactNode }) {
 }
 
 const COMPONENTS: Components = {
-  // remark-math emits formulas as code with these class names.
   code: ({ className = '', children }) =>
     className.includes('language-math') ? (
       <Formula latex={String(children)} display={!className.includes('math-inline')} />
@@ -88,7 +77,7 @@ export function MarkdownRenderer({ children, minScale = 0.8, className }: Markdo
       root.dataset.scale = fitToWidth(root, minScale).toFixed(2);
     };
     fit();
-    // KaTeX loads its fonts on first use, and they are wider than the fallback.
+
     document.fonts?.addEventListener('loadingdone', fit);
     return () => document.fonts?.removeEventListener('loadingdone', fit);
   }, [children, minScale]);

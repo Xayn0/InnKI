@@ -1,4 +1,3 @@
-/** The text that explains an archive to somebody who unpacks it. */
 import { env } from '@/config/env';
 
 const ADDRESS = 'https://xayn0.github.io/InnKI/';

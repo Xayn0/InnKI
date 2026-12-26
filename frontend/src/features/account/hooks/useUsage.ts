@@ -6,7 +6,6 @@ export type UsageState =
   | { status: 'ready'; usage: AccountUsage }
   | { status: 'failed'; message: string };
 
-/** The plan and what is used of it, asked anew whenever the settings are opened. */
 export function useUsage() {
   const [state, setState] = useState<UsageState>({ status: 'loading' });
   useEffect(() => void loadUsage().then(setState), []);

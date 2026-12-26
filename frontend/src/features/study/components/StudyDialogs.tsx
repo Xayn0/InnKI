@@ -1,4 +1,3 @@
-/** Renders whichever dialog about study sessions is open. Mount it once. */
 import { assertNever } from '@/shared/lib/assert';
 import { isBooked } from '../model/sessions';
 import { useStudyDialogStore } from '../state/studyDialogStore';

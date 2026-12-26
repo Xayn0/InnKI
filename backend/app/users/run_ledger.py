@@ -1,11 +1,3 @@
-"""The record of every AI run, and the monthly allowance of each plan (Repository).
-
-A run of a signed-in user at our expense is booked before it starts, in one database transaction
-that also counts the others, so parallel requests cannot exceed the allowance. Every run is written
-down when it ends, in the background. When the database cannot be asked, the run goes on, and the
-rate limit and the daily budget still apply.
-"""
-
 import asyncio
 import logging
 import uuid
@@ -23,9 +15,7 @@ from app.users.server_access import ServerAccess
 
 logger = logging.getLogger(__name__)
 
-# The user is waiting for their answer meanwhile.
 RESERVE_TIMEOUT_S = 2.0
-# How long a shutdown waits for the last records.
 CLOSE_TIMEOUT_S = 5.0
 
 
@@ -43,16 +33,13 @@ _ALLOWANCE_LIST = TypeAdapter(list[Allowance])
 
 class RunLedger:
     def __init__(self, server: ServerAccess | None) -> None:
-        """Without `server`, nothing is recorded or limited."""
         self._server = server
         self._pending: set[asyncio.Task[None]] = set()
 
     def open(self, chain: FallbackChain, user_id: str | None) -> "RunRecord":
-        """The record of a new run. `user_id` is None for guests."""
         return RunRecord(self, chain, user_id)
 
     async def reserve(self, run_id: str, user_id: str) -> Allowance | None:
-        """Book a run if the user's plan allows another one. None when nobody can say."""
         if self._server is None:
             return None
         try:
@@ -64,7 +51,6 @@ class RunLedger:
             )
         except httpx.HTTPError as error:
             if _is_missing_user(error):
-                # A token stays valid for up to an hour after its account was deleted.
                 raise AuthenticationError("This account no longer exists.") from error
             logger.warning("The allowance could not be checked, the run goes on", exc_info=error)
             return None
@@ -81,7 +67,6 @@ class RunLedger:
         return rows[0]
 
     def save(self, row: dict[str, Any]) -> None:
-        """Write a finished run down, in the background."""
         if self._server is None:
             return
         task = asyncio.create_task(self._save(self._server, row))
@@ -106,8 +91,6 @@ class RunLedger:
 
 
 class RunRecord:
-    """One run in the ledger."""
-
     def __init__(self, ledger: RunLedger, chain: FallbackChain, user_id: str | None) -> None:
         self._ledger = ledger
         self._chain = chain
@@ -116,10 +99,6 @@ class RunRecord:
         self._started_at = datetime.now(UTC)
 
     async def reserve(self) -> None:
-        """Book the run if it may cost us something. Raises PlanLimitReached.
-
-        Users who have used up their allowance can go on with their own AI account.
-        """
         if self._user_id is None or all(route.uses_own_key for route in self._chain.routes):
             return
         allowance = await self._ledger.reserve(self._id, self._user_id)
@@ -131,7 +110,6 @@ class RunRecord:
 
     def finish(self, report: RunReport) -> None:
         answered = self._chain.pinned
-        # Before a model answered, the route that is tried first tells whose account it was.
         route = answered or next(iter(self._chain.routes), None)
         is_ours = route is None or not route.uses_own_key
         self._ledger.save(
@@ -144,9 +122,6 @@ class RunRecord:
                 "service": answered and answered.spec.account,
                 "model": answered and _model_name(answered),
                 "paid_by": "innki" if is_ours else "user",
-                # Nobody pays for models that were all busy. A run that the user stopped does count,
-                # because otherwise stopping early would be a way around the limit. When a question
-                # is asked again with other notes, only the second run counts.
                 "counts_toward_plan": is_ours
                 and not report.is_continued
                 and (answered is not None or report.status == "cancelled"),
@@ -160,9 +135,7 @@ class RunRecord:
 
 
 def _model_name(route: Route) -> str:
-    """The same for a model whichever service ran it, except for free ones."""
     if route.spec.account == "custom":
-        # What someone runs on a server of their own is not for us to know.
         return "custom"
     return route.model.id if route.model.price else route.spec.model
 
@@ -177,5 +150,4 @@ def _describe_limit(allowance: Allowance) -> str:
 
 
 def _is_missing_user(error: httpx.HTTPError) -> bool:
-    """PostgREST answers 409 when a foreign key points nowhere."""
     return isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 409

@@ -1,11 +1,3 @@
-/**
- * Turns a proposal from the server into something the canvas can show. The AI decides what to
- * write and which side it would like; the position is worked out here, so that a result lands next
- * to the work it belongs to and never on top of anything.
- *
- * What the AI proposes about its own pending results replaces them or takes them back at once: they
- * are not the user's yet, and the canvas should never show two versions of the same answer.
- */
 import { BLOCK_WIDTHS } from '@/features/blocks';
 import type { BlockData, ElementId, Rect } from '@/features/canvas';
 import { assertNever } from '@/shared/lib/assert';
@@ -45,31 +37,26 @@ import { findPagePlace, strokesOf } from './pagePlace';
 import { changesAnyOf, type PendingProposal, type TargetElement } from './PendingProposal';
 import { placeMark } from './placeMark';
 
-/** The user keeps writing during a run, so this is read right before something is placed. */
 type LookAround = () => Surroundings;
 
 type ProposalOf<Kind extends CanvasProposal['kind']> = Extract<CanvasProposal, { kind: Kind }>;
 
 export interface Materialized {
-  /** Null when the AI only takes something back. */
   proposal: PendingProposal | null;
-  /** The pending proposals that go away. */
+
   takesBack: string[];
 }
 
-/** What new content replaces, because the AI has erased it in the same run. */
 export interface ReplaceHint {
-  /** Accepted canvas elements to replace (empty when only replacing a taken-back pending result). */
   target: TargetElement[];
-  /** The pending proposals that become a part of the replacement. */
+
   takesBack: readonly string[];
-  /** Bounding area of the erased content, used as fallback location when no frame is targeted. */
+
   area: Rect | null;
-  /** Capital height of the erased content, for relative "larger" / "smaller" sizing. */
+
   letterHeight?: number;
 }
 
-/** What a step of this module works with. */
 interface Workplace {
   context: RunContext;
   lookAround: LookAround;
@@ -77,7 +64,6 @@ interface Workplace {
   replacing?: ReplaceHint;
 }
 
-/** Resolves to null when there is nothing to propose, e.g. everything to erase is gone. */
 export async function materializeProposal(
   proposal: CanvasProposal,
   context: RunContext,
@@ -98,7 +84,7 @@ export async function materializeProposal(
     }
     case 'plot': {
       const { plot, title } = proposal;
-      // How accurate a plot has to be is up to the user, so there is no choice for the model.
+
       const style = context.answerStyle;
       return addNew({ ...proposal, style }, { kind: 'plot', plot, title }, workplace);
     }
@@ -126,8 +112,6 @@ export async function materializeProposal(
 function only(proposal: PendingProposal | null): Materialized | null {
   return proposal && { proposal, takesBack: [] };
 }
-
-/* ----------------------------------------- New content ---------------------------------------- */
 
 interface NewContent {
   id: string;
@@ -199,10 +183,6 @@ async function addNew(
   return { proposal: { id, kind: 'add', ...content }, takesBack };
 }
 
-/**
- * Pending results of earlier answers under the same title. A small model that is asked to do it
- * differently often forgets to take the first version back.
- */
 function earlierVersions(
   title: string | undefined,
   context: RunContext,
@@ -220,8 +200,6 @@ function without(surroundings: Surroundings, proposalIds: readonly string[]): Su
   return { ...surroundings, pending };
 }
 
-/* ---------------------------------------- New versions ---------------------------------------- */
-
 async function edit(
   { id, blockId, markdown, title }: ProposalOf<'edit'>,
   workplace: Workplace,
@@ -235,7 +213,6 @@ async function edit(
   }
   const block = scene.elements[blockId];
   if (block?.type !== 'block') {
-    // The block was deleted during the run. The new version is still an answer to the user.
     const anchor = { regionId: blockId };
     const content: NewContent = { id, style: 'typed', anchor, placement: 'auto' };
     return addNew(content, { kind: 'markdown', markdown, title }, workplace);
@@ -247,7 +224,7 @@ async function edit(
   const letter = letterAt({ anchor: block, strokes: strokesOf(scene) }, before);
   const room = roomFor(before);
   const { size, scale } = await sizeTyped(data, hint, scaleFor(letter), room, writers);
-  // The user may have moved or deleted the block while its new version was measured.
+
   const surroundings = lookAround();
   const current = surroundings.scene.elements[blockId];
   const position = current ? findRoomInPlaceOf(current, [blockId], size, surroundings) : block;
@@ -280,7 +257,6 @@ async function replace(
   const beforeOriginal = findOriginal(regionIds, context, before);
   const area = beforeOriginal.area;
   if (!area) {
-    // The user erased the original during the run. The clean version is still what they asked for.
     const anchor = { regionId: regionIds[0] };
     return addNew({ id, style, anchor, placement: 'auto', size }, data, workplace);
   }
@@ -340,8 +316,6 @@ async function replace(
     takesBack,
   };
 }
-
-/* ------------------------------------------- Removing ----------------------------------------- */
 
 function erase(
   { id, regionIds }: ProposalOf<'erase'>,

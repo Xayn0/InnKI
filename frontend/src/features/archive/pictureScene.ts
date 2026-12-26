@@ -1,7 +1,3 @@
-/**
- * Prepares a scene for a picture of it. Blocks become text, so that they can be read and ink stays on top
- * of them. If the content of the AI is to be highlighted, everything else becomes gray. Pure.
- */
 import { blockSource } from '@/features/blocks';
 import type {
   Author,
@@ -22,7 +18,7 @@ const HIGHLIGHTER_COLORS: Record<Author, InkColor> = {
 };
 
 const BLOCK_FONT_SIZE = 13;
-/** Between the frame of a block and its text. */
+
 const BLOCK_PADDING = { x: 8, y: 6 };
 
 export function sceneForPicture(scene: SceneData, mode: PictureMode): SceneData {

@@ -1,11 +1,10 @@
 import { SettingsRow, Switch } from '@/shared/ui';
-import { useLoadAssistantAccount } from '../../hooks/useAssistantAccount';
+import { useLoadAssistantAccount } from '../../hooks/assistantHooks';
 import { LOOKS_INTO_NOTES, setNoteAccess, useNoteAccess } from '../../state/noteAccess';
 import { useSettingsStore } from '../../state/settingsStore';
 import { ModelPicker } from '../composer/ModelPicker';
 import { OwnAccount } from './OwnAccount';
 
-/** The assistant section of the settings: model, auto-accept, other notes and the user's own AI account. */
 export function AssistantSettings() {
   useLoadAssistantAccount();
   const autoAccept = useSettingsStore((state) => state.autoAccept);
@@ -15,7 +14,7 @@ export function AssistantSettings() {
     <div className="text-sm">
       <SettingsRow
         title="Model"
-        description="Auto uses the best model that is available. You can also choose a free one yourself, or with an account of your own, see below, any other."
+        description="Auto uses free models only. You can pick a provider and model directly, or connect your own AI account below."
       >
         <ModelPicker />
       </SettingsRow>

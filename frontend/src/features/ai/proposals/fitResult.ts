@@ -1,21 +1,11 @@
-/**
- * Pure search for the largest legible size and line wrapping that fits content into a target box,
- * plus relative sizing rules for "fill", "larger", and "smaller".
- */
 import type { Size } from '@/features/canvas/model/types';
 import { clamp } from '@/shared/lib/clamp';
 import type { SizeHint } from '../protocol';
 
-/** Multiplier per "larger" / "smaller" step. */
 export const SIZE_STEP = 1.5;
 
-/**
- * Default upper limit inside a drawn frame relative to surrounding user writing, so a short label
- * in a huge frame stays proportional unless the user asks to fill it.
- */
 export const MAX_DEFAULT_FILL_RATIO = 2.5;
 
-/** Candidate wrapping widths (in capital heights) for handwritten content inside a frame. */
 export const HANDWRITING_LINE_EMS: readonly number[] = [
   8,
   10,
@@ -30,7 +20,6 @@ export const HANDWRITING_LINE_EMS: readonly number[] = [
   Infinity,
 ];
 
-/** Candidate unscaled CSS widths (px) for typed Markdown blocks inside a frame. */
 export const BLOCK_CANDIDATE_WIDTHS: readonly number[] = [
   140, 190, 250, 320, 400, 480, 600, 720, 900,
 ];
@@ -38,23 +27,22 @@ export const BLOCK_CANDIDATE_WIDTHS: readonly number[] = [
 const FIT_EPS = 1e-3;
 const SCALE_TIE_RATIO = 0.02;
 const BALANCE_TIE = 0.02;
-/** Keep author-broken lines (poems, code) unbroken unless wrapping increases letter height by >40%. */
+
 const PRESERVE_LINES_GAIN = 1.4;
 
 export interface FitCandidate {
-  /** The width that `size` goes with: of a line (in capital heights), or of a block (in CSS px). */
   widthHint: number;
-  /** Natural size measured at `refScale`. */
+
   size: Size;
 }
 
 export interface FitChoice {
   widthHint: number;
-  /** Chosen scale (capital height for handwriting, or block scale for typed content). */
+
   scale: number;
-  /** The size of the chosen candidate, as it was measured. */
+
   natural: Size;
-  /** Expected rendered size at `scale`. */
+
   size: Size;
   fits: boolean;
 }
@@ -65,15 +53,9 @@ export interface ScaleBounds {
 }
 
 export interface FitOptions {
-  /** Prefer the widest (unwrapped) candidate so explicit line breaks in poems/code stay intact. */
   preserveLines?: boolean;
 }
 
-/**
- * Picks the candidate wrapping and scale in `[bounds.min, bounds.max]` that fits inside `target`
- * at the largest size. Ties within 2% prefer better aspect balance, then wider natural lines.
- * With `preserveLines`, keeps the widest (unwrapped) layout unless wrapping grows scale by >40%.
- */
 export function fitToBox(
   target: Size,
   candidates: readonly FitCandidate[],
@@ -138,20 +120,17 @@ function isBetterFit(
 
 export interface InsideBoundsOptions {
   target: Size;
-  /** Usual or local capital height (world units). */
+
   base: number;
-  /** Screen pixels per world unit. */
+
   zoom: number;
-  /** Capital height of surrounding user writing, or null when the page has no other writing. */
+
   surrounding: number | null;
   size?: SizeHint;
-  /** Current capital height of the result being resized or replaced, if any. */
+
   current?: number;
 }
 
-/**
- * Allowed capital-height range when composing inside a box. Scale-invariant across zoom levels.
- */
 export function insideLetterBounds({
   target,
   base,
@@ -169,7 +148,6 @@ export function insideLetterBounds({
   return { min, max };
 }
 
-/** Target capital height on free paper (outside a drawn frame). */
 export function freeLetterHeight(
   base: number,
   zoom: number,

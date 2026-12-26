@@ -1,4 +1,3 @@
-/** Text of graph nodes and edges: SVG text cannot show LaTeX, and its size must be known up front. */
 import type { Size } from '@/features/canvas/model/types';
 import type { NodeShape } from './types';
 
@@ -8,14 +7,13 @@ export const EDGE_FONT_SIZE = 13;
 const NODE_HEIGHT = 36;
 const NODE_PADDING = 11;
 const MAX_LABEL_LENGTH = 32;
-/** Average character width of the UI font, a little on the wide side. */
+
 const CHARACTER_WIDTH = 0.58;
 
 const SUBSCRIPTS: Record<string, string> = Object.fromEntries(
   [...'0123456789'].map((digit, index) => [digit, '₀₁₂₃₄₅₆₇₈₉'.charAt(index)]),
 );
 
-/** Models like to write `$v_1$` even where only plain text works: turn it into `v₁`. */
 export function plainLabel(label: string): string {
   const text = label
     .replaceAll('$', '')

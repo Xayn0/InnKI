@@ -1,8 +1,3 @@
-/**
- * The two-dimensional parts of a formula: fractions, scripts, roots, accents, matrices and brackets.
- * They arrange boxes that are written already, and add their own lines. `size` is always the height
- * of a capital letter in the surrounding formula.
- */
 import { advance, outlineOf } from '../glyphs/outline';
 import { combine, lineArt, moveLines, scaleBox, type Box, type Placed } from '../layout/box';
 import { writeText } from '../layout/writeText';
@@ -10,13 +5,10 @@ import type { Hand } from '../pen/Hand';
 import { mapLine } from '../pen/line';
 import { looseLine, loosePolyline } from '../pen/shapes';
 
-/** Height of fraction bars and of the middle of operators above the baseline. */
 export const AXIS = 0.32;
 
-/** How far something reaches above and below the baseline. */
 export type Reach = Pick<Box, 'ascent' | 'descent'>;
 
-/** Where `next` starts when the eye should see `gap` between it and the box before. */
 export function startAfter(
   first: Box,
   next: Box,
@@ -44,7 +36,7 @@ export function fraction(over: Box, under: Box, hasBar: boolean, size: number, h
     const to = { x: width + hand.vary(0.06 * size), y: -AXIS * size - tilt };
     parts.push(lineArt([looseLine(from, to, size, hand)]));
   }
-  // Letters without ascenders would otherwise stick to the bar.
+
   parts.push(centered(under, -AXIS * size + gap + Math.max(under.ascent, 0.6 * size)));
   return combine(parts, width);
 }
@@ -54,17 +46,16 @@ export interface Scripts {
   under?: Box;
 }
 
-/** Exponent and index at the right of their base. */
 export function scripts(base: Box, { over, under }: Scripts, size: number, hand: Hand): Box {
   const parts: Placed[] = [{ box: base, x: 0, y: 0 }];
   const place = (box: Box, y: number) => {
     const x = startAfter(base, box, 0.14 * size, size, { y, maxOverlap: 0.45 });
-    // Never back over the base, however much room there is.
+
     parts.push({ box, x: Math.max(x, base.width * 0.5), y });
   };
   if (over) {
     const raised = Math.max(0.48 * size, base.ascent - 0.38 * size);
-    // Tall exponents such as fractions start above the middle of the base as well.
+
     place(over, -Math.max(raised, over.descent + 0.4 * size) + hand.vary(0.04 * size));
   }
   if (under) {
@@ -73,7 +64,6 @@ export function scripts(base: Box, { over, under }: Scripts, size: number, hand:
   return combine(parts);
 }
 
-/** Limits above and below their operator, and labels of braces and arrows. */
 export function limits(base: Box, { over, under }: Scripts, size: number, hand: Hand): Box {
   const width = Math.max(base.width, over?.width ?? 0, under?.width ?? 0);
   const gap = 0.2 * size;
@@ -92,7 +82,6 @@ export function limits(base: Box, { over, under }: Scripts, size: number, hand: 
   );
 }
 
-/** The root sign is one line: the hook, down, up and along the top. */
 export function root(content: Box, index: Box | undefined, size: number, hand: Hand): Box {
   const top = -Math.max(content.ascent, 0.6 * size) - 0.2 * size;
   const bottom = Math.max(content.descent, 0.04 * size);
@@ -120,7 +109,6 @@ export function root(content: Box, index: Box | undefined, size: number, hand: H
   );
 }
 
-/** Accents that are as wide as what they are on. The others keep their size. */
 const WIDE_ACCENTS = new Set('‾¯→←↔⏞⏟_');
 
 export function accent(
@@ -133,7 +121,7 @@ export function accent(
   const mark = writeText(symbol, { size, letters: 'accent' }, hand);
   const span = Math.max(base.width, 0.4 * size);
   const isWide = WIDE_ACCENTS.has(symbol) || span > 0.9 * size;
-  // A hat or a tilde that only got wider would look like a line.
+
   const heightening = isWide && !WIDE_ACCENTS.has(symbol) ? 1.6 : 1;
   const widened = isWide ? scaleBox(mark, span / (mark.width || 1), heightening) : mark;
   const gap = 0.12 * size;
@@ -142,7 +130,7 @@ export function accent(
       { box: base, x: 0, y: 0 },
       {
         box: widened,
-        // Where letters lean to the right, what is above them has to move along.
+
         x: (base.width - widened.width) / 2 + (side === 'above' ? 0.55 * hand.slant * size : 0),
         y: side === 'above' ? -base.ascent - gap : base.descent + gap + widened.ascent,
       },
@@ -151,7 +139,6 @@ export function accent(
   );
 }
 
-/** Makes a bracket or an integral as tall as what it belongs to. It never gets smaller. */
 export function stretch(box: Box, reach: Reach, size: number): Box {
   const margin = 0.08 * size;
   const ascent = Math.max(box.ascent, reach.ascent + margin);
@@ -165,12 +152,10 @@ export function stretch(box: Box, reach: Reach, size: number): Box {
   return { lines, width: box.width * widening, ascent, descent };
 }
 
-/** Moves a box so that its middle is at the height of fraction bars. */
 export function onAxis(box: Box, size: number): Box {
   return combine([{ box, x: 0, y: (box.ascent - box.descent) / 2 - AXIS * size }], box.width);
 }
 
-/** Moves the two halves of an arrow apart, so that its head keeps its shape. */
 export function lengthenArrow(arrow: Box, width: number): Box {
   const longer = width - arrow.width;
   const lines = arrow.lines.map((line) => ({
@@ -182,7 +167,6 @@ export function lengthenArrow(arrow: Box, width: number): Box {
   return { ...arrow, lines, width };
 }
 
-/** The box around a result. */
 export function frame(content: Box, size: number, hand: Hand): Box {
   const margin = 0.3 * size;
   const right = content.width + 2 * margin;
@@ -201,7 +185,6 @@ export function frame(content: Box, size: number, hand: Hand): Box {
   );
 }
 
-/** Where a line through a term starts and ends: 0 is at the top, 1 at the bottom. */
 export interface Strike {
   from: number;
   to: number;
@@ -209,7 +192,7 @@ export interface Strike {
 
 export function strikeOut(content: Box, strikes: readonly Strike[], size: number, hand: Hand): Box {
   const { width, ascent, descent } = content;
-  // Clearly longer than the term, or it could be taken for a part of a letter such as x.
+
   const margin = 0.22 * size;
   const height = (share: number) => (ascent + descent) * share - ascent + (share - 0.5) * margin;
   const lines = strikes.map(({ from, to }) =>

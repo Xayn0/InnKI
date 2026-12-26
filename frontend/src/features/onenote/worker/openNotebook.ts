@@ -1,7 +1,5 @@
-/** Gives access to the sections of a file, whether it is a single one, a package or a ZIP. */
 import { unpackEntry, zipEntries, type ZipEntry } from '@/shared/lib/readZip';
-import { ONENOTE_LIMITS } from '../model/limits';
-import type { SourceKind } from '../model/sourceKind';
+import { ONENOTE_LIMITS, type SourceKind } from '../model/oneNoteHelpers';
 import { parserErrorText, type OneNoteParser } from './parser';
 
 export interface NotebookFile {
@@ -11,13 +9,12 @@ export interface NotebookFile {
 
 export interface Notebook {
   sectionPaths: string[];
-  /** The files that tell the order of the sections. */
+
   tocs: NotebookFile[];
-  /** Unpacks a section. Works once for each of them, and throws if it is damaged or too large. */
+
   read(path: string): Uint8Array;
 }
 
-/** Throws an error whose message is written for users. */
 export function openNotebook(
   parser: OneNoteParser,
   kind: SourceKind,
@@ -34,7 +31,6 @@ export function openNotebook(
   }
 }
 
-/** The parser has already unpacked everything and checked paths and sizes. */
 function openPackage(parser: OneNoteParser, bytes: Uint8Array): Notebook {
   const files = unpackPackage(parser, bytes);
   const { entries } = JSON.parse(files.manifest_json()) as { entries: Array<{ path: string }> };
@@ -75,14 +71,12 @@ export function openZip(bytes: Uint8Array): Notebook {
     try {
       return [{ path, data: read(path) }];
     } catch {
-      // Without it, the sections are in alphabetical order.
       return [];
     }
   });
   return { sectionPaths, tocs, read };
 }
 
-/** The sections and tables of contents in a ZIP, by their paths with slashes. */
 function listNotebookFiles(bytes: Uint8Array): Map<string, ZipEntry> {
   const files = new Map<string, ZipEntry>();
   let count = 0;
@@ -102,12 +96,10 @@ function listNotebookFiles(bytes: Uint8Array): Map<string, ZipEntry> {
   return files;
 }
 
-/** Throws if the path leads out of the notebook. */
 export function normalizePath(path: string): string {
   const parts = path.split(/[\\/]/).filter((part) => part !== '' && part !== '.');
   const isUnsafe =
     path.length > ONENOTE_LIMITS.maxPathChars ||
-    // oxlint-disable-next-line no-control-regex
     /[\u0000-\u001f\u007f]|^[a-z]:/i.test(path) ||
     parts.includes('..');
   if (isUnsafe) throw new Error('This ZIP file contains an unsafe file path.');

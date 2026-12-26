@@ -1,4 +1,3 @@
-/** Selecting and moving several items in the explorer, with mouse, pen, finger and keyboard. */
 import { expect, type Page } from '@playwright/test';
 import { expectInk, expectSavedElements, tab } from './support/app.ts';
 import { createPdf } from './support/createPdf.ts';
@@ -29,9 +28,8 @@ const LIBRARY: Library = [
 ];
 const CLOSED = ['Algebra', 'Physics', 'Essay', 'Notes', 'Todo'];
 
-/** Longer than Radix waits before a finger that rests opens the menu. */
 const LONG_PRESS_MS = 900;
-/** Long enough to drag, but too short for the menu. */
+
 const SHORT_HOLD_MS = 350;
 
 const dragLabel = (page: Page, text: string) =>
@@ -56,7 +54,6 @@ test('a rectangle selects every row it touches, and Ctrl adds to the selection',
   await expect(page.locator('[data-selection-rectangle]')).toHaveCount(0);
   await expectSelected(page, 'Todo');
 
-  // From the blank part of a row, which does not open the folder.
   await page.keyboard.down('Control');
   await startDrag(page, await besideName(page, 'Algebra'), await besideName(page, 'Physics'));
   await page.mouse.up();
@@ -64,7 +61,6 @@ test('a rectangle selects every row it touches, and Ctrl adds to the selection',
   await expectSelected(page, 'Algebra', 'Physics', 'Todo');
   await expectRows(page, ...CLOSED);
 
-  // Escape takes the rectangle back.
   await startDrag(page, await emptySpace(page), await besideName(page, 'Essay'));
   await expectSelected(page, 'Essay', 'Notes', 'Todo');
   await page.keyboard.press('Escape');
@@ -114,7 +110,6 @@ test('several items from different folders move together, and Undo puts each bac
   await undo(page).click();
   await expect(page.getByText('Moved “Physics” back')).toBeVisible();
 
-  // From two folders to the top level, and back to both.
   await row(page, 'Matrices').click();
   await row(page, 'Notes').click({ modifiers: ['Control'] });
   await startDrag(page, await nameOf(page, 'Matrices'), await emptySpace(page));
@@ -135,10 +130,10 @@ test('selected rows can be grabbed anywhere, and Ctrl+Z puts them back', async (
   await startDrag(page, await besideName(page, 'Notes'), await nameOf(page, 'Physics'));
   await expect(dragLabel(page, '2 items')).toContainText('to Physics');
   await page.mouse.up();
-  // The folder stays closed, and the keyboard goes on with what is next to the moved rows.
+
   await expectRows(page, 'Algebra', 'Physics', 'Essay');
   await expect(row(page, 'Essay')).toBeFocused();
-  // The move can be undone once it is saved.
+
   await expect(page.getByText('Moved 2 items to “Physics”')).toBeVisible();
   await page.keyboard.press('Control+z');
   await expectRows(page, ...CLOSED);
@@ -189,7 +184,6 @@ test('a folder does not go into itself, and nothing goes where it already is', a
   await page.mouse.up();
   await expectRows(page, ...rows);
 
-  // Escape ends a drag that could be dropped.
   await startDrag(page, await nameOf(page, 'Todo'), await nameOf(page, 'Physics'));
   await expect(dropZone(page, 'Physics')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -197,7 +191,6 @@ test('a folder does not go into itself, and nothing goes where it already is', a
   await page.mouse.up();
   await expectRows(page, ...rows);
 
-  // A folder and something inside it are one thing.
   await row(page, 'Essay').click();
   await row(page, 'Proofs').click({ modifiers: ['Control'] });
   await row(page, 'Induction').click({ modifiers: ['Control'] });
@@ -230,7 +223,6 @@ test('a closed folder opens after a moment, and the list scrolls at its edges', 
   await page.mouse.up();
   await page.keyboard.press('Escape');
 
-  // Back up to the folder, which is out of view by now.
   await startDrag(page, await nameOf(page, 'Sheet 38'), { x: lower.x, y: await listTop(page) });
   await expect(row(page, 'Algebra')).toBeInViewport({ ratio: 1 });
   const algebra = await nameOf(page, 'Algebra');
@@ -373,7 +365,7 @@ test.describe('with a finger on a tablet', () => {
     await expect(dragLabel(page, 'Todo')).toContainText('to Physics');
     await finger.lift();
     await expectRows(page, 'Algebra', 'Physics', '  Todo', 'Essay', 'Notes');
-    // The drag was not a tap, so the document did not open.
+
     await expect(tab(page, 'Todo')).toHaveCount(0);
 
     const physics = await nameOf(page, 'Physics');
@@ -428,6 +420,6 @@ async function showSidebar(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Show sidebar' }).tap();
   const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
   await expect(sidebar).toBeVisible();
-  // It slides in, and the tests need to know where its rows are.
+
   await expect.poll(async () => (await sidebar.boundingBox())?.x).toBe(0);
 }

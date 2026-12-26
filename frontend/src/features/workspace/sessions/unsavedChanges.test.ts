@@ -1,4 +1,3 @@
-/** How a note of unsaved changes meets a document that went on without it. */
 import { describe, expect, it } from 'vitest';
 import type { CanvasElement, SceneData } from '@/features/canvas';
 import type { DocumentContent, SaveMark, StoredChatMessage } from '@/services/persistence';
@@ -26,7 +25,6 @@ function state(...elements: CanvasElement[]): DocumentState {
 }
 
 function stored(elements: CanvasElement[], saves?: SaveMark[]): DocumentContent {
-  // As it comes back from Postgres: equal, but no longer the same objects.
   return { ...structuredClone(state(...elements)), camera: null, saves };
 }
 
@@ -34,7 +32,6 @@ function message(id: string, minute: number): StoredChatMessage {
   return { id, role: 'user', text: id, createdAt: `2026-01-01T10:0${minute}:00Z` };
 }
 
-/** A note goes through localStorage. */
 function noteOf(...args: Parameters<typeof describeChanges>) {
   const note = readChanges(JSON.parse(JSON.stringify(describeChanges(...args))));
   if (!note) throw new Error('The note is empty.');
@@ -51,7 +48,7 @@ describe('changes that were never sent', () => {
   it('are applied to what nobody else has touched', () => {
     const before = state(text('kept'), text('edited', 'old'), text('erased'));
     const after = state(text('kept'), text('edited', 'new'), text('added'));
-    // "kept" is another object in `after`, so it counts as changed, but not as different.
+
     const note = noteOf(before, [], after, null);
     const elsewhere = [...Object.values(before.scene.elements), text('theirs')];
     const result = applyChanges(stored(elsewhere), note);
@@ -75,7 +72,6 @@ describe('changes that were never sent', () => {
     const [theirs, mine] = result.scene.order.map((id) => result.scene.elements[id]);
     expect(mine?.y).toBeGreaterThan((theirs?.y ?? 0) + (theirs?.height ?? 0));
 
-    // Two windows can find the same note.
     const again = applyChanges({ ...stored([]), scene: result.scene }, note);
     expect(again.scene).toBe(result.scene);
   });
@@ -107,7 +103,7 @@ describe('changes that were sent before the page closed', () => {
     const note = noteOf(before, [sent], sent, null);
     const edited = stored([text('old'), text('sent', 'Outline and more')], [MARK]);
     expect(applyChanges(edited, note).scene).toBe(edited.scene);
-    // A later save of the same page includes the earlier ones.
+
     const erased = stored([], [{ ...MARK, count: MARK.count + 1 }]);
     expect(applyChanges(erased, note).scene).toBe(erased.scene);
   });

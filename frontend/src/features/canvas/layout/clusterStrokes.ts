@@ -1,10 +1,3 @@
-/**
- * Groups strokes into clusters: the pieces of handwriting that the AI can point at.
- *
- * Two strokes belong together when the gap between them is small compared to the size of the
- * writing around them. Measuring gaps relative to the local writing size, instead of in fixed
- * units, makes the result the same for tiny and for large handwriting.
- */
 import { rectBottom, rectCenter, rectDistance, rectRight, rectUnion } from '../model/geometry';
 import type { ElementId, Rect, StrokeElement } from '../model/types';
 
@@ -13,20 +6,17 @@ export interface InkCluster {
   bounds: Rect;
 }
 
-/** Symbols on one line are spaced generously: reach this many symbol sizes sideways... */
 const HORIZONTAL_REACH = 1.6;
-/** ...but only a fraction of that vertically, so fractions join and separate lines do not. */
+
 const VERTICAL_REACH = 0.6;
-/** How many nearby strokes (including itself) define the writing size around a stroke. */
+
 const NEIGHBORHOOD = 7;
 
-/** The clusters in reading order: top to bottom, then left to right. */
 export function clusterStrokes(strokes: StrokeElement[]): InkCluster[] {
   const rows = new RowIndex(strokes);
   const symbolSizes = strokes.map((stroke) => writingSizeAround(stroke, rows));
   const largest = symbolSizes.reduce((max, size) => Math.max(max, size), 0);
   const groups = connectedGroups(strokes.length, (i, visit) => {
-    // Here and below, all indices are positions in `strokes`.
     const stroke = strokes[i]!;
     const size = symbolSizes[i]!;
     const reach = (VERTICAL_REACH * (size + largest)) / 2;
@@ -54,10 +44,6 @@ function areConnected(a: Rect, b: Rect, symbolSize: number): boolean {
   return Math.hypot(dx / HORIZONTAL_REACH, dy / VERTICAL_REACH) <= symbolSize;
 }
 
-/**
- * Typical symbol size near a stroke: the median over its closest neighbors. The median ignores
- * the odd ones out, such as the dot of an "i" or a long fraction bar.
- */
 function writingSizeAround(stroke: StrokeElement, rows: RowIndex): number {
   const nearest: Array<{ distance: number; size: number }> = [];
   const farthest = () => nearest[NEIGHBORHOOD - 1]?.distance ?? Infinity;
@@ -73,12 +59,7 @@ function writingSizeAround(stroke: StrokeElement, rows: RowIndex): number {
   return sizes[Math.floor(sizes.length / 2)] ?? 0;
 }
 
-/**
- * Strokes sorted from top to bottom, to look only at those near a given one. Comparing every pair
- * would freeze a tablet for seconds once a document has a few thousand strokes.
- */
 class RowIndex {
-  /** `lowest` is how far down the strokes up to and including this one reach. */
   private readonly entries: Array<{ stroke: StrokeElement; index: number; lowest: number }>;
   private readonly positions: ReadonlyMap<StrokeElement, number>;
 
@@ -94,10 +75,6 @@ class RowIndex {
     this.positions = new Map(this.entries.map(({ stroke }, position) => [stroke, position]));
   }
 
-  /**
-   * Visits `stroke` itself and all strokes that are at most `reach()` above or below it, and maybe
-   * some more. The reach may shrink in the meantime.
-   */
   visitAround(
     stroke: StrokeElement,
     reach: () => number,
@@ -117,10 +94,6 @@ class RowIndex {
   }
 }
 
-/**
- * Connected components of the numbers below `count`: everything reachable from one to the next.
- * `visitConnected` reports the neighbors of a number.
- */
 function connectedGroups(
   count: number,
   visitConnected: (index: number, visit: (neighbor: number) => void) => void,
@@ -143,14 +116,12 @@ function connectedGroups(
   return groups;
 }
 
-/** Rows from top to bottom, and left to right within a row. */
 export function inReadingOrder<T extends { bounds: Rect }>(items: readonly T[]): T[] {
   return groupIntoRows(items, ({ bounds }) => bounds).flatMap((row) =>
     row.toSorted((a, b) => a.bounds.x - b.bounds.x),
   );
 }
 
-/** Things that are next to each other rather than below each other, such as a line of writing. */
 export function groupIntoRows<T>(items: readonly T[], boundsOf: (item: T) => Rect): T[][] {
   const rows: Array<{ bottom: number; items: T[] }> = [];
   for (const item of items.toSorted((a, b) => boundsOf(a).y - boundsOf(b).y)) {

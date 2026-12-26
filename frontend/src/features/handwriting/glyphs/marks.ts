@@ -1,7 +1,3 @@
-/**
- * Accents, for letters such as é and for formulas such as x with a hat. They are centered on x = 0, with their
- * lower edge at y = 0, so that they can sit on top of any letter.
- */
 import type { GlyphSource } from './parseGlyph';
 
 export const COMBINING_MARKS: Record<string, GlyphSource> = {
@@ -19,7 +15,6 @@ export const COMBINING_MARKS: Record<string, GlyphSource> = {
   '\u20d7': '-19,9 0,10 20,11 | 10,18 21,11 / 11,3',
 };
 
-/** These hang below the letter, with their upper edge at y = 0. */
 export const MARKS_BELOW: Record<string, GlyphSource> = {
   '\u0323': '-2,-8 1,-11',
   '\u0326': '3,-6 2,-14 -4,-22',
@@ -28,12 +23,10 @@ export const MARKS_BELOW: Record<string, GlyphSource> = {
   '\u0331': '-15,-10 0,-9 16,-8',
 };
 
-/** These go through the middle of the symbol, which is at y = 0. */
 export const MARKS_THROUGH: Record<string, GlyphSource> = {
   '\u0338': '13,40 -13,-40',
 };
 
-/** What KaTeX puts above or below a part of a formula. The lower edge is at y = 0 here as well. */
 export const FORMULA_ACCENTS: Record<string, GlyphSource> = {
   '^': '0,2 14,18 / 28,3',
   '~': '0,4 9,14 18,10 27,5 35,14',

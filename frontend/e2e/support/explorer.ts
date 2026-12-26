@@ -1,9 +1,7 @@
-/** A library to try things on in the explorer, and what the tests see of it. */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { expectSavedElements, openEmptyDraft } from './app.ts';
 import type { Point } from './input.ts';
 
-/** Names of folders end in a slash. What is inside a folder follows it as a list. */
 export type Library = Array<string | Library>;
 
 interface Item {
@@ -12,7 +10,6 @@ interface Item {
   isFolder: boolean;
 }
 
-/** Opens a notebook with these folders and drafts. Every folder is closed. */
 export async function openLibrary(page: Page, library: Library): Promise<void> {
   await openEmptyDraft(page);
   await expectSavedElements(page, 0);
@@ -28,7 +25,6 @@ export async function openLibrary(page: Page, library: Library): Promise<void> {
     const [folders, documents, contents] = names.map((name) => transaction.objectStore(name));
     if (!folders || !documents || !contents) throw new Error('The database has changed.');
 
-    // The notebook and the empty draft that are already there. The draft is the model for all others.
     const [notebook] = await settle(folders.getAll());
     const [draft] = await settle(documents.getAll());
     const [content] = await settle(contents.getAll());
@@ -47,11 +43,10 @@ export async function openLibrary(page: Page, library: Library): Promise<void> {
     database.close();
   }, itemsOf(library));
   await page.reload();
-  // On narrow screens they are in a closed drawer.
+
   await expect(page.locator('[role=treeitem]').first()).toBeAttached();
 }
 
-/** Deletes a draft behind the back of the app, as another window would. */
 export async function forgetDocument(page: Page, name: string): Promise<void> {
   await page.evaluate(
     (id) =>
@@ -92,7 +87,6 @@ export function row(page: Page, name: string): Locator {
   return page.getByRole('treeitem', { name, exact: true });
 }
 
-/** Opens folders with a click on each. */
 export async function openFolders(page: Page, ...names: string[]): Promise<void> {
   for (const name of names) {
     await row(page, name).click();
@@ -100,17 +94,14 @@ export async function openFolders(page: Page, ...names: string[]): Promise<void>
   }
 }
 
-/** The middle of the name, by which an item is dragged. */
 export function nameOf(page: Page, name: string): Promise<Point> {
   return pointIn(row(page, name).locator('[data-item-grip]'), 0.5, 0.5);
 }
 
-/** The blank part of a row beside its name. */
 export function besideName(page: Page, name: string): Promise<Point> {
   return pointIn(row(page, name), 0.8, 0.5);
 }
 
-/** The empty space below all rows. */
 export function emptySpace(page: Page): Promise<Point> {
   return pointIn(explorer(page), 0.8, 0.9);
 }
@@ -121,7 +112,6 @@ async function pointIn(locator: Locator, shareX: number, shareY: number): Promis
   return { x: box.x + box.width * shareX, y: box.y + box.height * shareY };
 }
 
-/** Presses the mouse and moves it, so that a test can look before it lets go. */
 export async function startDrag(page: Page, from: Point, to: Point): Promise<void> {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
@@ -135,7 +125,6 @@ export async function expectSelected(page: Page, ...names: string[]): Promise<vo
     .toEqual(names);
 }
 
-/** Expects these rows from top to bottom, indented by two spaces per level. */
 export async function expectRows(page: Page, ...rows: string[]): Promise<void> {
   const readRows = () =>
     page.getByRole('treeitem').evaluateAll((items) =>
@@ -147,7 +136,6 @@ export async function expectRows(page: Page, ...rows: string[]): Promise<void> {
   await expect.poll(readRows).toEqual(rows);
 }
 
-/** Chooses from the menu above the documents that brings files in. */
 export async function addFiles(
   page: Page,
   action: 'Upload PDF' | 'Import from OneNote' | 'Open file',

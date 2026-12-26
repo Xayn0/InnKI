@@ -1,22 +1,17 @@
-/** A picture in OneNote as one on the canvas. */
 import type { ImageElement, Point, Size } from '@/features/canvas';
-import { newElement } from './newElement';
+import { newElement, HALF_INCH, round } from './oneNoteHelpers';
 import type { ParsedImage } from './parsedSection';
-import { HALF_INCH, round } from './units';
 
-/** For pictures whose size OneNote does not tell. */
 const MAX_NATURAL_WIDTH = 828;
 
 export interface StoredPicture {
   assetId: string;
-  /** In pixels. */
+
   size: Size;
 }
 
-/** The pictures of a page that could be stored, by their `image_index`. */
 export type StoredPictures = ReadonlyMap<number, StoredPicture>;
 
-/** Null if the picture could not be stored. */
 export function mapPicture(
   image: ParsedImage,
   pictures: StoredPictures,
@@ -36,7 +31,6 @@ export function mapPicture(
   };
 }
 
-/** Where OneNote tells only one side or none, the picture keeps its proportions. */
 function sizeOnCanvas({ width, height }: ParsedImage, natural: Size): Size {
   const proportions = natural.width / natural.height;
   if (height !== null) {

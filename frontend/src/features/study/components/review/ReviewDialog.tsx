@@ -1,4 +1,3 @@
-/** Looks back on a session: one goal at a time, and then a line to take along. */
 import { Check, X } from 'lucide-react';
 import { useState } from 'react';
 import type { StudyGoal, StudySession } from '@/services/persistence';
@@ -57,7 +56,6 @@ export function ReviewDialog({ session, onClose }: ReviewDialogProps) {
           </>
         ) : (
           goal && (
-            // The key starts every goal with a fresh form.
             <GoalQuestion
               key={index}
               goal={goal}

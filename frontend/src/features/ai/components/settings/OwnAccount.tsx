@@ -1,18 +1,17 @@
 import { useState } from 'react';
 import { useAuth } from '@/features/auth';
 import { Button, toast } from '@/shared/ui';
-import { useConnectedProviders } from '../../hooks/useAssistantAccount';
+import { useConnectedProviders } from '../../hooks/assistantHooks';
 import { startOpenRouterConnection } from '../../openrouter/connectOpenRouter';
 import type { ProviderId } from '../../protocol';
 import { AddAccountForm } from './AddAccountForm';
 import { ConnectedAccount } from './ConnectedAccount';
 
-/** "Bring your own AI": who pays, the user's accounts and their models, and connecting more. */
 export function OwnAccount() {
   const connected = useConnectedProviders();
   const { status } = useAuth();
   const [isAdding, setIsAdding] = useState(false);
-  /** The account whose models are listed. */
+
   const [choosing, setChoosing] = useState<ProviderId | null>(null);
 
   const connect = () =>
@@ -48,7 +47,7 @@ export function OwnAccount() {
         <AddAccountForm
           onConnected={(provider) => {
             setIsAdding(false);
-            // The next step, and the list also shows whether the key works.
+
             setChoosing(provider);
           }}
           onCancel={() => setIsAdding(false)}

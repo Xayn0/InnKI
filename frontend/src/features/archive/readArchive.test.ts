@@ -5,7 +5,6 @@ import { readArchive, type OpenedArchive } from './readArchive';
 import { archiveOf, contentOf, element, image, PDF, PNG, text, zipOf } from './testFixtures';
 import { writeArchive } from './writeArchive';
 
-// There is no canvas in the tests.
 vi.mock('./renderPictures', () => ({ renderDocumentPictures: async () => [] }));
 
 let repositories: Repositories;
@@ -27,7 +26,6 @@ async function download(): Promise<Blob> {
   return (await writeArchive(repositories, { kind: 'backup', account: null })).file;
 }
 
-/** The content of the first document in it. */
 async function loadOpened({ documents: [document] }: OpenedArchive): Promise<DocumentContent> {
   return repositories.workspace.loadContent(document?.id ?? '');
 }
@@ -60,7 +58,6 @@ describe('readArchive', () => {
     const wrapper = (await workspace.listFolders()).find(({ name }) => name === 'Opened');
     expect(opened.folders[0]?.parentId).toBe(wrapper?.id);
 
-    // The picture is a copy as well, so it stays when the original is deleted.
     await workspace.deleteDocument(original.id);
     const after = await loadOpened(opened);
     expect(await bytesOf(assetIdOf(after, 'image'))).toEqual(PNG);

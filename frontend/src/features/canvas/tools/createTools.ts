@@ -6,7 +6,6 @@ import { LassoTool } from './LassoTool';
 import { TextTool } from './TextTool';
 import type { Tool, ToolContext } from './Tool';
 
-/** One instance of every tool for a canvas view. */
 export function createTools(context: ToolContext): Record<ToolName, Tool> {
   return {
     pen: new InkTool('pen', context),

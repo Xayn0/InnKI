@@ -1,15 +1,7 @@
-/**
- * Schedules background renders: a few at a time, dropping those nobody waits for any more.
- *
- * Canvases do not announce what scrolled out of view. They only ask again, on every redraw, for
- * what is in view. So a job is stale when canvases kept drawing but stopped asking for it. While
- * nothing is redrawn, nothing goes stale, however long a render takes.
- */
 import type { RasterElement } from '@/features/canvas';
 import { releaseRaster, type Raster } from './raster';
 
 export interface RenderRequest {
-  /** Identifies the source bitmap. There is at most one job per key; a new width replaces it. */
   key: string;
   element: RasterElement;
   width: number;
@@ -18,18 +10,18 @@ export interface RenderRequest {
 export interface RenderQueueOptions<Request extends RenderRequest> {
   render(request: Request, signal: AbortSignal): Promise<Raster>;
   onRendered(request: Request, raster: Raster): void;
-  /** A source failed too often. It is not tried again until `forgetFailures`. */
+
   onGivenUp(): void;
-  /** Stale jobs were dropped and the queue is empty: a canvas that still needs them may ask again. */
+
   onDropped(): void;
 }
 
 interface Job<Request> {
   request: Request;
   requestedAt: number;
-  /** Not started before this time (performance.now). */
+
   startAt: number;
-  /** Set while the job is rendering. */
+
   controller: AbortController | null;
 }
 
@@ -39,10 +31,10 @@ interface Failure {
 }
 
 const CONCURRENCY = 2;
-/** Sharpening waits for this pause, so a pinch does not render every zoom level on the way. */
+
 const SETTLE_MS = 120;
 const STALE_MS = 300;
-/** Work that has not started is dropped sooner, so that a pan or pinch leaves no backlog. */
+
 const WAITING_STALE_MS = 50;
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 1000;
@@ -59,12 +51,10 @@ export class RenderQueue<Request extends RenderRequest> {
     this.options = options;
   }
 
-  /** Call whenever a canvas draws a raster element, whether or not it needs a render. */
   noteRedraw(): void {
     this.lastRedrawAt = performance.now();
   }
 
-  /** Queue a render, or confirm that a queued one is still wanted. */
   request(request: Request, { hasFallback }: { hasFallback: boolean }): void {
     if (this.hasGivenUp(request.key)) return;
     const now = performance.now();
@@ -85,24 +75,20 @@ export class RenderQueue<Request extends RenderRequest> {
     this.schedule();
   }
 
-  /** Drops work that has just become pointless, instead of waiting until it goes stale. */
   cancelWhere(isPointless: (request: Request) => boolean): void {
     for (const job of this.jobs.values()) {
       if (isPointless(job.request)) this.cancel(job);
     }
   }
 
-  /** True when a source failed too often to be tried again. */
   hasGivenUp(key: string): boolean {
     return (this.failures.get(key)?.attempts ?? 0) >= MAX_ATTEMPTS;
   }
 
-  /** Give sources that failed too often another chance, for example after coming back online. */
   forgetFailures(): void {
     this.failures.clear();
   }
 
-  /** Starts jobs in a later task, so that a redraw can first confirm everything it still needs. */
   private schedule(delay = 0): void {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.run(), delay);

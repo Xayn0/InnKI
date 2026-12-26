@@ -1,13 +1,8 @@
-/**
- * The ZIP around an archive from outside. Its directory is checked before anything is unpacked, and what
- * is unpacked is counted, because the directory may lie about sizes.
- */
 import { unpackEntry, zipEntries, ZipError, type ZipEntry } from '@/shared/lib/readZip';
 import type { ArchiveLimits } from './limits';
 
 const TOO_LARGE = 'This file is too large to open.';
 
-/** `message` is written for users and can be shown as is. */
 export class ArchiveError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -15,12 +10,10 @@ export class ArchiveError extends Error {
   }
 }
 
-/** Refuses paths that lead out of the archive or are not the same everywhere. */
 export function isSafeArchivePath(path: string, { maxPathChars }: ArchiveLimits): boolean {
   return (
     path.length > 0 &&
     path.length <= maxPathChars &&
-    // oxlint-disable-next-line no-control-regex
     !/[\u0000-\u001f\u007f\\]|^\/|^[a-z]:/i.test(path) &&
     !path.split('/').some((part) => part === '..' || part === '.')
   );
@@ -52,7 +45,6 @@ export class SafeZip {
     }
   }
 
-  /** Unpacks a file. Null if there is none with this path. */
   read(path: string, maxBytes: number): Uint8Array<ArrayBuffer> | null {
     const entry = this.entries.get(path);
     if (!entry) return null;

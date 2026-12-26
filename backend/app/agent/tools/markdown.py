@@ -1,23 +1,13 @@
-r"""Repairs the few Markdown and LaTeX mistakes models make that would break rendering.
-
-Each fix is applied only where the original could not have been intended.
-"""
-
 import re
 from collections.abc import Callable
 
 from app.agent.protocol import AnswerStyle
 from app.agent.tools.base import ToolInputError
 
-# `"\frac"` inside JSON decodes to a form feed followed by "rac". These control characters never
-# belong in Markdown, so each one stands for a LaTeX command that lost its backslash.
-# (`\n` could be a real line break, so `\nabla` and `\neq` cannot be told apart and stay as is.)
 _LOST_COMMANDS = {"\f": r"\f", "\b": r"\b", "\v": r"\v"}
-_LOST_TAB = re.compile(r"\t(?=[a-z])")  # \times, \text, \theta, \to
-_LOST_RETURN = re.compile(r"\r(?=[a-z])")  # \rightarrow, \rho, \rangle
+_LOST_TAB = re.compile(r"\t(?=[a-z])")
+_LOST_RETURN = re.compile(r"\r(?=[a-z])")
 
-# The renderer only knows $ and $$ as math delimiters. Scan linearly and ignore `\\[` / `\\(`
-# (which are LaTeX line breaks like `\\[4pt]`) so malformed openings cannot freeze the event loop.
 _DISPLAY_MATH = re.compile(r"(?<!\\)\\\[((?:(?!(?<!\\)\\\[).)+?)\\\]", re.DOTALL)
 _INLINE_MATH = re.compile(r"(?<!\\)\\\(((?:(?!(?<!\\)\\\().)+?)\\\)", re.DOTALL)
 
@@ -30,12 +20,10 @@ _HTML_COLOR = re.compile(
 _STRAY_COLOR_SPACE = re.compile(r"(\\textcolor\{[^{}]+\}\{[^{}]+\})\\(?=[ \t])")
 _DOLLAR = re.compile(r"(?<!\\)\$")
 _DISPLAY_DOLLARS = re.compile(r"(?<!\\)\$\$")
-# A number and then words, without anything that belongs in a formula.
 _PRICE = re.compile(r"\d[\d.,]*(?:\s+[^\W\d_]{2,}[^\\=^_]*)?$")
 _LINE_START = re.compile(r"\s*(?:[-*+] |\d+[.)] )?")
 _TABLE_ROW = re.compile(r"^[ ]*\|.*\|[ ]*$", re.MULTILINE)
 _MATH_SPAN = re.compile(r"(?<!\\)\$[^$\n]+\$")
-# A line that starts something other than a paragraph.
 _BLOCK_START = re.compile(r"\||#|>|[-*+] |\d+[.)] |\$\$|```")
 
 _FENCE_LINE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
@@ -46,7 +34,6 @@ _CLOSE_DISPLAY = re.compile(r"^(?P<body>.*?)(?<!\\)\$\$(?P<punct>[.,;]?)[ \t]*$"
 
 
 def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
-    """Return `source` ready to render. Raise ToolInputError when it cannot be repaired."""
     text = source.replace("\r\n", "\n")
     for control_character, command in _LOST_COMMANDS.items():
         text = text.replace(control_character, command)
@@ -70,11 +57,6 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
 
 
 def _own_line_display_math(text: str) -> str:
-    """Put opening and closing `$$` of multiline display math on their own lines.
-
-    remark-math drops anything after the opening `$$` as fence metadata and ignores closing `$$`
-    unless it sits alone on its line. Runs in a single O(n) pass with anchored line regexes.
-    """
     out: list[str] = []
     fence: tuple[str, int] | None = None
     in_math = False
@@ -150,15 +132,10 @@ def _has_open_math(text: str) -> bool:
 
 
 def _close_math(text: str) -> str:
-    """Close a formula where it can only have ended: $$ before the next blank line, $ in its line.
-
-    Refusing the text instead would make the model write all of it again.
-    """
     parts = _DISPLAY_DOLLARS.split(text)
     if len(parts) % 2 == 0:
         formula, blank_line, rest = parts[-1].partition("\n\n")
         parts[-1:] = [f"{formula.rstrip()}\n", f"{blank_line}{rest}"]
-    # Every other part is a formula between two $$.
     outside = [
         "\n".join(map(_close_in_line, part.split("\n"))) if i % 2 == 0 else part
         for i, part in enumerate(parts)
@@ -175,7 +152,6 @@ def _close_in_line(line: str) -> str:
         return rf"{before}\${after}"
     if after.strip(" .,;:"):
         return f"{line.rstrip()}$"
-    # The last one closes a formula, so the first one is missing.
     start = _LINE_START.match(line)
     position = start.end() if start else 0
     return f"{line[:position]}${line[position:]}"
@@ -208,9 +184,6 @@ def _strip_hard_break(line: str) -> str:
 
 
 def _fence_programs(text: str) -> str:
-    """Plain lines with indented ones among them are a program. Markdown keeps the indentation only
-    in a code block, which looks no different when it is written by hand.
-    """
     paragraphs = text.split("\n\n")
     return "\n\n".join(f"```\n{p}\n```" if _is_program(p) else p for p in paragraphs)
 
@@ -222,9 +195,6 @@ def _is_program(paragraph: str) -> bool:
 
 
 def _keep_line_breaks(text: str) -> str:
-    """Written by hand, every line stands on its own. Markdown would join the lines of a paragraph,
-    unless they end in two spaces.
-    """
     lines = text.split("\n")
     for i, line in enumerate(lines):
         if not _is_paragraph(line):
@@ -242,7 +212,6 @@ def _is_paragraph(line: str) -> bool:
 
 
 def _protect_pipes(row: re.Match[str]) -> str:
-    """Inside a table, `|` ends the cell even in math, so `$|x|$` has to be spelled out."""
     return _MATH_SPAN.sub(
         lambda span: span[0].replace(r"\|", r"\Vert ").replace("|", r"\vert "), row[0]
     )

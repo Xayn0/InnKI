@@ -1,4 +1,3 @@
-/** What happens to work that is still going on when another person takes over the browser. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createEmptyScene } from '@/features/canvas/model/types';
 import { useToastStore } from '@/shared/ui/toastStore';

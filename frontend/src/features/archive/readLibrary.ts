@@ -1,7 +1,3 @@
-/**
- * Reads the list of folders, documents and files in an archive from outside. Entries that make no sense
- * are left out. What looks like an attack, or is too much, makes the whole archive unreadable.
- */
 import type { DocumentMeta, FolderRecord } from '@/services/persistence';
 import { contentPath, FORMAT_VERSION, LIBRARY_PATH, type ArchivedFile } from './format';
 import type { ArchiveLimits } from './limits';
@@ -14,7 +10,6 @@ export type ListedDocument = Pick<
   'id' | 'folderId' | 'kind' | 'title' | 'assetId' | 'pageCount'
 >;
 
-/** What an archive says about itself, apart from what only matters to its reader. */
 export interface ListedLibrary {
   folders: ListedFolder[];
   documents: ListedDocument[];
@@ -67,7 +62,6 @@ function readFolders(items: unknown[], limits: ArchiveLimits): ListedFolder[] {
   return [...byId.values()];
 }
 
-/** Follows a folder up to the top level, where it has to arrive. */
 function requireShallow(
   folder: ListedFolder,
   byId: ReadonlyMap<string, ListedFolder>,
@@ -115,7 +109,6 @@ function readFile(item: unknown, limits: ArchiveLimits): ArchivedFile | null {
 }
 
 function cleanName(name: string, { maxNameChars }: ArchiveLimits): string {
-  // oxlint-disable-next-line no-control-regex
   const visible = name.replace(/[\u0000-\u001f\u007f]/g, '').trim();
   return visible.slice(0, maxNameChars) || 'Untitled';
 }

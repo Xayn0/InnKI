@@ -1,10 +1,8 @@
-/** Maps key presses to canvas actions. Pure; hooks/useCanvasKeyboard.ts carries them out. */
 import type { Point } from '../model/types';
 import type { ToolName } from './toolStore';
 
 export type CanvasAction =
   | { kind: 'tool'; tool: ToolName }
-  /** `direction` is one step to the side, up or down. `far` asks for larger steps. */
   | { kind: 'move'; direction: Point; far: boolean }
   | {
       kind:
@@ -23,7 +21,6 @@ export type CanvasAction =
 
 type KeyInput = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
 
-/** Also shown in the toolbar's tooltips. */
 export const TOOL_KEYS: Record<ToolName, string> = {
   pen: 'P',
   highlighter: 'H',
@@ -44,7 +41,6 @@ export const TOOL_LABELS: Record<ToolName, string> = {
 
 const TOOL_NAMES = Object.keys(TOOL_KEYS) as ToolName[];
 
-/** Everything the canvas reacts to, for the list in the settings. */
 export const CANVAS_SHORTCUTS: ReadonlyArray<{ label: string; shortcut: string }> = [
   ...TOOL_NAMES.map((tool) => ({ label: TOOL_LABELS[tool], shortcut: TOOL_KEYS[tool] })),
   { label: 'Place text, or edit the selected one', shortcut: 'Enter' },

@@ -1,4 +1,3 @@
-/** Sessions, autosave and switching accounts, tested together against in-memory repositories. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AddElementsCommand, type StrokeElement } from '@/features/canvas';
 import { PersistenceError, trackWork } from '@/services/persistence';
@@ -22,7 +21,7 @@ import { connectWorkspace, refreshLibrary } from './connectWorkspace';
 
 const active = vi.hoisted(() => ({
   repositories: null as unknown,
-  /** What Supabase says about the session that is saved in this browser. */
+
   session: { data: { session: null }, error: null as Error | null },
 }));
 
@@ -63,7 +62,6 @@ function use(repositories: MemoryRepositories): Promise<void> {
   return connectWorkspace();
 }
 
-/** Opens a document in a tab and returns its session. */
 async function open(documentId: string): Promise<DocumentSession> {
   useEditorStore.getState().open(documentId);
   openSession(documentId);
@@ -78,13 +76,11 @@ function draw(session: DocumentSession): void {
   session.scene.getState().execute(new AddElementsCommand([STROKE]));
 }
 
-/** The latest message with a button for keeping work, and what it says. */
 const offer = () => useToastStore.getState().toasts.findLast(({ action }) => action);
 const titles = () => useLibraryStore.getState().documents.map(({ title }) => title);
-/** Everything that is stored in this browser outside of guest documents. */
+
 const notes = () => Object.keys(localStorage).filter((key) => key.includes('unsaved'));
 
-/** A note about a stroke, from a page that closed. Earlier versions did not say whose it is. */
 function leaveNote(documentId: string, owner?: string | null): void {
   const value = { changed: [STROKE], removed: [], camera: null };
   const text = JSON.stringify(owner === undefined ? value : { owner, value });
@@ -224,7 +220,7 @@ describe('documents deleted elsewhere', () => {
     const copy = useLibraryStore.getState().documents.find(({ title }) => title === 'lecture');
     expect(copy).toMatchObject({ kind: 'pdf', assetId: 'file', pageCount: 2 });
     expect(isStrokeSaved(guest, copy?.id ?? '')).toBe(true);
-    // This page has never shown the file, so it cannot store it again, and says so.
+
     await vi.waitFor(() => expect(lastToast()?.message).toBe('The files of “lecture” are missing'));
   });
 });
@@ -243,7 +239,7 @@ describe('connectWorkspace', () => {
     await use(account);
     const session = await open('homework');
     account.seed('imported');
-    // An import announces the same account again.
+
     await use(account);
     expect(useLibraryStore.getState().documents).toHaveLength(2);
     expect(await open('homework')).toBe(session);
@@ -289,7 +285,7 @@ describe('signing out', () => {
     toast.info('One item in “homework” could not be read', { duration: Infinity });
     (await open('homework')).setCamera({ x: 5, y: 5, zoom: 2 });
     saveBeforeLeaving();
-    // Without a session, the account accepts nothing any more.
+
     account.isOffline = true;
     await use(guest);
     expect(titles()).toEqual(['notes']);
@@ -313,7 +309,7 @@ describe('signing out', () => {
     offer()?.action?.onClick();
     await vi.waitFor(() => expect(titles()).toEqual(['notes', 'homework (unsaved copy)']));
     const copy = useLibraryStore.getState().documents.at(-1);
-    // Which is why nobody but Ada will be offered to import it.
+
     expect(copy).toMatchObject({ accountId: 'ada' });
     expect(isStrokeSaved(guest, copy?.id ?? '')).toBe(true);
     expect(hasOpenOffers()).toBe(false);
@@ -326,7 +322,7 @@ describe('signing out', () => {
     await use(guest);
     const offered = offer();
     await use(accountOf('bob'));
-    // The message is on its way out, and its button does nothing any more.
+
     offered?.action?.onClick();
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(offer()).toBeUndefined();
@@ -356,7 +352,7 @@ describe('signing out', () => {
     answer();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(bob.contents.size).toBe(0);
-    // Nothing but the offer that was accepted.
+
     expect(useToastStore.getState().toasts).toHaveLength(1);
   });
 

@@ -14,7 +14,6 @@ function page(pageNumber: number, size = { width: 512, height: 512 }): PdfPageEl
 
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
-/** Renders on demand: tests decide when each render finishes or fails. */
 function setup({ renderTile = vi.fn<RenderTile>() } = {}) {
   const renders: Array<{
     name: string;
@@ -132,13 +131,13 @@ describe('createRasterProvider', () => {
     await wait(0);
     await renders[0]?.finish();
 
-    provider.getRaster(page(2), 1); // pane B, which then stays idle
+    provider.getRaster(page(2), 1);
     await wait(0);
     await renders[1]?.fail();
     await wait(400);
     const listener = vi.fn();
     provider.subscribe(listener);
-    provider.getRaster(page(1), 1); // pane A keeps panning over a cached page
+    provider.getRaster(page(1), 1);
     await wait(1000);
     expect(listener).toHaveBeenCalled();
   });
@@ -206,7 +205,7 @@ describe('createRasterProvider', () => {
 
   describe('getDetails', () => {
     const LETTER = { width: 816, height: 1056 };
-    /** 800% zoom at devicePixelRatio 2. */
+
     const SCALE = 16;
     const visibleAt = (y: number) => ({ x: 300, y, width: 100, height: 64 });
 

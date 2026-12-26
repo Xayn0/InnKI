@@ -5,10 +5,6 @@ import { Button, Dialog, DialogContent, toast } from '@/shared/ui';
 import { READING_TEXT } from '../lib/readingText';
 import { saveReadingPermission, useReadingPermission } from '../state/readingPermissionStore';
 
-/**
- * Asks once after the first sign-in whether the developer may read the user's notes. It renders nothing
- * when the user has answered. Neither answer is suggested, and closing the question counts as no.
- */
 export function ReadingQuestion() {
   const { user } = useAuth();
   const permission = useReadingPermission();
@@ -28,7 +24,7 @@ function ReadingDialog({ user }: { user: AuthUser }) {
   };
   const close = () => {
     setIsClosed(true);
-    // An answer that is on its way counts. Without a connection, the question comes back next time.
+
     if (saving === null) void saveReadingPermission(user.id, false);
   };
 
@@ -44,7 +40,6 @@ function ReadingDialog({ user }: { user: AuthUser }) {
           </span>
         ))}
         onOpenAutoFocus={(event) => {
-          // Neither button is preselected, so that Enter cannot answer by accident.
           event.preventDefault();
           (event.currentTarget as HTMLElement).focus();
         }}

@@ -1,4 +1,3 @@
-/** StudyRepository for guests (Repository pattern), in a small IndexedDB database of its own. */
 import type { DBSchema } from 'idb';
 import { PersistenceError } from '../errors';
 import type { StudyBreak, StudyRepository, StudySession } from '../types';
@@ -23,7 +22,6 @@ export function createLocalStudy(name: string): StudyRepository {
     2,
   );
 
-  /** Reads and writes in one transaction, so that two windows cannot undo each other's changes. */
   async function change(id: string, update: (session: StudySession) => StudySession) {
     const tx = (await database()).transaction('sessions', 'readwrite');
     const session = await tx.store.get(id);

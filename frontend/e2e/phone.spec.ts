@@ -1,4 +1,3 @@
-/** The assistant on a phone, used with one finger: from writing something down to the result. */
 import { devices, expect } from '@playwright/test';
 import { proposeCleanVersion, proposeSummary, stubAgent } from './support/agentApi.ts';
 import { block, createDraft, expectInk, openEmptyDraft, tab, tool } from './support/app.ts';
@@ -20,7 +19,7 @@ const SECOND_LINE = line({ x: 60, y: 330 }, { x: 260, y: 332 });
 test.describe('with a draft', () => {
   test.beforeEach(async ({ page }) => {
     await openEmptyDraft(page);
-    // Nothing to choose or close first: a new draft takes ink at once.
+
     await drawWithFinger(page, FIRST_LINE);
     await drawWithFinger(page, SECOND_LINE);
     await expectInk(page, { x: 160, y: 261 });
@@ -32,7 +31,6 @@ test.describe('with a draft', () => {
     await expect(page.getByRole('button', { name: 'Looks at: Visible area' })).toBeVisible();
     await page.getByRole('button', { name: 'Clean up', exact: true }).tap();
 
-    // The assistant steps aside, and the clean version is on screen where the writing was.
     await expect(page.getByRole('complementary', { name: 'Assistant' })).toBeHidden();
     const clean = block(page, 'Clean version');
     await expect(clean).toBeInViewport({ ratio: 1 });
@@ -64,7 +62,7 @@ test.describe('with a draft', () => {
     await page.getByRole('button', { name: 'Show assistant' }).tap();
     const field = page.getByRole('textbox', { name: 'Ask the assistant' });
     await field.tap();
-    // Chromium has no keyboard here. On Android, it makes the page smaller like this.
+
     await page.setViewportSize({ width: 390, height: 460 });
     await expect(field).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('button', { name: 'Send' })).toBeInViewport({ ratio: 1 });

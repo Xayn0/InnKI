@@ -1,4 +1,3 @@
-/** Writes a small but valid PDF: one page per entry, with the given lines of text. */
 export function createPdf(pages: string[][]): Buffer {
   const pageId = (index: number) => 4 + 2 * index;
   const pageIds = pages.map((_, index) => `${pageId(index)} 0 R`);

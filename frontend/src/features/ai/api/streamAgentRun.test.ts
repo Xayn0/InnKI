@@ -17,7 +17,6 @@ function respondWith(body: BodyInit | null, init?: ResponseInit) {
   return fetchMock;
 }
 
-/** A body that delivers the text in pieces of a few bytes, cutting through characters. */
 function inPieces(text: string, size = 3): ReadableStream<Uint8Array> {
   const bytes = new TextEncoder().encode(text);
   return new ReadableStream({

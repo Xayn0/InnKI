@@ -1,4 +1,3 @@
-/** What people ask about a PDF, in place of the suggestions for a canvas in lib/quickActions.ts. */
 import type { EXAMPLES, QuickAction } from '../../lib/quickActions';
 
 export const PDF_ACTIONS: readonly QuickAction[] = [

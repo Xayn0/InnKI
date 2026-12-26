@@ -1,19 +1,14 @@
-/**
- * Follows a pressed pointer from the first movement to its release. Built on pointer events, because
- * HTML drag and drop does not work with touch. Escape cancels.
- */
 import type { Point } from '@/features/canvas/model/types';
 
 interface DragOptions {
-  /** Movement in pixels that turns the press into a drag. */
   slop: number;
-  /** How long the pointer has to rest first. Moving earlier is a scroll and ends the press. */
+
   holdMs: number;
-  /** Gets the events of a mouse or pen during the drag, and decides what the cursor looks like. */
+
   surface: HTMLElement;
   onStart: () => void;
   onMove: (pointer: Point) => void;
-  /** Called once for every drag that started. */
+
   onEnd: (outcome: 'dropped' | 'cancelled') => void;
 }
 
@@ -33,14 +28,12 @@ export function trackDrag(press: PointerEvent, options: DragOptions): void {
   };
 
   const start = () => {
-    // As browsers do when they take a finger for scrolling: it tells everything else that waits for
-    // this press, such as a long press or the swipe that closes a drawer, to give up.
     phase = 'taking-over';
     target?.dispatchEvent(
       new PointerEvent('pointercancel', { pointerId, pointerType, bubbles: true }),
     );
     phase = 'dragging';
-    // A finger belongs to what it touched first anyway.
+
     if (pointerType !== 'touch') surface.setPointerCapture(pointerId);
     onStart();
   };
@@ -52,7 +45,7 @@ export function trackDrag(press: PointerEvent, options: DragOptions): void {
 
   listen('pointermove', (event) => {
     if (event.pointerId !== pointerId) return;
-    // The button was released outside of the window.
+
     if (event.buttons === 0) return stop('cancelled');
     if (phase === 'pressed') {
       if (Math.hypot(event.clientX - startX, event.clientY - startY) < slop) return;
@@ -71,8 +64,7 @@ export function trackDrag(press: PointerEvent, options: DragOptions): void {
   });
   listen('keydown', (event) => {
     if (phase !== 'dragging') return;
-    // Escape means this drag, not the selection or the drawer around it. Other keys, such as Delete,
-    // would change what is being dragged.
+
     event.stopPropagation();
     if (event.key !== 'Escape') return;
     event.preventDefault();
@@ -85,10 +77,8 @@ export function trackDrag(press: PointerEvent, options: DragOptions): void {
     event.stopPropagation();
   });
 
-  // Safari selects the text that the pointer passes, even from where nothing can be selected.
   listen('selectstart', (event) => event.preventDefault());
 
-  // Once the finger has rested, the list must not scroll away under it.
   target?.addEventListener(
     'touchmove',
     (event) => {
@@ -98,7 +88,6 @@ export function trackDrag(press: PointerEvent, options: DragOptions): void {
   );
 }
 
-/** Browsers send a click right after the release, but the end of a drag is not a click. */
 function ignoreNextClick(): void {
   const ignore = (event: MouseEvent) => event.stopPropagation();
   window.addEventListener('click', ignore, { capture: true, once: true });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { layoutText, type TextFragment } from './layoutText';
 
-/** A 10 unit high fragment whose characters are 5 units wide. `y` is its top edge. */
 function at(x: number, y: number, text: string, height = 10): TextFragment {
   return { text, bounds: { x, y, width: text.length * 5, height } };
 }

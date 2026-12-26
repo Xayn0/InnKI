@@ -1,4 +1,3 @@
-/** What a block says, as plain text: for the AI, and for downloads that are read without InnKI. */
 import type { BlockData, GraphSpec, PlotSpec } from '@/features/canvas/model/types';
 import { assertNever } from '@/shared/lib/assert';
 

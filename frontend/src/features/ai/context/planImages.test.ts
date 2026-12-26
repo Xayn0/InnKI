@@ -5,12 +5,10 @@ import { LIMITS, type CanvasContext } from '../protocol';
 import { page, rect, sceneOf, stroke } from '../testing/fixtures';
 import { IMAGE_SIDE, legibleSide, planImages } from './planImages';
 
-/** The screen of a phone. */
 const viewport = rect(0, 0, 390, 700);
-/** Fits into one picture in these tests. */
+
 const SIDE = 1500;
 
-/** One line of handwriting per entry: ten letters, 30 high. */
 function writing(...lines: Array<{ x?: number; y: number }>): CanvasElement[] {
   return lines.flatMap(({ x = 40, y }, line) =>
     Array.from({ length: 10 }, (_, letter) =>
@@ -34,7 +32,6 @@ function plan(
   return { regions, ...planImages(regions, screen, SIDE, scope) };
 }
 
-/** Regions that no image shows in full. */
 function cutOff({ regions, images }: ReturnType<typeof plan>) {
   return regions.filter(({ bounds }) => !images.some((image) => rectContainsRect(image, bounds)));
 }
@@ -173,7 +170,7 @@ it('assigns every region to an image that shows it', () => {
 describe('legibleSide', () => {
   const pixelsPerLetter = (height: number) => {
     const letters = [1, 2, 3].map((id) => stroke(`${id}`, rect(id * 30, 0, 20, height)));
-    // Without the width of the pen, which the box of a stroke includes.
+
     return ((height - 2) * IMAGE_SIDE) / legibleSide(sceneOf(...letters));
   };
 
@@ -188,7 +185,6 @@ describe('legibleSide', () => {
 });
 
 describe('visible scope', () => {
-  /** Lines with letters 150 high, seen from far away. */
   const large = (count: number) =>
     Array.from({ length: count * 12 }, (_, index) =>
       stroke(

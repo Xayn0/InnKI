@@ -1,17 +1,3 @@
-"""Runs the real agent on drawn scenarios and scores what it does.
-
-    python -m scripts.eval_agent                         # everything, model "auto"
-    python -m scripts.eval_agent --model free --only plot,subsets
-    python -m scripts.eval_agent --server http://localhost:8001
-    python -m scripts.eval_agent --draw-only --out sheets
-
-Uses the AI keys in backend/.env, so it costs money or free quota: a scenario takes one to three
-model calls. They count as the caller's own keys, so every model can be chosen and the daily budget
-does not apply. With --server, the runs go to a running API instead, as those of a guest, with its
-choice of models, its rate limit and its budget. With --out, the sheets and full transcripts are
-saved for reading.
-"""
-
 import argparse
 import asyncio
 import json
@@ -71,7 +57,9 @@ async def main() -> None:
 
 
 def _parse_arguments() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        description="Runs the real agent on drawn scenarios and scores what it does."
+    )
     parser.add_argument("--model", default="auto", help="a model id from the catalog, or auto")
     parser.add_argument("--only", help="comma-separated scenario names")
     parser.add_argument("--server", help="address of a running API, to be asked as a guest")

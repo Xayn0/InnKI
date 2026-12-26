@@ -8,9 +8,8 @@ import { describeItems } from '../../model/moving';
 import { useLibraryStore } from '../../state/libraryStore';
 
 interface DeleteDialogProps {
-  /** None of them is inside another one. */
   items: LibraryItem[];
-  /** Why the items cannot go to Recently deleted. Without it, they can be restored from there. */
+
   whyForGood?: string;
   onClose: () => void;
 }
@@ -59,7 +58,6 @@ function describeKind(items: LibraryItem[]): string {
   return item.kind === 'pdf' ? 'PDF' : 'draft';
 }
 
-/** How many documents the folders among the items contain, including those in subfolders. */
 function useContentCount(items: LibraryItem[]): number {
   return useLibraryStore(({ folders, documents }) => {
     const deleted = new Set(

@@ -1,18 +1,11 @@
-"""Python's collection built-ins, re-implemented over sandbox values.
-
-They return lists where Python returns lazy iterators, and they visit sets in sorted order.
-"""
-
 import builtins
 from collections.abc import Callable
 from typing import Any
 
 import sympy
 
-from ..errors import ExpressionError
-from ..limits import MAX_ITEMS
 from ..operators import truth
-from ..values import freeze, is_scalar, items, sort_key, to_math
+from ..values import MAX_ITEMS, ExpressionError, freeze, is_scalar, items, sort_key, to_math
 from .gate import helper_functions
 
 
@@ -22,7 +15,6 @@ def make_range(*bounds: Any) -> range:
             "range needs whole numbers. For symbolic bounds use summation(e, (k, 1, n))."
         )
     result = range(*bounds)
-    # len() itself overflows on huge ranges, so compare the last index instead.
     if result[MAX_ITEMS : MAX_ITEMS + 1]:
         raise ExpressionError(
             f"range is limited to {MAX_ITEMS} elements. For large sums use summation(e, (k, 1, n))."
@@ -33,7 +25,6 @@ def make_range(*bounds: Any) -> range:
 def add_up(values: Any, start: Any = 0) -> Any:
     first, *rest = [start, *to_math(items(values), "sum")]
     if rest and first == 0:
-        # Starting at 0 would fail for a list of matrices.
         first, *rest = rest
     return builtins.sum(rest, start=first)
 
@@ -51,7 +42,6 @@ def _sort_by(key: Callable[[Any], Any] | None) -> Callable[[Any], Any]:
 
 
 def _extreme(choose: Callable[..., Any], symbolic: Callable[..., Any]) -> Callable[..., Any]:
-    """Build min or max. Numbers and symbols go through SymPy, which can leave them undecided."""
 
     def call(*values: Any, key: Callable[[Any], Any] | None = None) -> Any:
         candidates = items(values[0]) if len(values) == 1 else list(values)

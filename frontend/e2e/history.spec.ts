@@ -1,8 +1,3 @@
-/**
- * End-to-end tests for Version history and Recently deleted: previews, restore as one undo step,
- * open as a new draft, AI conversation preservation, folders, PDF asset retention, accounts,
- * unmigrated database fallback, and phone layout.
- */
 import { expect, type Page } from '@playwright/test';
 import { stubAccountApi } from './support/accountApi.ts';
 import { run, stubAgent } from './support/agentApi.ts';
@@ -31,7 +26,6 @@ const EMAIL = 'ada@example.com';
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Sidebar' });
 
-/** Translates canvas-local points into viewport points so panel toggles never skew ink checks. */
 async function canvasPoint(page: Page, x: number, y: number) {
   const box = await page.getByRole('application', { name: 'Canvas' }).first().boundingBox();
   if (!box) throw new Error('Canvas is not visible');
@@ -60,7 +54,6 @@ async function signIn(page: Page, supabase: FakeSupabase): Promise<void> {
   await createNotebook(page, NOTEBOOK);
 }
 
-/** Uploads a PDF into a new folder. */
 async function addFolderWithPdf(page: Page, folder: string, title: string): Promise<void> {
   await page.getByRole('button', { name: 'New folder' }).click();
   const nameInput = page.getByRole('textbox', { name: 'Name' });
@@ -90,11 +83,9 @@ async function countLocalAssets(page: Page): Promise<number> {
   });
 }
 
-/** A version is written after the save that it follows, and a reload in between would cut it off. */
 async function expectStoredVersions(page: Page, count: number): Promise<void> {
   const readCount = () =>
     page.evaluate(async () => {
-      // Opening a database that is not there yet would create it without its stores.
       const databases = await indexedDB.databases();
       if (!databases.some(({ name }) => name === 'innki-history')) return 0;
       const settle = <T>(request: IDBRequest<T>) =>
@@ -125,13 +116,11 @@ test('version history shows a real preview, opens as a new draft, and restores a
   await expectSavedElements(page, 1);
   await expectStoredVersions(page, 1);
 
-  // Reload so the 1-stroke canvas becomes the opening state of the next session.
   await page.reload();
   await expectInk(page, ON_FIRST);
   await drawWithPen(page, SECOND_STROKE);
   await expectSavedElements(page, 2);
 
-  // Open Version history from the tab context menu.
   await tab(page, 'Untitled').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Version history' }).click();
   const history = dialog(page, 'Version history');
@@ -139,20 +128,18 @@ test('version history shows a real preview, opens as a new draft, and restores a
 
   const options = history.getByRole('option');
   await expect(options).toHaveCount(2);
-  // First (newest) stored version is the 1-stroke state captured on opening before the second edit.
+
   const preview = history.locator('img[alt^="Preview of version"]');
   await expect(preview).toBeVisible();
   await expect
     .poll(() => preview.evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);
 
-  // Open that earlier 1-stroke version as a new draft without changing Untitled.
   await history.getByRole('button', { name: 'Open as a new draft' }).click();
   await expect(tab(page, 'Untitled (copy)')).toHaveAttribute('aria-selected', 'true');
   await expectInk(page, ON_FIRST);
   await expectInk(page, ON_SECOND, false);
 
-  // Switch back to Untitled, open Version history via the command palette, and restore the 1-stroke state.
   await tab(page, 'Untitled').click();
   await expectInk(page, ON_SECOND);
   await openHistoryFromPalette(page);
@@ -163,12 +150,10 @@ test('version history shows a real preview, opens as a new draft, and restores a
   await expectInk(page, ON_FIRST);
   await expectInk(page, ON_SECOND, false);
 
-  // A restore is one undo step: Ctrl+Z brings the second stroke right back.
   await page.getByRole('application', { name: 'Canvas' }).focus();
   await page.keyboard.press('Control+z');
   await expectInk(page, ON_SECOND);
 
-  // The state right before the restore was also saved to history.
   await openHistoryFromPalette(page);
   await expect(history.getByText('Before restore')).toBeVisible();
 });
@@ -197,7 +182,6 @@ test('restoring a version keeps the AI conversation, and restoring a deleted doc
   );
   await expectSavedElements(page, 2);
 
-  // Below 1280px, opening the assistant hides the sidebar, so show it to use the explorer menu.
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   await page.getByRole('treeitem', { name: 'Untitled', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Version history' }).click();
@@ -207,13 +191,12 @@ test('restoring a version keeps the AI conversation, and restoring a deleted doc
 
   await expectInk(page, await canvasPoint(page, 240, 340));
   await expectInk(page, await canvasPoint(page, 240, 480), false);
-  // The conversation belongs to the document and stays intact.
+
   await page.getByRole('button', { name: 'Show assistant' }).click();
   await expect(page.getByRole('log').getByText('There are 16 subsets.')).toBeVisible();
 
-  // Delete the document and check the 30-day message.
   await page.getByRole('button', { name: 'Show sidebar' }).click();
-  // The view is kept as well, so the sidebar has to have made its room, and be at rest.
+
   await expect
     .poll(async () => {
       const before = await canvasPoint(page, 0, 0);
@@ -227,7 +210,6 @@ test('restoring a version keeps the AI conversation, and restoring a deleted doc
   await dialog(page, 'Delete “Untitled”?').getByRole('button', { name: 'Delete draft' }).click();
   await expect(page.getByText('restore it from Recently deleted for 30 days')).toBeVisible();
 
-  // Restore it from Recently deleted: both the canvas and the AI conversation come back.
   const trash = await openRecentlyDeleted(page);
   await trash.getByRole('button', { name: 'Restore' }).click();
   await page.keyboard.press('Escape');
@@ -243,18 +225,16 @@ test('Recently deleted restores folders, falls back to top level when parent is 
 }) => {
   await openEmptyDraft(page);
 
-  // Create folder "Physics" and upload a PDF inside it.
   await addFolderWithPdf(page, 'Physics', 'Sheet');
   const heading = { x: 395, y: 220 };
   await expectInk(page, heading);
   await expect.poll(() => countLocalAssets(page)).toBe(1);
 
-  // Delete the PDF, then delete its folder too so its original folder is gone.
   await page.getByRole('treeitem', { name: 'Sheet', exact: true }).focus();
   await page.keyboard.press('Delete');
   await dialog(page, 'Delete “Sheet”?').getByRole('button', { name: 'Delete PDF' }).click();
   await expect(page.getByRole('treeitem', { name: 'Sheet' })).toHaveCount(0);
-  // PDF asset must NOT be removed while Sheet is in Recently deleted.
+
   expect(await countLocalAssets(page)).toBe(1);
 
   await page.getByRole('treeitem', { name: 'Physics', exact: true }).focus();
@@ -262,14 +242,12 @@ test('Recently deleted restores folders, falls back to top level when parent is 
   await dialog(page, 'Delete “Physics”?').getByRole('button', { name: 'Delete folder' }).click();
   await expect(page.getByRole('treeitem', { name: 'Physics' })).toHaveCount(0);
 
-  // Restore Sheet: since Physics is gone, Sheet returns to the top level with its PDF intact.
   const trash = await openRecentlyDeleted(page);
   const sheetRow = trash.locator('li', { hasText: 'Sheet' });
   await expect(sheetRow).toContainText('Restores to top level');
   await sheetRow.getByRole('button', { name: 'Restore' }).click();
   await expect(trash.locator('li', { hasText: 'Sheet' })).toHaveCount(0);
 
-  // Restore Physics too.
   await trash
     .locator('li', { hasText: 'Physics' })
     .getByRole('button', { name: 'Restore' })
@@ -283,7 +261,6 @@ test('Recently deleted restores folders, falls back to top level when parent is 
   await openNotebook(page);
   await expect(page.getByRole('treeitem', { name: 'Physics' })).toBeVisible();
 
-  // Delete Sheet again and remove it permanently: now its PDF asset MUST be removed.
   await page.getByRole('button', { name: 'All notebooks' }).click();
   await openNotebook(page, 'Loose notes');
   await page.getByRole('treeitem', { name: 'Sheet', exact: true }).focus();
@@ -306,7 +283,6 @@ test('signed-in accounts sync history and trash, isolate sign-out, and degrade c
   await drawWithPen(page, FIRST_STROKE);
   await expect.poll(() => supabase.documentVersions.length).toBe(1);
 
-  // Simulate an unmigrated database: saving and deleting keep working, history says unavailable.
   supabase.isHistoryMissing = true;
   await drawWithPen(page, SECOND_STROKE);
   await expect
@@ -321,7 +297,6 @@ test('signed-in accounts sync history and trash, isolate sign-out, and degrade c
   await expect(dialog(page, 'Version history')).toContainText('Version history is not available');
   await page.keyboard.press('Escape');
 
-  // Re-enable history tables, delete the document into account trash, then sign out.
   supabase.isHistoryMissing = false;
   await page.getByRole('treeitem', { name: 'Untitled', exact: true }).focus();
   await page.keyboard.press('Delete');
@@ -332,7 +307,6 @@ test('signed-in accounts sync history and trash, isolate sign-out, and degrade c
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 
-  // Guest Recently deleted must not show anything from the signed-out account.
   await expect(page.getByRole('button', { name: /Recently deleted/ })).toHaveCount(0);
   await createNotebook(page, 'Guest');
   const trash = await openRecentlyDeleted(page);
@@ -388,7 +362,6 @@ test('two windows keep concurrent saves and history consistent without losing wo
   await drawWithPen(page, FIRST_STROKE);
   await expectSavedElements(page, 1);
 
-  // Open a second window on the same document; both windows edit independently.
   const second = await context.newPage();
   await second.goto('./');
   await openNotebook(second);
@@ -399,10 +372,9 @@ test('two windows keep concurrent saves and history consistent without losing wo
 
   const thirdStroke = line({ x: 400, y: 600 }, { x: 560, y: 600 });
   await drawWithPen(second, thirdStroke);
-  // ContentSync merges both windows' strokes so all 3 are preserved on disk.
+
   await expectSavedElements(second, 3);
 
-  // Window 2 deletes Untitled into Recently deleted; Window 1 can still restore it cleanly.
   await second.getByRole('treeitem', { name: 'Untitled', exact: true }).focus();
   await second.keyboard.press('Delete');
   await dialog(second, 'Delete “Untitled”?').getByRole('button', { name: 'Delete draft' }).click();

@@ -1,4 +1,3 @@
-/** Searchable list in a dialog. Quick open, the command palette and "Move to" are built on it. */
 import { Command, defaultFilter } from 'cmdk';
 import { Search } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -10,9 +9,9 @@ interface PaletteProps {
   placeholder: string;
   emptyText: string;
   onClose: () => void;
-  /** `PaletteItem`s. */
+
   children: ReactNode;
-  /** Shown below the list. */
+
   footer?: ReactNode;
 }
 
@@ -30,7 +29,7 @@ export function Palette({
         bare
         title={title}
         onCloseAutoFocus={keepFocusForRenaming}
-        // Opened by keyboard many times a day, where an animation would only be in the way.
+
         className="flex max-h-[min(26rem,70dvh)] flex-col overflow-hidden data-[state=open]:animate-none"
       >
         <Command loop label={title} filter={scoreItem} className="flex min-h-0 flex-col">
@@ -56,10 +55,10 @@ export function Palette({
 
 interface PaletteItemProps {
   id: string;
-  /** What the search looks at. */
+
   searchText: string;
   icon: ReactNode;
-  /** Secondary information at the end of the row. */
+
   detail?: ReactNode;
   onSelect: () => void;
   children: ReactNode;
@@ -91,7 +90,6 @@ export function PaletteItem({
   );
 }
 
-/** Items are identified by their id, which must not count as a match for what the user types. */
 function scoreItem(_id: string, search: string, keywords: string[] = []): number {
   return defaultFilter(keywords.join(' '), search);
 }

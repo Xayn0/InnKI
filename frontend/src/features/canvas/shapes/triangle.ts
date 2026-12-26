@@ -1,17 +1,15 @@
-/** Fits a triangle from the largest hull triple, refines its sides by line fitting, and levels near-axis edges. */
 import { clamp } from '@/shared/lib/clamp';
 import { distance, distanceToSegment } from '../model/geometry';
 import type { Point } from '../model/types';
 import { cornersVisited, MAX_POLY_RMS, polygonRms, type Candidate } from './fit';
 import { centroid, LINE_SNAP_RAD, principalAngle, snapAngle } from './geometry';
 
-/** Rejects needle-thin spikes (since angles sum to 180°, this also caps the largest angle at 144°). */
 const MIN_TRI_ANGLE_RAD = (18 * Math.PI) / 180;
-/** Every vertex must be approached within this share of its shorter adjacent side. */
+
 const MAX_TRI_CORNER_DIST = 0.2;
-/** Exclude rounded corners within 12% of each side when fitting straight side lines. */
+
 const CORNER_TRIM_SHARE = 0.12;
-/** Guard against wildly shifted intersections when two side fits are nearly parallel. */
+
 const MAX_VERTEX_SHIFT = 0.25;
 
 type Triple = [Point, Point, Point];
@@ -80,7 +78,6 @@ function largestHullTriangle(hull: readonly Point[]): Triple | null {
   return bestArea > 0 ? best : null;
 }
 
-/** Refines hull vertices by fitting orthogonal least-squares lines to the three sides. */
 function refineVertices(loop: readonly Point[], [v0, v1, v2]: Triple, scale: number): Triple {
   const b0: Point[] = [];
   const b1: Point[] = [];
@@ -132,7 +129,6 @@ function intersectLines(a: Line2D, b: Line2D): Point | null {
   return { x: a.point.x + t * a.dir.x, y: a.point.y + t * a.dir.y };
 }
 
-/** Levels any triangle edge within `LINE_SNAP_RAD` of horizontal or vertical. */
 function snapEdges([v0, v1, v2]: Triple): Triple {
   const out: Triple = [{ ...v0 }, { ...v1 }, { ...v2 }];
   const pairs: Array<[Point, Point]> = [

@@ -1,7 +1,3 @@
-/**
- * Incremental parser for Server-Sent Events. The browser's EventSource cannot send a POST body, so
- * the agent client reads the stream itself. Events may arrive split at any character.
- */
 export interface SseMessage {
   event: string;
   data: string;
@@ -12,7 +8,6 @@ export class SseParser {
   private event = '';
   private data: string[] = [];
 
-  /** Takes the next piece of the stream and returns the messages it completes. */
   push(chunk: string): SseMessage[] {
     this.buffer += chunk;
     const messages: SseMessage[] = [];
@@ -20,7 +15,7 @@ export class SseParser {
       const lineBreak = /\r\n|\n|\r/.exec(this.buffer);
       if (!lineBreak) break;
       const end = lineBreak.index + lineBreak[0].length;
-      // A trailing "\r" may be the first half of "\r\n", so wait for the next piece.
+
       if (lineBreak[0] === '\r' && end === this.buffer.length) break;
 
       const message = this.readLine(this.buffer.slice(0, lineBreak.index));
@@ -31,7 +26,6 @@ export class SseParser {
   }
 
   private readLine(line: string): SseMessage | null {
-    // An empty line ends a message. Comments (keep-alive pings) produce messages without data.
     if (line === '') return this.finishMessage();
 
     const colon = line.indexOf(':');

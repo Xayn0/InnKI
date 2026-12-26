@@ -1,14 +1,11 @@
-/** Calls to the InnKI API for the assistant, with errors in words that fit it. */
 import { getAccessToken } from '@/features/auth';
 import { readApiError, sendRequest, type ApiRequest } from '@/services/api/sendRequest';
 import { AssistantError, connectionError } from './AssistantError';
 
 interface AssistantRequest extends Omit<ApiRequest, 'token'> {
-  /** Leaves out the sign-in token. */
   asGuest?: boolean;
 }
 
-/** Resolves with a successful response. Rejects with an AssistantError, or when aborted. */
 export async function requestApi(path: string, request: AssistantRequest = {}): Promise<Response> {
   const { asGuest = false, ...options } = request;
   const token = asGuest ? null : await getAccessToken();
@@ -41,7 +38,6 @@ async function readError(response: Response): Promise<AssistantError> {
     return new AssistantError(error.code, 'Your sign-in has expired. Sign in again to continue.');
   }
   if (response.status === 429 && error.code === 'rate_limited') {
-    // InnKI's own limit. `rate_limited` stands for busy models, which another account gets around.
     return new AssistantError('too_many_requests', error.message);
   }
   return new AssistantError(error.code, error.message);

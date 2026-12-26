@@ -6,7 +6,6 @@ const MODES = [
   { value: 'ask', label: 'Ask' },
 ] as const;
 
-/** Whether the assistant may write on the canvas, or only answers in the chat. */
 export function ModeSwitch() {
   const mode = useSettingsStore((state) => state.mode);
   const setMode = useSettingsStore((state) => state.setMode);

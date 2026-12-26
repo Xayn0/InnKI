@@ -1,7 +1,3 @@
-/**
- * The running timer, shared by all windows of this browser through localStorage. It also survives a
- * reload there. `state/studyClock` moves it forward.
- */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { quietStorage, readStorage, removeStorage, writeStorage } from '@/shared/lib/storage';
@@ -11,11 +7,10 @@ export const TIMER_KEY = 'innki.timer';
 
 interface TimerState {
   timer: Timer | null;
-  /** Incremented whenever a round ends or a break hits its target so the timer popover auto-opens. */
-  popoverPromptVersion: number;
+  isPopoverOpen: boolean;
 }
 
-export const useTimerStore = create<TimerState>(() => ({ timer: null, popoverPromptVersion: 0 }));
+export const useTimerStore = create<TimerState>(() => ({ timer: null, isPopoverOpen: false }));
 
 export function getTimer(): Timer | null {
   return useTimerStore.getState().timer;
@@ -28,12 +23,14 @@ export function setTimer(timer: Timer | null, { isStored = true } = {}): void {
   else removeStorage(TIMER_KEY);
 }
 
-/** Opens the timer popover automatically (never starts a timer by itself). */
 export function requestTimerPopoverOpen(): void {
-  useTimerStore.setState((state) => ({ popoverPromptVersion: state.popoverPromptVersion + 1 }));
+  useTimerStore.setState({ isPopoverOpen: true });
 }
 
-/** Takes over what another window, or this page before a reload, has stored. */
+export function setTimerPopoverOpen(isPopoverOpen: boolean): void {
+  useTimerStore.setState({ isPopoverOpen });
+}
+
 export function adoptStoredTimer(): void {
   useTimerStore.setState({ timer: parseTimer(readStorage(TIMER_KEY)) });
 }
@@ -43,7 +40,6 @@ interface SoundState {
   setSoundOn(isSoundOn: boolean): void;
 }
 
-/** Whether a soft bell says that a break begins, hits its half-interval, or ends. */
 export const useSoundStore = create<SoundState>()(
   persist((set) => ({ isSoundOn: true, setSoundOn: (isSoundOn) => set({ isSoundOn }) }), {
     name: 'innki.timer-sound',

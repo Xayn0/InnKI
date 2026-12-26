@@ -1,11 +1,3 @@
-/**
- * Pure geometric recognizer for draw-and-hold: turns a single rough stroke into a clean line,
- * arrow, rectangle, triangle or ellipse when the match is unambiguous, or null otherwise.
- *
- * Conservative by design: every letter, digit, mathematical sign and ambiguous doodle must return
- * null so handwriting is never altered by accident. Minimum sizes are checked in screen pixels
- * (via `zoom`) so recognition behaves the same from 15% to 800% zoom.
- */
 import { extractLoop } from './closed';
 import { fitEllipse } from './ellipse';
 import { pickBest } from './fit';
@@ -17,7 +9,6 @@ import type { CleanShape } from './types';
 
 const RESAMPLE_COUNT = 64;
 
-/** Recognizes a rough stroke (flat `[x, y, pressure, ...]` in world units) at the current zoom. */
 export function recognizeShape(points: readonly number[], zoom: number): CleanShape | null {
   if (!(zoom > 0) || points.length < 6) return null;
   const raw = extractPoints(points, Math.max(0.5 / zoom, 1e-4));

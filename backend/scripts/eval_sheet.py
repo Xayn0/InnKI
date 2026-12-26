@@ -1,5 +1,3 @@
-"""Draws fake handwriting, so the agent can be evaluated on images like the ones users make."""
-
 import base64
 import io
 import itertools
@@ -19,21 +17,16 @@ PRINT_FONTS = ("C:/Windows/Fonts/times.ttf", "/usr/share/fonts/truetype/dejavu/D
 INK = (25, 25, 35)
 OUTLINE = (120, 110, 190)
 
-Box = tuple[int, int, int, int]  # left, top, right, bottom
+Box = tuple[int, int, int, int]
 
 
 class Sheet:
-    """What the user sees of their canvas. Everything written on it becomes a region, like in the
-    app. `add_part` draws the rest of the document.
-    """
-
     def __init__(self, width: int = 1200, height: int = 800, seed: int = 7) -> None:
         self._image = Image.new("RGB", (width, height), "white")
         self._draw = ImageDraw.Draw(self._image)
         self._random = random.Random(seed)
         self._font_path = next(path for path in FONT_CANDIDATES if Path(path).exists())
         self.boxes: dict[str, Box] = {}
-        # What a region is besides ink: its kind, its text, whether it is pending.
         self._details: dict[str, dict] = {}
         self._selected: set[str] = set()
         self._sections: list[dict] = []
@@ -42,7 +35,6 @@ class Sheet:
         self._other_parts: list[Sheet] = []
         self._notes: list[tuple[str, Sheet]] = []
         self.scope = "document"
-        # Set to False for a document that holds more than is shown.
         self.is_complete = True
         self._pdf_text: list[str] = []
         for x in range(0, width, 32):
@@ -50,19 +42,15 @@ class Sheet:
                 self._draw.point((x, y), fill=(200, 200, 205))
 
     def add_part(self) -> "Sheet":
-        """Another part of the same document, shown in an image of its own. Add in reading order."""
         part = Sheet(*self._image.size, seed=self._random.randrange(1000))
         part._region_numbers = self._region_numbers
         self._other_parts.append(part)
         return part
 
     def add_note(self, title: str) -> "Sheet":
-        """Another document that the user adds to the question."""
         note = Sheet(*self._image.size, seed=self._random.randrange(1000))
         self._notes.append((title, note))
         return note
-
-    # ---------------------------------------- Drawing -------------------------------------------
 
     def write(
         self,
@@ -74,7 +62,6 @@ class Sheet:
         selected: bool = False,
         pending: bool = False,
     ) -> str:
-        """Write lines of text. `_n` and `^n` set the next character low or high."""
         boxes = [
             self.line(line, x, y + i * int(size * 1.6), size)[0]
             for i, line in enumerate(text.split("\n"))
@@ -85,7 +72,6 @@ class Sheet:
         return region_id
 
     def line(self, text: str, x: int, y: int, size: int = 52) -> tuple[Box, int]:
-        """Write one line without making it a region. Returns its box and the x where it ends."""
         left, top, bottom = x, y + size, y
         shift, scale = 0.0, 1.0
         for character in text:
@@ -105,7 +91,6 @@ class Sheet:
         *,
         selected: bool = False,
     ) -> str:
-        """Circles with names, joined by slightly shaky lines."""
         radius = 30
         for start, end in edges:
             (x1, y1), (x2, y2) = vertices[start], vertices[end]
@@ -123,9 +108,6 @@ class Sheet:
         return self.region([box], selected=selected)
 
     def frame(self, box: Box, *, tilt_bottom: int = 0, gap: int = 0, is_empty: bool = True) -> str:
-        """A shaky hand-drawn rectangle, with an optional downward slope along its bottom edge, and
-        with gaps at two corners.
-        """
         left, top, right, bottom = box
         self._shaky_line(left + gap, top, right, top)
         self._shaky_line(right, top, right, bottom + tilt_bottom)
@@ -138,7 +120,6 @@ class Sheet:
         return region_id
 
     def divider(self, y: int) -> str:
-        """A line across the page, a little crooked, that the user drew to divide it."""
         width, _ = self._image.size
         self._shaky_line(20, y, width - 20, y + 12)
         region_id = self.region([(20, y - 2, width - 20, y + 14)])
@@ -148,7 +129,6 @@ class Sheet:
     def section(
         self, *region_ids: str, free_right: int | None = None, free_below: int | None = None
     ) -> str:
-        """Tell the agent that these regions belong together, as the app does."""
         left, top, right, bottom = _around([self.boxes[region_id] for region_id in region_ids])
         section_id = f"section-{len(self._sections) + 1}"
         self._sections.append(
@@ -163,7 +143,6 @@ class Sheet:
         return section_id
 
     def block(self, content: str, box: Box, *, pending: bool = False) -> str:
-        """A typeset result. Like in the app, the image only shows where it is."""
         region_id = f"block-{len(self._details) + 1}"
         self.boxes[region_id] = box
         self._details[region_id] = {"kind": "block", "content": content, "pending": pending}
@@ -173,7 +152,6 @@ class Sheet:
         return region_id
 
     def pdf_page(self, printed: list[str], extracted: list[str], box: Box) -> str:
-        """A printed page. `extracted` is its text as it comes out of the PDF, formulas mangled."""
         number = len(self._pdf_text) + 1
         region_id = f"page-{number}"
         self.boxes[region_id] = box
@@ -187,7 +165,6 @@ class Sheet:
         return region_id
 
     def region(self, boxes: list[Box], *, selected: bool = False) -> str:
-        """Group what was drawn in these boxes into one ink region."""
         region_id = f"ink-{next(self._region_numbers)}"
         self.boxes[region_id] = _around(boxes)
         if selected:
@@ -195,7 +172,6 @@ class Sheet:
         return region_id
 
     def _character(self, character: str, x: int, y: int, size: int) -> Box:
-        """One slightly turned and shifted character, because real handwriting is uneven."""
         font = ImageFont.truetype(self._font_path, size)
         advance = max(int(font.getlength(character)), 1)
         if character == " ":
@@ -226,15 +202,11 @@ class Sheet:
         ]
         self._draw.line(points, fill=INK, width=4, joint="curve")
 
-    # ---------------------------------------- Request -------------------------------------------
-
     def pngs(self) -> list[bytes]:
-        """The images in the order of the request."""
         notes = [note for _, note in self._notes]
         return [sheet._png() for sheet in (self, *self._other_parts, *notes)]
 
     def canvas(self) -> dict:
-        """The canvas part of a run request, as the client would send it."""
         sheets = (self, *self._other_parts)
         snapshot, *more_snapshots = [sheet._snapshot() for sheet in sheets]
         return {
@@ -252,7 +224,6 @@ class Sheet:
         }
 
     def notes(self) -> list[dict]:
-        """The other notes of a run request."""
         return [
             {"title": title, "kind": "draft", "snapshots": [note._snapshot()]}
             for title, note in self._notes

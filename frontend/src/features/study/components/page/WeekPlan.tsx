@@ -1,7 +1,3 @@
-/**
- * The timetable: seven days with what is booked on them, and nothing else. It has no empty hours on
- * purpose. A plan for the week should not look like a list of all the time that is left.
- */
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/shared/lib/cn';
@@ -75,7 +71,7 @@ interface DayProps {
   day: Date;
   booked: BookedSession[];
   now: Date;
-  /** Seven tall empty boxes would be no invitation. Without a plan, there is only a row of buttons. */
+
   isWeekEmpty: boolean;
 }
 
@@ -90,7 +86,7 @@ function Day({ day, booked, now, isWeekEmpty }: DayProps) {
         'group flex gap-3 border-t border-border py-2 sm:flex-col sm:gap-2 sm:rounded-lg sm:border-0 sm:p-2',
         isToday ? 'sm:bg-surface-active' : 'sm:bg-surface-hover',
         !isWeekEmpty && 'sm:min-h-34',
-        // On a phone, the days are a list. It begins with what is still to come.
+
         isPast && (isThisWeek || booked.length === 0) && 'max-sm:hidden',
       )}
     >
@@ -114,7 +110,7 @@ function Day({ day, booked, now, isWeekEmpty }: DayProps) {
             onClick={() => openStudyDialog({ type: 'book', day })}
             className={cn(
               'pressable flex h-8 items-center justify-center rounded-md text-fg-subtle hover:bg-surface-hover hover:text-fg pointer-coarse:h-10',
-              // Quiet until the day is pointed at, so that the plan and not the gaps stand out.
+
               !isWeekEmpty &&
                 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
             )}

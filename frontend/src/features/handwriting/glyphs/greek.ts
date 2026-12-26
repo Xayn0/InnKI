@@ -1,4 +1,3 @@
-/** Greek letters that differ from Latin ones. See parseGlyph.ts for the notation. */
 import type { GlyphSource } from './parseGlyph';
 
 export const GREEK: Record<string, GlyphSource> = {

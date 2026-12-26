@@ -1,4 +1,3 @@
-/** At which time of the day somebody keeps what they booked, one box per session. */
 import { useMemo } from 'react';
 import type { StudySession } from '@/services/persistence';
 import {
@@ -11,7 +10,6 @@ import {
 import { statusOf } from '../../model/sessions';
 import { StatusMark } from '../StatusMark';
 
-/** More would not fit into a row on a phone. The latest ones say the most. */
 const MAX_BOXES = 14;
 
 interface TimesOfDayProps {

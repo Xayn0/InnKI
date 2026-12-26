@@ -1,12 +1,3 @@
-/**
- * Geometry of AI annotations (circle, underline, arrow, check, cross, highlight).
- *
- * Marks are plain polylines so the painter, the eraser and the placement of AI output agree on where
- * a mark actually is. Coordinates are relative to the annotation's (x, y), except for the bounds.
- *
- * All sizes are made for writing of the usual size. For other writing, the annotation has a scale: its
- * mark and its note are worked out in units of that scale (`inOwnUnits`) and enlarged at the end.
- */
 import { assertNever } from '@/shared/lib/assert';
 import { clamp } from '@/shared/lib/clamp';
 import {
@@ -25,15 +16,13 @@ const LINE_WIDTH = 2.5;
 export const NOTE_FONT_SIZE = 15;
 export const NOTE_LINE_HEIGHT = 20;
 export const NOTE_MAX_WIDTH = 240;
-/** Generous average, because the real width is only known once the text is rendered. */
+
 const NOTE_CHARACTER_WIDTH = NOTE_FONT_SIZE * 0.53;
-/** A note farther away than this gets a line to its mark, or it would seem to belong elsewhere. */
+
 const LEADER_DISTANCE = 60;
 
-/** Opacity of an AI highlight whose color is not already a translucent highlighter color. */
 const HIGHLIGHT_OPACITY = 0.22;
 
-/** The box that a highlight fills, relative to the annotation, and how see-through it is. */
 export function highlightFill(annotation: AnnotationElement): { box: Rect; opacity: number } {
   const { width, height, color } = annotation;
   const scale = annotation.scale ?? 1;
@@ -43,7 +32,6 @@ export function highlightFill(annotation: AnnotationElement): { box: Rect; opaci
   };
 }
 
-/** The lines that make up an annotation's mark. A highlight is a filled box and has none. */
 export function annotationLines(annotation: AnnotationElement): Point[][] {
   const scale = annotation.scale ?? 1;
   return unitLines(inOwnUnits(annotation)).map((line) =>
@@ -51,7 +39,6 @@ export function annotationLines(annotation: AnnotationElement): Point[][] {
   );
 }
 
-/** Line width of the mark. Nobody who writes twice as large takes a pen that is twice as thick. */
 export function annotationLineWidth({ scale }: AnnotationElement): number {
   return LINE_WIDTH * Math.sqrt(scale ?? 1);
 }
@@ -90,7 +77,6 @@ function unitLines(annotation: AnnotationElement): Point[][] {
   }
 }
 
-/** The paper a mark covers together with its target, in world units. Its note is not included. */
 export function markBounds(annotation: AnnotationElement): Rect {
   const drawn = boundsOfPoints(annotationLines(annotation).flat());
   const { x, y, width, height } = annotation;
@@ -98,18 +84,16 @@ export function markBounds(annotation: AnnotationElement): Rect {
   return (drawn && rectUnion([target, translateRect(drawn, target)])) ?? target;
 }
 
-/** The paper an annotation's note covers, in world units. Null when it has none. */
 export function noteBounds(annotation: AnnotationElement): Rect | null {
   if (!annotation.note) return null;
   const size = noteSize(annotation.note, annotation.scale ?? 1);
   return translateRect({ ...notePosition(annotation), ...size }, annotation);
 }
 
-/** Estimated size of a note. Math counts by what it shows, not by the length of its source. */
 export function noteSize(note: string, scale = 1): Size {
   const shown = note.replace(/\\[a-z]+/gi, 'x').replace(/[$\\{}^_]/g, '');
   const width = shown.length * NOTE_CHARACTER_WIDTH;
-  // Wrapping at words wastes some of each line.
+
   const lines = width <= NOTE_MAX_WIDTH ? 1 : Math.ceil(width / (NOTE_MAX_WIDTH * 0.85));
   return {
     width: Math.min(width, NOTE_MAX_WIDTH) * scale,
@@ -117,7 +101,6 @@ export function noteSize(note: string, scale = 1): Size {
   };
 }
 
-/** Where the note's text goes: the given offset, or a readable spot beside the target. */
 export function notePosition(annotation: AnnotationElement): Point {
   const scale = annotation.scale ?? 1;
   const { x, y } = unitNotePosition(inOwnUnits(annotation));
@@ -141,7 +124,6 @@ function unitNotePosition(annotation: AnnotationElement): Point {
   }
 }
 
-/** Slightly tilted ellipse that overshoots its start, like a circle drawn by hand. */
 function circleAround(width: number, height: number): Point[] {
   const radiusX = width / 2 + 10 + width * 0.06;
   const radiusY = height / 2 + 9 + height * 0.12;
@@ -168,7 +150,6 @@ function underline(width: number, height: number): Point[] {
   ];
 }
 
-/** A shaft from the note to the nearest edge of the target, plus the two sides of its head. */
 function arrow(annotation: AnnotationElement): Point[][] {
   const target = { x: 0, y: 0, width: annotation.width, height: annotation.height };
   const [from, tip] = shaft(localNoteBox(annotation), target);
@@ -183,7 +164,6 @@ function arrow(annotation: AnnotationElement): Point[][] {
   ];
 }
 
-/** A mark, plus a line from its note when that is far away. */
 function withLeader(annotation: AnnotationElement, mark: Point[]): Point[][] {
   const bounds = boundsOfPoints(mark);
   if (!annotation.note || !bounds) return [mark];
@@ -191,7 +171,6 @@ function withLeader(annotation: AnnotationElement, mark: Point[]): Point[][] {
   return rectDistance(note, bounds) > LEADER_DISTANCE ? [mark, shaft(note, bounds)] : [mark];
 }
 
-/** The straight line from a note to the nearest edge of what it is about. */
 function shaft(note: Rect, target: Rect): [from: Point, tip: Point] {
   const from = closestPoint(inflateRect(note, 6), rectCenter(target));
   return [from, closestPoint(inflateRect(target, 5), from)];
@@ -205,7 +184,6 @@ function boundsOfPoints(points: readonly Point[]): Rect | null {
   return rectUnion(points.map(({ x, y }) => ({ x, y, width: 0, height: 0 })));
 }
 
-/** The point of `rect` that is closest to `point`. */
 function closestPoint(rect: Rect, point: Point): Point {
   return {
     x: clamp(point.x, rect.x, rectRight(rect)),
@@ -217,14 +195,12 @@ function markSize(annotation: AnnotationElement): number {
   return clamp(annotation.height * 0.6, 16, 26);
 }
 
-/** Scales a unit-square polyline [x, y, ...] and puts it to the right of the target. */
 function placeBeside(annotation: AnnotationElement, unit: number[]): Point[] {
   const size = markSize(annotation);
   const left = annotation.width + 10;
   const top = (annotation.height - size) / 2;
   const points: Point[] = [];
   for (let i = 0; i + 1 < unit.length; i += 2) {
-    // In range by the loop condition.
     points.push({ x: left + unit[i]! * size, y: top + unit[i + 1]! * size });
   }
   return points;

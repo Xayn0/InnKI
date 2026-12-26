@@ -1,5 +1,3 @@
-"""The language reference shown to the model. Tests check that what it promises works."""
-
 COMPUTE_REFERENCE = """\
 Evaluates ONE Python-style expression with exact SymPy math and returns its value.
 

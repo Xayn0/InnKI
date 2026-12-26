@@ -1,12 +1,3 @@
-/**
- * Finds the empty interior of a hand-drawn box, rectangle, circle, or blank area on the canvas.
- *
- * Rasterizes stroke segments onto a resolution-independent grid inside `container` and finds the
- * largest axis-aligned empty rectangle via the O(N^2) histogram algorithm, preferring rectangles
- * bounded by ink on all four (or three) sides. Because every cell within a stroke's half-width is
- * marked occupied, the returned interior is guaranteed clear of slanted, curved, and multi-stroke
- * borders and headings written inside, at any zoom level.
- */
 import {
   clusterStrokes,
   distance,
@@ -28,18 +19,14 @@ import {
 } from '@/features/canvas';
 import { clamp } from '@/shared/lib/clamp';
 
-/** Grid resolution per axis: scale-invariant across zooms and fast (< 0.5 ms). */
 const GRID = 80;
-/** Comfortable breathing margin inside the clear interior, as a share of its shorter side. */
+
 const MARGIN_SHARE = 0.06;
-/** Minimum dimensions of a walled interior relative to `container` so tiny letter loops lose. */
+
 const MIN_INTERIOR_AREA_SHARE = 0.04;
 const MIN_INTERIOR_WIDTH_SHARE = 0.15;
 const MIN_INTERIOR_HEIGHT_SHARE = 0.12;
-/**
- * The corner that a slanted or round border leaves beside the interior is at most this deep, as a share
- * of the interior's shorter side. A gap in the next line of a paragraph is relatively farther away.
- */
+
 const MAX_EDGE_SHARE = 0.15;
 
 interface GridAnalysis {
@@ -48,7 +35,6 @@ interface GridAnalysis {
   bestAny: Rect | null;
 }
 
-/** Returns the safe interior rectangle inside `container` for placing content. */
 export function innerBoxOf(
   container: Rect,
   scene: SceneData,
@@ -63,10 +49,6 @@ export function innerBoxOf(
   return raw ? insetRect(raw) : insetRect(container);
 }
 
-/**
- * Returns the safe interior of the walled space inside `container` that `point` lies in, or null if
- * there is none. Beside a slanted or round border, the point itself can be outside that rectangle.
- */
 export function innerBoxAround(
   container: Rect,
   point: Point,
@@ -82,7 +64,6 @@ export function innerBoxAround(
   return raw ? insetRect(raw) : null;
 }
 
-/** True when `container` has strokes enclosing an interior on at least three sides. */
 export function hasWalledInterior(
   container: Rect,
   scene: SceneData,
@@ -144,8 +125,6 @@ function pickInterior(container: Rect, analysis: GridAnalysis): Rect | null {
   );
 }
 
-/* ------------------------------------ Grid & maximal rect ------------------------------------- */
-
 function analyzeGrid(
   container: Rect,
   strokes: readonly StrokeElement[],
@@ -155,7 +134,6 @@ function analyzeGrid(
   const cellH = container.height / GRID;
   const occupied = rasterizeStrokes(container, strokes, cellW, cellH);
 
-  // Prefix sums along rows and columns allow O(1) wall checks on all four sides of any candidate.
   const rowPrefix = new Int32Array(GRID * (GRID + 1));
   const colPrefix = new Int32Array(GRID * (GRID + 1));
   for (let r = 0; r < GRID; r += 1) {
@@ -231,7 +209,6 @@ function analyzeGrid(
   return { best4, best3, bestAny };
 }
 
-/** Whether `point` is in `box`, or right beside it without a stroke in between. */
 function isInOrBeside(box: Rect, point: Point, strokes: readonly StrokeElement[]): boolean {
   const nearest: Point = {
     x: clamp(point.x, box.x, rectRight(box)),
@@ -286,7 +263,6 @@ function rasterizeStrokes(
   return occupied;
 }
 
-/** Liang-Barsky segment-vs-AABB intersection test (handles zero-length dot segments too). */
 function segmentIntersectsBox(
   x0: number,
   y0: number,
@@ -316,7 +292,6 @@ function segmentIntersectsBox(
   return clip(-dx, x0 - minX) && clip(dx, maxX - x0) && clip(-dy, y0 - minY) && clip(dy, maxY - y0);
 }
 
-/** Visits consecutive stroke segments in world coordinates, treating a single point as a dot. */
 function visitSegments(
   stroke: StrokeElement,
   visit: (x0: number, y0: number, x1: number, y1: number) => void,
@@ -339,12 +314,6 @@ function visitSegments(
   }
 }
 
-/* ----------------------------------- Enclosing frame lookup ----------------------------------- */
-
-/**
- * Finds the safe interior of the smallest hand-drawn frame enclosing `area`, or null if `area` is
- * not surrounded on all four sides (e.g. a line in an open paragraph).
- */
 export function enclosingInterior(
   area: Rect,
   exceptIds: readonly ElementId[],

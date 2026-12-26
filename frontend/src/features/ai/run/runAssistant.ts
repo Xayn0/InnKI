@@ -1,7 +1,3 @@
-/**
- * One question to the assistant, from the snapshot to the last event. A run belongs to a conversation
- * about a document, not to a component: it goes on while the panel is closed or another tab is in front.
- */
 import { nanoid } from 'nanoid';
 import { getCanvas } from '@/features/canvas';
 import { trackWork } from '@/services/persistence';
@@ -43,9 +39,8 @@ import {
   type AssistantMessage,
 } from '../state/thread';
 import { openThread } from '../state/threads';
-import { endRun, startRun, stopRun } from './activeRuns';
+import { endRun, startRun, stopRun, InputWatch } from './runBridge';
 import { askWithNotes } from './askWithNotes';
-import { InputWatch } from './InputWatch';
 import { rejectPending } from './pendingChanges';
 import { ProposalPlacer } from './ProposalPlacer';
 import { announceAnswer } from './showResult';
@@ -54,15 +49,10 @@ export interface Question {
   documentId: string;
   documentTitle: string;
   instruction: string;
-  /** Defaults to the mode chosen in the panel. */
+
   mode?: AgentMode;
 }
 
-/**
- * Asks a question in the open conversation. Outcomes, errors included, end up there, also when the user
- * has opened another one in the meantime. The document can be closed, but its session stays until the
- * answer is there to be saved.
- */
 export function runAssistant(question: Question): Promise<void> {
   if (isRunning(question.documentId)) return Promise.resolve();
   return trackWork(question.documentId, answerQuestion(question));
@@ -76,7 +66,7 @@ async function answerQuestion(question: Question): Promise<void> {
   const chosen = chosenNotes(documentId);
   const [userMessage, answer] = newExchange(instruction, asked);
   setMessages(documentId, threadId, [...thread, userMessage, answer]);
-  /** The answer as it is now. Null once the user has deleted the conversation or the document. */
+
   const findAnswer = () =>
     getMessages(documentId, threadId).find(
       (message): message is AssistantMessage => message.id === answer.id,
@@ -151,17 +141,14 @@ async function answerQuestion(question: Question): Promise<void> {
   announceAnswer({ documentId, documentTitle, threadId, answer: finished });
 }
 
-/** What a server of some version understands. It would refuse a request with anything else. */
 function canvasFor(version: number, canvas: CanvasContext): CanvasContext {
   return version >= SECTIONS_VERSION ? canvas : { ...canvas, sections: undefined };
 }
 
-/** Stops the answer that is being written in the open conversation. */
 export function stopAssistant(documentId: string): void {
   stopRun(documentId, getSession(documentId).threadId);
 }
 
-/** Ends everything about a document that is deleted or belongs to an account the user has left. */
 export function forgetDocument(documentId: string): void {
   for (const threadId of Object.keys(allThreads(getSession(documentId)))) {
     stopRun(documentId, threadId);
@@ -171,7 +158,6 @@ export function forgetDocument(documentId: string): void {
   dropSession(documentId);
 }
 
-/** Asks the last question again, in place of its failed answer. */
 export function retryAssistant(documentId: string, documentTitle: string): void {
   const { thread } = getSession(documentId);
   const [question, answer] = thread.slice(-2);
@@ -181,7 +167,6 @@ export function retryAssistant(documentId: string, documentTitle: string): void 
   void runAssistant({ documentId, documentTitle, instruction: question.text, mode });
 }
 
-/** Starts fresh. Earlier conversations are kept, also one with an answer that is being written. */
 export function startNewThread(documentId: string): void {
   if (getSession(documentId).thread.length > 0) openThread(documentId, nanoid());
 }

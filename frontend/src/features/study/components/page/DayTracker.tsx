@@ -1,4 +1,3 @@
-/** One box for every day of the last months: whether what was booked happened, plus breaks. */
 import { useMemo, useState } from 'react';
 import type { StudyBreak } from '@/services/persistence';
 import { addDays, dayKey, formatDay, formatMinutes, startOfWeek, weekDays } from '../../model/days';
@@ -50,7 +49,7 @@ export function DayTracker({ days, breaks = [], now }: DayTrackerProps) {
             <span
               key={key}
               data-day={key}
-              // The gaps belong to the boxes, so that the pointer always hits one.
+
               onPointerEnter={() => setShownDay(day)}
               onPointerDown={() => setShownDay(day)}
               className="flex p-0.5"
@@ -78,7 +77,7 @@ export function DayTracker({ days, breaks = [], now }: DayTrackerProps) {
           ))
         )}
       </div>
-      {/* The same in words, for screen readers. */}
+
       <ul className="sr-only">
         {described.map((day) => (
           <li key={dayKey(day)}>

@@ -1,4 +1,4 @@
-import { UpdateElementsCommand } from '../commands/UpdateElementsCommand';
+import { UpdateElementsCommand } from '../commands/commands';
 import { distance, rectContainsPoint } from '../model/geometry';
 import { moveElement, pickElements, wholeGroup } from '../model/elements';
 import { elementAtPoint, elementsInLasso } from '../model/hitTest';
@@ -15,19 +15,14 @@ import {
   type ToolPointerEvent,
 } from './Tool';
 
-/** Thin ink is hard to hit exactly with a finger or pen. */
 const TAP_TOLERANCE_PX = 10;
 const DOUBLE_TAP_MS = 350;
 
-/**
- * Selects by drawing a loop around things or by tapping one of them, which selects a result of the
- * AI as a whole. Dragging the selection moves it as one undo step; double-tapping a text edits it.
- */
 export class LassoTool implements Tool {
   readonly cursor = 'crosshair';
   private readonly context: ToolContext;
   private start: PointerSample | null = null;
-  /** The pointer went down on the selection, so dragging moves it instead of drawing a loop. */
+
   private grabbedSelection = false;
   private path: Point[] = [];
   private lastTapAt = -Infinity;
@@ -45,7 +40,7 @@ export class LassoTool implements Tool {
   onPointerMove(event: ToolPointerEvent): void {
     if (!this.start) return;
     const { interaction } = this.context.view.getState();
-    // Until the pointer has clearly moved this may still be a tap.
+
     if (interaction.kind === 'idle' && this.isTap(event.current)) return;
 
     if (this.grabbedSelection) {
@@ -66,7 +61,7 @@ export class LassoTool implements Tool {
     switch (interaction.kind) {
       case 'moving': {
         const { offset } = interaction;
-        // Pushed against the edge of the paper, it has not moved.
+
         if (offset.x === 0 && offset.y === 0) break;
         const moved = pickElements(scene, selection).map((element) => moveElement(element, offset));
         execute(UpdateElementsCommand.fromScene(scene, moved, 'Move'));

@@ -1,9 +1,7 @@
-"""Words for what can go wrong during a run. Each message says what the user can do about it."""
-
 from collections.abc import Sequence
 
 from app.agent.protocol import ErrorInfo
-from app.core.durations import describe_seconds
+from app.core.errors import describe_seconds
 from app.llm.accounts import ALL_SERVICES, SERVICES, Account
 from app.llm.base import FailureReason, LLMError
 from app.llm.catalog import FREE, FREE_MODELS, model_for_route
@@ -24,10 +22,11 @@ STEP_LIMIT = ErrorInfo(
 )
 TIME_LIMIT = ErrorInfo(
     code="time_limit",
-    message="This took too long, so I stopped. What is already done is kept. Try asking for a "
-    "smaller piece.",
+    message=(
+        "This took too long, so I stopped. What is already done is kept. "
+        "Try asking for a smaller piece."
+    ),
 )
-
 STOPPED_EARLY: dict[StopReason, ErrorInfo] = {
     "max_tokens": ErrorInfo(
         code="answer_too_long",
@@ -35,16 +34,20 @@ STOPPED_EARLY: dict[StopReason, ErrorInfo] = {
     ),
     "refusal": ErrorInfo(code="declined", message="The AI model declined to answer this."),
 }
+OWN_KEYS_UNREADABLE = (
+    "Your saved AI keys could not all be read, so the shared AI of InnKI answers. "
+    "If this happens again, connect your account anew in the settings."
+)
 
 
 def explain_no_route(error: NoRouteAvailable) -> ErrorInfo:
-    """The most useful single reason why no model could start."""
     failures = error.failures
     if not failures:
         return ErrorInfo(
             code="no_model",
-            message="This model needs your own AI account. Connect one in the settings, or choose "
-            "Auto.",
+            message=(
+                "This model needs your own AI account. Connect one in the settings, or choose Auto."
+            ),
         )
     for failure in failures:
         if failure.route.uses_own_key and failure.error.reason in ("no_credit", "bad_key"):
@@ -54,33 +57,38 @@ def explain_no_route(error: NoRouteAvailable) -> ErrorInfo:
     if failures[-1].route.model in FREE_MODELS:
         return _explain_free_model(failures[-1])
 
-    busy = [failure for failure in failures if failure.error.reason == "rate_limited"]
+    busy = [f for f in failures if f.error.reason == "rate_limited"]
     tried = _tried_services(failures)
     if busy:
         model = busy[-1].route.model
         who = "All free AI models are" if model.id == FREE.id else f"{model.label} is"
-        when = _when_to_retry([failure.error for failure in busy])
+        when = _when_to_retry([f.error for f in busy])
         return ErrorInfo(
             code="rate_limited",
-            message=f"{who} busy right now. {when}, or connect your own AI account in the "
-            f"settings.{tried}",
+            message=(
+                f"{who} busy right now. {when}, or connect your own AI account in the "
+                f"settings.{tried}"
+            ),
         )
-    reasons = {failure.error.reason for failure in failures}
+    reasons = {f.error.reason for f in failures}
     if reasons <= {"no_credit", "bad_key"}:
         return ErrorInfo(
             code="no_credit",
-            message="The shared AI account is used up for now. Connect your own AI account in the "
-            "settings to continue.",
+            message=(
+                "The shared AI account is used up for now. "
+                "Connect your own AI account in the settings to continue."
+            ),
         )
     return ErrorInfo(
         code="model_unavailable",
-        message="No AI model answered. Try again in a moment, or connect your own AI account in "
-        f"the settings.{tried}",
+        message=(
+            "No AI model answered. Try again in a moment, or connect your own AI account "
+            f"in the settings.{tried}"
+        ),
     )
 
 
 def _explain_free_model(failure: FailedRoute) -> ErrorInfo:
-    """Why one free model, which the user has chosen by name, did not answer."""
     route, error = failure.route, failure.error
     service, model = ALL_SERVICES[route.spec.account].label, route.model.label
     match error.reason:
@@ -102,11 +110,9 @@ def _explain_free_model(failure: FailedRoute) -> ErrorInfo:
 
 
 def explain_interruption(error: LLMError, route: Route | None = None) -> ErrorInfo:
-    """Why the model that had started the run could not finish it."""
     who = _route_label(route) if route else "The AI"
     if error.reason == "rate_limited":
-        when = _when_to_retry([error])
-        message = f"{who} reached its usage limit before it finished. {when}."
+        message = f"{who} reached its usage limit before it finished. {_when_to_retry([error])}."
     else:
         message = f"{who} was cut off before it finished. Please try again."
     return ErrorInfo(code="interrupted", message=f"{message} What it already did is kept.")
@@ -115,39 +121,22 @@ def explain_interruption(error: LLMError, route: Route | None = None) -> ErrorIn
 def _route_label(route: Route) -> str:
     shown = model_for_route(route.spec) if route.model.id == FREE.id else None
     label = (shown or route.model).label
-    service = ALL_SERVICES[route.spec.account].label
-    return f"{label} ({service})"
+    return f"{label} ({ALL_SERVICES[route.spec.account].label})"
 
 
 def _tried_services(failures: Sequence[FailedRoute]) -> str:
     names = list(dict.fromkeys(ALL_SERVICES[f.route.spec.account].label for f in failures))
-    if len(names) <= 1:
-        return ""
-    return f" Tried {', '.join(names)}."
+    return "" if len(names) <= 1 else f" Tried {', '.join(names)}."
 
 
 def _when_to_retry(errors: Sequence[LLMError]) -> str:
-    """Only as exact as the providers were: one that gave no time may be back any minute."""
     waits = [error.retry_after_s or A_FEW_MINUTES_S for error in errors]
     if min(waits) == A_FEW_MINUTES_S:
         return "Try again in a few minutes"
     return f"Try again in about {describe_seconds(min(waits))}"
 
 
-OWN_KEYS_UNREADABLE = (
-    "Your saved AI keys could not all be read, so the shared AI of InnKI answers. If this happens "
-    "again, connect your account anew in the settings."
-)
-
-
-NOTES_LEFT_OUT = (
-    "The AI model that was available reads too little at a time, so it answered without your other "
-    "notes."
-)
-
-
 def own_key_notice(failures: Sequence[FailedRoute]) -> str | None:
-    """Why the user's own key was not used, when a run continued without it."""
     for failure in failures:
         if failure.route.uses_own_key:
             return f"{_own_key_problem(failure)} The shared AI of InnKI answered instead."
@@ -155,7 +144,6 @@ def own_key_notice(failures: Sequence[FailedRoute]) -> str | None:
 
 
 def missing_abilities_notice(route: Route) -> str | None:
-    """What the user has to know about the answer of a model that cannot do everything."""
     model = route.model.label
     no_images = f"{model} cannot read images, so it does not see handwriting and drawings"
     no_tools = "cannot use tools, so it answers here and writes nothing on the canvas"
@@ -166,16 +154,13 @@ def missing_abilities_notice(route: Route) -> str | None:
             return f"{model} {no_tools}."
         case "text-only":
             return f"{no_images}. It also {no_tools}."
-        case "full" | "short":
+        case "full":
             return None
 
 
 def describe_own_account(
     account: Account, reason: FailureReason, model_label: str | None = None
 ) -> str:
-    """What went wrong with the user's own account, when it was asked to run a model or to list
-    them all (no `model_label`).
-    """
     service = SERVICES[account].label
     owner = service if account == "custom" else f"Your {service} account"
     match reason:

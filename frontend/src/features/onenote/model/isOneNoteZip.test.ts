@@ -1,7 +1,6 @@
 import { zipSync } from 'fflate';
 import { expect, it } from 'vitest';
-import { isOneNoteZip } from './isOneNoteZip';
-import { ONENOTE_LIMITS } from './limits';
+import { isOneNoteZip, ONENOTE_LIMITS } from './oneNoteHelpers';
 
 function zipOf(...paths: string[]): Blob {
   const files = Object.fromEntries(paths.map((path) => [path, new Uint8Array(1)]));

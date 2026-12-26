@@ -1,8 +1,3 @@
-/**
- * Pen and touch input. Playwright has no API for either beyond a tap. Chromium takes them over its
- * debugging protocol, and they arrive like those of real hardware, with pressure and contact sizes.
- * In other browsers they are made in the page (syntheticPointer.ts).
- */
 import type { Page } from '@playwright/test';
 import { dispatchPointers, type PointerAction } from './syntheticPointer.ts';
 
@@ -25,7 +20,6 @@ export function circle(center: Point, radius: number, steps = 32): Point[] {
   });
 }
 
-/** Puts the pen down, follows the path and lifts the pen. */
 export async function drawWithPen(page: Page, path: Point[]): Promise<void> {
   const [first, ...rest] = path;
   const last = path.at(-1);
@@ -38,7 +32,6 @@ export async function drawWithPen(page: Page, path: Point[]): Promise<void> {
   await pen.putAway();
 }
 
-/** Draws with the pen and holds still at the end, optionally dragging from there, before lifting. */
 export async function drawAndHold(
   page: Page,
   path: Point[],
@@ -59,14 +52,12 @@ export async function drawAndHold(
   await pen.putAway();
 }
 
-/** So soon after writing, touches are taken for the resting hand and not for a tap. */
 const PALM_REJECTION_MS = 1100;
 
-/** Puts one finger on each of the points at the same time, and lets go. */
 export async function tapWithFingers(page: Page, points: Point[]): Promise<void> {
   const screen = await openTouchscreen(page);
   await page.waitForTimeout(PALM_REJECTION_MS);
-  // Sent together, because a touch that lasts too long is not a tap.
+
   await Promise.all([screen.show(points), screen.show([])]);
   await screen.close();
 }
@@ -75,10 +66,6 @@ export function drawWithFinger(page: Page, path: Point[]): Promise<void> {
   return followWithFinger(page, path);
 }
 
-/**
- * Writes with a finger, or with one of the many styluses that count as one, while the side of the
- * hand comes to rest on the screen halfway through.
- */
 export function writeWithRestingHand(page: Page, path: Point[], hand: Point): Promise<void> {
   return followWithFinger(page, path, hand);
 }
@@ -94,12 +81,10 @@ async function followWithFinger(page: Page, path: Point[], hand?: Point): Promis
 }
 
 interface Finger {
-  /** Slides there in small steps. */
   moveTo(point: Point): Promise<void>;
   lift(): Promise<void>;
 }
 
-/** Puts a finger down that stays there, for gestures that a test looks at halfway through. */
 export async function putFingerDown(page: Page, at: Point): Promise<Finger> {
   const screen = await openTouchscreen(page);
   let current = at;
@@ -116,7 +101,6 @@ export async function putFingerDown(page: Page, at: Point): Promise<Finger> {
   };
 }
 
-/** Two fingers beside `center` that change their distance. */
 export async function pinch(
   page: Page,
   center: Point,
@@ -167,14 +151,13 @@ async function holdPen(page: Page): Promise<Pen> {
 }
 
 interface Touchscreen {
-  /** The fingers that are on the screen now, always listed in the same order. */
   show(contacts: Point[]): Promise<void>;
   close(): Promise<void>;
 }
 
 async function openTouchscreen(page: Page): Promise<Touchscreen> {
   let before: Point[] = [];
-  /** Tells what has happened since the last call. */
+
   const change = (contacts: Point[]) => {
     const previous = before;
     before = contacts;
@@ -212,7 +195,6 @@ async function openTouchscreen(page: Page): Promise<Touchscreen> {
   };
 }
 
-/** Only Chromium has a protocol that takes pen and touch input. */
 function isChromium(page: Page): boolean {
   return page.context().browser()?.browserType().name() === 'chromium';
 }

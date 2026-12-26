@@ -11,17 +11,17 @@ import { ItemContextMenu, ItemMoreButton } from './ItemMenus';
 
 interface ExplorerItemProps {
   row: ExplorerRow;
-  /** The document is the one the user works on. */
+
   isCurrent: boolean;
   isSelected: boolean;
-  /** False for a selected row that stands out already. */
+
   showsSelection: boolean;
-  /** The one row that Tab reaches; arrow keys move between rows. */
+
   isTabStop: boolean;
-  /** A tap chooses the item, see `explorerStore`. */
+
   isChoosing: boolean;
   isDragged: boolean;
-  /** Without any folders, no row needs room for the arrow that expands them. */
+
   hasFolders: boolean;
   onClick: (event: MouseEvent, row: ExplorerRow) => void;
 }
@@ -72,7 +72,7 @@ export const ExplorerItem = memo(function ExplorerItem({
         )}
       >
         {hasFolders && <FolderArrow row={row} isChoosing={isChoosing} />}
-        {/* Dragging starts here. The rest of the row belongs to the selection rectangle. */}
+
         <span
           data-item-grip
           className={cn('flex min-w-0 items-center gap-1.5', isRenaming && 'flex-1')}
@@ -92,7 +92,6 @@ export const ExplorerItem = memo(function ExplorerItem({
         </span>
         {isChoosing && <ChoiceMark isSelected={isSelected} />}
         {!isRenaming && !isChoosing && (
-          // Clicks and presses on the button must not reach the row behind it.
           <span
             onClick={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
@@ -102,8 +101,7 @@ export const ExplorerItem = memo(function ExplorerItem({
               item={item}
               className={cn(
                 'opacity-0 group-hover/item:opacity-100 group-focus-visible/item:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
-                // Touch has no hover. A button on every row would crowd out the names, so the other
-                // documents show their menu once they are open, or on a long press.
+
                 isCurrent || item.type === 'folder'
                   ? 'pointer-coarse:opacity-100'
                   : 'pointer-coarse:hidden',

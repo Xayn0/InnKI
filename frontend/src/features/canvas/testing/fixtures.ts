@@ -1,4 +1,3 @@
-/** Small builders for canvas elements, shared by the unit tests in this feature. */
 import { createStrokeElement, type StrokeStyle } from '../model/stroke';
 import type {
   BlockElement,
@@ -22,13 +21,11 @@ export function sceneOf(...elements: CanvasElement[]): SceneData {
   };
 }
 
-/** A pen stroke through the given world points. */
 export function strokeOf(id: string, points: Point[], style: Partial<StrokeStyle> = {}) {
   const samples = points.flatMap(({ x, y }) => [x, y, 0.5]);
   return { ...createStrokeElement(samples, { ...PEN, ...style }), id };
 }
 
-/** A stroke whose bounding box is exactly `rect` (its diagonal). */
 export function strokeInRect(id: string, rect: Rect): StrokeElement {
   return {
     ...strokeOf(id, [

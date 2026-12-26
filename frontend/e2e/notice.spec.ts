@@ -1,4 +1,3 @@
-/** What everyone is told before their first question to the assistant. Here, everyone is a guest. */
 import { expect, type Page } from '@playwright/test';
 import { run, stubAgent } from './support/agentApi.ts';
 import { openEmptyDraft, tool } from './support/app.ts';
@@ -53,7 +52,7 @@ test('a question about a selection survives the notice', async ({ page }) => {
   await field(page).fill('What is this?');
   await field(page).press('Enter');
   await expect(notice(page)).toBeVisible();
-  // The dialog library hands Escape to the upper layer only a frame or two after that layer opens.
+
   await page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );

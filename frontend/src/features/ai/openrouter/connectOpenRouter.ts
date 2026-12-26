@@ -1,10 +1,3 @@
-/**
- * "Connect OpenRouter": OAuth with PKCE, entirely in the browser. OpenRouter creates a key that
- * belongs to the user and is billed to them.
- *
- * Only the one-time verifier and state touch sessionStorage, because the page is left in between.
- * The key itself is handed straight to the connection store, never to browser storage.
- */
 import { toast } from '@/shared/ui';
 import { toFailure } from '../api/AssistantError';
 import { connectKey } from '../state/connectionStore';
@@ -13,9 +6,9 @@ import { codeChallenge, randomToken } from './pkce';
 const AUTHORIZE_URL = 'https://openrouter.ai/auth';
 const EXCHANGE_URL = 'https://openrouter.ai/api/v1/auth/keys';
 const PENDING_KEY = 'innki.openrouter.pending';
-/** Authorization codes expire after ten minutes, so an older attempt was abandoned. */
+
 const MAX_AGE_MS = 10 * 60 * 1000;
-/** Spending limit in USD that OpenRouter suggests. The user can change it there. */
+
 const SUGGESTED_LIMIT = '10';
 const TOAST_ID = 'openrouter-connection';
 
@@ -25,7 +18,6 @@ interface PendingConnection {
   startedAt: number;
 }
 
-/** Leaves the page for OpenRouter, which sends the user back to where the app starts. */
 export async function startOpenRouterConnection(): Promise<void> {
   const pending: PendingConnection = {
     verifier: randomToken(),
@@ -45,11 +37,6 @@ export async function startOpenRouterConnection(): Promise<void> {
   window.location.assign(url);
 }
 
-/**
- * Call once on app boot. If the user is returning from OpenRouter, exchanges the code in the URL
- * for their key, stores it safely and cleans the URL. Does nothing otherwise: Supabase also uses
- * `?code=` for its own links, so a code only counts together with the state from this browser.
- */
 export async function completeOpenRouterConnection(): Promise<void> {
   const pending = takePending();
   if (!pending) return;
@@ -95,7 +82,6 @@ async function exchangeCode(code: string, verifier: string): Promise<string> {
   return body.key;
 }
 
-/** Reads and removes the started attempt: its verifier must not be used twice. */
 function takePending(): PendingConnection | null {
   try {
     const saved = sessionStorage.getItem(PENDING_KEY);
@@ -103,7 +89,6 @@ function takePending(): PendingConnection | null {
     const pending = saved && (JSON.parse(saved) as PendingConnection);
     return pending && Date.now() - pending.startedAt < MAX_AGE_MS ? pending : null;
   } catch {
-    // Storage is blocked or its content is broken. Either way there is nothing to complete.
     return null;
   }
 }

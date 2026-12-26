@@ -1,10 +1,8 @@
 import type { ExplorerRow } from '../../model/library';
 import { usePanelStore } from '../../state/panelStore';
 
-/** Long enough that dragging across a folder does not open it. */
 const OPEN_DELAY_MS = 600;
 
-/** Opens a closed folder once something is held over it for a moment, to reach what is inside. */
 export function createFolderOpener() {
   let hoveredId: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;

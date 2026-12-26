@@ -1,16 +1,9 @@
-"""In-memory token-bucket rate limiting.
-
-Counters live in this process, which matches the single-instance deployment. With several
-instances each would allow the full rate; move the buckets to a shared store at that point.
-"""
-
 import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from app.core.durations import describe_seconds
-from app.core.errors import RateLimited
+from app.core.errors import RateLimited, describe_seconds
 
 
 @dataclass
@@ -20,8 +13,6 @@ class _Bucket:
 
 
 class RateLimiter:
-    """Allows `burst` calls at once per key, refilled continuously at `per_hour`."""
-
     MAX_TRACKED_KEYS = 10_000
 
     def __init__(
@@ -33,7 +24,6 @@ class RateLimiter:
         self._buckets: dict[str, _Bucket] = {}
 
     def check(self, key: str) -> None:
-        """Take one token for `key`, or raise RateLimited with the time until the next one."""
         now = self._clock()
         bucket = self._buckets.get(key)
         if bucket is None:
@@ -54,7 +44,6 @@ class RateLimiter:
         return min(self._burst, bucket.tokens + elapsed * self._per_second)
 
     def _drop_full_buckets(self, now: float) -> None:
-        """Bound memory. A full bucket behaves exactly like one we have never seen."""
         if len(self._buckets) < self.MAX_TRACKED_KEYS:
             return
         self._buckets = {

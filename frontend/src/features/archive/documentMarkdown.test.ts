@@ -22,10 +22,9 @@ it('describes a draft, its regions in reading order and its conversations', () =
   const proof = { kind: 'markdown', title: 'Proof', markdown: 'Hence:\n\n$x = 0$' } as const;
   const content: DocumentContent = {
     ...contentOf(
-      // Not in reading order.
       element('block', 'block', { data: proof, author: 'ai', y: 200 }),
       stroke('user', { width: 40, height: 20 }),
-      // Next to the writing of the user, but not the same region.
+
       stroke('ai-1', { author: 'ai', groupId: 'answer', x: 45, width: 20, height: 20 }),
       stroke('ai-2', { author: 'ai', groupId: 'answer', x: 500, width: 20, height: 20 }),
       element('mark', 'annotation', {
@@ -47,7 +46,7 @@ it('describes a draft, its regions in reading order and its conversations', () =
   const pictures = [
     { path: 'a.png', aiPath: 'a%20-%20ai.png', bounds: { x: 0, y: 0, width: 400, height: 400 } },
   ];
-  // The circle is a little larger than what it marks.
+
   expect(documentMarkdown(DOCUMENT, content, { ...SOURCES, pictures })).toBe(`# Linear algebra
 
 - Kind: draft

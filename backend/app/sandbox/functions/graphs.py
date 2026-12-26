@@ -1,10 +1,3 @@
-"""Graphs, given in whichever form is on the page: an edge list, an adjacency list or a matrix.
-
-- edge list: ``[(A, B), (B, C)]``, or ``[(A, B, 5), ...]`` with weights
-- adjacency list: ``{A: [B, C], B: [A]}``, taken as written, so an undirected edge appears twice
-- adjacency matrix: ``Matrix([[0, 1], [1, 0]])``, with nodes 0, 1, 2, ...
-"""
-
 import heapq
 from collections import deque
 from dataclasses import dataclass
@@ -14,9 +7,17 @@ from typing import Any
 import sympy
 from sympy.matrices import MatrixBase
 
-from ..errors import ExpressionError
 from ..operators import truth
-from ..values import Function, Text, describe, freeze, items, simplify_integer, sort_key
+from ..values import (
+    ExpressionError,
+    Function,
+    Text,
+    describe,
+    freeze,
+    items,
+    simplify_integer,
+    sort_key,
+)
 from .gate import helper_functions
 
 MAX_NODES = 1_000
@@ -24,8 +25,6 @@ MAX_NODES = 1_000
 
 @dataclass(frozen=True)
 class Graph:
-    """Neighbours with edge weights, in the order they should be visited."""
-
     neighbours: dict[Any, dict[Any, Any]]
 
     def require(self, node: Any) -> Any:
@@ -43,7 +42,6 @@ def _name(node: Any) -> str:
 
 
 def _as_node(value: Any) -> Any:
-    # E and I are numbers to SymPy, but in a graph they are the letters after D and H.
     return sympy.Symbol(str(value)) if value in (sympy.E, sympy.I) else freeze(value)
 
 
@@ -134,7 +132,6 @@ def adjacency_list(graph: Any, nodes: Any = None, directed: Any = False) -> dict
 
 
 def breadth_first(graph: Any, start: Any, directed: Any = False) -> list[Any]:
-    """Nodes in the order breadth-first search visits them."""
     network = read_graph(graph, directed)
     start = network.require(start)
     seen, queue = {start: None}, deque([start])
@@ -147,7 +144,6 @@ def breadth_first(graph: Any, start: Any, directed: Any = False) -> list[Any]:
 
 
 def depth_first(graph: Any, start: Any, directed: Any = False) -> list[Any]:
-    """Nodes in the order depth-first search first visits them."""
     network = read_graph(graph, directed)
     visited: dict[Any, None] = {}
     stack = [network.require(start)]
@@ -160,7 +156,6 @@ def depth_first(graph: Any, start: Any, directed: Any = False) -> list[Any]:
 
 
 def shortest_path(graph: Any, start: Any, end: Any, directed: Any = False) -> tuple[Any, list[Any]]:
-    """Dijkstra's algorithm. Returns (total length, nodes along the path)."""
     network = read_graph(graph, directed)
     start, end = network.require(start), network.require(end)
     if any(
@@ -170,7 +165,7 @@ def shortest_path(graph: Any, start: Any, end: Any, directed: Any = False) -> tu
     ):
         raise ExpressionError("shortest_path needs weights that are numbers and not negative.")
 
-    tie_breaker = count()  # Nodes themselves are not comparable.
+    tie_breaker = count()
     queue = [(0, next(tie_breaker), start, None)]
     came_from: dict[Any, Any] = {}
     while queue:

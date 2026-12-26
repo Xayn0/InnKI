@@ -85,7 +85,7 @@ describe('findDividers', () => {
   it('recognizes clean snapped straight lines as dividers, and ignores a single-stroke box', async () => {
     const page = await pageWith([['Notes above'], { x: 60, y: 60 }]);
     const cleanLine = page.draw({ x: 20, y: 260 }, { x: 1100, y: 260 }, 0);
-    // Clean single-stroke closed rectangle (as draw-and-hold creates): first sample equals last.
+
     const boxPoints = [
       ...Array.from({ length: 13 }, (_, i) => [600 + i * 25, 320, 0.5]),
       ...Array.from({ length: 13 }, (_, i) => [900, 320 + i * 15, 0.5]),

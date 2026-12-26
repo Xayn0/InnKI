@@ -1,22 +1,16 @@
-/**
- * The notes that people let the developer read, as web pages. Handwriting is stored as strokes, which
- * nobody can read in a table. Only scripts/exportSharedNotes.ts uses this; it is not part of the app.
- */
 import type { DocumentKind } from '@/services/persistence';
 import { escapeHtml } from '@/shared/lib/escapeHtml';
 import { readContent } from './documentContent';
 import { documentPage } from './documentPage';
 import { PathNames } from './format';
 
-/** A row of the view admin.shared_notes. */
 export interface SharedNote {
-  /** The pseudonym of a user. */
   person: string;
   title: string;
   kind: DocumentKind;
   created_at: string;
   last_changed_at: string;
-  /** What someone else has stored, so nothing in it is taken for granted. */
+
   content: object;
   document_id: string;
 }
@@ -26,7 +20,6 @@ export interface NotesPage {
   html: string;
 }
 
-/** One folder per person, and a list of everything in `index.html`. */
 export function sharedNotesPages(notes: SharedNote[]): NotesPage[] {
   const names = new PathNames();
   const pages = notes.map((note) => ({
@@ -56,7 +49,7 @@ function notePage(note: SharedNote): string {
     createdAt: note.created_at,
     updatedAt: note.last_changed_at,
   };
-  // PDFs and pictures are not part of the permission. An empty frame shows where they are.
+
   const sources = { fileAddress: () => null, pageImages: new Map<string, string>() };
   return documentPage(document, readContent(note.content), sources);
 }

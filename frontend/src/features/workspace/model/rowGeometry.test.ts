@@ -3,7 +3,6 @@ import { draft, folder } from '../testing/fixtures';
 import { explorerRows } from './library';
 import { rowIndexAt, rowsBetween, subtreeSpan } from './rowGeometry';
 
-/** Rows at 10-40, 40-70 and 70-100. */
 const metrics = { top: 10, height: 30, count: 3 };
 
 describe('rowIndexAt', () => {

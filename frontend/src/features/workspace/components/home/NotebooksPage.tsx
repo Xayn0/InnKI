@@ -48,7 +48,6 @@ export function NotebooksPage() {
   );
 }
 
-/** For somebody who has nothing here yet: one thing to do, and two ways around it. */
 function FirstNotebook() {
   const newNotebook = getWorkspaceAction('new-notebook');
   const openFile = getWorkspaceAction('open-file');

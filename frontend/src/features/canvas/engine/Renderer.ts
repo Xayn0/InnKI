@@ -1,12 +1,3 @@
-/**
- * Draws one canvas view. Observes the scene and view stores and repaints at most once per
- * animation frame, and only the layers that changed.
- *
- * Three stacked canvases, with the HTML content (text, blocks) between the first two:
- *   backdrop  paper pattern, PDF pages, images
- *   ink       highlighter, pen strokes, AI marks (above blocks, so blocks can be written on)
- *   live      the stroke being drawn, or the eraser ring
- */
 import type { SceneState, SceneStore } from '../state/sceneStore';
 import type { ViewState, ViewStore } from '../state/viewStore';
 import { changedArea } from './damage';
@@ -26,7 +17,6 @@ export interface CanvasLayers {
   live: HTMLCanvasElement;
 }
 
-/** What has to be painted in the next frame. */
 type Dirty = 'backdrop' | 'inkPosition' | 'inkContent' | 'live';
 
 export class Renderer {
@@ -40,15 +30,14 @@ export class Renderer {
   private readonly unsubscribers: Array<() => void>;
   private readonly dirty = new Set<Dirty>();
   private shownRasters: DisplayItem[] = [];
-  /** Id of the scheduled animation frame, 0 when none is pending. */
+
   private frame = 0;
   private pixelRatio = 1;
 
   constructor(layers: CanvasLayers, store: SceneStore, view: ViewStore) {
     this.layers = layers;
     this.backdrop = context2d(layers.backdrop, { alpha: false });
-    // Never `desynchronized`: phones and Windows laptops have shown this layer as a solid sheet then,
-    // which hides everything below it. Automated browsers, and so our tests, do not reproduce that.
+
     this.live = context2d(layers.live);
     this.ink = new InkLayer(layers.ink, context2d(layers.ink), () => this.invalidate('inkContent'));
     this.store = store;
@@ -86,13 +75,13 @@ export class Renderer {
     }
     if (state.camera !== previous.camera) {
       this.invalidate('backdrop', 'inkPosition');
-      // Nothing is on the live layer while idle, and clearing it anyway is not free.
+
       if (state.interaction.kind !== 'idle') this.invalidate('live');
     }
     if (state.interaction !== previous.interaction) {
       this.invalidate('live');
       const kinds = [state.interaction.kind, previous.interaction.kind];
-      // Drawing and lassoing touch only the live layer, which is what keeps them fast.
+
       if (kinds.includes('moving') || kinds.includes('erasing')) this.invalidate('inkContent');
     }
   }
@@ -107,10 +96,8 @@ export class Renderer {
   }
 
   private paint(): void {
-    // The ratio changes when the window moves to another monitor or the browser zooms.
     if (window.devicePixelRatio !== this.pixelRatio) this.resizeBitmaps();
     if (this.dirty.size === 1 && this.dirty.delete('live')) {
-      // Only the pen has moved. What is on the other layers does not have to be worked out again.
       this.paintLive();
       return;
     }
@@ -135,11 +122,9 @@ export class Renderer {
       this.ink.paint(frame, contentChanged);
     }
 
-    // In the same frame as the ink layer, so a finished stroke moves from one to the other unseen.
     if (this.dirty.delete('live')) this.paintLive();
   }
 
-  /** Repaints right away: resizing clears the bitmaps, and waiting for a frame would flash. */
   private resize(): void {
     this.resizeBitmaps();
     this.paint();
@@ -151,7 +136,7 @@ export class Renderer {
     for (const canvas of Object.values(this.layers)) {
       canvas.width = Math.round(viewport.width * this.pixelRatio);
       canvas.height = Math.round(viewport.height * this.pixelRatio);
-      // Exactly one bitmap pixel per device pixel, so ink is not resampled.
+
       canvas.style.width = `${canvas.width / this.pixelRatio}px`;
       canvas.style.height = `${canvas.height / this.pixelRatio}px`;
     }
@@ -161,7 +146,7 @@ export class Renderer {
 
   private paintBackdrop(): void {
     const { scene } = this.store.getState();
-    // Around the white pages of a PDF, the paper is a shade darker, so that the pages stand out.
+
     const paper = pdfPages(scene).length > 0 ? '--surface-sidebar' : '--paper';
     const colors = {
       paper: this.colors.token(paper),
@@ -193,7 +178,6 @@ export class Renderer {
     }
   }
 
-  /** Snapped to whole device pixels, so that panning can reuse pixels without blurring them. */
   private projection(): Projection {
     const { camera } = this.view.getState();
     const scale = camera.zoom * this.pixelRatio;

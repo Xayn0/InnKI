@@ -3,11 +3,10 @@ import { LEGAL_PAGES } from '@/shared/lib/legalPages';
 import { Button, Dialog, DialogClose, DialogContent, DialogFooter } from '@/shared/ui';
 import { cancelNotice, continueAfterNotice, useNoticeStore } from '../state/noticeStore';
 
-/** Says where questions go, before the first one is sent. Mount it once in the app shell. */
 export function AssistantNotice() {
   const isOpen = useNoticeStore((s) => s.waiting !== null);
   const [isConfirmed, setIsConfirmed] = useState(false);
-  /** Where the question was written, to go on from there. */
+
   const previousFocus = useRef<Element | null>(null);
   const close = () => {
     setIsConfirmed(false);

@@ -49,7 +49,6 @@ describe('matchShortcut', () => {
 });
 
 describe('CANVAS_SHORTCUTS', () => {
-  // Space is held rather than pressed, see useCanvasKeyboard. The arrows are tested above.
   const pressed = CANVAS_SHORTCUTS.filter(
     ({ shortcut }) => shortcut !== 'Space' && shortcut !== 'Arrow keys',
   );

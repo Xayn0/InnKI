@@ -1,18 +1,14 @@
-/**
- * Study and break time that is counted but not stored yet. It is noted down in this browser as well,
- * because a page that closes, or one without a connection, cannot reach the account any more.
- */
 import { PersistenceError, type Repositories } from '@/services/persistence';
 import { readStorage, removeStorage, writeStorage } from '@/shared/lib/storage';
 
 const KEY = 'innki.study-time';
 const BREAK_KEY = 'innki.study-break-time';
-/** What the database accepts for one session or break. */
+
 const MAX_SECONDS = 24 * 60 * 60;
 
 interface Note {
   owner: string | null;
-  /** The total of each session or break, by its id. */
+
   seconds: Record<string, number>;
 }
 
@@ -49,7 +45,7 @@ async function storeNote(
       if (!isGone) return;
     }
     const rest = readNote(key, source);
-    // More has been counted while it was on its way.
+
     if (rest[id] === seconds) delete rest[id];
     if (Object.keys(rest).length === 0) removeStorage(key);
     else writeStorage(key, JSON.stringify({ owner: ownerOf(source), seconds: rest }));
@@ -60,12 +56,10 @@ export function noteStudied(source: Repositories, sessionId: string, seconds: nu
   noteIn(KEY, source, sessionId, seconds);
 }
 
-/** Empty when the note is about somebody else. */
 export function notedTime(source: Repositories): Record<string, number> {
   return readNote(KEY, source);
 }
 
-/** Stores what is noted down. What does not get through stays there for the next time. */
 export async function storeNotedTime(source: Repositories): Promise<void> {
   await storeNote(KEY, source, (id, seconds) => source.study.recordStudied(id, seconds));
 }

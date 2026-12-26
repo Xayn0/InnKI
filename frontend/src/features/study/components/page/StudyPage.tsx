@@ -1,4 +1,3 @@
-/** The Statistics dashboard: focus & break totals, daily activity chart, breaks tracker, notebooks, and weekly plan. */
 import { useMemo, useState } from 'react';
 import { Button, EmptyState, SegmentedControl } from '@/shared/ui';
 import { useNow } from '../../hooks/useNow';

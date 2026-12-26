@@ -1,4 +1,3 @@
-/** Checks on real DOM events that writing survives whatever tablets and hands do to it. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyScene } from '../../model/types';
 import { createSceneStore, type SceneStore } from '../../state/sceneStore';
@@ -25,7 +24,7 @@ beforeEach(() => {
   });
   onUndoTap.mockClear();
   surface = document.createElement('div');
-  // jsdom has no pointer capture.
+
   surface.setPointerCapture = () => {};
   store = createSceneStore(createEmptyScene());
   view = createViewStore({ x: 0, y: 0, zoom: 1 });
@@ -46,7 +45,6 @@ function fire(type: string, pointerType: PointerType, pointerId: number, x: numb
   surface.dispatchEvent(event);
 }
 
-/** Presses and moves 90 px to the right, without lifting. */
 function startWriting(pointerType: PointerType, pointerId = 1, time = 0) {
   fire('pointerdown', pointerType, pointerId, 10, time);
   for (let step = 1; step <= 9; step++) {
@@ -141,7 +139,6 @@ describe('the buttons of a pen', () => {
     surface.dispatchEvent(event);
   }
 
-  /** A line from (10, 100) to (100, 100). */
   function writeLine() {
     startWriting('pen');
     fire('pointerup', 'pen', 1, 100, 100);
@@ -171,7 +168,7 @@ describe('the buttons of a pen', () => {
     pen('pointermove', [500, 100], 1, 240);
     pen('pointermove', [600, 100], 1, 250);
     pen('pointerup', [600, 100], 0, 260);
-    // The first line is erased. What was written before and after pressing the button is kept.
+
     expect(strokeWidths()).toHaveLength(2);
     for (const width of strokeWidths()) expect(width).toBeGreaterThan(98);
   });
@@ -179,7 +176,7 @@ describe('the buttons of a pen', () => {
   it.each([2, 3])('selects with the side button (buttons %i)', (buttons) => {
     writeLine();
     circleTheLine(buttons);
-    // Letting go of the button before lifting the pen still completes the selection.
+
     pen('pointermove', [0, 60], 1, 240);
     pen('pointerup', [0, 60], 0, 250);
     expect(store.getState().selection).toHaveLength(1);
@@ -207,7 +204,6 @@ describe('the buttons of a pen', () => {
   });
 });
 
-/** What an XP-Pen sends while its eraser button is held: a pen tip like any other, without pressure. */
 describe('an eraser button that the browser does not recognize', () => {
   function tip(type: string, x: number, pressure: number, time: number) {
     const buttons = type === 'pointerup' ? 0 : 1;
@@ -236,7 +232,7 @@ describe('an eraser button that the browser does not recognize', () => {
   it('goes on erasing when the pen is pressed on the tablet after hovering', () => {
     scribble(10, written, 0);
     scribble(200, written, 200);
-    // Hovers away from any ink first, then touches and moves over the second line.
+
     scribble(130, [0, 0, 0, 0, 0, 0, 0, 0.2, 0.4, 0.4, 0.4, 0.4], 400);
     expect(strokeWidths()).toHaveLength(1);
   });
@@ -248,7 +244,7 @@ describe('an eraser button that the browser does not recognize', () => {
     tip('pointerup', 300, 0, 262);
     scribble(20, [0.2, 0.3, 0.4], 270);
     expect(strokeWidths()).toHaveLength(0);
-    // The next stroke, a normal moment later, writes again.
+
     scribble(10, written, 700);
     expect(strokeWidths()).toHaveLength(1);
   });

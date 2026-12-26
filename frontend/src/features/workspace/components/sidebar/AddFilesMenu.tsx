@@ -14,7 +14,6 @@ import {
 
 const ACTIONS: WorkspaceActionId[] = ['upload-pdf', 'import-onenote', 'open-file'];
 
-/** Everything that brings files in. One menu, because the sidebar has no room for a button each. */
 export function AddFilesMenu() {
   const actions = ACTIONS.map(getWorkspaceAction).filter(isActionAvailable);
   return (

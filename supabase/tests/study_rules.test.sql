@@ -1,7 +1,7 @@
--- What study sessions promise: users see and change only their own, the server key has no access,
--- hours outlive a deleted notebook, the row limit holds, and account deletion removes everything.
---
--- Run together with access_rules.test.sql by `supabase test db` (needs Docker).
+
+
+
+
 
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -32,7 +32,7 @@ values
     'Bob session', 'deep-work', now(), 90
   );
 
--- Grants -----------------------------------------------------------------------------------------
+
 
 select is_empty(
   $$
@@ -64,7 +64,7 @@ select is_empty(
   'The server key has no access to study sessions'
 );
 
--- Row-level security -----------------------------------------------------------------------------
+
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-00000000000a"}';
@@ -99,7 +99,7 @@ select results_eq(
   'Users cannot change or delete the study sessions of others'
 );
 
--- Deleting a notebook keeps study hours ----------------------------------------------------------
+
 
 delete from folders where id = '00000000-0000-0000-0000-0000000000f1';
 
@@ -113,7 +113,7 @@ select results_eq(
   'Deleting a notebook leaves its study sessions intact'
 );
 
--- Row limit --------------------------------------------------------------------------------------
+
 
 insert into study_sessions (owner_id, title, plan, starts_at)
 select '00000000-0000-0000-0000-00000000000a', 'Session ' || i, 'freestyle', now()
@@ -134,7 +134,7 @@ select is(
   'The refused insert leaves 5000 study sessions'
 );
 
--- Account deletion -------------------------------------------------------------------------------
+
 
 delete from auth.users where id = '00000000-0000-0000-0000-00000000000a';
 
@@ -149,7 +149,7 @@ select is(
   'Deleting one account leaves the study sessions of others alone'
 );
 
--- Study breaks -----------------------------------------------------------------------------------
+
 
 insert into study_breaks (id, owner_id, kind, starts_at, target_seconds, duration_seconds)
 values

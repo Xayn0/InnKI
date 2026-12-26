@@ -5,10 +5,8 @@ import { useStyleChoice } from '../hooks/useStyleChoice';
 import { TOOL_CHOICES } from '../state/toolStore';
 import { StyleSwatch } from './StyleSwatch';
 
-/** Diameters of the dots that stand for the small, medium and large size, in pixels. */
 const SIZE_DOTS = [5, 9, 14];
 
-/** Color and size choices for the selection or the active tool. */
 export function ToolStylePicker({ colorsClassName }: { colorsClassName?: string }) {
   const { tool, color, size, isActive, pick } = useStyleChoice();
   const { colors, sizes } = TOOL_CHOICES[tool];

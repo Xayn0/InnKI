@@ -3,13 +3,11 @@ import { useState, type DragEvent } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { pickFiles } from '@/shared/lib/pickFiles';
 import { Button } from '@/shared/ui';
-import { ONENOTE_ACCEPT } from '../model/sourceKind';
+import { ONENOTE_ACCEPT } from '../model/oneNoteHelpers';
 
-/** Takes files that are dropped here or chosen with the button. */
 export function FileDropArea({ onFiles }: { onFiles: (files: File[]) => void }) {
   const [isDragOver, setIsDragOver] = useState(false);
 
-  // The app around the dialog takes dropped files as well, so these events end here.
   const handleDragOver = (event: DragEvent) => {
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { AddElementsCommand } from '../commands/AddElementsCommand';
-import { BatchCommand } from '../commands/BatchCommand';
-import { RemoveElementsCommand } from '../commands/RemoveElementsCommand';
-import { SetPaperCommand } from '../commands/SetPaperCommand';
-import { UpdateElementsCommand } from '../commands/UpdateElementsCommand';
+import {
+  AddElementsCommand,
+  BatchCommand,
+  RemoveElementsCommand,
+  SetPaperCommand,
+  UpdateElementsCommand,
+} from '../commands/commands';
 import { moveElement } from '../model/elements';
 import { createEmptyScene } from '../model/types';
 import { blockOf, sceneOf, strokeOf } from '../testing/fixtures';

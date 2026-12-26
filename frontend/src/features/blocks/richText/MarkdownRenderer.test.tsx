@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MarkdownErrorBoundary } from './MarkdownErrorBoundary';
 import { MarkdownRenderer } from './MarkdownRenderer';
-import { MAX_MARKDOWN_DEPTH } from './remarkMaxDepth';
+import { MAX_MARKDOWN_DEPTH } from './markdownHelpers';
 
 function renderMarkdown(source: string): HTMLElement {
   return render(<MarkdownRenderer>{source}</MarkdownRenderer>).container;

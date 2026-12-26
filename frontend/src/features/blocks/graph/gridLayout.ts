@@ -2,7 +2,6 @@ import type { GraphLayout, LayoutInput } from './types';
 
 const GAP = 52;
 
-/** Rows of equal length, in node order. */
 export const gridLayout: GraphLayout = (input) => {
   const columns = countColumns(input);
   const columnWidth = Math.max(...input.nodes.map((node) => node.width)) + GAP;
@@ -13,10 +12,6 @@ export const gridLayout: GraphLayout = (input) => {
   }));
 };
 
-/**
- * Grid graphs list their nodes row by row, so an edge to the node below skips exactly one row of
- * ids: the most frequent skip is the number of columns. Other graphs get a square.
- */
 function countColumns({ nodes, links }: LayoutInput): number {
   const frequency = new Map<number, number>();
   for (const { from, to } of links) {

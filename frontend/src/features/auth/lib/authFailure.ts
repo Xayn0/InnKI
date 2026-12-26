@@ -1,4 +1,3 @@
-/** Translates Supabase auth errors into messages for users. */
 import {
   isAuthRetryableFetchError,
   isAuthSessionMissingError,
@@ -7,10 +6,8 @@ import {
 
 export const MIN_PASSWORD_LENGTH = 8;
 
-/** The failures that the interface has an answer to. All others are only shown. */
 export type AuthFailureCode = 'email_not_confirmed' | 'sign_in_again' | 'other';
 
-/** Something with the account failed. `message` is written for users and can be shown as is. */
 export class AuthFailure extends Error {
   readonly code: AuthFailureCode;
 
@@ -23,7 +20,7 @@ export class AuthFailure extends Error {
 
 const TOO_MANY_ATTEMPTS = 'Too many attempts. Wait a few minutes and try again.';
 const UNUSABLE_ADDRESS = 'This email address cannot be used. Check it for typos.';
-/** Whether an address has an account is for its owner to know, so this does not confirm it. */
+
 const NO_NEW_ACCOUNT =
   'No account could be created with this email. If you already have one, sign in or reset your password.';
 
@@ -58,12 +55,10 @@ export function toAuthFailure(error: AuthError): AuthFailure {
   });
 }
 
-/** The text for an error code in the page address, or undefined when there is nothing to add to it. */
 export function explainErrorCode(code: string): string | undefined {
   return MESSAGES[code];
 }
 
-/** What to show for anything that an action threw. */
 export function failureMessage(error: unknown): string {
   if (error instanceof AuthFailure) return error.message;
   console.error('Unexpected account error', error);

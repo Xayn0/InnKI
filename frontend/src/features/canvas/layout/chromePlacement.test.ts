@@ -54,7 +54,7 @@ describe('placePreviewActions', () => {
 
   it('does not cover the title of a proposal right below the toolbar', () => {
     expect(place({ target: { ...target, y: 70 } })).toEqual({ x: 405, y: 102 });
-    // Here every spot covers something, and the title is worth more than the rest.
+
     const wide = { x: 0, y: 70, width: 800, height: 530 };
     expect(place({ target: wide })?.y).toBeGreaterThan(110);
   });

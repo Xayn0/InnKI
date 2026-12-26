@@ -7,10 +7,8 @@ import { openAssistantSettings } from '../../state/settingsDialogStore';
 import { deleteThread, openThread, useThreads, type ThreadSummary } from '../../state/threads';
 import { ConversationList } from './ConversationList';
 
-/** The open conversation by its title, which leads to the earlier ones, and the button for a new one. */
 export function PanelHeader({ documentId }: { documentId: string | null }) {
   return (
-    // The button that closes the panel lies in its corner, so the header leaves that free.
     <header className="flex h-10 shrink-0 items-center gap-0.5 pr-(--panel-toggle-right) pl-1.5 pointer-coarse:h-12">
       <h2 className="mr-auto min-w-0 text-sm font-medium">
         {documentId !== null && <ConversationPicker documentId={documentId} />}

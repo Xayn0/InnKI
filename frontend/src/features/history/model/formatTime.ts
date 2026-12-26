@@ -1,4 +1,3 @@
-/** Times in plain words, for version history and Recently deleted. */
 import { daysLeft } from '@/services/persistence';
 
 const MINUTE_MS = 60 * 1000;
@@ -16,7 +15,6 @@ const fullFormat = new Intl.DateTimeFormat(undefined, {
   timeStyle: 'short',
 });
 
-/** "Just now", "5 minutes ago", "Yesterday at 14:20" or "10 Dec, 11:00". */
 export function formatPlainTime(timestamp: string, now: number = Date.now()): string {
   const date = new Date(timestamp);
   const age = now - date.getTime();
@@ -34,7 +32,6 @@ export function formatPlainTime(timestamp: string, now: number = Date.now()): st
   return dateTimeFormat.format(date);
 }
 
-/** The same after other words: "just now", "yesterday at 14:20". */
 export function formatTimeInSentence(timestamp: string, now?: number): string {
   const time = formatPlainTime(timestamp, now);
   return time.replace(/^(Just|Today|Yesterday)/, (word) => word.toLowerCase());
@@ -44,7 +41,6 @@ export function formatFullTime(timestamp: string): string {
   return fullFormat.format(new Date(timestamp));
 }
 
-/** How long something stays in Recently deleted. */
 export function formatDaysLeft(deletedAt: string, now: number = Date.now()): string {
   const days = daysLeft(deletedAt, now);
   return days === 1 ? '1 day left' : `${days} days left`;

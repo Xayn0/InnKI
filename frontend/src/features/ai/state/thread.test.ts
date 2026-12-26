@@ -105,7 +105,7 @@ describe('saving a thread', () => {
         ],
       },
     ]);
-    // Older servers refuse what they do not know.
+
     expect(toHistory([q, done])).toEqual([
       { role: 'user', text: 'In the box, please' },
       { role: 'assistant', text: '' },

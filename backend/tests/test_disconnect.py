@@ -1,5 +1,3 @@
-"""A client that goes away must not keep a model running. Needs a real server and real sockets."""
-
 import asyncio
 
 import httpx
@@ -10,8 +8,6 @@ from tests.fakes import ScriptedProvider, run_payload
 
 
 class EndlessProvider(ScriptedProvider):
-    """Talks until it is stopped."""
-
     def __init__(self) -> None:
         super().__init__()
         self.stopped = asyncio.Event()

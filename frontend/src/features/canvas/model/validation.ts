@@ -1,10 +1,3 @@
-/**
- * Checks canvas data that comes from outside the running app: the clipboard, which any web page can
- * write to, and stored documents. One broken element would keep its whole document from being
- * shown, so whatever is invalid is dropped and the rest is kept.
- *
- * Documents outlive app versions: a field added to an element later has to be optional here.
- */
 import type {
   AnnotationStyle,
   Author,
@@ -19,7 +12,6 @@ import type {
 
 type Fields = Record<string, unknown>;
 
-/** Far beyond any drawing, but small enough that sums and products stay finite. */
 const MAX_COORDINATE = 1e9;
 
 const isAuthor = oneOf<Author>({ user: true, ai: true });
@@ -40,7 +32,6 @@ const isAnnotationStyle = oneOf<AnnotationStyle>({
   cross: true,
 });
 
-/** The scene without its invalid parts. Valid elements are kept as they are, not copied. */
 export function readScene(value: unknown): SceneData {
   const stored = isRecord(value) ? value : {};
   const elements: SceneData['elements'] = Object.fromEntries(
@@ -52,7 +43,7 @@ export function readScene(value: unknown): SceneData {
   return {
     version: 1,
     elements,
-    // An element that is missing from the order would be saved but never shown.
+
     order: [...new Set([...order, ...Object.keys(elements)])].filter(
       (id): id is string => isText(id) && Object.hasOwn(elements, id),
     ),
@@ -77,7 +68,6 @@ export function isCanvasElement(value: unknown): value is CanvasElement {
   );
 }
 
-/** The fields that only elements of one type have. */
 const ELEMENT_CHECKS: Record<ElementType, (element: Fields) => boolean> = {
   stroke: ({ tool, color, size, points, simulatePressure }) =>
     isInkTool(tool) &&
@@ -161,7 +151,6 @@ function isRange(value: unknown): boolean {
   return isListOf(value, isNumber) && value.length === 2;
 }
 
-/** A point of a plot. Its y is null where the function has no value. */
 function isSample(value: unknown): boolean {
   return Array.isArray(value) && isNumber(value[0]) && isOptional(value[1], isNumber);
 }
@@ -178,12 +167,10 @@ function isOptional(value: unknown, check: (value: unknown) => boolean): boolean
   return value === undefined || value === null || check(value);
 }
 
-/** Own keys only: "toString" is in every object. */
 function isKeyOf<T extends object>(choices: T, value: unknown): value is keyof T {
   return typeof value === 'string' && Object.hasOwn(choices, value);
 }
 
-/** Takes an object instead of a list, so that the compiler notices a missing choice. */
 function oneOf<T extends string>(choices: Record<T, true>) {
   return (value: unknown): value is T => isKeyOf(choices, value);
 }

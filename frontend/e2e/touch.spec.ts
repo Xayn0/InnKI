@@ -6,7 +6,7 @@ test('a hand that touches the screen while writing does not remove the stroke', 
   page,
 }) => {
   await openEmptyDraft(page);
-  // Without real pressure, a fast stroke gets thin; a thick pen stays visible to the end.
+
   await tool(page, 'Large').click();
   await writeWithRestingHand(page, line({ x: 400, y: 350 }, { x: 600, y: 350 }), {
     x: 720,

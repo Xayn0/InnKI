@@ -16,18 +16,13 @@ interface PreviewActionsProps {
   render: (proposalId: string) => ReactNode;
 }
 
-/** Finding a free spot looks at everything on screen, which waits until the pen rests. */
 const REST_MS = 300;
 
-/**
- * The accept/reject controls of every pending AI proposal, next to its content and at constant size
- * on screen. They are placed one after the other, so that they do not cover each other either.
- */
 export function PreviewActions({ render }: PreviewActionsProps) {
   const { store, view } = useCanvas();
   const preview = useStore(store, (state) => state.preview);
   const listRef = useRef<HTMLDivElement>(null);
-  /** What the controls have been placed for. */
+
   const placed = useRef<Partial<Pick<ViewState, 'camera' | 'viewport'> & { preview: unknown }>>({});
   const restTimer = useRef(0);
 
@@ -38,7 +33,7 @@ export function PreviewActions({ render }: PreviewActionsProps) {
     const visible = visibleWorldRect(camera, viewport);
     const toScreen = (area: Rect) => worldRectToScreen(camera, area);
     const covered = [...sceneElements(scene), ...preview.flatMap((item) => item.elements)]
-      // There is always a page under what is written on it.
+
       .filter((element) => element.type !== 'pdf-page')
       .flatMap(occupiedAreas)
       .filter((area) => rectsIntersect(area, visible))
@@ -77,7 +72,7 @@ export function PreviewActions({ render }: PreviewActionsProps) {
     if (preview.length === 0) return;
     const { camera, viewport } = view.getState();
     const isWhereItWas = shallow(placed.current, { camera, viewport, preview });
-    // Then only the scene is another one, as after every stroke.
+
     if (isWhereItWas) placeAtRest();
     else place();
   });
@@ -94,7 +89,6 @@ export function PreviewActions({ render }: PreviewActionsProps) {
   );
 }
 
-/** What the controls belong to. A proposal that only erases belongs to what it erases. */
 function findSubject(
   { elements, replacesIds, area }: PreviewItem,
   scene: SceneData,

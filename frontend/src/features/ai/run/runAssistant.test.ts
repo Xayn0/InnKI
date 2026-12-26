@@ -14,8 +14,7 @@ import { useSettingsStore } from '../state/settingsStore';
 import type { AssistantMessage } from '../state/thread';
 import { deleteThread } from '../state/threads';
 import { block, openScene, rect, sceneOf, stroke } from '../testing/fixtures';
-import { onChangePlaced } from './changePlaced';
-import { setDocumentCreator, type CreateDocument } from './documentCreator';
+import { onChangePlaced, setDocumentCreator, type CreateDocument } from './runBridge';
 import { rejectPending } from './pendingChanges';
 import {
   forgetDocument,
@@ -48,7 +47,6 @@ const write = {
   },
 } satisfies AgentEvent;
 
-/** Requests received by the fake server, and the stream of the latest one. */
 let requests: AgentRunRequest[];
 let stream: ReadableStreamDefaultController<Uint8Array>;
 let canvas: ReturnType<typeof openScene>;
@@ -59,7 +57,6 @@ const lastAnswer = () => getSession(DOC).thread.at(-1) as AssistantMessage;
 const requestArrives = (count = 1) => vi.waitFor(() => expect(requests).toHaveLength(count));
 
 beforeEach(() => {
-  // jsdom has no layout, so nothing counts as visible.
   Element.prototype.checkVisibility = () => false;
   requests = [];
   vi.stubGlobal(
@@ -184,7 +181,7 @@ describe('runAssistant', () => {
     startNewThread(DOC);
     const second = runAssistant({ ...question, instruction: 'Something else' });
     await requestArrives(2);
-    // The new conversation knows nothing about the first one.
+
     expect(requests[1]?.history).toEqual([]);
 
     const encode = (event: AgentEvent) =>
@@ -332,7 +329,6 @@ describe('runAssistant', () => {
     send({ type: 'run.completed' });
     await run;
 
-    // Must become one pending replace (not auto-accepted, and not separate Erase + Accept).
     expect(getSession(DOC).pending).toHaveLength(1);
     expect(getSession(DOC).pending[0]).toMatchObject({ id: 'w1', kind: 'replace' });
     expect(lastAnswer()).toMatchObject({ status: 'done', changeCount: 1 });
@@ -359,7 +355,7 @@ describe('runAssistant', () => {
 
     expect(getSession(DOC).pending).toMatchObject([{ id: 'w2', kind: 'add' }]);
     expect(lastAnswer()).toMatchObject({ status: 'done', changeCount: 1 });
-    // The new version made room for the old one, which is gone now.
+
     const [placed] = getSession(DOC).pending;
     if (old?.kind !== 'add' || placed?.kind !== 'add') throw new Error('Expected two results');
     expect(placed.elements[0]).toMatchObject({ x: old.elements[0]?.x, y: old.elements[0]?.y });
@@ -484,7 +480,7 @@ describe('runAssistant', () => {
       order.forEach((kind) => send(events[kind]));
       send({ type: 'run.completed' });
       await second;
-      // Accepting the solution must not remove the notes.
+
       expect(getSession(DOC).pending).toMatchObject([{ id: 'w1', kind: 'add' }]);
     },
   );
@@ -595,7 +591,7 @@ describe('new documents', () => {
     await finishRun();
     stop();
     expect(create).not.toHaveBeenCalled();
-    // The panel must not step aside: that is where the document can be read.
+
     expect(listener).not.toHaveBeenCalled();
     expect(lastAnswer()).toMatchObject({ changeCount: 0, documentCount: 1 });
 
@@ -614,7 +610,7 @@ describe('new documents', () => {
     await finishRun();
     expect(create.mock.calls[0]?.[1]).toEqual({ documentId: DOC, isAutomatic: true });
     await vi.waitFor(() => expect(getSession(DOC).pending).toEqual([]));
-    // The workspace says where the document is, so there is nothing to add.
+
     expect(useToastStore.getState().toasts).toEqual([]);
   });
 });
@@ -654,7 +650,6 @@ describe('forgetDocument', () => {
 
 describe('results outside the view', () => {
   async function finishRun(viewport = rect(100, 100, 210, 40)) {
-    // The canvas shows another part of the paper than the one the user asked about.
     canvas.close();
     canvas = openScene(DOC, canvas.store.getState().scene, viewport);
     const run = runAssistant(question);

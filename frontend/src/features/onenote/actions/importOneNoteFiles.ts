@@ -1,7 +1,3 @@
-/**
- * Imports OneNote files and reports about it in a toast, which can also cancel it. Everything that goes
- * wrong is shown there, so this never rejects.
- */
 import { getRepositories } from '@/services/persistence';
 import { toast } from '@/shared/ui';
 import { importOneNoteFile, OneNoteImportError } from '../import/importOneNoteFile';
@@ -15,13 +11,12 @@ import { useImportStore } from '../state/importStore';
 import type { ImportProgress } from '../worker/protocol';
 
 const TOAST_ID = 'onenote-import';
-/** Time to read what is missing. */
+
 const LONG_TOAST_MS = 10_000;
 
 export interface ImportOneNoteFilesOptions {
-  /** The folder that everything goes into. Null for the top level. */
   parentFolderId: string | null;
-  /** Called if there is anything new. */
+
   onImported: (summary: ImportSummary) => Promise<void> | void;
 }
 
@@ -38,7 +33,6 @@ export async function importOneNoteFiles(
   const importing = new AbortController();
   const cancel = () => importing.abort();
   const onProgress = (progress: ImportProgress) => {
-    // Somebody else must neither get the pages nor read their names.
     if (getRepositories().workspace !== repositories.workspace) return cancel();
     useImportStore.setState({ running: { progress, cancel } });
     toast.info(progress.message, {

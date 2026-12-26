@@ -40,7 +40,6 @@ interface ScopeMenuProps {
   isPdf: boolean;
 }
 
-/** What the assistant looks at. A selection always comes first, so then there is nothing to choose. */
 export function ScopeMenu({ hasSelection, isPdf }: ScopeMenuProps) {
   const scope = useSettingsStore((state) => state.scope);
   const setScope = useSettingsStore((state) => state.setScope);

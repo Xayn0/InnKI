@@ -1,5 +1,3 @@
-/** Counts what an import has done and left out, and says it in plain English. */
-
 const NO_COUNTS = {
   importedPages: 0,
   skippedAudio: 0,
@@ -11,7 +9,7 @@ const NO_COUNTS = {
   skippedDamagedSections: 0,
   skippedDamagedPages: 0,
   skippedTooLargePages: 0,
-  /** Read, but not stored. */
+
   unsavedPages: 0,
   truncatedSections: 0,
   truncatedPages: 0,
@@ -19,13 +17,11 @@ const NO_COUNTS = {
 };
 type ImportCounts = typeof NO_COUNTS;
 
-/** Enough to see the notebook, its section and the imported drafts at once. */
 const MAX_EXPANDED_FOLDERS = 5;
 
 export interface ImportSummary extends ImportCounts {
-  /** The draft to open after the import. */
   firstDocumentId: string | null;
-  /** The first new folders, to be shown open in the explorer. */
+
   expandedFolderIds: string[];
   cancelled: boolean;
 }
@@ -34,7 +30,6 @@ export function emptySummary(): ImportSummary {
   return { ...NO_COUNTS, firstDocumentId: null, expandedFolderIds: [], cancelled: false };
 }
 
-/** One summary for two files. */
 export function addSummaries(a: ImportSummary, b: ImportSummary): ImportSummary {
   const sum: ImportSummary = {
     ...a,
@@ -130,7 +125,6 @@ function describeProblems(summary: ImportSummary): string[] {
   ].filter((sentence) => sentence !== null);
 }
 
-/** Builds a sentence about "1 video and 2 audio recordings", or nothing if there are none. */
 function describe(
   counts: Count[],
   toSentence: (items: string, were: 'was' | 'were') => string,

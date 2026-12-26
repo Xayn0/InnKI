@@ -1,19 +1,13 @@
-/**
- * A page as somebody could have written it, for tests of how results fit into it. The handwriting
- * engine writes the letters, as strokes of the user.
- */
 import { rectUnion, type Point, type SceneData, type StrokeElement } from '@/features/canvas';
 import { writeByHand } from '@/features/handwriting';
 import { sceneOf } from './fixtures';
 
-/** From one line to the next, in heights of a capital letter. */
 const LINE_DISTANCE = 1.8;
 const PEN_SIZE = 2;
 
 export class WrittenPage {
   private readonly strokes: StrokeElement[] = [];
 
-  /** Writes lines with capitals `letter` high, indented by the spaces they start with. */
   async write(lines: readonly string[], { x, y }: Point, letter: number): Promise<StrokeElement[]> {
     const written: StrokeElement[] = [];
     let top = y;
@@ -38,7 +32,6 @@ export class WrittenPage {
     return written;
   }
 
-  /** Draws a line as a hand does: `sway` is how far it leaves the straight way. */
   draw(from: Point, to: Point, sway = 0): StrokeElement {
     const steps = 24;
     const points = Array.from({ length: steps + 1 }, (_, index): Point => {
@@ -53,7 +46,6 @@ export class WrittenPage {
     return this.trace(points);
   }
 
-  /** Draws one stroke through all of `points`. */
   trace(points: readonly Point[]): StrokeElement {
     const bounds = rectUnion(points.map((point) => ({ ...point, width: 0, height: 0 })));
     if (!bounds) throw new Error('A line has points.');
@@ -78,10 +70,6 @@ export class WrittenPage {
   }
 }
 
-/**
- * The box of a bug report, 30 by 15 letters: slanted, in six strokes, with gaps at two corners. The AI
- * was told about two pieces of ink and two lines that divide the page, and wrote next to it.
- */
 const LOOSE_FRAME: ReadonlyArray<ReadonlyArray<readonly [x: number, y: number]>> = [
   [
     [1, 0.5],
@@ -131,7 +119,6 @@ const LOOSE_FRAME: ReadonlyArray<ReadonlyArray<readonly [x: number, y: number]>>
   ],
 ];
 
-/** Returns its strokes. `letter` is the height of a capital on the page. */
 export function drawLooseFrame(page: WrittenPage, at: Point, letter: number): StrokeElement[] {
   return LOOSE_FRAME.map((corners) =>
     page.trace(corners.map(([x, y]) => ({ x: at.x + x * letter, y: at.y + y * letter }))),

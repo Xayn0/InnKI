@@ -1,19 +1,13 @@
-"""Leaves out the thoughts that some open models write into their answer as <think>...</think>."""
-
 OPEN, CLOSE = "<think>", "</think>"
 
 
 class VisibleText:
-    """Filters one streamed answer. Thoughts can only be at its beginning."""
-
     def __init__(self) -> None:
-        # Text that may turn out to be a part of a tag.
         self._held = ""
         self._is_thinking = False
         self._is_past_thoughts = False
 
     def add(self, text: str) -> str:
-        """The part of the answer that can be shown now."""
         if self._is_past_thoughts:
             return text
         self._held += text
@@ -32,7 +26,6 @@ class VisibleText:
         return answer
 
     def finish(self) -> str:
-        """What was held back, now that no thoughts can follow. Unfinished ones are dropped."""
         self._is_past_thoughts = True
         held, self._held = self._held, ""
         return "" if self._is_thinking else held

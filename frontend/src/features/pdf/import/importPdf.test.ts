@@ -4,12 +4,10 @@ import type { AssetStore } from '@/services/persistence/types';
 import { openPdf } from '../document/pdfjs';
 import { importPdf } from './importPdf';
 
-// pdf.js needs a real browser, so these tests replace the one module that wraps it.
 vi.mock('../document/pdfjs', () => ({ openPdf: vi.fn() }));
 
 const destroy = vi.fn(async () => {});
 
-/** A document whose pages report the given sizes in points, as pdf.js viewports do. */
 function fakeDocument(sizes: Array<[number, number]>): PDFDocumentProxy {
   return {
     numPages: sizes.length,

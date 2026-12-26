@@ -1,8 +1,3 @@
-/**
- * Decides what a canvas view shows at this moment: the scene plus pending AI proposals, with
- * fades and drag offsets applied, limited to what is on screen. Pure, so the painters can stay
- * simple and the rules can be tested.
- */
 import { assertNever } from '@/shared/lib/assert';
 import { markBounds } from '../model/annotation';
 import { visibleWorldRect } from '../model/camera';
@@ -20,20 +15,20 @@ import type { ViewState } from '../state/viewStore';
 
 export interface DisplayItem<T extends CanvasElement = CanvasElement> {
   element: T;
-  /** 1 for normal content, less for ghosts and for elements that are about to disappear. */
+
   opacity: number;
-  /** World position to draw at; differs from the element's own while it is dragged. */
+
   at: Point;
-  /** World area the element covers when painted, which can be more than its own box. */
+
   bounds: Rect;
-  /** On a PDF page, which is white in every theme, so ink must be dark there. */
+
   onPage: boolean;
   selected: boolean;
 }
 
 export const GHOST_OPACITY = 0.6;
 export const FADED_OPACITY = 0.25;
-/** Room for the selection halo and for the line width of AI marks. */
+
 const MARK_MARGIN = 6;
 
 export function buildDisplayList(
@@ -67,7 +62,6 @@ export function buildDisplayList(
 function paintedBounds(element: CanvasElement): Rect {
   switch (element.type) {
     case 'stroke':
-      // Full pressure makes the line wider than its nominal size.
       return inflateRect(element, element.size / 2 + MARK_MARGIN);
     case 'annotation':
       return inflateRect(markBounds(element), MARK_MARGIN * Math.max(1, element.scale ?? 1));
@@ -83,7 +77,6 @@ function paintedBounds(element: CanvasElement): Rect {
 
 const pagesByScene = new WeakMap<SceneData, CanvasElement[]>();
 
-/** Asked for on every frame of a stroke, so the answer is kept for as long as the scene is. */
 export function pdfPages(scene: SceneData): CanvasElement[] {
   let pages = pagesByScene.get(scene);
   if (!pages) {

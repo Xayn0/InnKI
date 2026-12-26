@@ -1,10 +1,3 @@
-"""Exact, size-checked operators.
-
-They differ from Python's in four ways: ``1/2`` stays a fraction, equality of symbolic expressions
-builds an equation, powers that would fill the memory are refused up front, and text or functions
-are never operands.
-"""
-
 import ast
 import operator
 from collections.abc import Callable
@@ -15,9 +8,18 @@ import sympy
 from sympy.core.relational import Relational
 from sympy.logic.boolalg import BooleanAtom, BooleanFunction
 
-from .errors import ExpressionError
-from .limits import MAX_INTEGER_BITS, MAX_ITEMS
-from .values import Function, Text, describe, freeze, is_scalar, items, simplify_integer
+from .values import (
+    MAX_INTEGER_BITS,
+    MAX_ITEMS,
+    ExpressionError,
+    Function,
+    Text,
+    describe,
+    freeze,
+    is_scalar,
+    items,
+    simplify_integer,
+)
 
 
 def binary(kind: type[ast.operator], left: Any, right: Any) -> Any:
@@ -45,7 +47,6 @@ def unary(kind: type[ast.unaryop], operand: Any) -> Any:
 
 
 def compare(kind: type[ast.cmpop], left: Any, right: Any) -> Any:
-    """Return True or False when that is decidable, otherwise a symbolic equation or inequality."""
     match kind:
         case ast.Eq:
             return _equal(left, right)
@@ -69,7 +70,6 @@ def compare(kind: type[ast.cmpop], left: Any, right: Any) -> Any:
 
 
 def truth(value: Any) -> bool:
-    """Decide a condition. An open equation such as ``a == b`` counts as "same expression"."""
     match value:
         case sympy.Eq():
             return bool(value.lhs == value.rhs)
@@ -131,7 +131,6 @@ def _power(base: Any, exponent: Any) -> Any:
             raise ExpressionError("Division by zero.")
         if abs(base) > 1 or isinstance(base, sympy.Rational):
             _check_integer_size(_bit_size(base) * ceil(abs(exponent)))
-        # SymPy keeps 2**-1 exact where Python would answer with a float.
         return sympy.sympify(base) ** exponent
     return base**exponent
 

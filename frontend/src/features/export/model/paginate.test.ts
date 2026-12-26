@@ -20,7 +20,6 @@ function stroke(id: string, x: number, y: number, width: number, height: number)
   };
 }
 
-/** A line of two letters, the second with a tail that reaches into the next line. */
 function line(index: number, distance = 40): StrokeElement[] {
   const y = index * distance;
   return [stroke(`a${index}`, 0, y, 20, 30), stroke(`g${index}`, 30, y + 8, 20, 38)];
@@ -63,7 +62,6 @@ describe('paginate', () => {
   });
 
   it('breaks into a wider gap near the end of a page', () => {
-    // Six lines, a paragraph gap, two more lines of which only one would still fit.
     const second = lines(2, 50).map((s) => ({ ...s, id: `${s.id}+`, y: s.y + 340 }));
     const paragraphs = [...lines(6, 50), ...second];
 

@@ -1,15 +1,3 @@
-"""Attacks a Supabase project and a running API with two throwaway accounts.
-
-What keeps users apart are rules in the database, which the unit tests cannot see. GitHub Actions
-runs this against a new, local project (access-rules.yml). Run it against the real one after every
-migration that touches tables, policies or functions:
-
-    python -m scripts.check_access --server https://api.example
-
-It needs SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SECRET_KEY (backend/.env), sends no email, and
-deletes its accounts at the end. In the monitoring they remain as "A former user".
-"""
-
 import argparse
 import secrets
 import sys
@@ -50,7 +38,6 @@ ADMIN_VIEWS = (
     "shared_notes",
     "pro_waitlist",
 )
-# The server key has no business with them.
 CONTENT_TABLES = (
     "documents",
     "folders",
@@ -72,7 +59,6 @@ UPSERT = {"Prefer": "resolution=merge-duplicates"}
 STUDY_SESSION = {"title": "Sets", "plan": "pomodoro", "starts_at": LONG_AGO}
 STUDY_BREAK = {"kind": "standalone", "starts_at": LONG_AGO, "target_seconds": 300}
 AGREED = {"is_granted": True, "text_version": 1}
-# The limits from supabase/migrations.
 MAX_FOLDERS = 2_000
 MAX_VERSIONS = 500
 
@@ -101,8 +87,6 @@ class Report:
 
 
 class Project:
-    """The Supabase project, as different callers see it."""
-
     def __init__(self, settings: Settings) -> None:
         if not (
             settings.supabase_url and settings.supabase_anon_key and settings.supabase_secret_key
@@ -125,7 +109,6 @@ class Project:
         headers = {
             "apikey": key,
             "Authorization": f"Bearer {token}",
-            # Otherwise a change that hits no row looks like one that succeeded.
             "Prefer": "return=representation",
         }
         limits = httpx.Limits(max_connections=30)
@@ -147,7 +130,6 @@ class Project:
                 tokens = session.json()
                 yield User(user_id, email, tokens["access_token"])
             finally:
-                # Both are gone already, unless a check failed.
                 paths = [f"{user_id}/{name}" for name in FILES]
                 server.request("DELETE", "/storage/v1/object/assets", json={"prefixes": paths})
                 server.delete(f"/auth/v1/admin/users/{user_id}")
@@ -182,7 +164,6 @@ def check_reading(project: Project, attacker: User, victim: User, report: Report
         for view in ADMIN_VIEWS:
             headers = {"Accept-Profile": "admin"}
             report.refused(f"read admin.{view}", rest.get(f"/rest/v1/{view}", headers=headers))
-            # The waitlist is also the name of a table, whose rows were checked above.
             if view not in PRIVATE_TABLES:
                 report.refused(f"read {view} without its schema", rest.get(f"/rest/v1/{view}"))
 
@@ -370,7 +351,6 @@ def check_writing(project: Project, attacker: User, victim: User, report: Report
 
 
 def check_own_answers(project: Project, user: User, report: Report) -> None:
-    """The same requests as from the app."""
     with project.as_user(user) as rest:
         for is_granted in (False, True, False):
             answer = {**AGREED, "is_granted": is_granted}
@@ -403,14 +383,12 @@ def check_allowance(project: Project, user: User, report: Report) -> None:
         with ThreadPoolExecutor(30) as threads:
             allowed = sum(threads.map(reserve, range(limit + 40)))
         report.check(f"{limit + 40} parallel runs, {allowed} of {limit} allowed", allowed == limit)
-        # Out of the statistics now, and deleted by the next nightly cleanup.
         server.patch(
             "/rest/v1/ai_runs", params={"user_id": f"eq.{user.id}"}, json={"started_at": LONG_AGO}
         ).raise_for_status()
 
 
 def check_tampering(project: Project, attacker: User, victim: User, report: Report) -> None:
-    """Changing what others stored, and pushing something into their account."""
     path = f"{victim.id}/file"
     to_own_files = {
         "bucketId": "assets",
@@ -431,7 +409,6 @@ def check_tampering(project: Project, attacker: User, victim: User, report: Repo
             ),
         }.items():
             report.refused(name, _real_status(response))
-        # Storage does not refuse this, it just deletes nothing. The victim looks below.
         rest.request("DELETE", "/storage/v1/object/assets", json={"prefixes": [path]})
 
         report.no_rows(
@@ -494,7 +471,6 @@ def check_tampering(project: Project, attacker: User, victim: User, report: Repo
 
 
 def check_history_and_trash(project: Project, user: User, report: Report) -> None:
-    """Versions cannot be changed, make room for newer ones, and hold on to their files."""
     doc_id = str(uuid4())
     asset_id = f"version-asset-{uuid4().hex[:8]}"
     asset_path = f"{user.id}/{asset_id}"
@@ -535,7 +511,6 @@ def check_history_and_trash(project: Project, user: User, report: Report) -> Non
                 json={"reason": "auto"},
             ),
         )
-        # Version 1.0 may ask Storage to delete a file still referenced only by an older version.
         rest.request("DELETE", "/storage/v1/object/assets", json={"prefixes": [asset_path]})
         still_there = rest.get(f"/storage/v1/object/assets/{asset_path}")
         report.check(
@@ -562,7 +537,6 @@ def check_history_and_trash(project: Project, user: User, report: Report) -> Non
             rows,
         )
 
-        # Once all versions are removed, the file can be deleted.
         rest.delete(
             "/rest/v1/document_versions", params={"document_id": f"eq.{doc_id}"}
         ).raise_for_status()
@@ -679,13 +653,14 @@ def _upload_link(rest: httpx.Client, owner_id: str) -> httpx.Response:
 
 
 def _real_status(response: httpx.Response) -> httpx.Response:
-    """Storage puts the real status into the body and answers 400."""
     status = response.json().get("statusCode") if response.status_code == 400 else None
     return httpx.Response(int(status), text=response.text) if status else response
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser = argparse.ArgumentParser(
+        description="Attacks a Supabase project and a running API with two throwaway accounts."
+    )
     parser.add_argument("--server", default="http://127.0.0.1:8000", help="address of the API")
     server: str = parser.parse_args().server
     project, report = Project(Settings()), Report()

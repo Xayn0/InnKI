@@ -1,17 +1,9 @@
-"""What each tool proposes for given arguments, and what it refuses."""
-
 import json
 import time
 
 import pytest
 
-from app.agent.protocol import (
-    PROTOCOL_VERSION,
-    AnswerStyle,
-    CanvasProposal,
-    PlotSeries,
-    ReplaceProposal,
-)
+from app.agent.protocol import AnswerStyle, CanvasProposal, PlotSeries, ReplaceProposal
 from app.agent.regions import RegionIndex
 from app.agent.tools.base import ToolContext, ToolInputError
 from app.agent.tools.markdown import clean_markdown
@@ -33,12 +25,10 @@ def context_of(
     answer_style: AnswerStyle = "typed",
     *,
     canvas: dict | None = None,
-    protocol_version: int = PROTOCOL_VERSION,
 ) -> ToolContext:
     return ToolContext(
         RegionIndex(run_request(canvas=canvas or {}).canvas),
         answer_style,
-        protocol_version=protocol_version,
     )
 
 
@@ -51,9 +41,6 @@ async def propose(
     return outcome.proposal
 
 
-# ------------------------------------------ Anchors ----------------------------------------------
-
-
 OUTSIDE = {"x": 750, "y": 700, "width": 50, "height": 20}
 ON_INK_1 = {"x": 110, "y": 150, "width": 200, "height": 40}
 
@@ -61,14 +48,12 @@ ON_INK_1 = {"x": 110, "y": 150, "width": 200, "height": 40}
 @pytest.mark.parametrize(
     ("place", "expected"),
     [
-        # Where the result should go, instead of the part that is meant.
         ({"region": "ink-1", "box": OUTSIDE}, "ink-1"),
         ({"region": "ink-1", "box": [1, 2]}, "ink-1"),
         ({"box": ON_INK_1}, "ink-1"),
         ({"region": "ink 1", "box": OUTSIDE}, "block-7"),
         ({"region": "ink-1", "side": "bottom right", "width": "full"}, "ink-1"),
         ({"region": "ink-1", "title": "T" * 500, "style": "typed"}, "ink-1"),
-        # The app puts it next to what is in view.
         ({"region": "ink-9"}, None),
         ({}, None),
     ],
@@ -146,7 +131,6 @@ async def test_an_empty_canvas_needs_no_region():
 
 
 async def test_a_box_is_measured_in_the_image_of_its_region():
-    """ink-1 and ink-3 are in different images, at different places."""
     box = {"x": 30, "y": 105, "width": 100, "height": 40}
 
     proposal = await propose("annotate", document_canvas(), region="ink-3", box=box, style="circle")
@@ -168,9 +152,6 @@ async def test_with_nothing_in_view_a_result_goes_on_the_screen():
     proposal = await propose("write_on_canvas", canvas, markdown="42")
 
     assert proposal.anchor.to_wire() == {}
-
-
-# ------------------------------------------- Graphs ----------------------------------------------
 
 
 async def test_graph_nodes_are_labeled_with_their_id_by_default():
@@ -208,9 +189,6 @@ async def test_inconsistent_graphs_are_refused(nodes, edges, problem):
         )
 
 
-# -------------------------------------------- Plots ----------------------------------------------
-
-
 async def test_a_plot_carries_sampled_points_with_gaps():
     proposal = await propose(
         "plot_function",
@@ -221,7 +199,6 @@ async def test_a_plot_carries_sampled_points_with_gaps():
     )
 
     assert proposal.plot.series[0].label == "f"
-    # A gap must survive serialization, which drops empty optional fields.
     wire = json.loads(proposal.model_dump_json(by_alias=True, exclude_none=True))
     assert wire["plot"]["series"][0]["points"] == [[-1.0, 0.0], [0.0, None], [1.0, 1.0]]
 
@@ -253,9 +230,6 @@ def test_an_ordinary_function_is_shown_completely():
     assert visible_y_range(series(lambda x: x**2 - 1)) is None
 
 
-# --------------------------------------- Edit and erase ------------------------------------------
-
-
 async def test_only_blocks_can_be_edited():
     proposal = await propose("edit_block", region="block-7", markdown="$x = 3$")
     assert (proposal.block_id, proposal.title) == ("block-7", None)
@@ -274,9 +248,6 @@ async def test_erase_names_existing_regions_once():
     proposal = await propose("erase", regions=["ink-1", "ink-1"])
 
     assert proposal.region_ids == ["ink-1"]
-
-
-# ------------------------------------------ By hand ----------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -321,8 +292,6 @@ async def test_lines_written_by_hand_stay_separate_lines():
     assert by_hand.markdown == markdown.replace("= 2\n", "= 2  \n")
     assert typed.markdown == markdown
 
-
-# -------------------------------------- Results not accepted yet ---------------------------------
 
 WAITING = {
     "regions": [
@@ -378,9 +347,6 @@ async def test_taking_back_a_result_is_not_called_erasing(regions, label):
     assert (await TOOLS.execute(call, context_of(canvas=WAITING))).label == label
 
 
-# ---------------------------------------- Whole document -----------------------------------------
-
-
 async def test_a_clean_version_replaces_handwriting_and_blocks():
     proposal = await propose(
         "replace_regions",
@@ -407,7 +373,6 @@ async def test_pages_and_pictures_are_never_replaced_by_text(kind):
 
 
 async def test_two_replacements_cannot_share_a_region():
-    """Accepting one and rejecting the other would lose what only the second one carries over."""
     context = context_of()
 
     async def replace(ids: list[str], markdown: str) -> ReplaceProposal:
@@ -444,9 +409,6 @@ async def test_a_broken_section_is_named():
 
     with pytest.raises(ToolInputError, match=r"Section 2: .*empty"):
         await propose("create_canvas", title="Summary", sections=sections)
-
-
-# ------------------------------------------ Markdown ---------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -561,9 +523,6 @@ async def test_graph_with_many_bad_edges_lists_only_first_twenty():
     assert "... and 80 more of the same kind." in message
 
 
-# -------------------------------------- Inside & moving ------------------------------------------
-
-
 async def test_inside_placement_accepts_region_region_box_and_free_box():
     on_region = await propose("write_on_canvas", markdown="hi", region="ink-1", side="inside")
     assert on_region.placement == "inside"
@@ -580,37 +539,6 @@ async def test_inside_placement_accepts_region_region_box_and_free_box():
     on_free = await propose("write_on_canvas", markdown="hi", box=free_box, side="inside")
     assert on_free.anchor.region_id is None
     assert on_free.anchor.rect.model_dump() == free_box
-
-
-@pytest.mark.parametrize(
-    ("tool", "arguments"),
-    [
-        ("write_on_canvas", {"markdown": "hi", "region": "ink-1", "side": "inside"}),
-        (
-            "draw_graph",
-            {
-                "region": "ink-1",
-                "nodes": [{"id": "a"}],
-                "edges": [],
-                "directed": False,
-                "side": "inside",
-            },
-        ),
-        (
-            "plot_function",
-            {
-                "region": "ink-1",
-                "functions": [{"expression": "x"}],
-                "x_min": 0,
-                "x_max": 1,
-                "side": "inside",
-            },
-        ),
-    ],
-)
-async def test_inside_placement_clamps_to_auto_for_v2_clients(tool, arguments):
-    proposal = await propose(tool, context=context_of(protocol_version=2), **arguments)
-    assert proposal.placement == "auto"
 
 
 async def test_move_regions_supports_accepted_pending_and_free_box():
@@ -661,7 +589,7 @@ async def test_move_regions_rejects_invalid_moves():
             await propose("move_regions", WAITING, regions=mixed, to_region="ink-1")
 
 
-async def test_size_hint_reaches_v4_proposals_and_is_dropped_for_v3_clients():
+async def test_size_hint_reaches_proposals():
     write = await propose("write_on_canvas", markdown="hi", region="ink-1", size="fill")
     assert write.size == "fill"
 
@@ -693,20 +621,8 @@ async def test_size_hint_reaches_v4_proposals_and_is_dropped_for_v3_clients():
     )
     assert replaced.size == "fill"
 
-    # Unknown values degrade cleanly to None instead of failing the tool call.
     unknown = await propose("write_on_canvas", markdown="hi", region="ink-1", size="huge")
     assert unknown.size is None
-
-    # Older v3 clients must never receive `size` or anchor-less resize moves.
-    v3 = context_of(protocol_version=3)
-    v3_write = await propose(
-        "write_on_canvas", context=v3, markdown="hi", region="ink-1", size="fill"
-    )
-    assert v3_write.size is None
-    assert "size" not in v3_write.to_wire()
-    with pytest.raises(ToolInputError, match="Give `to_region`") as refusal:
-        await propose("move_regions", context=v3, regions=["ink-1"], size="larger")
-    assert "`size`" not in str(refusal.value)
 
 
 async def test_move_regions_can_resize_in_place_without_destination():
@@ -727,9 +643,6 @@ async def test_move_regions_can_resize_in_place_without_destination():
     assert accepted.size == "fill"
     assert accepted.anchor.to_wire() == {}
     assert accepted.placement == "auto"
-
-
-# ------------------------------------------- Schemas ---------------------------------------------
 
 
 def test_schemas_are_self_contained_and_keep_the_title_field():

@@ -1,20 +1,12 @@
-/**
- * A page of OneNote as a draft. Everything keeps its place relative to the rest, and all of it moves to
- * the corner of the paper, because in OneNote people can also write to the left of a page and above it.
- */
 import { createEmptyScene, readScene, type CanvasElement, type SceneData } from '@/features/canvas';
-import { ONENOTE_LIMITS } from './limits';
-import { mapOutline, type MeasureMarkdown } from './mapOutline';
+import { ONENOTE_LIMITS, HALF_INCH } from './oneNoteHelpers';
+import { mapOutline, moveTo, type MeasureMarkdown } from './mapOutline';
 import { mapPicture, type StoredPictures } from './mapPicture';
 import { mapStroke } from './mapStroke';
-import { moveTo } from './moveTo';
 import type { ParsedImage, ParsedPage } from './parsedSection';
-import { HALF_INCH } from './units';
 
-/** Free paper around the content, as in the example draft. */
 const PAGE_MARGIN = 48;
 
-/** What lies on top of what, from back to front. */
 const LAYERS: Array<(element: CanvasElement) => boolean> = [
   ({ type }) => type === 'image',
   ({ type }) => type === 'text' || type === 'block',
@@ -24,7 +16,7 @@ const LAYERS: Array<(element: CanvasElement) => boolean> = [
 
 export interface MappedPage {
   scene: SceneData;
-  /** Whether there was too much on the page for one draft. */
+
   isTruncated: boolean;
 }
 

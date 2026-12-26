@@ -1,7 +1,3 @@
-/**
- * User-facing archive actions: full downloads, sharing as a `.innki` file, and opening either one.
- * All actions report progress and errors in a toast, so they never reject.
- */
 import { importPdf } from '@/features/pdf';
 import {
   announceNewDocuments,
@@ -30,7 +26,6 @@ export interface OpenArchiveFileOptions {
   parentFolderName?: string | null;
 }
 
-/** Downloads everything of the user as one ZIP. `account` is null for guests. */
 export async function downloadArchive(account: object | null): Promise<void> {
   reportProgress('Collecting your documents…');
   try {
@@ -47,10 +42,6 @@ export async function downloadArchive(account: object | null): Promise<void> {
   }
 }
 
-/**
- * Hands the chosen documents and folders to the system to share them as one `.innki` file, or downloads
- * the file where that is not possible.
- */
 export async function shareAsFile(selection: ArchiveSelection, name: string): Promise<void> {
   reportProgress(`Preparing “${name}”…`);
   try {
@@ -73,7 +64,6 @@ export async function shareAsFile(selection: ArchiveSelection, name: string): Pr
   }
 }
 
-/** Opens a download from the settings into a new folder with the date. */
 export async function openDownloadArchive(file: File): Promise<void> {
   const folderName = `Download opened on ${today()}`;
   const opened = await openFile(file, 'Opening your documents…', { wrapInFolder: folderName });
@@ -90,7 +80,6 @@ export async function openDownloadArchive(file: File): Promise<void> {
   }
 }
 
-/** Opens a shared file or a download into a folder, by default the top level. Null if it fails. */
 export async function openArchiveFile(
   file: File,
   { parentFolderId = null, parentFolderName = null }: OpenArchiveFileOptions = {},
@@ -108,7 +97,6 @@ export async function openArchiveFile(
   return opened;
 }
 
-/** Reports a failure itself, and returns null then. */
 async function openFile(
   file: File,
   task: string,
@@ -141,7 +129,6 @@ async function deliverSharedFile(
   filename: string,
   title: string,
 ): Promise<'shared' | 'cancelled' | 'downloaded'> {
-  // Some systems take the file only as a ZIP.
   for (const type of [ARCHIVE_MIME_TYPE, 'application/zip']) {
     const result = await shareFiles([new File([blob], filename, { type })], title);
     if (result === 'shared' || result === 'cancelled') return result;
@@ -151,7 +138,6 @@ async function deliverSharedFile(
   return 'downloaded';
 }
 
-/** Opens the PDF as an upload would, without storing it. */
 async function verifyPdf(pdf: Blob): Promise<void> {
   const nowhere: AssetStore = {
     put: async () => '',

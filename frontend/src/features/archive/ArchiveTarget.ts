@@ -1,7 +1,3 @@
-/**
- * The place in the library that an archive is opened into. Folders and documents always get new ids, and a
- * number if their name is taken, so nothing that was there before is replaced.
- */
 import {
   parentsFirst,
   type CreateDocumentInput,
@@ -13,17 +9,16 @@ import { claimName } from '@/shared/lib/claimName';
 import type { ListedFolder } from './readLibrary';
 
 export class ArchiveTarget {
-  /** What was created directly in the target. */
   readonly folders: FolderRecord[] = [];
-  /** All that were created. */
+
   readonly documents: DocumentMeta[] = [];
   private readonly workspace: WorkspaceRepository;
   private readonly rootId: string | null;
-  /** Of folders and documents in an existing target. A new one may have the same name twice. */
+
   private readonly takenNames: { folders: Set<string>; documents: Set<string> } | null;
-  /** The new folders by their ids in the archive. */
+
   private readonly folderIds = new Map<string, string>();
-  /** What `removeAll` has to do. What is in a new folder goes with it. */
+
   private readonly removals: Array<() => Promise<void>> = [];
 
   private constructor(
@@ -36,7 +31,6 @@ export class ArchiveTarget {
     this.takenNames = takenNames;
   }
 
-  /** A folder that is already there. Null is the top level. */
   static async existing(
     workspace: WorkspaceRepository,
     folderId: string | null,
@@ -77,7 +71,6 @@ export class ArchiveTarget {
     }
   }
 
-  /** `folderId` is the one in the archive. */
   async addDocument(document: CreateDocumentInput): Promise<void> {
     const folderId = this.newFolderId(document.folderId);
     const isAtRoot = folderId === this.rootId;
@@ -88,12 +81,10 @@ export class ArchiveTarget {
     if (isAtRoot) this.removals.push(() => this.workspace.deleteDocument(created.id));
   }
 
-  /** Leaves the library as it was before, as far as that is possible. */
   async removeAll(): Promise<void> {
     for (const remove of this.removals) await remove().catch(() => {});
   }
 
-  /** What is in an unknown folder goes directly into the target. */
   private newFolderId(archivedId: string | null): string | null {
     return (archivedId === null ? undefined : this.folderIds.get(archivedId)) ?? this.rootId;
   }

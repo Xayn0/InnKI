@@ -1,7 +1,3 @@
-/**
- * Light, dark or following the system. index.html applies the stored theme before the first
- * paint, using the same key and values; this store takes over from there.
- */
 import { create } from 'zustand';
 import { readStorage, writeStorage } from '@/shared/lib/storage';
 
@@ -9,7 +5,6 @@ export type Theme = 'light' | 'dark' | 'system';
 
 const STORAGE_KEY = 'innki.theme';
 
-/** Colors of the browser's own bars; the same as `--surface` in styles/globals.css. */
 const BROWSER_BAR_COLORS = { light: '#fcfbf9', dark: '#232220' };
 
 interface ThemeState {
@@ -26,7 +21,6 @@ export const useThemeStore = create<ThemeState>()((set) => ({
   },
 }));
 
-/** Keeps following the system theme while the app runs. Call once at startup. */
 export function watchSystemTheme(): void {
   systemDark().addEventListener('change', () => applyTheme(useThemeStore.getState().theme));
 }

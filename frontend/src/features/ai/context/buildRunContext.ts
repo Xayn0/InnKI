@@ -1,7 +1,3 @@
-/**
- * Captures the document for one run, or the part of it that the user is looking at: the wire format
- * for the server, and the way back from its pixel coordinates and region ids to the canvas.
- */
 import type { CanvasHandle, Rect } from '@/features/canvas';
 import { nextTask } from '@/shared/lib/nextTask';
 import { truncate } from '@/shared/lib/truncate';
@@ -16,18 +12,15 @@ import { toNearestPixels, toVisiblePixels, type PixelMapping } from './pixelMapp
 import { IMAGE_SIDE, legibleSide, planImages } from './planImages';
 import { readPdfText } from './readPdfText';
 
-/** A region that the AI was told about. */
 export interface ShownRegion extends CanvasRegion {
-  /** Index of the image it belongs to. */
   image: number;
 }
 
-/** A section that the AI was told about, as something to put results next to. */
 export type ShownSection = Pick<ShownRegion, 'elementIds' | 'bounds' | 'image'>;
 
 export interface RunContext {
   canvas: CanvasContext;
-  /** What each image shows, in the order of the request. The first one is what the user sees. */
+
   images: readonly PixelMapping[];
   regions: ReadonlyMap<string, ShownRegion>;
   sections: ReadonlyMap<string, ShownSection>;
@@ -37,7 +30,7 @@ export interface RunContext {
 export interface RunSettings {
   scope: CanvasContext['scope'];
   answerStyle: AnswerStyle;
-  /** The results that wait for the user's decision. */
+
   pending: readonly PendingProposal[];
 }
 
@@ -50,10 +43,9 @@ export async function buildRunContext(
   const scene = canvas.getScene();
   const selection = canvas.getSelection();
   const viewport = canvas.getViewportWorldRect();
-  // The question should be in the thread before the work on a large document begins.
+
   await nextTask();
 
-  // Whoever selects something has already said what the question is about.
   const scope = selection.length > 0 ? 'visible' : chosenScope;
   const maxSide = legibleSide(scene);
   const waiting = pendingRegions(pending, scene);
@@ -78,7 +70,7 @@ export async function buildRunContext(
       const rect = mapping && locate(region, mapping, plan.imageOf.has(region));
       return rect ? [{ region: { ...region, image }, rect }] : [];
     })
-    // Sorting is stable, so selected regions stay first within their image.
+
     .toSorted((a, b) => a.region.image - b.region.image)
     .slice(0, LIMITS.regions);
 
@@ -114,10 +106,6 @@ export async function buildRunContext(
   };
 }
 
-/**
- * Where a region is in its image. A pending result is listed even if no image shows it, with a place
- * at the edge: the AI must not write a second version just because the first one is off screen.
- */
 function locate(region: CanvasRegion, mapping: PixelMapping, isShown: boolean) {
   const visible = isShown ? toVisiblePixels(mapping, region.bounds) : null;
   if (visible) return visible;

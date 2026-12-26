@@ -1,4 +1,3 @@
-/** Chooses how to study. The chosen plan also says what is known about it, and where that is from. */
 import { ArrowUpRight, Check } from 'lucide-react';
 import { useId } from 'react';
 import type { StudyPlanId } from '@/services/persistence';

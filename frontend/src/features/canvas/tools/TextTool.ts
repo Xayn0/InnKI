@@ -5,12 +5,11 @@ import type { Point } from '../model/types';
 import { editText, startText } from '../text/textEditing';
 import { TAP_DISTANCE_PX, type Tool, type ToolContext, type ToolPointerEvent } from './Tool';
 
-/** Tap on empty paper to type there, tap an existing text to edit it. */
 export class TextTool implements Tool {
   readonly cursor = 'text';
   private readonly context: ToolContext;
   private start: Point = { x: 0, y: 0 };
-  /** This press only closes the text being edited; it does not open another one. */
+
   private closesEditor = false;
 
   constructor(context: ToolContext) {

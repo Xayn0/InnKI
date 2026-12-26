@@ -1,16 +1,14 @@
-/** The form for booking a session: what it begins with, and whether it can be booked like that. */
 import type { StudyPlanId, StudySession } from '@/services/persistence';
 import { addDays, dayKey, formatTime, fromInputs, startOfDay, toInputTime } from './days';
 import { findOverlap } from './sessions';
 
-/** Stands for a notebook that is created along with the booking. */
 export const NEW_NOTEBOOK = 'new';
 
 export const LENGTHS = [25, 30, 45, 60, 90, 120, 150, 180, 240, 300] as const;
 
 export interface BookingForm {
   title: string;
-  /** An id, or NEW_NOTEBOOK. */
+
   notebookId: string;
   day: string;
   time: string;
@@ -23,7 +21,7 @@ interface Basis {
   day?: Date;
   notebookId?: string;
   session?: StudySession;
-  /** The session is over, and the user wants another one like it. */
+
   isCopy?: boolean;
 }
 
@@ -40,7 +38,6 @@ export function createForm({ day, notebookId, session, isCopy }: Basis, now: Dat
   };
 }
 
-/** The next half hour that leaves a few minutes to get ready, or ten in the morning on later days. */
 function suggestStart(day: Date, now: Date): Date {
   if (dayKey(day) > dayKey(now)) {
     const morning = startOfDay(day);
@@ -55,7 +52,6 @@ function suggestStart(day: Date, now: Date): Date {
 export type FormCheck =
   { isValid: true; startsAt: Date } | { isValid: false; field: 'title' | 'time'; message: string };
 
-/** A session that has just begun can still be booked. */
 const LATE_MS = 10 * 60 * 1000;
 const MAX_DAYS_AHEAD = 366;
 

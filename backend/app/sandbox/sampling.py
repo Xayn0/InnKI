@@ -1,9 +1,3 @@
-"""Samples functions of x for plotting.
-
-A point where the function has no real, finite value becomes ``None``, which breaks the curve. The
-same happens at poles, so that tan(x) is not drawn with vertical lines.
-"""
-
 import math
 import re
 from collections.abc import Callable
@@ -11,12 +5,11 @@ from itertools import pairwise
 
 import sympy
 
-from .errors import ExpressionError
 from .interpreter import Interpreter
-from .values import describe, is_scalar
+from .values import ExpressionError, describe, is_scalar
 
 X = sympy.Symbol("x")
-LEFT_SIDE = re.compile(r"^\s*(?:y|[a-z]\(x\))\s*==?")  # As in "y = x**2" or "f(x) = x**2".
+LEFT_SIDE = re.compile(r"^\s*(?:y|[a-z]\(x\))\s*==?")
 MAX_MAGNITUDE = 1e12
 POLE_BISECTIONS = 40
 
@@ -63,7 +56,6 @@ def _real_function(source: str) -> Callable[[float], float | None]:
 
 
 def _is_pole_between(function: Callable[[float], float | None], left: Point, right: Point) -> bool:
-    """Follow the sign change: at a zero the values shrink towards it, at a pole they grow."""
     (a, start), (b, end) = left, right
     if start is None or end is None or start * end >= 0:
         return False

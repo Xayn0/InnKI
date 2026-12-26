@@ -1,4 +1,3 @@
-/** The left panel of a notebook: the way back to the others, search, its documents and the account. */
 import {
   ChartNoAxesColumn,
   ChevronLeft,
@@ -29,7 +28,6 @@ export function Sidebar() {
 
   return (
     <div className="flex h-full flex-col bg-surface-sidebar select-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-      {/* The button that hides the sidebar lies in the corner, see PanelToggle. */}
       <div className="flex h-10 shrink-0 items-center gap-2 pr-1.5 pl-12 pointer-coarse:h-12 pointer-coarse:pl-14">
         <button
           type="button"

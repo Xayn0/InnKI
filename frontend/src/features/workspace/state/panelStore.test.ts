@@ -3,7 +3,7 @@ import { usePanelStore } from './panelStore';
 
 function showOn(width: number) {
   vi.stubGlobal('innerWidth', width);
-  // Only the queries of panelStore.ts, which are all of the form "(width < 64rem)".
+
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: width < Number.parseFloat(query.split('<')[1] ?? '') * 16,
   }));

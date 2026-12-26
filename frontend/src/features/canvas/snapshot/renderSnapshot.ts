@@ -1,10 +1,3 @@
-/**
- * Renders a world region to an image for the AI's vision input.
- *
- * The goal is legibility, not fidelity: always dark ink on plain white, whatever the theme, thin
- * lines a little bolder, and no dots or grid that could be mistaken for handwriting. Blocks are drawn as outlines labeled
- * with their element id, because the AI gets their text separately.
- */
 import type { CanvasSnapshot } from '../api';
 import type { DisplayItem } from '../engine/displayList';
 import { isMarkItem, paintMarks, type MarkItem } from '../engine/paintMarks';
@@ -25,12 +18,10 @@ import { extraInkPx } from './inkWeight';
 import { snapshotItems } from './snapshotItems';
 import { waitForRasters } from './waitForRasters';
 
-/** Small selections are enlarged for the vision model, but not beyond what ink detail supports. */
 const MAX_SCALE = 3;
 const FONT = 'system-ui, sans-serif';
 const BLOCK_COLOR = '#6e56cf';
 
-/** Scale and pixel size of a snapshot whose longest side is at most `maxSidePx`. */
 export function snapshotSize(region: Rect, maxSidePx: number): Size & { scale: number } {
   const longest = Math.max(region.width, region.height, 1);
   const scale = Math.min(MAX_SCALE, maxSidePx / longest);
@@ -74,10 +65,9 @@ export async function renderSnapshot(
   paintMarks(context, projection, marks, inkOnWhite);
   strengthenInk(context, projection, marks);
 
-  // PNG keeps line art sharp and small; photos and scans would make it huge.
   const mediaType = rasters.length > 0 ? 'image/jpeg' : 'image/png';
   const imageBase64 = await toBase64(canvas, mediaType);
-  // Safari on iPads and iPhones frees the memory of a canvas late, and there is not much of it.
+
   canvas.width = 0;
   return {
     imageBase64,
@@ -88,7 +78,6 @@ export async function renderSnapshot(
   };
 }
 
-/** Draws thin lines and dots a little wider, see inkWeight.ts. */
 function strengthenInk(
   context: CanvasRenderingContext2D,
   projection: Projection,
@@ -108,7 +97,6 @@ function strengthenInk(
   context.globalAlpha = 1;
 }
 
-/** Stand-ins for what the HTML layer shows on screen: blocks, typed text and notes. */
 function paintHtmlContent(
   context: CanvasRenderingContext2D,
   projection: Projection,
@@ -116,7 +104,6 @@ function paintHtmlContent(
 ): void {
   applyProjection(context, projection, at);
   if (element.type === 'block') {
-    // In a picture of a large area, the outline and the id would be too fine to see.
     const unit = Math.max(1, 1 / projection.scale);
     context.strokeStyle = BLOCK_COLOR;
     context.lineWidth = 1.5 * unit;
@@ -139,7 +126,6 @@ function paintHtmlContent(
   }
 }
 
-/** Draws text with line breaks, wrapped at word boundaries to `maxWidth`. */
 function paintText(
   context: CanvasRenderingContext2D,
   text: string,
@@ -157,7 +143,7 @@ function paintText(
     let line = '';
     for (const word of paragraph.split(' ')) {
       const longer = line ? `${line} ${word}` : word;
-      // One unit of slack: the box was measured with a slightly different font renderer.
+
       if (line && context.measureText(longer).width > maxWidth + 1) {
         printLine(line);
         line = word;

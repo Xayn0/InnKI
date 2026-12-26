@@ -4,7 +4,7 @@ import { parsedImage, parsedPage, parsedParagraph, parsedStroke } from '../testF
 import { mapPage } from './mapPage';
 import type { StoredPicture } from './mapPicture';
 import type { OutlineBlock, ParsedPage } from './parsedSection';
-import { HALF_INCH, HIMETRIC } from './units';
+import { HALF_INCH, HIMETRIC } from './oneNoteHelpers';
 
 const MARGIN = 48;
 const PICTURE: StoredPicture = { assetId: 'stored', size: { width: 800, height: 600 } };

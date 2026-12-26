@@ -1,10 +1,3 @@
-/**
- * Remark plugin: turns `\textcolor{color}{text}` and `\textcolor[HTML]{RRGGBB}{text}` in Markdown
- * prose into safe `span` nodes carrying `data-ink-color`.
- *
- * Raw HTML stays disabled, code and math nodes are untouched, and any color that fails the strict
- * allowlist in `parseColorToken` is unwrapped to plain text.
- */
 import { parseColorToken } from '@/shared/lib/inkColor';
 
 interface MdNode {
@@ -49,7 +42,6 @@ function transformChildren(children: readonly MdNode[]): MdNode[] {
   return result;
 }
 
-/** Handles `\textcolor{red}{` + inline siblings (`strong`, `emphasis`, `inlineMath`) + `}...`. */
 function tryCrossNodeWrap(
   children: readonly MdNode[],
   startIndex: number,

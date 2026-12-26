@@ -7,10 +7,6 @@ import { usePlaceStore } from '../../state/placeStore';
 import { DocumentIcon } from '../DocumentIcon';
 import { Palette, PaletteItem } from './Palette';
 
-/**
- * Jumps to a document of the open notebook by name, or to any document from the dashboard. Recently edited
- * ones come first.
- */
 export function QuickOpen({ onClose }: { onClose: () => void }) {
   const folders = useLibraryStore((s) => s.folders);
   const documents = useLibraryStore((s) => s.documents);
@@ -31,7 +27,6 @@ export function QuickOpen({ onClose }: { onClose: () => void }) {
       onClose={onClose}
     >
       {recent.map(({ id, title, folderId, kind }) => {
-        // Inside a notebook, its name goes without saying.
         const path = folderPath(folders, folderId)
           .slice(notebookId === null ? 0 : 1)
           .join(' / ');

@@ -10,18 +10,16 @@ import { deleteSelection, duplicateSelection } from '../state/selectionActions';
 import { selectionScreenRect } from '../state/selectionBounds';
 
 interface SelectionToolbarProps {
-  /** Receives the selection's box in client coordinates. */
   onAsk?: (anchor: DOMRect) => void;
-  /** Shown next to the button that duplicates. */
+
   actions?: ReactNode;
 }
 
-/** Actions for the selected elements, floating next to them. Hidden while dragging. */
 export function SelectionToolbar({ onAsk, actions }: SelectionToolbarProps) {
   const { store, view } = useCanvas();
   const ref = useRef<HTMLDivElement>(null);
   const hasSelection = useStore(store, (state) => state.selection.length > 0);
-  // Without a selection it does not care, and so does not render at every stroke of the pen.
+
   const isShown = useStore(view, (state) => hasSelection && state.interaction.kind === 'idle');
 
   useFollowView(() => {

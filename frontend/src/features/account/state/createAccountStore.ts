@@ -1,27 +1,18 @@
-/**
- * Something about the signed-in user that is loaded from Supabase once, however many components ask for
- * it (Factory). Row-level security limits every answer to rows of their own.
- */
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { supabase, useAuth } from '@/features/auth';
 
 export type Loaded<T> =
-  | { status: 'loading' }
-  /** The next component that asks tries again. */
-  | { status: 'failed' }
-  | { status: 'ready'; value: T };
+  { status: 'loading' } | { status: 'failed' } | { status: 'ready'; value: T };
 
 type Client = NonNullable<typeof supabase>;
 
 interface AccountStore<T> {
-  /** For guests, it stays at `loading`. */
   useLoaded: () => Loaded<T>;
-  /** Takes over what was just saved. */
+
   set: (userId: string, value: T) => void;
 }
 
-/** `load` may reject. */
 export function createAccountStore<T>(
   load: (client: Client, userId: string) => Promise<T>,
 ): AccountStore<T> {
@@ -39,7 +30,7 @@ export function createAccountStore<T>(
       (value): Loaded<T> => ({ status: 'ready', value }),
       (): Loaded<T> => ({ status: 'failed' }),
     );
-    // Someone else may have signed in meanwhile, or the user has saved something newer.
+
     const now = useStore.getState();
     if (now.userId === userId && now.state.status === 'loading') useStore.setState({ state });
   };

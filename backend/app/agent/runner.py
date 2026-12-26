@@ -1,10 +1,3 @@
-"""The agent loop: call the model, run the tools it asks for, repeat until it is done.
-
-A run ends when a turn has no tool calls, or when all of its calls became proposals and the model
-marked the request as done. Asking it once more would cost the user time, and a free model a good
-part of its small quota, only to hear "Done."
-"""
-
 import asyncio
 import logging
 import time
@@ -36,7 +29,7 @@ from app.agent.regions import RegionIndex
 from app.agent.tools.base import ToolContext, ToolInputError
 from app.agent.tools.notes import OpenNotes
 from app.agent.tools.registry import ToolRegistry
-from app.core.durations import describe_seconds
+from app.core.errors import describe_seconds
 from app.llm.accounts import ALL_SERVICES
 from app.llm.base import LLMError
 from app.llm.catalog import FREE, model_for_route
@@ -57,38 +50,25 @@ from app.llm.types import (
 )
 
 logger = logging.getLogger(__name__)
-
 AgentEvents = AsyncGenerator[AgentEvent, None]
-
-# The app keeps these rows in view when it folds the others, because the user has to know them: the
-# own key or model that did not work, and other notes that the answer does without.
 OWN_KEY_ACTIVITY = "own-key"
-MISSING_NOTES_ACTIVITY = "missing-notes"
-
-
-@dataclass(frozen=True)
-class RunLimits:
-    """How much one run may use. The workers of the math engine are shared by all users."""
-
-    steps: int = 8
-    tool_calls_per_turn: int = 12
-    # Waiting for a free worker counts too. A calculation that has started is not cut short.
-    compute_seconds: float = 20
-    total_seconds: float = 300
-
-
 RunStatus = Literal["completed", "failed", "cancelled"]
 
 
 @dataclass(frozen=True)
-class RunReport:
-    """How a run ended, for whoever keeps records. Says nothing about its content."""
+class RunLimits:
+    steps: int = 8
+    tool_calls_per_turn: int = 12
+    compute_seconds: float = 20
+    total_seconds: float = 300
 
+
+@dataclass(frozen=True)
+class RunReport:
     status: RunStatus
     error_code: str | None
     usage: TokenUsage
     seconds: float
-    # It gave nothing but the wish for other notes. The app asks the same question again with them.
     is_continued: bool = False
 
 
@@ -108,15 +88,6 @@ class AgentRunner:
         misses_own_keys: bool = False,
         on_end: OnRunEnd | None = None,
     ) -> AgentEvents:
-        """Check the request now (raises InvalidRequest) and return the run's event stream.
-
-        The stream starts with `run.started` and ends with `run.completed`, `run.failed` or, when
-        the model needs other notes of the user first, `notes.requested`. While no model has
-        started yet, the only events are waiting notices and a final `run.failed`.
-        Closing it stops all work. `misses_own_keys`: the user has saved keys that `chain` may lack.
-        `on_end` is called however the run ends. That can be in the middle of a cancellation, so it
-        must neither wait nor fail.
-        """
         check_request(request)
         run = _Run(
             tools=self._tools_for(request, "full"),
@@ -126,10 +97,8 @@ class AgentRunner:
             context=ToolContext(
                 RegionIndex(request.canvas),
                 request.answer_style,
-                protocol_version=request.version,
                 library=tuple(note.id for note in request.library),
             ),
-            uses_other_notes=bool(request.notes or request.library),
             reading_label=_reading_label(request),
             limits=self._limits,
             on_end=on_end,
@@ -149,8 +118,6 @@ class AgentRunner:
 
 
 class _Run:
-    """State of one run."""
-
     def __init__(
         self,
         *,
@@ -159,7 +126,6 @@ class _Run:
         misses_own_keys: bool,
         prompts: Mapping[PromptForm, Prompt],
         context: ToolContext,
-        uses_other_notes: bool,
         reading_label: str,
         limits: RunLimits,
         on_end: OnRunEnd | None,
@@ -169,16 +135,13 @@ class _Run:
         self._chain = chain
         self._misses_own_keys = misses_own_keys
         self._prompts = prompts
-        # What the model did so far, and the results it got.
         self._steps: list[Message] = []
         self._context = context
-        self._uses_other_notes = uses_other_notes
         self._reading_label = reading_label
         self._limits = limits
         self._on_end = on_end
         self._compute_seconds = 0.0
         self._usage = TokenUsage()
-        # Content of the proposals made so far.
         self._proposed: set[str] = set()
         self._has_started = False
         self._has_spoken = False
@@ -216,7 +179,6 @@ class _Run:
                 seconds,
             )
             if self._on_end:
-                # An answer that was given all the same is not for free.
                 is_continued = bool(self._requested_notes) and not self._has_spoken
                 self._on_end(RunReport(status, error_code, self._usage, seconds, is_continued))
 
@@ -240,10 +202,8 @@ class _Run:
                         yield event
             if turn is None:
                 return
-
             self._usage += turn.usage
             if turn.stop_reason in failures.STOPPED_EARLY:
-                # Tool calls in a cut-off turn may be truncated, so none of them run.
                 raise _Stopped(failures.STOPPED_EARLY[turn.stop_reason])
             if not turn.message.tool_calls:
                 if not (self._proposed or self._has_spoken):
@@ -252,7 +212,6 @@ class _Run:
 
             tool_runs: list[_ToolRun] = []
             for position, call in enumerate(turn.message.tool_calls):
-                # Tools may never await, so yield once per call for deadlines and other requests.
                 await asyncio.sleep(0)
                 tool_run = self._refuse(step, position, call) or await self._run_tool(step, call)
                 if tool_run.requested_notes:
@@ -262,24 +221,12 @@ class _Run:
                 for event in tool_run.events:
                     yield event
             self._is_marked_done |= any(run.completes_request for run in tool_runs)
-            is_last_turn = self._is_marked_done or self._has_single_turn()
-            if is_last_turn and all(run.is_proposal for run in tool_runs):
+            if self._is_marked_done and all(run.is_proposal for run in tool_runs):
                 return
-            results = ToolResultsMessage(tuple(run.result for run in tool_runs))
-            self._steps += [turn.message, results]
+            self._steps += [turn.message, ToolResultsMessage(tuple(r.result for r in tool_runs))]
         raise _Stopped(failures.STEP_LIMIT)
 
-    def _has_single_turn(self) -> bool:
-        """Whether the service would refuse a second request, or keep the user waiting for it."""
-        route = self._chain.pinned
-        return route is not None and route.spec.prompt_form == "short"
-
     async def _model_turn(self, step: int) -> AsyncGenerator[AgentEvent | TurnFinished, None]:
-        """Stream one model call as agent events, then the finished turn.
-
-        There is no finished turn if the model became unreachable after marking the request as
-        done. All that is missing then is its look back at its own results.
-        """
         is_reading = step == 0
         waiting: Waiting | None = None
         stream = self._chain.stream(self._prompts, self._steps)
@@ -322,24 +269,23 @@ class _Run:
 
     def _opening_events(self) -> list[AgentEvent]:
         route = self._chain.pinned
-        assert route is not None, "the chain pins a route before its first event"
+        assert route is not None
         shown = model_for_route(route.spec) if route.model.id == FREE.id else None
         target = shown or route.model
         service = ALL_SERVICES[route.spec.account].label
-        model = ModelRef(id=target.id, label=target.label, service=service)
-        events: list[AgentEvent] = [RunStarted(run_id=self._id, model=model)]
+        events: list[AgentEvent] = [
+            RunStarted(
+                run_id=self._id, model=ModelRef(id=target.id, label=target.label, service=service)
+            )
+        ]
         if route.uses_own_key:
             notice = failures.missing_abilities_notice(route)
         else:
-            # Nobody should think that they pay for a run themselves when they do not.
             notice = failures.own_key_notice(self._chain.failures)
             if not notice and self._misses_own_keys:
                 notice = failures.OWN_KEYS_UNREADABLE
         if notice:
             events.append(Activity(id=OWN_KEY_ACTIVITY, status="error", label=notice))
-        if self._uses_other_notes and route.spec.prompt_form == "short":
-            label = failures.NOTES_LEFT_OUT
-            events.append(Activity(id=MISSING_NOTES_ACTIVITY, status="error", label=label))
         if route.spec.prompt_form in ("no-images", "text-only"):
             self._reading_label = "Reading the typed text"
         return [*events, self._reading("running")]
@@ -348,24 +294,31 @@ class _Run:
         return Activity(id="reading", status=status, label=self._reading_label)
 
     def _refuse(self, step: int, position: int, call: ToolCall) -> "_ToolRun | None":
-        """The answer to a call that is beyond the limits of the run, which goes on without it."""
         max_calls = self._limits.tool_calls_per_turn
         if position >= max_calls:
-            reply = (
-                f"Skipped: only {max_calls} calls per turn. Repeat this one if it still matters."
+            return self._failed(
+                step,
+                call,
+                f"Skipped: only {max_calls} calls per turn. Repeat this one if it still matters.",
+                detail="Too many at once",
             )
-            return self._failed(step, call, reply, detail="Too many at once")
-        is_out_of_time = self._compute_seconds >= self._limits.compute_seconds
-        if is_out_of_time and self._tools.uses_math_engine(call.name):
-            reply = (
-                "The calculation time for this request is used up. Finish with the results you "
-                "have, and tell the user in one sentence what is missing."
+        if self._compute_seconds >= self._limits.compute_seconds and self._tools.uses_math_engine(
+            call.name
+        ):
+            return self._failed(
+                step,
+                call,
+                "The calculation time for this request is used up. Finish with what you have, "
+                "and tell the user in one sentence what is missing.",
+                detail="The calculation time is used up",
             )
-            return self._failed(step, call, reply, detail="The calculation time is used up")
         if self._proposed and call.name == OpenNotes.name:
-            # The question starts anew with the notes, and everything would be there twice.
-            reply = "Too late: you already gave results. Finish with what you have."
-            return self._failed(step, call, reply, detail="The answer has already begun")
+            return self._failed(
+                step,
+                call,
+                "Too late: you already gave results. Finish with what you have.",
+                detail="The answer has already begun",
+            )
         return None
 
     async def _run_tool(self, step: int, call: ToolCall) -> "_ToolRun":
@@ -385,42 +338,38 @@ class _Run:
         done = Activity(id=activity_id, status="done", label=outcome.label, detail=outcome.detail)
         if outcome.proposal is None:
             return _ToolRun(result, (done,))
-
         events: list[AgentEvent] = [ProposalEvent(proposal=outcome.proposal), done]
         content = outcome.proposal.model_dump_json(exclude={"id"})
         if content in self._proposed:
-            # Small models sometimes repeat a call just to mark it as done.
             events = [done]
         elif outcome.remark:
             events.insert(0, self._say(outcome.remark))
         self._proposed.add(content)
         return _ToolRun(
-            result,
-            tuple(events),
-            is_proposal=True,
-            completes_request=outcome.completes_request,
+            result, tuple(events), is_proposal=True, completes_request=outcome.completes_request
         )
 
     def _say(self, sentence: str) -> MessageDelta:
-        """Something for the chat that came with a tool call, as a paragraph of its own."""
         text = f"\n\n{sentence}" if self._has_spoken else sentence
         self._has_spoken = True
         return MessageDelta(text=text)
 
     def _failed(self, step: int, call: ToolCall, reply: str, detail: str) -> "_ToolRun":
-        activity = Activity(
-            id=_activity_id(step, call.id),
-            status="error",
-            label=self._tools.running_label(call.name),
-            detail=detail,
+        return _ToolRun(
+            ToolResult(call.id, reply, is_error=True),
+            (
+                Activity(
+                    id=_activity_id(step, call.id),
+                    status="error",
+                    label=self._tools.running_label(call.name),
+                    detail=detail,
+                ),
+            ),
         )
-        return _ToolRun(ToolResult(call.id, reply, is_error=True), (activity,))
 
 
 @dataclass(frozen=True)
 class _ToolRun:
-    """One executed tool call: what the model reads of it, and what the user sees."""
-
     result: ToolResult
     events: tuple[AgentEvent, ...]
     is_proposal: bool = False
@@ -429,20 +378,15 @@ class _ToolRun:
 
 
 class _Stopped(Exception):
-    """Ends the run with an error the user should see."""
-
     def __init__(self, error: ErrorInfo) -> None:
         super().__init__(error.code)
         self.error = error
 
 
 async def _until_deadline(events: AgentEvents, seconds: float) -> AgentEvents:
-    """Pass `events` on, and stop the run when they take longer than `seconds` in total."""
     deadline = asyncio.get_running_loop().time() + seconds
     while True:
         try:
-            # Around each step rather than the whole loop, because a timeout must not be active
-            # while a generator is suspended: it would cancel whatever its consumer is doing.
             async with asyncio.timeout_at(deadline):
                 event = await anext(events)
         except StopAsyncIteration:
@@ -453,7 +397,6 @@ async def _until_deadline(events: AgentEvents, seconds: float) -> AgentEvents:
 
 
 def _activity_id(step: int, call_id: str) -> str:
-    """Providers only keep call ids unique within one turn."""
     return f"tool-{step}-{call_id}"
 
 

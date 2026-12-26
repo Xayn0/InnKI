@@ -1,5 +1,3 @@
-"""Which routes rest after a failure, and for how long. Time is a number that the test moves."""
-
 import pytest
 
 from app.llm.base import LLMError
@@ -29,7 +27,6 @@ def breaker(clock: Clock) -> CircuitBreaker:
 
 
 def rest_of(breaker: CircuitBreaker, clock: Clock, error: LLMError) -> float:
-    """Let FIRST fail, and count the seconds until it is asked again."""
     breaker.record_failure(FIRST, error)
     start = clock.now
     while FIRST not in breaker.ready([FIRST, SECOND]):
@@ -76,7 +73,6 @@ def test_weeks_of_failing_do_not_overflow(breaker, clock):
 
 def test_the_time_a_service_asks_for_is_respected(breaker, clock):
     assert rest_of(breaker, clock, LLMError("rate_limited", 429, retry_after_s=5)) == 5
-    # Asking again for so little does not help a route that failed twice.
     assert rest_of(breaker, clock, LLMError("rate_limited", 429, retry_after_s=5)) == 60
     assert rest_of(breaker, clock, LLMError("rate_limited", 429, retry_after_s=900)) == 900
     assert rest_of(breaker, clock, LLMError("rate_limited", 429, retry_after_s=86_400)) == 3600

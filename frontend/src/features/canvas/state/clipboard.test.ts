@@ -55,7 +55,7 @@ describe('pictures', () => {
 
   it('are stored again if the document that they were copied from is gone', async () => {
     const assetId = await assets.put(file(), { contentType: 'image/png' });
-    // The original is on the canvas, and then its document is deleted.
+
     await assets.get(assetId);
     await assets.delete(assetId);
 

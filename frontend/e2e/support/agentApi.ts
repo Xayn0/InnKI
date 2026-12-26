@@ -1,12 +1,9 @@
-/** A stand-in for the InnKI API. Each test says what the assistant answers. */
 import type { Page } from '@playwright/test';
 
-/** Does not exist, so a request that is not stubbed fails instead of reaching a real server. */
 export const API_URL = 'http://api.innki.test';
 
 const HEADERS = { 'access-control-allow-origin': '*' };
 
-/** The parts of an AgentRunRequest that the tests look at, see src/features/ai/protocol.ts. */
 export interface RunRequest {
   version: number;
   instruction: string;
@@ -39,13 +36,8 @@ export interface RunRequest {
   library?: Array<{ id: string; title: string; folder?: string }>;
 }
 
-/** An AgentEvent. */
 type RunEvent = { type: string } & Record<string, unknown>;
 
-/**
- * Answers every run with the events from `answer`. Returns the requests that were made. Without a
- * `protocolVersion`, the server is one from before version 4, which did not name it.
- */
 export async function stubAgent(
   page: Page,
   answer: (request: RunRequest) => RunEvent[],
@@ -70,7 +62,6 @@ export async function stubAgent(
   return requests;
 }
 
-/** A complete run that makes the given proposals and then says `text`. */
 export function run(text: string, ...proposals: object[]): RunEvent[] {
   return [
     { type: 'run.started', runId: 'run-1', model: { id: 'claude-opus-5-6', label: 'Claude' } },
@@ -80,7 +71,6 @@ export function run(text: string, ...proposals: object[]): RunEvent[] {
   ];
 }
 
-/** Puts one clean block in the place of everything on the canvas. */
 export function proposeCleanVersion({ canvas }: RunRequest): RunEvent[] {
   return run('', {
     id: 'clean',
@@ -92,7 +82,6 @@ export function proposeCleanVersion({ canvas }: RunRequest): RunEvent[] {
   });
 }
 
-/** Writes a summary in a new draft. */
 export function proposeSummary(): RunEvent[] {
   return run('', {
     id: 'summary',
@@ -106,7 +95,6 @@ export function proposeSummary(): RunEvent[] {
   });
 }
 
-/** Writes a handwritten summary in a new draft. */
 export function proposeHandwrittenSummary(): RunEvent[] {
   return run('', {
     id: 'summary-hand',

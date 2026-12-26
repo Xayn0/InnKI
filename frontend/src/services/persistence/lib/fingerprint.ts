@@ -1,8 +1,3 @@
-/**
- * A short text that stands for a piece of JSON data: equal data has the same one, also after a round
- * trip through Postgres, which reorders keys and drops undefined values. Used for unsaved-change
- * notes and for deduplicating stored canvas versions.
- */
 export function fingerprint(value: object | undefined): string | undefined {
   if (value === undefined) return undefined;
   return hash(JSON.stringify(value, sortKeys));
@@ -13,7 +8,6 @@ function sortKeys(_key: string, value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
-/** cyrb53, a public-domain hash with 53 bits: fast, and collisions are out of the question here. */
 function hash(text: string): string {
   let high = 0xdeadbeef;
   let low = 0x41c6ce57;

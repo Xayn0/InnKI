@@ -32,7 +32,7 @@ describe('findPaperCorner', () => {
   it('is (0, 0) for a new draft, however close to the edge its content is', () => {
     expect(findPaperCorner(createEmptyScene())).toEqual(ORIGIN);
     const atEdge = blockOf('a', { x: 0, y: 3, width: 50, height: 50 });
-    // The circle itself reaches over the edge.
+
     expect(findPaperCorner(sceneOf(atEdge, circle))).toEqual(ORIGIN);
   });
 

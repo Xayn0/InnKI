@@ -21,9 +21,9 @@ import type { CleanShape, SnappedShape } from './types';
 interface HandStyle {
   wobble: number;
   samplesPerEdge: number;
-  /** Fraction added past start on closed loops (negative = gap). */
+
   closure?: number;
-  /** Extra jitter samples at the end to simulate resting the tip for 0.6 s. */
+
   holdJitter?: number;
   seed: number;
 }
@@ -53,7 +53,6 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** Applies smooth hand sway, tip jitter, and zoom scaling (input points are in screen pixels). */
 function jitterPath(points: readonly Point[], scale: number, hand: HandStyle, zoom = 1): number[] {
   const rand = mulberry32(hand.seed);
   const n = Math.max(1, points.length - 1);
@@ -409,7 +408,7 @@ describe('recognizeShape — refuses handwriting, digits, math and doodles', () 
       const { strokes } = await writeHuge(token);
       for (const s of strokes) expect(recognizeShape(strokeToWorldFlat(s), 1), token).toBeNull();
     }
-    // Multi-stroke glyphs with a 100+ px bar: only a genuinely straight bar may snap to a line.
+
     for (const token of ['B', 'D', 'P', 'R', '7', '$\\lambda$']) {
       const { strokes } = await writeHuge(token);
       for (const s of strokes) {

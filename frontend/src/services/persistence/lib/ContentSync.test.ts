@@ -11,12 +11,11 @@ import {
 
 const ID = 'document';
 
-/** An in-memory document whose writes wait until the test calls `settle`. */
 class SlowBackend implements ContentBackend {
   stored: VersionedContent = { content: contentWith([]), version: 1 };
   written: string[][] = [];
   failNextWrite = false;
-  /** The next write is stored, but the connection drops before the answer. */
+
   loseNextAnswer = false;
   private blockedWrites: Array<() => void> = [];
 
@@ -40,7 +39,6 @@ class SlowBackend implements ContentBackend {
     return this.stored.version;
   }
 
-  /** Lets writes through one by one until all given operations have finished. */
   async settle(...operations: Array<Promise<unknown>>): Promise<void> {
     let settled = false;
     void Promise.allSettled(operations).then(() => (settled = true));
@@ -59,7 +57,6 @@ function draft(...ids: string[]): DocumentContent {
   return contentWith(ids.map((id) => textElement(id)));
 }
 
-/** As an open document saves it. */
 function marked(...ids: string[]): DocumentContent {
   return { ...draft(...ids), saves: [nextSaveMark()] };
 }
@@ -76,7 +73,7 @@ beforeEach(async () => {
 describe('ContentSync', () => {
   it('writes overlapping saves in order and skips superseded ones', async () => {
     const first = sync.save(ID, draft('a'));
-    await nextTask(); // The first write is now running.
+    await nextTask();
     const second = sync.save(ID, draft('a', 'b'));
     const third = sync.save(ID, draft('a', 'b', 'c'));
     await backend.settle(first, second, third);
@@ -97,7 +94,6 @@ describe('ContentSync', () => {
     await backend.settle(sync.save(ID, draft('mine')));
     expect(backend.stored.content.scene.order).toEqual(['mine', 'theirs']);
 
-    // This client still does not show "theirs". That must not count as deleting it.
     await backend.settle(sync.save(ID, draft('mine', 'more')));
     expect(backend.stored.content.scene.order).toEqual(['mine', 'more', 'theirs']);
   });

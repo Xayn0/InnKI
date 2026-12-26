@@ -17,11 +17,10 @@ const TOOLS: Array<{ name: ToolName; icon: LucideIcon; className?: string }> = [
   { name: 'eraser', icon: Eraser },
   { name: 'lasso', icon: LassoSelect },
   { name: 'text', icon: Type },
-  // On phone-sized panes there is no room, and fingers pan anyway.
+
   { name: 'hand', icon: Hand, className: '@max-lg:hidden' },
 ];
 
-/** Picks the active tool. */
 export function ToolPicker() {
   const activeTool = useToolStore((state) => state.tool);
   const setTool = useToolStore((state) => state.setTool);

@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 
-/** The assistant's settings can be opened from the panel, from error messages and from hints. */
 interface SettingsDialogState {
   isOpen: boolean;
   setOpen(isOpen: boolean): void;

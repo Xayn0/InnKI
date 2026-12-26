@@ -1,4 +1,3 @@
-/** VersionRepository for signed-in users (Repository pattern), on the table `document_versions`. */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { nextTask } from '@/shared/lib/nextTask';
 import { PersistenceError } from '../errors';
@@ -20,7 +19,6 @@ export function createSupabaseVersions(
   userId: string,
   assets: AssetStore,
 ): VersionRepository {
-  /** An account has at most 500 versions, so they all fit into one response. */
   async function versionsOf(documentId: string): Promise<DocumentVersionMeta[]> {
     const response = await client
       .from('document_versions')
@@ -36,7 +34,7 @@ export function createSupabaseVersions(
       .delete()
       .in('id', ids)
       .select('scene_asset_ids');
-    // The database refuses to delete the files that something else still uses.
+
     await discardAssets(assets, unwrap(response).flatMap(toSceneAssetIds));
   }
 
@@ -63,7 +61,6 @@ export function createSupabaseVersions(
 
       const row = { ...toVersionInsert(version, sceneHash), owner_id: userId };
       const response = await client.from('document_versions').upsert(row, {
-        // Another window can have stored the same state in the meantime.
         onConflict: 'owner_id,document_id,scene_hash',
         ignoreDuplicates: true,
       });

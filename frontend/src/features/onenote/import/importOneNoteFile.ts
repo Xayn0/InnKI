@@ -1,19 +1,13 @@
-/**
- * Imports a OneNote file: sections become folders, and pages become drafts in the same order. What cannot
- * be imported is counted, and the rest is imported anyway.
- */
 import type { Repositories } from '@/services/persistence';
 import { assertNever } from '@/shared/lib/assert';
 import { claimName } from '@/shared/lib/claimName';
-import { ONENOTE_LIMITS } from '../model/limits';
-import { sourceKindOf, type SourceKind } from '../model/sourceKind';
+import { ONENOTE_LIMITS, sourceKindOf, type SourceKind } from '../model/oneNoteHelpers';
 import { emptySummary, type ImportSummary } from '../model/summary';
 import type { ImportProgress, SectionMessage } from '../worker/protocol';
 import { readInWorker } from '../worker/readInWorker';
 import { ImportFolders } from './ImportFolders';
 import { importPage } from './importPage';
 
-/** `message` is written for users and can be shown as is. */
 export class OneNoteImportError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -22,13 +16,11 @@ export class OneNoteImportError extends Error {
 }
 
 export interface ImportOptions {
-  /** The folder that everything goes into. Null for the top level. */
   parentFolderId: string | null;
   signal: AbortSignal;
   onProgress: (progress: ImportProgress) => void;
 }
 
-/** What the parts of an import share. */
 interface RunningImport extends ImportOptions {
   file: File;
   repositories: Repositories;
@@ -36,7 +28,6 @@ interface RunningImport extends ImportOptions {
   summary: ImportSummary;
 }
 
-/** Throws a OneNoteImportError if nothing at all can be read. */
 export async function importOneNoteFile(
   file: File,
   repositories: Repositories,
@@ -90,7 +81,6 @@ async function importSection(
     return;
   }
 
-  // A single section needs no folder for its notebook.
   const path = total > 1 ? [notebookName(file), ...groups] : groups;
   const folderId = await folders.createSection(section.name || `Section ${index + 1}`, path);
   const titles = new Set<string>();

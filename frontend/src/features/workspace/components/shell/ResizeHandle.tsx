@@ -1,4 +1,3 @@
-/** Draggable divider between two areas. Arrow keys resize too; a double click resets the size. */
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { cn } from '@/shared/lib/cn';
 
@@ -6,10 +5,10 @@ interface ResizeHandleProps {
   label: string;
   value: number;
   limits: { min: number; max: number; initial: number };
-  /** How much `value` changes when the divider moves one pixel to the right. */
+
   unitsPerPixel: () => number;
   onChange: (value: number) => void;
-  /** Positions the handle; it is a thin vertical strip. */
+
   className?: string;
 }
 
@@ -64,13 +63,12 @@ export function ResizeHandle({
       )}
     >
       <div className="mx-auto h-full w-0.5 bg-accent opacity-0 transition-opacity delay-75 duration-150 group-hover:opacity-60 group-focus-visible:opacity-100 group-active:opacity-100 pointer-coarse:hidden" />
-      {/* Touch has no hover to reveal the divider, so a grip marks where to drag. */}
+
       <div className="absolute top-1/2 left-1/2 hidden h-9 w-1 -translate-1/2 rounded-full bg-border-strong group-active:bg-accent pointer-coarse:block" />
     </div>
   );
 }
 
-/** Screen readers get the position within the limits, because pixels mean little to them. */
 function toPercent(value: number, min: number, max: number): number {
   return Math.round(((value - min) / (max - min)) * 100);
 }

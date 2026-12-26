@@ -1,4 +1,3 @@
-/** The open tabs and editor groups. All rules live in `model/editorLayout`. */
 import { create } from 'zustand';
 import * as editorLayout from '../model/editorLayout';
 import type { EditorLayout, TabPosition, TabRef } from '../model/editorLayout';
@@ -13,7 +12,7 @@ interface EditorState {
   splitRight(documentId: string): void;
   move(tab: TabRef, position: TabPosition): void;
   moveToOtherGroup(tab: TabRef): void;
-  /** Closes the tabs of all documents that are not listed. */
+
   retain(documentIds: ReadonlySet<string>): void;
 }
 
@@ -35,6 +34,5 @@ export const useEditorStore = create<EditorState>()((set) => {
   };
 });
 
-/** The document the user works on, which the assistant panel follows. */
 export const selectFocusedDocumentId = ({ layout }: EditorState): string | null =>
   editorLayout.focusedDocumentId(layout);

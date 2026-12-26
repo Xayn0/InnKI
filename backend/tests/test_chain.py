@@ -1,5 +1,3 @@
-"""Provider fallback, and which routes a caller gets."""
-
 import asyncio
 
 import pytest
@@ -42,8 +40,6 @@ async def test_any_failure_before_the_answer_moves_on_to_the_next_route(error):
 
 
 class Slow(ScriptedProvider):
-    """Accepts the request, then takes its time: thoughts `pauses` apart, then silence or words."""
-
     def __init__(self, *pauses: float, answer: str = "", silence: float = 10) -> None:
         super().__init__()
         self._pauses, self._answer, self._silence = pauses, answer, silence
@@ -61,7 +57,6 @@ class Slow(ScriptedProvider):
 
 @pytest.fixture
 def short_limits(monkeypatch):
-    """The limits of the chain, a hundred times shorter."""
     for name in ("FIRST_SIGN_S", "SILENCE_S", "PATIENCE_S", "CLAUDE_SILENCE_S", "ONLY_CHOICE_S"):
         monkeypatch.setattr(FallbackChain, name, getattr(FallbackChain, name) / 100)
     monkeypatch.setattr(FallbackChain, "MIN_ATTEMPT_S", 0.0)
@@ -72,7 +67,6 @@ async def test_a_provider_that_accepts_and_stays_silent_is_skipped(short_limits)
 
     events = [event async for event in chain.stream(prompts())]
 
-    # The silent one is never announced.
     assert events[:2] == [TurnStarted(), TextDelta("in time")]
     assert chain.pinned.model.id == "model-1"
     assert [failure.error.reason for failure in chain.failures] == ["timed_out"]
@@ -210,7 +204,6 @@ async def test_an_error_after_streaming_began_is_not_hidden_by_another_model():
 
 
 async def test_a_route_that_fails_before_writing_anything_makes_room_for_the_next():
-    """Claude reports overload inside a stream that has already started."""
     overloaded = [TurnStarted(), LLMError("unavailable", 529)]
     provider = ScriptedProvider(overloaded, turn("one"))
 
@@ -221,9 +214,6 @@ async def test_the_only_route_is_asked_again_when_it_fails_before_writing():
     overloaded = [TurnStarted(), LLMError("unavailable", 529)]
 
     assert await answer(chain_of(ScriptedProvider(overloaded, turn("one")))) == "one"
-
-
-# -------------------------------------- Memory for trouble ---------------------------------------
 
 
 def chains_sharing_a_breaker(
@@ -269,9 +259,6 @@ async def test_all_failures_are_reported_when_nothing_works():
     assert len(caught.value.failures) == 2
 
 
-# ------------------------------------------ Gateway ----------------------------------------------
-
-
 MINE = AccountKey("mine")
 
 
@@ -284,52 +271,34 @@ def routes_of(chain: FallbackChain) -> list[tuple[str, bool]]:
     return [(route.spec.model, route.uses_own_key) for route in chain.routes]
 
 
-def test_auto_starts_at_haiku_on_the_servers_keys():
+def test_auto_is_always_free_only():
     keys = server_keys(
         Settings(
             _env_file=None,
             anthropic_api_key="a",
             openrouter_api_key="o",
-            groq_api_key="g",
             requesty_api_key="r",
-            vercel_ai_gateway_api_key="v",
             zai_api_key="z",
             google_api_key="go",
-            nvidia_api_key="n",
             cloudflare_account_id="id",
             cloudflare_api_token="c",
         )
     )
     gateway = ModelGateway(keys, DailyBudget(limit_usd=1))
 
-    routes = gateway.open_chain("auto", {}).routes
+    routes = gateway.open_chain("auto", {"anthropic": MINE, "openrouter": MINE}).routes
 
-    assert [route.model.id for route in routes] == [
-        "claude-haiku-5-5",
-        "claude-haiku-5-5",
-        *["free"] * 11,
-    ]
-    assert [route.spec.account for route in routes[2:]] == [
-        *["google"] * 3,
+    assert all(route.model.id == "free" and route.model.price is None for route in routes)
+    assert [route.spec.account for route in routes] == [
+        "google",
+        "google",
+        "cloudflare",
+        "cloudflare",
         "cloudflare",
         "requesty",
-        "vercel",
         "openrouter",
-        "groq",
         "zai",
-        *["nvidia"] * 2,
     ]
-
-
-def test_auto_starts_at_opus_at_low_effort_on_the_callers_own_key():
-    routes = gateway_with(openrouter="server").open_chain("auto", {"anthropic": MINE}).routes
-
-    assert [(route.model.id, route.uses_own_key) for route in routes[:3]] == [
-        ("claude-opus-5-6", True),
-        ("claude-haiku-5-5", True),
-        ("claude-haiku-5-5", False),
-    ]
-    assert routes[0].spec.effort == "low"
 
 
 def test_cloudflare_is_left_out_without_both_of_its_values():
@@ -341,34 +310,37 @@ def test_cloudflare_is_left_out_without_both_of_its_values():
 def test_accounts_without_a_key_are_left_out():
     chain = gateway_with(openrouter="o").open_chain("auto", {})
 
-    assert routes_of(chain)[:2] == [
-        ("anthropic/claude-haiku-5.5", False),
-        ("particle-ai/particle-1:free", False),
+    assert routes_of(chain) == [("particle-ai/particle-1:free", False)]
+
+
+def test_a_chosen_paid_model_prefers_user_key_then_server_key():
+    gateway = gateway_with(anthropic="server", openrouter="server")
+
+    with_user = gateway.open_chain("claude-opus-5-6", {"anthropic": MINE})
+    assert routes_of(with_user) == [
+        ("claude-opus-5-6", True),
+        ("claude-opus-5-6", False),
+        ("anthropic/claude-opus-5.6", False),
+    ]
+
+    without_user = gateway.open_chain("claude-opus-5-6", {})
+    assert routes_of(without_user) == [
+        ("claude-opus-5-6", False),
+        ("anthropic/claude-opus-5.6", False),
     ]
 
 
-def test_a_chosen_model_runs_on_the_callers_own_key_only():
-    gateway = gateway_with(anthropic="server", openrouter="server")
-
-    chain = gateway.open_chain("claude-opus-5-6", {"anthropic": MINE})
-
-    assert routes_of(chain) == [("claude-opus-5-6", True)]
-    assert routes_of(gateway.open_chain("claude-opus-5-6", {})) == []
-
-
-def test_only_free_models_can_be_chosen_without_an_own_key():
-    gateway = gateway_with(anthropic="server", openrouter="server")
+def test_server_openrouter_key_unlocks_paid_models_and_free_models():
+    gateway = gateway_with(openrouter="server")
 
     def available(user_keys: dict[str, AccountKey]) -> list[str]:
         return [m.id for m in MODELS if gateway.is_available(m, user_keys)]
 
-    openrouter = [m.id for m in FREE_MODELS if m.routes[0].endpoint == "openrouter"]
-    assert available({}) == ["free", *openrouter]
-    assert available({"anthropic": MINE}) == [
-        *(model.id for model in MODELS if model.price),
-        "free",
-        *openrouter,
-    ]
+    openrouter_free = [m.id for m in FREE_MODELS if m.routes[0].endpoint == "openrouter"]
+    paid = [m.id for m in MODELS if m.price]
+    assert available({}) == [*paid, "free", *openrouter_free]
+    assert gateway.service_for(MODELS[0], {}) == "OpenRouter"
+    assert gateway.service_for(MODELS[0], {"anthropic": MINE}) == "Anthropic"
 
 
 def test_every_free_model_can_be_chosen_by_name_and_runs_nowhere_else():
@@ -382,17 +354,17 @@ def test_every_free_model_can_be_chosen_by_name_and_runs_nowhere_else():
 
 
 def test_a_free_model_whose_key_is_missing_says_so():
-    gateway = gateway_with(groq="server")
+    gateway = gateway_with(requesty="server")
 
     with pytest.raises(ModelNotSetUp) as caught:
         gateway.open_chain("free-cloudflare-gemma-4-26b", {})
 
     assert caught.value.message.startswith("Gemma 4 26B is not set up yet")
     assert "no key for Cloudflare" in caught.value.message
-    assert gateway.open_chain("free-groq-qwen-3.8-27b", {}).routes
+    assert gateway.open_chain("free-requesty-gemma-4-31b", {}).routes
 
 
-async def test_once_the_budget_is_spent_auto_goes_straight_to_free_models(monkeypatch):
+async def test_auto_never_touches_budget_even_at_zero(monkeypatch):
     free = ScriptedProvider(turn("from a free model"))
     monkeypatch.setattr(ModelGateway, "_adapter", lambda *_: free)
     gateway = ModelGateway({"openrouter": AccountKey("server")}, DailyBudget(limit_usd=0))
@@ -404,12 +376,14 @@ async def test_once_the_budget_is_spent_auto_goes_straight_to_free_models(monkey
     assert len(free.requests) == 1
 
 
-async def test_the_users_own_key_does_not_depend_on_the_budget(monkeypatch):
+async def test_paid_model_on_server_key_respects_budget_but_user_key_does_not(monkeypatch):
     monkeypatch.setattr(ModelGateway, "_adapter", lambda *_: ScriptedProvider(turn("mine")))
-    gateway = ModelGateway({}, DailyBudget(limit_usd=0))
+    gateway = ModelGateway({"openrouter": AccountKey("server")}, DailyBudget(limit_usd=0))
+
+    with pytest.raises(NoRouteAvailable):
+        await answer(gateway.open_chain("claude-opus-5-6", {}))
 
     chain = gateway.open_chain("claude-opus-5-6", {"openrouter": MINE})
-
     assert await answer(chain) == "mine"
 
 

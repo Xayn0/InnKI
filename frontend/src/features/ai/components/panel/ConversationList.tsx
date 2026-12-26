@@ -6,14 +6,12 @@ import type { ThreadSummary } from '../../state/threads';
 import { formatWhen } from './formatWhen';
 
 interface ConversationListProps {
-  /** Most recent first. */
   threads: readonly ThreadSummary[];
   activeId: string | null;
   onOpen: (id: string) => void;
   onDelete: (thread: ThreadSummary) => void;
 }
 
-/** The conversations about a document: what each was about, and when, or that it is still running. */
 export function ConversationList({ threads, activeId, onOpen, onDelete }: ConversationListProps) {
   const [now] = useState(() => new Date());
   return (
@@ -48,7 +46,7 @@ export function ConversationList({ threads, activeId, onOpen, onDelete }: Conver
               size="sm"
               label={`Delete “${title}”`}
               onClick={() => onDelete(thread)}
-              // Without hover, it is always visible.
+
               className="pointer-fine:not-focus-visible:not-group-hover:opacity-0"
             >
               <Trash2 className="size-4!" />

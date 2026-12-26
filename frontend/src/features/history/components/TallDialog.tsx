@@ -1,4 +1,3 @@
-/** The frame of both dialogs here. Its height is fixed, and what is inside scrolls on its own. */
 import type { ReactNode } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { Dialog, DialogContent } from '@/shared/ui';
@@ -6,7 +5,7 @@ import { Dialog, DialogContent } from '@/shared/ui';
 interface TallDialogProps {
   title: string;
   description: string;
-  /** Position and size. */
+
   className: string;
   onClose: () => void;
   children: ReactNode;

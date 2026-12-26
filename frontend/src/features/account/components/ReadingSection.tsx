@@ -6,7 +6,6 @@ import { saveReadingPermission, useReadingPermission } from '../state/readingPer
 
 const TITLE = 'The developer may read my notes';
 
-/** The answer to ReadingQuestion, which can be changed here at any time. */
 export function ReadingSection({ user }: { user: AuthUser }) {
   const permission = useReadingPermission();
   const [isSaving, setIsSaving] = useState(false);

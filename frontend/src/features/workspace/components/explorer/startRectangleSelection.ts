@@ -1,7 +1,3 @@
-/**
- * Drawing a rectangle that selects every row it touches, as in the file managers of all systems. It is
- * fixed to the list, so rows that scroll out of view while it grows stay selected.
- */
 import { rectFromPoints, type Point } from '@/features/canvas';
 import { startAutoScroll } from '@/shared/lib/autoScroll';
 import { clamp } from '@/shared/lib/clamp';
@@ -25,7 +21,6 @@ export function startRectangleSelection(press: PointerEvent, surface: ExplorerSu
   let touched: RowSpan | null = null;
   let stopScrolling = () => {};
 
-  /** The touched row that is closest to where the rectangle starts or ends. */
   const rowAtEdge = (edge: 'start' | 'end') => {
     if (!touched) return null;
     const isDownward = start.y <= end.y;
@@ -37,7 +32,6 @@ export function startRectangleSelection(press: PointerEvent, surface: ExplorerSu
     end = toTreePoint(tree, pointer);
     useExplorerDragStore.setState({ rectangle: rectFromPoints(start, end) });
 
-    // Only the height matters, because every row is as wide as the list.
     const treeTop = tree.getBoundingClientRect().top;
     const metrics = measureRows(tree);
     const next = rowsBetween(start.y, end.y, { ...metrics, top: metrics.top - treeTop });
@@ -67,14 +61,13 @@ export function startRectangleSelection(press: PointerEvent, surface: ExplorerSu
       stopScrolling();
       useExplorerDragStore.setState({ rectangle: null });
       if (outcome === 'cancelled') return select(before);
-      // The keyboard goes on from here, e.g. with Delete or Shift and an arrow key.
+
       const lastId = rowAtEdge('end');
       if (lastId !== null) focusItem(tree, lastId, { preventScroll: true });
     },
   });
 }
 
-/** Relative to the tree and inside of it, so that the rectangle never makes the list longer. */
 function toTreePoint(tree: HTMLElement, { x, y }: Point): Point {
   const { left, top, width, height } = tree.getBoundingClientRect();
   return { x: clamp(x - left, 0, width), y: clamp(y - top, 0, height) };

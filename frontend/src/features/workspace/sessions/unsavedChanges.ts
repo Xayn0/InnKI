@@ -1,15 +1,3 @@
-/**
- * What is not saved yet, described so that it can be applied to another version of the document. A page
- * that closes notes it down in this browser (see deviceNotes.ts), and whoever opens the document next
- * applies it. By then, the document may have been changed elsewhere, so the note says what every change
- * was based on:
- *
- *   - What nobody else has touched is changed as noted.
- *   - An edit beats a removal, whoever made which.
- *   - What was edited on both sides is kept twice, the noted version below the other one.
- *   - A save may have arrived although the page did not live to hear of it. Its mark in the document
- *     tells, and then the changes that it contained are not applied again.
- */
 import {
   isCanvasElement,
   type Camera,
@@ -28,28 +16,24 @@ import {
   type StoredChatMessage,
 } from '@/services/persistence';
 
-/** The part of a document that is worth saving on its own. */
 export interface DocumentState {
   scene: SceneData;
   thread: StoredChatMessage[];
 }
 
-/** A state that was sent to the repository, which has not confirmed it. */
 export interface SentState extends DocumentState {
   mark: SaveMark;
 }
 
 interface ElementChange {
   id: ElementId;
-  /** Fingerprint of the element that was changed. Missing if there was none. */
+
   before?: string;
-  /** Missing if the element was removed. */
+
   after?: CanvasElement;
 }
 
-/** From one state to the next. */
 interface ChangeStep {
-  /** The save that sent it. Missing for what was never sent. */
   mark?: SaveMark;
   elements: ElementChange[];
   paper?: { before: PaperStyle; after: PaperStyle };
@@ -62,22 +46,18 @@ export interface UnsavedChanges {
   camera: Camera | null;
 }
 
-/** A note of the version before this one: it did not say what the changes were based on. */
 interface LegacyNote {
   changed?: unknown[];
   removed?: ElementId[];
   camera?: Camera | null;
 }
 
-/** Matches no element, so whatever is there now counts as changed by somebody else. */
 const UNKNOWN = 'unknown';
 
 export function isSameState(a: DocumentState, b: DocumentState): boolean {
-  // Elements are never modified in place, so another object means another content.
   return a.scene === b.scene && isSameThread(a.thread, b.thread);
 }
 
-/** Messages do not change once they are there, so their ids tell. */
 function isSameThread(a: StoredChatMessage[], b: StoredChatMessage[]): boolean {
   const ids = new Set(a.map(({ id }) => id));
   return ids.size === b.length && b.every(({ id }) => ids.has(id));
@@ -91,7 +71,6 @@ export function describeChanges(
 ): UnsavedChanges {
   const states: Array<DocumentState & { mark?: SaveMark }> = [saved, ...sent, current];
   const steps = states.slice(1).map((state, index) => {
-    // The list of states is longer by one than what is left of it here.
     const previous = states[index] ?? saved;
     return { mark: state.mark, ...changesBetween(previous, state) };
   });
@@ -117,7 +96,6 @@ function changesBetween(from: DocumentState, to: DocumentState): Omit<ChangeStep
   };
 }
 
-/** Reads what a note contains, also one of an earlier version. Null if there is nothing usable. */
 export function readChanges(value: unknown): UnsavedChanges | null {
   try {
     return parseChanges(value as (Partial<UnsavedChanges> & LegacyNote) | null);
@@ -137,7 +115,7 @@ function parseChanges(note: (Partial<UnsavedChanges> & LegacyNote) | null): Unsa
     return { steps, camera };
   }
   if (!Array.isArray(note?.changed)) return null;
-  // Without the state before, an old note can only add: it must not replace or remove newer work.
+
   const elements = note.changed
     .filter(isCanvasElement)
     .map((after) => ({ id: after.id, before: UNKNOWN, after }));
@@ -145,11 +123,9 @@ function parseChanges(note: (Partial<UnsavedChanges> & LegacyNote) | null): Unsa
 }
 
 export interface AppliedChanges extends DocumentState {
-  /** How many elements were edited on both sides and are there twice now. */
   conflicts: number;
 }
 
-/** Applies the changes to what is stored now. The same changes can be applied again without harm. */
 export function applyChanges(
   { scene, thread, saves }: DocumentContent,
   { steps }: UnsavedChanges,
@@ -184,7 +160,6 @@ export function applyChanges(
     ),
   };
   return {
-    // The same object means that there is nothing to save.
     scene: isSameScene(applied, scene) ? scene : applied,
     thread: mergeMessages(thread, open),
     conflicts: conflicts.length,
@@ -206,7 +181,6 @@ export function joinChanges(changes: UnsavedChanges[]): UnsavedChanges {
   };
 }
 
-/** What the changes contain by themselves, for when their document is gone. */
 export function contentOfChanges(
   { steps, camera }: UnsavedChanges,
   empty: SceneData,
@@ -220,7 +194,6 @@ export function contentOfChanges(
   return { scene, camera, thread: mergeMessages([], steps) };
 }
 
-/** One change per element, from before the first step to after the last. */
 function combine(steps: ChangeStep[]): ElementChange[] {
   const changes = new Map<ElementId, ElementChange>();
   for (const { elements } of steps) {
@@ -237,7 +210,7 @@ function mergeMessages(stored: StoredChatMessage[], steps: ChangeStep[]): Stored
   const known = new Set(stored.map(({ id }) => id));
   const added = steps.flatMap(({ newMessages }) => newMessages).filter(({ id }) => !known.has(id));
   if (added.length === 0 && !stored.some(({ id }) => removed.has(id))) return stored;
-  // A question and its answer have the same time, and stay in order because sorting is stable.
+
   return [...stored, ...added]
     .filter(({ id }) => !removed.has(id))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));

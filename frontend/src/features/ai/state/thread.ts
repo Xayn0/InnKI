@@ -1,9 +1,3 @@
-/**
- * A conversation with the assistant about a document, and the pure functions that change it.
- *
- * Only the text of finished exchanges is saved with the document. Activity rows, errors and the
- * like are interesting while a run is fresh and live in memory.
- */
 import { nanoid } from 'nanoid';
 import type { StoredChatMessage } from '@/services/persistence/types';
 import { assertNever } from '@/shared/lib/assert';
@@ -32,14 +26,11 @@ export interface UserMessage {
   text: string;
 }
 
-/** Something that an answer proposed, in words. */
 export interface MadeChange {
-  /** The id of the proposal. */
   id: string;
   what: string;
 }
 
-/** How an answer ended. */
 export type Outcome = { status: 'done' | 'stopped' } | { status: 'failed'; failure: Failure };
 
 export type AssistantMessage = ({ status: 'running' } | Outcome) & {
@@ -48,30 +39,24 @@ export type AssistantMessage = ({ status: 'running' } | Outcome) & {
   createdAt: string;
   text: string;
   activities: Activity[];
-  /** How many changes this answer proposed for the canvas. */
+
   changeCount: number;
-  /** How many new documents it proposed. */
+
   documentCount: number;
-  /** All of its proposals, for the AI to remember. Unknown for answers loaded from a saved document. */
+
   changes: MadeChange[];
-  /** What the user asked for. Unknown for answers loaded from a saved document. */
+
   request?: { mode: AgentMode; model: string };
-  /** The model that answered, which can differ from the requested one. */
+
   model?: ModelRef;
 };
 
 export type ThreadMessage = UserMessage | AssistantMessage;
 
-/**
- * The first conversation about a document. Its messages are saved without an id, as they were when a
- * document had only one conversation.
- */
 export const FIRST_THREAD_ID = 'first';
 
-/** The part of the thread that the model gets to see again. */
 const MAX_HISTORY_TURNS = 20;
 
-/** A question and the answer to it, which is still empty. */
 export function newExchange(
   instruction: string,
   request: { mode: AgentMode; model: string },
@@ -94,7 +79,6 @@ export function newExchange(
   ];
 }
 
-/** The answer being written, if any. A run always belongs to the last message. */
 export function runningAnswer(thread: readonly ThreadMessage[]): AssistantMessage | null {
   const last = thread.at(-1);
   return last?.role === 'assistant' && last.status === 'running' ? last : null;
@@ -110,7 +94,6 @@ export function updateAnswer(
   );
 }
 
-/** Applies one event of the run. Proposals are handled by the run itself. */
 export function applyEvent(answer: AssistantMessage, event: AgentEvent): AssistantMessage {
   switch (event.type) {
     case 'run.started':
@@ -121,11 +104,10 @@ export function applyEvent(answer: AssistantMessage, event: AgentEvent): Assista
       return {
         ...answer,
         activities: upsertActivity(answer.activities, event),
-        // Text after a tool call is a new thought, not the rest of the previous sentence.
+
         text: answer.text && event.status === 'running' ? endParagraph(answer.text) : answer.text,
       };
     case 'notes.requested':
-      // The answer starts anew with the notes. What was still running, such as asking for them, is over.
       return { ...answer, text: '', activities: finishedActivities(answer) };
     case 'run.completed':
       return finishAnswer(answer, { status: 'done' });
@@ -138,7 +120,6 @@ export function applyEvent(answer: AssistantMessage, event: AgentEvent): Assista
   }
 }
 
-/** Where a proposal had an effect: on the canvas, or as a new document. */
 export type ProposalEffect = 'canvas' | 'document';
 
 export function countProposal(answer: AssistantMessage, effect: ProposalEffect): AssistantMessage {
@@ -161,7 +142,6 @@ export function finishAnswer(answer: AssistantMessage, outcome: Outcome): Assist
   };
 }
 
-/** Rows that were still running when a run ended did not complete. */
 function finishedActivities({ activities }: AssistantMessage): Activity[] {
   return activities.filter(({ status }) => status !== 'running');
 }
@@ -181,12 +161,6 @@ function endParagraph(text: string): string {
   return `${text.trimEnd()}\n\n`;
 }
 
-/* ----------------------------------- Saving and history --------------------------------------- */
-
-/**
- * The exchanges worth keeping: a question whose answer failed or was stopped before it said or did
- * anything is left out, or the model would later take it for an open request.
- */
 export function toStoredThread(thread: readonly ThreadMessage[]): StoredChatMessage[] {
   return thread.flatMap((message, index) => {
     const answer = message.role === 'user' ? thread[index + 1] : message;
@@ -196,10 +170,6 @@ export function toStoredThread(thread: readonly ThreadMessage[]): StoredChatMess
   });
 }
 
-/**
- * What the model gets to see again. With `stateOf`, which knows what became of a change, it also hears
- * what it did on the canvas.
- */
 export function toHistory(
   thread: readonly ThreadMessage[],
   stateOf?: (changeId: string) => ChangeState | undefined,
@@ -221,7 +191,6 @@ export function toHistory(
     });
 }
 
-/** The last question while it has no answer that is worth keeping, or null. */
 export function unansweredQuestion(thread: readonly ThreadMessage[]): string | null {
   const question = thread.at(-2);
   const answer = thread.at(-1);
@@ -235,10 +204,6 @@ function isWorthKeeping(answer: AssistantMessage): boolean {
   return status === 'done' || (status !== 'running' && hasSubstance);
 }
 
-/**
- * Combines a loaded thread with the one in memory. An answer that arrived after the document was
- * closed exists only in memory, and must survive reopening the document.
- */
 export function mergeThreads(
   current: readonly ThreadMessage[],
   stored: readonly StoredChatMessage[],

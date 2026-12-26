@@ -5,7 +5,7 @@ describe('dropPosition', () => {
   const tabs = [
     { groupId: 'group-1', index: 0, left: 0, width: 100 },
     { groupId: 'group-1', index: 1, left: 100, width: 100 },
-    // Narrow screens list the second group's tabs in the same strip.
+
     { groupId: 'group-2', index: 0, left: 200, width: 100 },
   ];
 

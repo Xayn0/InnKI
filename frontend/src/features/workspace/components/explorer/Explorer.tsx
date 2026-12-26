@@ -1,8 +1,7 @@
-/** The scrollable list of folders, drafts and PDFs, which also takes PDFs from the desktop. */
 import { useRef } from 'react';
 import { Button, EmptyState } from '@/shared/ui';
 import { createDraft, uploadPdfs } from '../../actions/libraryActions';
-import { pickPdfFiles } from '../../lib/pickPdfFiles';
+import { pickPdfFiles } from '../../lib/workspaceUtils';
 import { useLibraryStore } from '../../state/libraryStore';
 import { DropZone } from './DropZone';
 import { rowAt } from './explorerSurface';

@@ -39,7 +39,6 @@ it('holds the first question back until the notice is read, and no later one', a
   afterNotice(ask);
   expect(ask).toHaveBeenCalledTimes(2);
 
-  // As after a reload.
   vi.resetModules();
   const reloaded = await import('../state/noticeStore');
   expect(reloaded.useNoticeStore.getState().isRead).toBe(true);

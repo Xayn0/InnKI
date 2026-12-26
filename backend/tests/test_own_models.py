@@ -1,5 +1,3 @@
-"""Any model of the user's own account: where it runs, who pays, and what if it can do less."""
-
 import json
 from typing import get_args
 
@@ -26,8 +24,6 @@ KEYS = {account: AccountKey("mine") for account in SERVICES} | {
 
 
 class Service:
-    """An AI service that refuses, like real ones do, what its model cannot handle."""
-
     def __init__(self, *, sees: bool = True, has_tools: bool = True, status: int = 200) -> None:
         self._sees, self._has_tools, self._status = sees, has_tools, status
         self.requests: list[httpx2.Request] = []
@@ -106,7 +102,7 @@ async def test_a_request_holds_only_what_every_service_knows():
 @pytest.mark.parametrize(
     ("model", "endpoint", "effort"),
     [
-        ("own:anthropic:claude-opus-5-6", "anthropic", "medium"),  # as in the catalog
+        ("own:anthropic:claude-opus-5-6", "anthropic", "medium"),
         ("own:anthropic:claude-something-new", "anthropic", None),
         ("own:openrouter:anthropic/claude-something-new", "openrouter-claude", None),
         ("own:openrouter:meta/llama", "openrouter", None),
@@ -128,9 +124,6 @@ def test_an_id_that_names_no_model_is_refused(model_id):
         Service().gateway.open_chain(model_id, KEYS)
 
 
-# ---------------------------------------- Who pays for it ----------------------------------------
-
-
 async def test_an_own_model_never_runs_on_the_servers_money():
     service = Service(status=402)
 
@@ -147,9 +140,6 @@ def test_an_own_groq_key_does_not_put_the_free_model_before_better_ones():
     chain = Service().gateway.open_chain("auto", {"groq": AccountKey("mine")})
 
     assert not any(route.uses_own_key for route in chain.routes)
-
-
-# ------------------------------------ Models that can do less ------------------------------------
 
 
 async def test_a_model_without_vision_works_with_text_and_the_user_is_told():
@@ -199,9 +189,6 @@ async def test_only_a_refused_request_is_made_again_in_a_simpler_form(status, re
     assert len(service.requests) == requests
 
 
-# --------------------------------------------- Lists ---------------------------------------------
-
-
 def test_the_list_leaves_out_what_cannot_chat():
     names = ["whisper-1", "gpt-5.5", "text-embedding-3", "gpt-4o-mini-tts", "Gemma"]
 
@@ -239,9 +226,6 @@ async def test_the_list_of_claude_models():
     models = await gateway.list_models("anthropic", KEYS["anthropic"])
 
     assert models == [ModelName("claude-x", "Claude X")]
-
-
-# ----------------------------------------- Thinking aloud ----------------------------------------
 
 
 @pytest.mark.parametrize(

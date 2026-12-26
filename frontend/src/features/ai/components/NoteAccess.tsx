@@ -1,7 +1,6 @@
 import { Switch } from '@/shared/ui';
 import { LOOKS_INTO_NOTES, setNoteAccess, useNoteAccess } from '../state/noteAccess';
 
-/** What the AI gets to see of other notes. Belongs below the list that the user chooses one from. */
 export function NoteAccess() {
   const isAllowed = useNoteAccess();
   return (

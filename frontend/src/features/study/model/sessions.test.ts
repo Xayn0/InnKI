@@ -19,7 +19,7 @@ describe('statusOf', () => {
     ['upcoming', booked(now + HOUR)],
     ['running', booked(now - 10 * MINUTE, 5)],
     ['done', booked(now - 3 * HOUR, 30)],
-    // Enough is enough, although it still goes on.
+
     ['done', booked(now - 40 * MINUTE, 35)],
     ['partly', booked(now - 3 * HOUR, 29)],
     ['missed', booked(now - 3 * HOUR, 0.5)],

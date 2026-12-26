@@ -1,20 +1,16 @@
-/** Which ways to sign in the Supabase project offers besides email. It says so publicly. */
 import { create } from 'zustand';
 import { env } from '@/config/env';
 
 interface SignInMethodsState {
-  /** Null while it is not known. */
   google: boolean | null;
 }
 
-/** After this, the form is shown without Google. It works just as well with an email. */
 const TIMEOUT_MS = 4000;
 
 export const useSignInMethodsStore = create<SignInMethodsState>()(() => ({ google: null }));
 
 let isAnswered = false;
 
-/** Asks Supabase until there was an answer. Never rejects. */
 export async function loadSignInMethods(): Promise<void> {
   if (isAnswered) return;
   try {

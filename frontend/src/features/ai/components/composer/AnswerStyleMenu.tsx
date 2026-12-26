@@ -13,7 +13,6 @@ const STYLES: readonly ComposerMenuOption<AnswerStyle>[] = [
   { value: 'typed', label: 'Typed', icon: Type, hint: 'Printed text, formulas and tables' },
 ];
 
-/** How results look on the paper. */
 export function AnswerStyleMenu() {
   const style = useSettingsStore((state) => state.answerStyle);
   const setStyle = useSettingsStore((state) => state.setAnswerStyle);

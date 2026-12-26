@@ -1,13 +1,8 @@
-/**
- * Tells the user when a document cannot be saved, and stops telling them once it is. Also tells them
- * when a part of a stored document cannot be read, or is there twice.
- */
 import { toast } from '@/shared/ui';
-import { errorMessage } from '../lib/errorMessage';
+import { errorMessage } from '../lib/workspaceUtils';
 import { documentTitle } from '../state/libraryStore';
 import type { DocumentSession } from './DocumentSession';
 
-/** Documents with a failure already reported. Retries that fail again stay quiet. */
 const reported = new Set<string>();
 
 export function reportSaveFailure(session: DocumentSession, error: unknown): void {
@@ -45,7 +40,6 @@ export function reportConflicts({ documentId, conflictCount }: DocumentSession):
 }
 
 async function retry(session: DocumentSession): Promise<void> {
-  // Forget the report, so that another failure answers the tap with a new message.
   reported.delete(session.documentId);
   const title = documentTitle(session.documentId);
   if (await session.flush()) toast.success(`“${title}” is saved`);

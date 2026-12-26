@@ -5,10 +5,8 @@ import type { Rect } from '../model/types';
 import type { SceneStore } from './sceneStore';
 import type { ViewStore } from './viewStore';
 
-/** Space between the selected elements and the box around them, in screen pixels. */
 const SELECTION_PADDING_PX = 10;
 
-/** The selection box on screen, following a drag in progress. Null without a selection. */
 export function selectionScreenRect(store: SceneStore, view: ViewStore): Rect | null {
   const { scene, selection } = store.getState();
   const { camera, interaction } = view.getState();

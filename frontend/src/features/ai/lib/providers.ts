@@ -1,15 +1,13 @@
-/** The AI services that a user can connect an account of, and how to recognize their keys. Pure. */
 import type { ProviderId } from '../protocol';
 
 export interface Provider {
   name: string;
-  /** The page where a signed-in user creates a key. The user's own service has none we know of. */
+
   keyUrl?: string;
-  /** Matches the keys of this provider and of no other. Some providers have no such mark. */
+
   keyPattern?: RegExp;
 }
 
-/** The first one is suggested to everyone: a single account there reaches almost any model. */
 export const PROVIDERS: Record<ProviderId, Provider> = {
   openrouter: {
     name: 'OpenRouter',
@@ -53,12 +51,10 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
 
 export const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 
-/** Which provider a pasted key belongs to, or null when the key does not tell. */
 export function detectProvider(apiKey: string): ProviderId | null {
   return PROVIDER_IDS.find((id) => PROVIDERS[id].keyPattern?.test(apiKey)) ?? null;
 }
 
-/** The provider of a model of the user's own account, see `ownModelId`. Null for all others. */
 export function ownModelProvider(modelId: string): ProviderId | null {
   const [prefix, provider] = modelId.split(':');
   return prefix === 'own' ? (PROVIDER_IDS.find((id) => id === provider) ?? null) : null;

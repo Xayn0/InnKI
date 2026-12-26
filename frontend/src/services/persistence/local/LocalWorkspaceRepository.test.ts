@@ -116,7 +116,7 @@ describe('documents that may be offered to an account', () => {
     expect(await titlesFor('ada')).toEqual(['Guest', 'Of Ada']);
     expect(await titlesFor('bob')).toEqual(['Guest']);
     expect(await titlesFor()).toEqual(['Guest']);
-    // It is still there for whoever uses the browser without an account, as the user was told.
+
     expect(await workspace.listDocuments()).toHaveLength(2);
   });
 

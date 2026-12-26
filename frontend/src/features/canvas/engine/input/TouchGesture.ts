@@ -1,34 +1,26 @@
-/**
- * Recognizes finger gestures from raw touches: pan, pinch, fling, and multi-finger taps.
- * Knows nothing about the DOM or the camera; it reports what the fingers did.
- */
 import { distance } from '../../model/geometry';
 import type { Point } from '../../model/types';
 
-/** How the content should follow the fingers since the previous move, in screen pixels. */
 export interface GestureMove {
   pan: Point;
-  /** Point between the fingers, which must stay fixed while zooming. */
+
   center: Point;
   scale: number;
 }
 
 export type GestureEnd =
-  | { kind: 'tap'; fingers: number; at: Point }
-  /** Speed of the fingers when they left the screen, in pixels per millisecond. */
-  | { kind: 'release'; velocity: Point };
+  { kind: 'tap'; fingers: number; at: Point } | { kind: 'release'; velocity: Point };
 
 interface Touch {
   start: Point;
   current: Point;
 }
 
-/** Fingers wobble: movement below this is still a tap, and does not pan yet. */
 const TAP_SLOP_PX = 9;
 const TAP_MAX_MS = 280;
-/** Fingers of a deliberate tap land together; a hand being put down touches bit by bit. */
+
 const TAP_LANDING_MS = 90;
-/** Release speed is measured over this last stretch of the movement. */
+
 const VELOCITY_WINDOW_MS = 80;
 
 export class TouchGesture {
@@ -36,7 +28,7 @@ export class TouchGesture {
   private startedAt = 0;
   private lastLandedAt = 0;
   private maxFingers = 0;
-  /** Set once any finger moved beyond the slop; from then on it cannot be a tap. */
+
   private moving = false;
   private trail: Array<{ at: Point; time: number }> = [];
 
@@ -44,7 +36,6 @@ export class TouchGesture {
     return this.touches.size;
   }
 
-  /** Whether the fingers have gone somewhere, as opposed to having just landed. */
   get isMoving(): boolean {
     return this.touches.size > 0 && this.moving;
   }
@@ -65,7 +56,6 @@ export class TouchGesture {
     this.trail = [];
   }
 
-  /** Returns the pan and zoom since the last call, or null while the fingers are still at rest. */
   move(id: number, at: Point, time: number): GestureMove | null {
     const touch = this.touches.get(id);
     if (!touch) return null;
@@ -73,7 +63,6 @@ export class TouchGesture {
     touch.current = at;
     const after = this.frame();
     if (!this.moving) {
-      // Starting from here, not from where the finger landed, avoids a jump.
       this.moving = distance(touch.start, at) > TAP_SLOP_PX;
       return null;
     }
@@ -85,7 +74,6 @@ export class TouchGesture {
     };
   }
 
-  /** Returns how the gesture ended once the last finger is up, null before that. */
   up(id: number, time: number): GestureEnd | null {
     const touch = this.touches.get(id);
     if (!this.touches.delete(id) || !touch) return null;
@@ -103,7 +91,6 @@ export class TouchGesture {
     this.touches.clear();
   }
 
-  /** Midpoint of all fingers and their average distance from it. */
   private frame(): { center: Point; spread: number } {
     const points = [...this.touches.values()].map((touch) => touch.current);
     const center = {

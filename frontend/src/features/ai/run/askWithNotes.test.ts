@@ -9,7 +9,7 @@ import { serverVersion } from '../state/modelStore';
 import { setNoteAccess } from '../state/noteAccess';
 import type { AssistantMessage } from '../state/thread';
 import { block, openScene, rect, sceneOf, stroke } from '../testing/fixtures';
-import { setNoteLibrary, type OtherNote } from './noteLibrary';
+import { setNoteLibrary, type OtherNote } from './runBridge';
 import { forgetDocument, runAssistant, startNewThread } from './runAssistant';
 
 vi.mock('@/features/auth', () => ({ getAccessToken: async () => null }));
@@ -46,7 +46,6 @@ const ASKS_FOR_LECTURE: AgentEvent[] = [
   { type: 'notes.requested', noteIds: ['note-1'] },
 ];
 
-/** What the server got, and what it answers to each request. */
 let requests: AgentRunRequest[];
 let answers: AgentEvent[][];
 let sheet: ReturnType<typeof openScene>;
@@ -180,7 +179,7 @@ describe('looking into other notes', () => {
     expect(first?.library).toEqual([{ id: 'note-1', title: 'Lecture 4', folder: 'Algebra' }]);
     expect(second).toMatchObject({ instruction: 'Solve this', history: [] });
     expect(second?.notes?.map(({ title }) => title)).toEqual(['Script', 'Lecture 4']);
-    // So it cannot go on like this.
+
     expect(second).not.toHaveProperty('library');
 
     expect(getSession(DOC).thread).toHaveLength(2);

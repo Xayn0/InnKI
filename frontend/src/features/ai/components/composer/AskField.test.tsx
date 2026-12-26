@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/shared/ui';
-import { setNoteLibrary, type NoteLibrary, type OtherNote } from '../../run/noteLibrary';
+import { setNoteLibrary, type NoteLibrary, type OtherNote } from '../../run/runBridge';
 import { useAssistantStore } from '../../state/assistantStore';
 import { AskField } from './AskField';
 
@@ -13,7 +13,7 @@ const NOTES = [1, 2, 3, 4].map((number): OtherNote => ({
   kind: 'draft',
   folder: '',
 }));
-/** Takes the first one that is offered. */
+
 const choose = vi.fn<NoteLibrary['choose']>();
 
 function Question() {

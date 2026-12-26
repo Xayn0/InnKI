@@ -1,5 +1,3 @@
-"""A running API whose neighbors (Supabase, AI providers, math engine) are fakes."""
-
 import json
 import time
 from collections.abc import AsyncGenerator, Callable
@@ -18,12 +16,11 @@ from app.agent.tools.registry import create_registries
 from app.core.auth import TokenVerifier
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.credentials.cipher import KeyCipher
 from app.credentials.store import CredentialStore
-from app.credentials.vault import CredentialVault
+from app.credentials.vault import CredentialVault, KeyCipher
 from app.llm.accounts import Account, AccountKey
 from app.llm.base import LLMError
-from app.llm.catalog import CatalogModel
+from app.llm.catalog import CatalogModel, service_for
 from app.llm.chain import FallbackChain
 from app.llm.types import ModelName
 from app.main import build_services, create_app
@@ -38,20 +35,13 @@ SERVER_KEY = "server-key"
 
 @dataclass
 class FakeSupabase:
-    """Serves the signing keys, a `provider_credentials` table with row-level security, and what the
-    server's own key can reach: AI runs, files and users.
-    """
-
     signing_key: ec.EllipticCurvePrivateKey = field(
         default_factory=lambda: ec.generate_private_key(ec.SECP256R1())
     )
-    # Ciphertext and base URL by user and provider.
     rows: dict[tuple[str, str], tuple[str, str | None]] = field(default_factory=dict)
     is_down: bool = False
-    # Rows of `ai_runs` by id, and how many of them a month allows.
     runs: dict[str, dict] = field(default_factory=dict)
     run_limit: int | None = 100
-    # Email address by user id, and the paths of all files.
     users: dict[str, str] = field(default_factory=lambda: {"user-1": "User-1@example.com"})
     files: list[str] = field(default_factory=list)
     deleted_users: set[str] = field(default_factory=set)
@@ -168,8 +158,6 @@ class FakeSupabase:
 
 
 class FakeGateway:
-    """Hands out scripted providers and records what was asked for."""
-
     def __init__(self) -> None:
         self.provider = ScriptedProvider(*[turn("Hello") for _ in range(50)])
         self.opened: list[tuple[str, dict[Account, AccountKey]]] = []
@@ -179,6 +167,9 @@ class FakeGateway:
 
     def is_available(self, model: CatalogModel, user_keys: dict[Account, AccountKey]) -> bool:
         return model.id == "free" or bool(user_keys)
+
+    def service_for(self, model: CatalogModel, user_keys: dict[Account, AccountKey]) -> str | None:
+        return service_for(model, user_keys)
 
     def open_chain(self, model_id: str, user_keys: dict[Account, AccountKey]) -> FallbackChain:
         self.opened.append((model_id, dict(user_keys)))
@@ -198,7 +189,6 @@ class FakeGateway:
 
 @pytest.fixture(autouse=True)
 def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the retries of busy models, without the pauses between them."""
     monkeypatch.setattr(FallbackChain, "RETRY_DELAYS_S", (0.0, 0.0))
 
 
@@ -218,7 +208,6 @@ ClientFactory = Callable[..., httpx.AsyncClient]
 
 @pytest.fixture
 def make_app(supabase: FakeSupabase, gateway: FakeGateway) -> AppFactory:
-    """Build the app with the given settings."""
 
     def make(*, has_server_key: bool = True, **overrides: object) -> FastAPI:
         settings = Settings(
@@ -247,7 +236,6 @@ def make_app(supabase: FakeSupabase, gateway: FakeGateway) -> AppFactory:
 
 @pytest.fixture
 async def make_client(make_app: AppFactory) -> AsyncGenerator[ClientFactory, None]:
-    """Build a client for an app with the given settings."""
     clients: list[httpx.AsyncClient] = []
 
     def make(**overrides: object) -> httpx.AsyncClient:

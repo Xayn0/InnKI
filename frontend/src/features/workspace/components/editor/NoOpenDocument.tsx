@@ -1,4 +1,3 @@
-/** Shown when no tab is open: the way back to recent work, or to a fresh page. */
 import { useMemo } from 'react';
 import { Button, Kbd } from '@/shared/ui';
 import { getWorkspaceAction } from '../../actions/workspaceActions';

@@ -1,16 +1,12 @@
-/**
- * Force-directed layout (Fruchterman-Reingold): nodes repel each other, edges pull. There is no
- * randomness, so the same graph always gives the same picture.
- */
 import type { Point } from '@/features/canvas/model/types';
 import type { GraphLayout } from './types';
 
 const ITERATIONS = 300;
-/** Ideal gap between the outlines of connected nodes. */
+
 const GAP = 64;
-/** Pulls everything towards the center, so that separate parts do not drift apart forever. */
+
 const GRAVITY = 0.04;
-/** 137.5 degrees. Consecutive points on this spiral never line up. */
+
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 export const forceLayout: GraphLayout = ({ nodes, links }) => {
@@ -37,10 +33,8 @@ export const forceLayout: GraphLayout = ({ nodes, links }) => {
       addOpposite(forces, from, to, (b.x - a.x) * pull, (b.y - a.y) * pull);
     }
 
-    // Large steps first to untangle, then smaller and smaller ones to settle.
     const maxStep = ideal * 0.5 * (1 - iteration / ITERATIONS);
     points.forEach((point, index) => {
-      // `forces` has one entry per point.
       const force = forces[index]!;
       const length = Math.hypot(force.x, force.y) || 1;
       const step = Math.min(length, maxStep) / length;
@@ -52,7 +46,6 @@ export const forceLayout: GraphLayout = ({ nodes, links }) => {
   return points;
 };
 
-/** Pushes nodes apart that still ended up closer than `minimum`. */
 function separate(points: Point[], minimum: number): void {
   for (let round = 0; round < 50; round++) {
     let moved = false;
@@ -66,7 +59,6 @@ function separate(points: Point[], minimum: number): void {
   }
 }
 
-/** Calls `visit` with the vector from point j to point i. The distance is never zero. */
 function forEachPair(
   points: readonly Point[],
   visit: (i: number, j: number, dx: number, dy: number, distance: number) => void,
@@ -80,7 +72,6 @@ function forEachPair(
   });
 }
 
-/** Adds a vector to entry i and subtracts it from entry j. */
 function addOpposite(target: Point[], i: number, j: number, x: number, y: number): void {
   const a = target[i];
   const b = target[j];

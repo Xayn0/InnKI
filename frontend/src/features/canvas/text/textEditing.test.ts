@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { AddElementsCommand } from '../commands/AddElementsCommand';
+import { AddElementsCommand } from '../commands/commands';
 import { createSceneStore, type SceneStore } from '../state/sceneStore';
 import { createViewStore, type ViewStore } from '../state/viewStore';
 import { sceneOf, strokeOf, textOf } from '../testing/fixtures';
@@ -23,7 +23,6 @@ const texts = () =>
     element.type === 'text' ? [element.text] : [],
   );
 
-/** What the field contains after each key. */
 function type(...inputs: string[]): void {
   for (const input of inputs) typeText(store, view, input, { width: 100, height: 28 });
 }

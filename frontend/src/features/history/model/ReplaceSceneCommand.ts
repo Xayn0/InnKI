@@ -1,4 +1,3 @@
-/** Command pattern: replaces the entire canvas scene in one undoable step when restoring a version. */
 import type { Command, SceneData } from '@/features/canvas';
 
 export class ReplaceSceneCommand implements Command {

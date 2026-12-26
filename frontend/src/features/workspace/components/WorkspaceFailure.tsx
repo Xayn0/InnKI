@@ -1,7 +1,6 @@
 import { Button, EmptyState } from '@/shared/ui';
 import { connectWorkspace } from '../lifecycle/connectWorkspace';
 
-/** Replaces the app window when the list of documents cannot be loaded. */
 export function WorkspaceFailure() {
   return (
     <main className="flex h-dvh items-center justify-center">

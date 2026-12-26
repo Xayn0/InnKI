@@ -1,9 +1,3 @@
-"""Renders values as readable text and as LaTeX.
-
-The text goes back to the model, which copies from it, so it is always complete: a result that does
-not fit is an error with advice, never a truncated list.
-"""
-
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -11,9 +5,16 @@ import sympy
 from sympy.matrices import MatrixBase
 from sympy.printing.str import StrPrinter
 
-from .errors import ExpressionError
-from .limits import MAX_LATEX_LENGTH, MAX_TEXT_LENGTH
-from .values import Function, Table, Text, describe, ordered
+from .values import (
+    MAX_LATEX_LENGTH,
+    MAX_TEXT_LENGTH,
+    ExpressionError,
+    Function,
+    Table,
+    Text,
+    describe,
+    ordered,
+)
 
 APPROXIMATE_DIGITS = 10
 LATEX_ESCAPES = str.maketrans(
@@ -31,7 +32,6 @@ TOO_LONG = (
 
 
 def format_result(value: Any) -> tuple[str, str | None]:
-    """Return the text and, when it is of reasonable size, the LaTeX form of a result."""
     if isinstance(value, Function):
         raise ExpressionError(
             f"The result is {describe(value)}, not a value. Call it with arguments."
@@ -48,7 +48,6 @@ def format_result(value: Any) -> tuple[str, str | None]:
     except RecursionError:
         raise ExpressionError("The result is nested too deeply to write out.") from None
     except ValueError as error:
-        # Python refuses to print integers above sys.get_int_max_str_digits().
         if "integer string conversion" in str(error):
             raise ExpressionError(TOO_LONG) from None
         raise
@@ -56,7 +55,6 @@ def format_result(value: Any) -> tuple[str, str | None]:
 
 
 def _approximation(value: Any) -> str:
-    """Append a decimal value to an exact one, for example ``sqrt(2) ≈ 1.414213562``."""
     is_exact_number = (
         isinstance(value, sympy.Expr)
         and value.is_number

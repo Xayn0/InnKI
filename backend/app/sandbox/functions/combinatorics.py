@@ -1,20 +1,15 @@
-"""Enumerations, iterated functions and tables."""
-
 import itertools
 import math
 from collections.abc import Callable
 from typing import Any
 
-from ..errors import ExpressionError
-from ..limits import MAX_ITEMS
-from ..values import Function, Table, describe, freeze, items
+from ..values import MAX_ITEMS, ExpressionError, Function, Table, describe, freeze, items
 from .gate import helper_functions, whole_number
 
 MAX_ITERATIONS = 10_000
 
 
 def powerset(values: Any) -> frozenset[frozenset[Any]]:
-    """All subsets. The formatter lists them by size."""
     elements = _distinct(values)
     _check_count(2 ** len(elements), f"2**{len(elements)} subsets", "2**n")
     return frozenset(
@@ -56,7 +51,6 @@ def _check_count(count: int, what: str, counting_formula: str) -> None:
 
 
 def iterate(function: Any, start: Any, times: Any) -> list[Any]:
-    """Return [x0, f(x0), f(f(x0)), ...] with ``times`` applications of ``function``."""
     _require_function(function, "iterate(f, x0, n)")
     values = [start]
     for _ in range(whole_number(times, "The number of iterations", 0, MAX_ITERATIONS)):
@@ -65,7 +59,6 @@ def iterate(function: Any, start: Any, times: Any) -> list[Any]:
 
 
 def compose(*functions: Any) -> Function:
-    """compose(f, g) is the function x -> f(g(x))."""
     for function in functions:
         _require_function(function, "compose(f, g)")
 
@@ -86,7 +79,6 @@ def _require_function(value: Any, usage: str) -> Callable[..., Any]:
 
 
 def table(rows: Any, headers: Any = ()) -> Table:
-    """Lay out rows, for example table([(n, n**2) for n in range(5)], ['n', 'n^2'])."""
     checked_rows = tuple(tuple(items(row)) for row in items(rows))
     checked_headers = tuple(items(headers))
     widths = {len(row) for row in checked_rows} | ({len(checked_headers)} if headers else set())

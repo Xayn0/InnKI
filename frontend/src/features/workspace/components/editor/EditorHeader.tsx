@@ -29,7 +29,6 @@ export function EditorHeader({ group, tabs, isLeftmost, isRightmost }: EditorHea
 
   return (
     <header
-      // Keeps clear of the panels, or of the buttons that open them.
       style={{
         paddingLeft: isLeftmost ? `max(${room.left}px, var(--panel-toggle-left))` : 0,
         paddingRight: isRightmost ? `max(${room.right}px, var(--panel-toggle-right))` : 0,

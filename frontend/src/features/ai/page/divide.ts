@@ -1,8 +1,3 @@
-/**
- * Divides a page into the parts that belong together: first along the lines that the user has drawn,
- * then along wide gaps between blocks and columns of writing. Both work the same way: the clearest
- * separation comes first, and each side is then divided on its own. Pure.
- */
 import {
   rectBottom,
   rectCenter,
@@ -13,7 +8,6 @@ import {
 } from '@/features/canvas';
 import { sideOf, type Divider } from './dividers';
 
-/** Things that belong together, and the part of the page that is theirs. */
 export interface Part<T> {
   items: T[];
   area: Limits;
@@ -21,18 +15,15 @@ export interface Part<T> {
 
 type Direction = Divider['direction'];
 
-/** A line divides what is on both sides of it if it is at least this long, as a share of the writing. */
 const MIN_SPAN = 0.6;
 
-/** Gaps that separate two parts, in heights of a capital letter. */
 const BLOCK_GAP = 1.9;
 const COLUMN_GAP = 3.5;
-/** A gap between blocks is also this many times as wide as the one between two lines. */
+
 const TIMES_LINE_GAP = 1.8;
-/** What is lower than this is a remark next to the writing, and not a column. */
+
 const MIN_COLUMN_HEIGHT = 3;
 
-/** Parts from top to bottom and from left to right. Those with nothing on them are left out. */
 export function divideByLines<T extends Rect>(
   { items, area }: Part<T>,
   dividers: readonly Divider[],
@@ -60,7 +51,6 @@ export function divideByLines<T extends Rect>(
   ];
 }
 
-/** `letter` is the height of a capital, and `lineGap` the usual blank space between two lines. */
 export function divideByGaps<T extends { bounds: Rect }>(
   { items, area }: Part<T>,
   letter: number,
@@ -86,7 +76,7 @@ export function divideByGaps<T extends { bounds: Rect }>(
     })
     .toSorted((a, b) => b.width - a.width);
   if (!widest) return items.length > 0 ? [{ items, area }] : [];
-  // Each part may grow up to where the next one starts.
+
   const [before, after] = splitArea(area, widest.direction, widest.end, widest.end);
   return [
     ...divideByGaps({ items: widest.before, area: before }, letter, lineGap),
@@ -94,7 +84,6 @@ export function divideByGaps<T extends { bounds: Rect }>(
   ];
 }
 
-/** The blank bands through all of `items`, with what is on both sides of each. */
 function gapsBetween<T extends { bounds: Rect }>(items: readonly T[], direction: Direction) {
   const sorted = items.toSorted(
     (a, b) => startOf(a.bounds, direction) - startOf(b.bounds, direction),
@@ -108,7 +97,6 @@ function gapsBetween<T extends { bounds: Rect }>(items: readonly T[], direction:
   });
 }
 
-/** How much of the content a line runs along. */
 function spanOf({ direction, bounds }: Divider, content: Rect): number {
   const [from, to, start, end] =
     direction === 'across'
@@ -142,8 +130,6 @@ function contains({ left, top, right, bottom }: Limits, rect: Rect): boolean {
 function heightOf(items: ReadonlyArray<{ bounds: Rect }>): number {
   return rectUnion(items.map(({ bounds }) => bounds))?.height ?? 0;
 }
-
-/* A line across the page divides what is above it from what is below it. */
 
 function startOf(rect: Rect, direction: Direction): number {
   return direction === 'across' ? rect.y : rect.x;

@@ -1,11 +1,9 @@
-/** The side panels: their buttons, and that opening and closing them does not disturb the canvas. */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { run, stubAgent } from './support/agentApi.ts';
 import { expectInk, openEmptyDraft, tool } from './support/app.ts';
 import { drawWithPen, line } from './support/input.ts';
 import { test } from './support/test.ts';
 
-// Both panels fit next to each other.
 test.use({ viewport: { width: 1600, height: 900 } });
 
 const STROKE = line({ x: 600, y: 400 }, { x: 750, y: 400 });
@@ -27,7 +25,6 @@ async function canvasWidth(page: Page): Promise<number> {
     .evaluate((canvas) => canvas.getBoundingClientRect().width);
 }
 
-/** Draws the stroke with the left edge of the paper out of view. There, a panel moves nothing. */
 async function drawAwayFromEdge(page: Page): Promise<void> {
   await openEmptyDraft(page);
   await drawWithPen(page, line({ x: 900, y: 200 }, { x: 1000, y: 200 }));
@@ -85,7 +82,7 @@ test('the app cannot be scrolled over to a panel that waits beside it', async ({
   await expect(closed).toBeHidden();
   const canvas = page.getByRole('application', { name: 'Canvas' });
   const before = await canvas.boundingBox();
-  // As a browser does on its own to show something there, and Playwright's WebKit before a click.
+
   await closed.evaluate((panel) => panel.scrollIntoView({ inline: 'end' }));
   expect(await canvas.boundingBox()).toEqual(before);
 });
@@ -97,7 +94,7 @@ test('a panel that is toggled while it slides ends up as asked last', async ({ p
   await expect.poll(() => canvasWidth(page)).toBe(1248);
   await expectInk(page, STROKE_START);
   await expectInk(page, BEFORE_STROKE, false);
-  // The toolbar is back in the middle of the canvas.
+
   const bar = await page.getByRole('toolbar', { name: 'Drawing tools' }).boundingBox();
   expect(bar && bar.x + bar.width / 2).toBeCloseTo(1248 / 2, 0);
 });
@@ -167,6 +164,6 @@ test('the settings show what the pen reports', async ({ page }) => {
   );
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(settings.getByRole('definition').filter({ hasText: /^Pen$/ })).toBeVisible();
-  // The pen of these tests always presses equally hard, like one with a broken driver.
+
   await expect(settings.getByText('No change in pressure so far')).toBeVisible();
 });

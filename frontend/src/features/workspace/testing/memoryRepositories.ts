@@ -1,4 +1,3 @@
-/** Repositories that live in memory, so tests can switch accounts and make saving fail. */
 import { createEmptyScene } from '@/features/canvas/model/types';
 import {
   PersistenceError,
@@ -14,16 +13,16 @@ import {
 
 export interface MemoryRepositories extends Repositories {
   contents: Map<string, DocumentContent>;
-  /** Everything that was sent to the version history, oldest first. */
+
   versions: NewVersion[];
   deleted: DeletedItems;
   sessions: StudySession[];
   breaks: StudyBreak[];
-  /** While true, every save and every load of the lists is rejected. */
+
   isOffline: boolean;
-  /** While true, the version history and Recently deleted take nothing. */
+
   isHistoryUnavailable: boolean;
-  /** Adds a document without going through the app. */
+
   seed(id: string, content?: Partial<DocumentContent>): void;
 }
 

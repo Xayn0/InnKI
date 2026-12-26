@@ -13,7 +13,6 @@ import { Explorer } from './Explorer';
 const row = (name: string) => screen.getByRole('treeitem', { name });
 
 beforeEach(() => {
-  // jsdom has no media queries.
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   useLibraryStore.setState({
     status: 'ready',

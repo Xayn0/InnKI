@@ -28,7 +28,7 @@ describe('toStrokes', () => {
       color: 'ink.blue',
       size: 2,
       simulatePressure: false,
-      // The box includes the thickness of the ink.
+
       x: 9,
       y: 9,
       width: 2,

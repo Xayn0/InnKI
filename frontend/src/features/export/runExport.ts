@@ -1,7 +1,3 @@
-/**
- * The user's export actions: a PDF or pictures of one document. They report progress and errors in a
- * toast, so they never reject.
- */
 import { safeFileName } from '@/features/archive';
 import {
   sceneElements,
@@ -22,19 +18,18 @@ const TOAST_ID = 'export';
 
 export interface ExportSource {
   title: string;
-  /** What is saved or shown of the document. Proposals that wait for a decision are not in it. */
+
   scene: SceneData;
-  /** Where its pictures and its PDF are. */
+
   assets: AssetStore;
 }
 
 interface Result {
   files: File[];
-  /** What the user should know about them. */
+
   notes: string[];
 }
 
-/** Only one export runs at a time. A new one replaces the one before. */
 let running: AbortController | null = null;
 
 export function exportPdf({ title, scene, assets }: ExportSource): Promise<void> {
@@ -51,7 +46,6 @@ export function exportPdf({ title, scene, assets }: ExportSource): Promise<void>
   });
 }
 
-/** `selection` limits the picture to those elements. */
 export function exportPicture(
   { title, scene, assets }: ExportSource,
   selection?: readonly ElementId[],
@@ -74,7 +68,6 @@ export function exportPicture(
   });
 }
 
-/** One picture, scaled down if need be. Rejects, because the clipboard waits for it. */
 export async function renderForClipboard(
   { scene, assets }: ExportSource,
   selection: readonly ElementId[],
@@ -83,7 +76,7 @@ export async function renderForClipboard(
   const { pictures } = await buildPictures(elements, assets, () => Promise.resolve(), {
     split: false,
   });
-  // `buildPictures` rejects when there is nothing to draw.
+
   return pictures[0]!;
 }
 
@@ -108,7 +101,7 @@ async function runExport(title: string, build: (step: Step) => Promise<Result>):
   const step: Step = async (done, total) => {
     signal.throwIfAborted();
     if (total > 1) report(` ${done + 1} of ${total}`);
-    // Lets the page draw and take input between two pages.
+
     await nextTask();
   };
 
@@ -128,7 +121,6 @@ async function runExport(title: string, build: (step: Step) => Promise<Result>):
 }
 
 async function deliver(title: string, result: Result): Promise<void> {
-  // A share sheet opens only soon after a click. After a long export, the user is asked for one.
   if (canShareFiles(result.files) && navigator.userActivation?.isActive === false) {
     toast.success(`“${title}” is ready`, {
       id: TOAST_ID,

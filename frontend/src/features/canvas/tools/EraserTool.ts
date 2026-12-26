@@ -1,17 +1,12 @@
-import { RemoveElementsCommand } from '../commands/RemoveElementsCommand';
+import { RemoveElementsCommand } from '../commands/commands';
 import { marksAlongPath } from '../model/hitTest';
 import type { ElementId, Point } from '../model/types';
 import { IDLE } from '../state/viewStore';
 import { ringCursor } from './cursors';
 import type { Tool, ToolContext, ToolPointerEvent } from './Tool';
 
-/** Radius in screen pixels, so the eraser gets more precise when zoomed in. */
 const ERASER_RADIUS_PX = 9;
 
-/**
- * Removes whole strokes. Everything touched fades during the drag and disappears on release as
- * one undo step.
- */
 export class EraserTool implements Tool {
   readonly cursor = ringCursor(ERASER_RADIUS_PX);
   private readonly context: ToolContext;

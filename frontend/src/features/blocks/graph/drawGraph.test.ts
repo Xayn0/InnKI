@@ -38,7 +38,6 @@ function nodeNamed(nodes: PlacedNode[], label: string): PlacedNode {
   return node;
 }
 
-/** Shortest distance between a node's center and a drawn edge. */
 function clearance(edge: EdgeDrawing, node: PlacedNode): number {
   return Math.min(
     ...edge.outline
@@ -124,7 +123,7 @@ describe('edges', () => {
         true,
       ),
     );
-    // In this DAG a, b and c end up in one column, and a → c has to pass b.
+
     const b = nodeNamed(nodes, 'b');
     expect(clearance(edges[2]!, b)).toBeGreaterThan(b.height / 2);
   });

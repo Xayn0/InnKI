@@ -1,4 +1,3 @@
-/** An open notebook: sidebar, editors and assistant, side by side. */
 import { PanelLeft, PanelRight } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { useLibraryStore } from '../state/libraryStore';
@@ -44,7 +43,6 @@ export function NotebookView() {
           aria-hidden
           onClick={() => setPanelOpen('sidebar', false)}
           className={cn(
-            // Lighter than the scrim of a dialog, which can open on top of it.
             'fixed inset-0 z-30 bg-scrim/50 transition-opacity duration-(--panel-slide)',
             !isCovered && 'pointer-events-none opacity-0',
           )}

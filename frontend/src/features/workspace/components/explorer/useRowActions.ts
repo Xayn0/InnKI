@@ -12,7 +12,6 @@ import { useExplorerStore } from '../../state/explorerStore';
 import { openInEditor } from '../../state/navigation';
 import { usePanelStore } from '../../state/panelStore';
 
-/** What a click on a row does: opening it, or with Ctrl, Command or Shift changing the selection. */
 export function useRowActions(rows: ExplorerRow[]) {
   useSelectionOfOpenDocument();
 
@@ -43,7 +42,6 @@ export function useRowActions(rows: ExplorerRow[]) {
   return { activate, click };
 }
 
-/** While only the open document is selected, the selection follows the tabs. */
 function useSelectionOfOpenDocument(): void {
   useEffect(
     () =>

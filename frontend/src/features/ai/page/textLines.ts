@@ -1,4 +1,3 @@
-/** How the lines of a block of writing are arranged, so that more of them can be added to it. Pure. */
 import {
   median,
   rectBottom,
@@ -9,15 +8,13 @@ import {
 } from '@/features/canvas';
 
 export interface TextLines {
-  /** Where most of the lines start. Some are indented, and the first one can be a title. */
   leftEdge: number;
-  /** From the middle of one line to the middle of the next. Null for a single line. */
+
   distance: number | null;
-  /** The blank space between two lines. Null for a single line. */
+
   gap: number | null;
 }
 
-/** Null when nothing is written. */
 export function readLines(strokes: readonly StrokeElement[]): TextLines | null {
   const lines = writingLines(strokes).map(({ bounds }) => bounds);
   const starts = lines.map(({ x }) => x).toSorted((a, b) => a - b);

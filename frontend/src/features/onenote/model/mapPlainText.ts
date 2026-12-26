@@ -1,19 +1,16 @@
-/** Paragraphs without any format as text on the canvas. */
 import type { Point, Size, TextElement } from '@/features/canvas';
 import { clamp } from '@/shared/lib/clamp';
 import { mapPenColor } from './color';
-import { newElement } from './newElement';
+import { newElement, POINT, round } from './oneNoteHelpers';
 import type { ParsedParagraph } from './parsedSection';
-import { POINT, round } from './units';
 
 const FONT_SIZES = { min: 14, max: 32 };
 const USUAL_FONT_SIZE_PT = 11;
 const LINE_HEIGHT = 1.4;
-/** Of an average letter, compared to the font size. */
+
 const LETTER_WIDTH = 0.56;
 const MIN_WIDTH = 60;
 
-/** Empty if there is nothing to read. */
 export function mapPlainText(
   paragraphs: readonly ParsedParagraph[],
   at: Point,

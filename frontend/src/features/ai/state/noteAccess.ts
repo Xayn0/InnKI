@@ -1,17 +1,10 @@
-/**
- * Whether the AI hears the titles of the other documents, so that it can ask for some of them. Off until the
- * user turns it on, and remembered in this browser for each account: the next person at a shared device
- * has not agreed to anything.
- */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { getRepositories, useRepositories, type Repositories } from '@/services/persistence';
 
-/** What the settings and the list of notes call it. */
 export const LOOKS_INTO_NOTES = 'Look into my other notes when it helps';
 
 interface NoteAccessState {
-  /** Ids of accounts, or `GUEST`. */
   allowedBy: readonly string[];
 }
 

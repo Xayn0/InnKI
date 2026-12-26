@@ -1,5 +1,3 @@
-"""What routes can ask for with ``Depends``: shared services, and who is calling."""
-
 import asyncio
 import ipaddress
 from collections.abc import Mapping
@@ -30,21 +28,15 @@ from app.users.run_ledger import RunLedger
 
 @dataclass(frozen=True)
 class Services:
-    """Everything built once at startup. Lives in ``app.state.services``."""
-
     settings: Settings
     gateway: ModelGateway
     runner: AgentRunner
-    # Runs nothing until the app starts it.
     sandbox: Sandbox
     guest_limiter: RateLimiter
     user_limiter: RateLimiter
-    # For requests to the services of users that are not runs.
     lookup_limiter: RateLimiter
     supabase_http: httpx.AsyncClient
-    # One per run request whose body is being read.
     upload_slots: asyncio.Semaphore
-    # None when Supabase is not configured; the server then only knows guests.
     verifier: TokenVerifier | None
     vault: CredentialVault | None
     accounts: AccountService | None
@@ -73,7 +65,6 @@ ServicesDep = Annotated[Services, Depends(get_services)]
 
 
 async def get_caller(request: Request, services: ServicesDep) -> Caller:
-    """The signed-in user, or a guest when there is no token. A bad token is an error."""
     authorization = request.headers.get("Authorization")
     if authorization is None:
         return Guest(_client_address(request, services.settings.client_ip_header))
@@ -128,7 +119,6 @@ def limit_lookups(caller: CallerDep, services: ServicesDep) -> None:
 
 
 async def get_own_keys(request: Request, caller: CallerDep, services: ServicesDep) -> OwnKeys:
-    """The caller's own AI keys for this run: sent along with it, or else the stored ones."""
     if sent := _key_from_headers(request.headers):
         return sent
     if isinstance(caller, AuthenticatedUser) and services.vault:
@@ -152,7 +142,6 @@ def _key_from_headers(headers: Mapping[str, str]) -> OwnKeys | None:
 
 
 def _client_address(request: Request, trusted_header: str | None) -> str:
-    """The address a guest is counted under. See Settings.client_ip_header for what to trust."""
     address = request.headers.get(trusted_header) if trusted_header else None
     if address is None:
         address = request.client.host if request.client else "unknown"
@@ -161,6 +150,5 @@ def _client_address(request: Request, trusted_header: str | None) -> str:
     except ValueError:
         return address
     if parsed.version == 6:
-        # One household gets a whole /64, so counting single addresses would limit nobody.
         return str(ipaddress.ip_network((parsed, 64), strict=False))
     return address

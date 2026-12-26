@@ -1,7 +1,3 @@
-/**
- * Decides whether a rough stroke forms a clean, simple, convex closed loop large enough to be a
- * drawn shape rather than handwriting, trimming small start/end overshoots along the loop.
- */
 import { distance } from '../model/geometry';
 import type { Point } from '../model/types';
 import {
@@ -14,23 +10,21 @@ import {
   signedArea,
 } from './geometry';
 
-/** Closed shapes must exceed handwritten O / 0 size on their longest side, and have real thickness. */
 const MIN_SPAN_PX = 56;
 const MIN_THICKNESS_PX = 24;
 
-/** Maximum start-to-end gap (share of bounding diagonal) for a fast stroke to count as closed. */
 const MAX_CLOSE_GAP = 0.24;
-/** Trims up to 22% of a loop when the pen ran past its start. */
+
 const MAX_OVERSHOOT_SHARE = 0.22;
-/** Trimmed overshoot points must stay close to the loop (rejects letter tails like a, d, g, q). */
+
 const MAX_OVERSHOOT_STRAY = 0.08;
-/** Rejects concave strokes such as stars, figure-8s and indented doodles. */
+
 const MIN_CONVEXITY = 0.85;
 
 export interface ClosedLoop {
   loop: Point[];
   hull: Point[];
-  /** Characteristic length `sqrt(area)` used to normalize fit errors across all shapes. */
+
   scale: number;
 }
 
@@ -108,7 +102,6 @@ function staysNearLoop(
   return trimmed.every((p) => loop.some((q) => distance(p, q) <= maxDist));
 }
 
-/** Integer number of full turns around `center` (±1 for a simple closed loop). */
 function windingTurns(loop: readonly Point[], center: Point): number {
   let total = 0;
   forEachEdge(loop, (a, b) => {

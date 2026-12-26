@@ -13,7 +13,6 @@ interface AddAccountFormProps {
   onCancel: () => void;
 }
 
-/** Connects any AI account with its key. Most keys tell which provider they belong to. */
 export function AddAccountForm({ onConnected, onCancel }: AddAccountFormProps) {
   const [provider, setProvider] = useState<ProviderId>('openrouter');
   const [apiKey, setApiKey] = useState('');
@@ -28,7 +27,7 @@ export function AddAccountForm({ onConnected, onCancel }: AddAccountFormProps) {
     setApiKey(value);
     setError(null);
     const detected = detectProvider(value.trim());
-    // A service of the user's own may hand out keys that look like those of another one.
+
     if (detected && !isCustom) setProvider(detected);
   };
 

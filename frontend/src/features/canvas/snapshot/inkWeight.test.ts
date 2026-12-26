@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { extraInkPx } from './inkWeight';
 
-/** A letter of the finest pen, 40 units high. */
 const letter = { width: 30, height: 40, size: 2.5 };
-/** A whole screen at 64% zoom in one picture. */
+
 const SCREEN = 0.76;
 
 const lineWidth = (stroke: typeof letter, scale: number) =>

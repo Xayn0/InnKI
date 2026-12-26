@@ -1,5 +1,3 @@
-"""What the key check says about a service."""
-
 import pytest
 
 from app.llm.base import LLMError

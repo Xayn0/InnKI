@@ -1,4 +1,3 @@
-/** Shows earlier versions of a document, to restore one, to copy it into a new draft or to delete it. */
 import { useCallback, useEffect, useState } from 'react';
 import type { SceneData } from '@/features/canvas/model/types';
 import {
@@ -17,9 +16,9 @@ import { VersionList } from './VersionList';
 interface VersionHistoryDialogProps {
   documentId: string;
   documentTitle: string;
-  /** Awaited before the versions are listed. */
+
   prepareHistory: () => Promise<void>;
-  /** What is on the canvas now, or null if the document is not open. */
+
   getCurrentScene: () => SceneData | null;
   onRestore: (version: DocumentVersion) => Promise<void>;
   onOpenAsNewDraft: (version: DocumentVersion) => Promise<void>;
