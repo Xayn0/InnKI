@@ -14,7 +14,7 @@ from app.agent.tools.registry import create_registries
 from app.api.body_limit import BodyLimitMiddleware
 from app.api.deps import Services
 from app.api.error_handlers import register_error_handlers
-from app.api.routes import account, agent, credentials, health, models, own_models
+from app.api.routes import account, agent, credentials, health, models, own_models, study
 from app.api.run_upload import MAX_CONCURRENT_UPLOADS
 from app.core.auth import TokenVerifier
 from app.core.config import Settings
@@ -55,7 +55,12 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.state.services = services
     register_error_handlers(app)
     app.add_middleware(
-        BodyLimitMiddleware, max_bytes_by_path={"/api/agent/runs": settings.max_request_bytes}
+        BodyLimitMiddleware,
+        max_bytes_by_path={
+            "/api/agent/runs": settings.max_request_bytes,
+            "/api/study/review": 512_000,
+            "/api/study/chat": 512_000,
+        },
     )
     app.add_middleware(
         CORSMiddleware,
@@ -70,7 +75,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         ],
         expose_headers=["Retry-After"],
     )
-    for module in (health, models, own_models, agent, credentials, account):
+    for module in (health, models, own_models, agent, credentials, account, study):
         app.include_router(module.router, prefix="/api")
     return app
 
