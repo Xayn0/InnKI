@@ -118,7 +118,7 @@ test('books a session with a new notebook by default, blocks overlaps, edits, an
   page,
 }) => {
   await page.goto('./');
-  await page.getByRole('radio', { name: 'Statistics' }).click();
+  await expect(page.getByRole('radiogroup', { name: 'Dashboard' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Book a study session' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Book a study session' });
@@ -139,7 +139,11 @@ test('books a session with a new notebook by default, blocks overlaps, edits, an
   await dialog.getByRole('button', { name: 'Book it' }).click();
 
   await expect(page.getByText('Booked. Now you only have to show up.')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Linear algebra/ })).toBeVisible();
+  await expect(
+    page.getByRole('listitem').getByRole('button', { name: /^Linear algebra/ }),
+  ).toBeVisible();
+  const schedule = page.getByRole('region', { name: 'Study schedule' });
+  await expect(schedule.getByRole('button', { name: /Linear algebra/ }).first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Book a study session' }).click();
   await dialog.getByLabel('What do you want to study?').fill('Physics');
@@ -150,32 +154,21 @@ test('books a session with a new notebook by default, blocks overlaps, edits, an
   await expect(dialog.getByRole('alert')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await page.getByRole('radio', { name: 'Notebooks' }).click();
-  await expect(
-    page.getByRole('listitem').getByRole('button', { name: /^Linear algebra/ }),
-  ).toBeVisible();
+  await schedule.getByRole('radio', { name: 'Calendar' }).click();
+  await expect(schedule.locator('[data-duration-minutes="60"]')).toBeVisible();
 
-  await page.getByRole('radio', { name: 'Statistics' }).click();
-  await page
-    .getByRole('button', { name: /Linear algebra/ })
-    .first()
-    .click();
-  const sessionDialog = page.getByRole('dialog', { name: 'Linear algebra' });
-  await sessionDialog.getByRole('button', { name: 'Change' }).click();
+  await schedule.getByRole('radio', { name: 'All booked' }).click();
+  await expect(schedule.getByRole('heading', { name: 'Upcoming (1)' })).toBeVisible();
+
+  await schedule.getByRole('button', { name: 'Edit' }).click();
   const editDialog = page.getByRole('dialog', { name: 'Change your session' });
   await editDialog.getByLabel('What do you want to study?').fill('Matrices');
   await editDialog.getByRole('button', { name: 'Save' }).click();
 
-  await expect(page.getByRole('button', { name: /Matrices/ })).toBeVisible();
-  await page
-    .getByRole('button', { name: /Matrices/ })
-    .first()
-    .click();
-  await page
-    .getByRole('dialog', { name: 'Matrices' })
-    .getByRole('button', { name: 'Cancel session' })
-    .click();
-  await expect(page.getByRole('button', { name: /Matrices/ })).toHaveCount(0);
+  await expect(schedule.getByRole('button', { name: /Matrices/ })).toBeVisible();
+  await schedule.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('Cancelled “Matrices”')).toBeVisible();
+  await expect(schedule.getByText('No upcoming study sessions booked yet.')).toBeVisible();
 });
 
 test('runs, pauses for a break, resumes, and finishes the study timer inside a notebook', async ({
@@ -211,12 +204,11 @@ test('reviews finished goals with a quote and displays Statistics with breaks tr
   page,
 }) => {
   await page.goto('./');
-  await page.getByRole('radio', { name: 'Statistics' }).click();
   await expect(page.getByRole('heading', { name: 'A fresh week' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Daily focus & breaks' })).toHaveCount(0);
   await seedStudyHistory(page);
   await page.reload();
 
-  await page.getByRole('radio', { name: 'Notebooks' }).click();
   await expect(page.getByText('How did it go?')).toBeVisible();
   await page.getByRole('button', { name: 'Look back' }).click();
 
@@ -237,7 +229,7 @@ test('reviews finished goals with a quote and displays Statistics with breaks tr
   await page.reload();
   await expect(page.getByText('How did it go?')).toHaveCount(0);
 
-  await page.getByRole('radio', { name: 'Statistics' }).click();
+  await page.getByRole('button', { name: 'Expand statistics' }).click();
   await expect(page.getByRole('heading', { name: 'Daily focus & breaks' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Breaks tracker' })).toBeVisible();
   await expect(page.getByText('On target', { exact: true })).toBeVisible();
@@ -248,4 +240,7 @@ test('reviews finished goals with a quote and displays Statistics with breaks tr
   await expect(page.getByText('Linear algebra', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'When you show up' })).toBeVisible();
   await expect(page.getByText(/in the morning.*in the evening/i)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Show less' }).click();
+  await expect(page.getByRole('heading', { name: 'Daily focus & breaks' })).toHaveCount(0);
 });

@@ -4,11 +4,12 @@ import { Button, Dialog, DialogContent, DialogFooter } from '@/shared/ui';
 import { useNow } from '../../hooks/useNow';
 import { formatDay, formatMinutes, formatTime } from '../../model/days';
 import { getPlan } from '../../model/plans';
+import { canModifySession } from '../../model/schedule';
 import { endOf, startableSession, statusOf, type BookedSession } from '../../model/sessions';
+import { cancelSession } from '../../state/cancelSession';
 import { useNotebookStore } from '../../state/notebookStore';
 import { startSession } from '../../state/startTimers';
 import { openStudyDialog } from '../../state/studyDialogStore';
-import { useStudyStore } from '../../state/studyStore';
 import { StatusMark } from '../StatusMark';
 
 const STATUS_TEXT = {
@@ -26,10 +27,11 @@ interface SessionDialogProps {
 
 export function SessionDialog({ session, onClose }: SessionDialogProps) {
   const now = useNow();
-  const { remove } = useStudyStore.getState();
-  const isStartable = startableSession([session], now.getTime()) !== null;
+  const nowMs = now.getTime();
+  const isStartable = startableSession([session], nowMs) !== null;
   const notebook = useNotebookStore((s) => s.notebooks.find(({ id }) => id === session.notebookId));
-  const status = statusOf(session, now.getTime());
+  const status = statusOf(session, nowMs);
+  const isModifiable = canModifySession(session, nowMs);
   const isOver = !isStartable && status !== 'upcoming';
   const canReview = session.goals.length > 0 && session.reviewedAt === null && status !== 'missed';
 
@@ -64,13 +66,13 @@ export function SessionDialog({ session, onClose }: SessionDialogProps) {
           </ul>
         )}
         <DialogFooter>
-          {status === 'upcoming' && (
+          {isModifiable && (
             <>
               <Button
                 variant="ghost"
                 onClick={() => {
                   onClose();
-                  void remove(session.id);
+                  void cancelSession(session);
                 }}
                 className="mr-auto -ml-3 text-danger"
               >

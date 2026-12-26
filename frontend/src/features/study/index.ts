@@ -1,5 +1,5 @@
 export { BookButton } from './components/BookButton';
-export { StudyPage } from './components/page/StudyPage';
+export { StudyDashboard } from './components/page/StudyDashboard';
 export { StudyDialogs } from './components/StudyDialogs';
 export { StudyStrip } from './components/StudyStrip';
 export { TimerButton } from './components/timer/TimerButton';

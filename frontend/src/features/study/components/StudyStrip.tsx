@@ -14,7 +14,7 @@ import { openStudyDialog } from '../state/studyDialogStore';
 import { useStudyStore } from '../state/studyStore';
 import { useTimerStore } from '../state/timerStore';
 
-export function StudyStrip() {
+export function StudyStrip({ actionableOnly = false }: { actionableOnly?: boolean } = {}) {
   const now = useNow();
   const sessions = useStudyStore((s) => s.sessions);
   const timedId = useTimerStore((s) => s.timer?.sessionId);
@@ -55,6 +55,8 @@ export function StudyStrip() {
       </Line>
     );
   }
+
+  if (actionableOnly) return null;
 
   const next = nextSession(sessions, time);
   if (!next) return null;

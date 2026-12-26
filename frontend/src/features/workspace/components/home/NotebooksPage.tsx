@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react';
 import { useMemo } from 'react';
 import { RecentlyDeletedEntry } from '@/features/history';
-import { BookButton, StudyStrip } from '@/features/study';
+import { StudyStrip } from '@/features/study';
 import { Button } from '@/shared/ui';
 import { openExample } from '../../actions/notebookActions';
 import { getWorkspaceAction } from '../../actions/workspaceActions';
@@ -20,11 +20,10 @@ export function NotebooksPage() {
   if (notebooks.length === 0) return <FirstNotebook />;
   return (
     <div className="space-y-6">
-      <StudyStrip />
+      <StudyStrip actionableOnly />
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-semibold">Notebooks</h1>
         <AddFilesMenu />
-        <BookButton variant="secondary" />
       </div>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3">
         <li>
@@ -52,8 +51,8 @@ function FirstNotebook() {
   const newNotebook = getWorkspaceAction('new-notebook');
   const openFile = getWorkspaceAction('open-file');
   return (
-    <div className="flex min-h-[60dvh] flex-col items-center justify-center text-center">
-      <StudyStrip />
+    <div className="flex flex-col items-center justify-center py-6 text-center sm:py-10">
+      <StudyStrip actionableOnly />
       <button
         type="button"
         onClick={newNotebook.run}

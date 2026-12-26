@@ -7,6 +7,7 @@ export type HomeView = 'notebooks' | 'study';
 export interface Place {
   notebookId: string | null;
   homeView: HomeView;
+  statsScrollToken: number;
 }
 
 export const PLACE_KEY = 'innki.place';
@@ -28,8 +29,9 @@ export function parsePlace(text: string | null | undefined): Place {
     return {
       notebookId: typeof place?.notebookId === 'string' ? place.notebookId : null,
       homeView: place?.homeView === 'study' ? 'study' : 'notebooks',
+      statsScrollToken: 0,
     };
   } catch {
-    return { notebookId: null, homeView: 'notebooks' };
+    return { notebookId: null, homeView: 'notebooks', statsScrollToken: 0 };
   }
 }

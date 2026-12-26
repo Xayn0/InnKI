@@ -15,8 +15,21 @@ export function openNotebook(notebookId: string): void {
 }
 
 export function goHome(homeView: HomeView = usePlaceStore.getState().homeView): void {
-  go({ notebookId: null, homeView });
+  const statsScrollToken =
+    homeView === 'study' ? usePlaceStore.getState().statsScrollToken + 1 : undefined;
+  go({
+    notebookId: null,
+    homeView,
+    ...(statsScrollToken !== undefined ? { statsScrollToken } : {}),
+  });
   remember();
+}
+
+export function setHomeStatsExpanded(expanded: boolean): void {
+  const homeView: HomeView = expanded ? 'study' : 'notebooks';
+  usePlaceStore.setState({ homeView });
+  const { notebookId } = usePlaceStore.getState();
+  writeTabStorage(PLACE_KEY, JSON.stringify({ notebookId, homeView }));
 }
 
 export function openInEditor(documentId: string): void {
@@ -53,7 +66,10 @@ export function followHistory(): void {
     if (useLibraryStore.getState().status !== 'ready') return;
     const { notebookId, homeView } = parsePlace(JSON.stringify(state));
     go({ notebookId: notebookId !== null && exists(notebookId) ? notebookId : null, homeView });
-    writeTabStorage(PLACE_KEY, JSON.stringify(usePlaceStore.getState()));
+    writeTabStorage(
+      PLACE_KEY,
+      JSON.stringify({ notebookId: usePlaceStore.getState().notebookId, homeView }),
+    );
   });
 }
 
