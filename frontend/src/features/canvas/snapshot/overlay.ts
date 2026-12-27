@@ -39,8 +39,8 @@ export function layoutRegionTags(
     if (!rectsIntersect(raw, frame)) continue;
 
     const labelWidth = Math.ceil(tag.id.length * TAG_CHAR_WIDTH + TAG_PAD_X * 2);
-    const maxX = Math.max(RULER_MARGIN, size.width - labelWidth - TAG_GAP);
-    const maxY = Math.max(RULER_MARGIN, size.height - TAG_HEIGHT - TAG_GAP);
+    const maxX = Math.max(RULER_MARGIN, size.width - labelWidth - 28);
+    const maxY = Math.max(RULER_MARGIN, size.height - TAG_HEIGHT - 18);
     const x = clamp(raw.x, RULER_MARGIN, maxX);
     const preferredY = raw.y - TAG_HEIGHT - TAG_GAP;
     let y = preferredY >= RULER_MARGIN ? preferredY : clamp(raw.y + TAG_GAP, RULER_MARGIN, maxY);
@@ -86,9 +86,14 @@ export function paintRuler(context: CanvasRenderingContext2D, width: number, hei
     context.beginPath();
     context.moveTo(x + 0.5, 0);
     context.lineTo(x + 0.5, len);
+    context.moveTo(x + 0.5, height);
+    context.lineTo(x + 0.5, height - len);
     context.stroke();
     if (isMajor && x + 28 < width) {
-      drawHaloText(context, String(x), x + 3, 2);
+      drawHaloText(context, String(x), x + 3, 2, 'left');
+      if (height > 60) {
+        drawHaloText(context, String(x), x + 3, height - 14, 'left');
+      }
     }
   }
 
@@ -98,9 +103,14 @@ export function paintRuler(context: CanvasRenderingContext2D, width: number, hei
     context.beginPath();
     context.moveTo(0, y + 0.5);
     context.lineTo(len, y + 0.5);
+    context.moveTo(width, y + 0.5);
+    context.lineTo(width - len, y + 0.5);
     context.stroke();
     if (isMajor && y + 14 < height) {
-      drawHaloText(context, String(y), 3, y + 2);
+      drawHaloText(context, String(y), 3, y + 2, 'left');
+      if (width > 60) {
+        drawHaloText(context, String(y), width - 4, y + 2, 'right');
+      }
     }
   }
 
@@ -150,10 +160,18 @@ export function paintRegionTags(
   context.restore();
 }
 
-function drawHaloText(context: CanvasRenderingContext2D, text: string, x: number, y: number): void {
+function drawHaloText(
+  context: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  align: CanvasTextAlign,
+): void {
   const width = context.measureText(text).width;
+  const boxX = align === 'right' ? x - width : x;
   context.fillStyle = 'rgba(255, 255, 255, 0.85)';
-  context.fillRect(x - 1, y - 1, width + 2, 12);
+  context.fillRect(boxX - 1, y - 1, width + 2, 12);
+  context.textAlign = align;
   context.fillStyle = 'rgba(71, 85, 105, 0.78)';
   context.fillText(text, x, y);
 }

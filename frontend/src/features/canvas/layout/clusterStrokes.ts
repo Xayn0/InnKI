@@ -15,16 +15,15 @@ const NEIGHBORHOOD = 7;
 export function clusterStrokes(strokes: StrokeElement[]): InkCluster[] {
   const rows = new RowIndex(strokes);
   const symbolSizes = strokes.map((stroke) => writingSizeAround(stroke, rows));
-  const largest = symbolSizes.reduce((max, size) => Math.max(max, size), 0);
   const groups = connectedGroups(strokes.length, (i, visit) => {
     const stroke = strokes[i]!;
     const size = symbolSizes[i]!;
-    const reach = (VERTICAL_REACH * (size + largest)) / 2;
+    const reach = VERTICAL_REACH * size;
     rows.visitAround(
       stroke,
       () => reach,
       (other, j) => {
-        if (areConnected(stroke, other, (size + symbolSizes[j]!) / 2)) visit(j);
+        if (areConnected(stroke, other, Math.min(size, symbolSizes[j]!))) visit(j);
       },
     );
   });

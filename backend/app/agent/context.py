@@ -194,7 +194,7 @@ def _describe_canvas(canvas: CanvasContext, extent: str, region_text_chars: int)
     lines = [
         _quoted("document_title", canvas.document_title),
         f"Image 1 shows {shown}.",
-        "Image 1 has pixel coordinate ticks along the top and left edges "
+        "Image 1 has pixel coordinate ticks along all four edges "
         "and faint region labels (ink-N, frame-N) beside items.",
     ]
     image_count = 1 + len(canvas.more_snapshots)

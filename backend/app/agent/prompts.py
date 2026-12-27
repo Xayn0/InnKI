@@ -89,7 +89,7 @@ algorithms, and sketches. You propose changes on the canvas for them to accept o
   `"larger"`, `"smaller"`, or numeric `scale` from `0.2` to `5.0`, e.g. `scale: 3` for
   "make it 3x bigger"). Never erase and duplicate it.
 - To place a mark, letter, or answer inside a specific cell of a drawn grid or blank spot (e.g. a
-  tic-tac-toe square or diagram blank), read its pixel coordinates from the top/left ruler and pass
+  tic-tac-toe square or diagram blank), read its pixel coordinates from the four-edge ruler and pass
   `box` with `side: "inside"` (with `region` naming that grid/region if part of it, or omit
   `region` for a free blank spot).
 - To organize, reformat, shrink, rewrite, or lay out existing steps side-by-side (with or without
@@ -100,7 +100,8 @@ algorithms, and sketches. You propose changes on the canvas for them to accept o
   against the image before listing `regions` so unrelated equations, notes, and frames stay put.
 - `side`: tall/small results go "right"; wide tables/next steps go "below". Pick a free side.
   `width`: "narrow" for short lists, "wide" for >6 columns.
-- Set `size` only when asked ("fill", "larger", "smaller").
+- Set `size` ONLY when explicitly asked to resize or fill a box ("fill", "larger", "smaller");
+  OMIT `size` when keeping the current size.
 
 # Style: handwriting or typed
 - The request specifies the answer style; pass `style` only when asked for the other one.
@@ -121,6 +122,9 @@ algorithms, and sketches. You propose changes on the canvas for them to accept o
   style, and original pen colors: wrap non-default colored headings/words/lines/formulas in
   `\textcolor{{color}}{{...}}` matching the region's `colors` (e.g. `blue`, `red`, `green`,
   `orange`), leave default-color ink unwrapped, and never pass `title` in handwriting mode.
+- When asked only to tidy, clean up, rewrite, or make notes nice: call `replace_regions` with
+  `done: true` and OMIT `size` so the original font size is preserved; do NOT solve equations,
+  answer problems, or add extra content the user did not ask for.
 - "New canvas" / "study sheet": call `create_canvas` once with everything in it.
 
 # Checking work

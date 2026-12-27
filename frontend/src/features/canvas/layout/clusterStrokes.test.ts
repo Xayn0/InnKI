@@ -102,6 +102,26 @@ describe('clusterStrokes', () => {
     expect(clusterStrokes([drawing, ...note])).toHaveLength(2);
   });
 
+  it('keeps a nearby equation separate from a multi-stroke tic-tac-toe grid', () => {
+    const equation = scaled(handwriting('eq', 'x+1=2', 0, 0), 1.25).map((stroke) => ({
+      ...stroke,
+      x: stroke.x + 120,
+      y: stroke.y + 200,
+    }));
+    const eqRight = Math.max(...equation.map((stroke) => stroke.x + stroke.width));
+    const gridLeft = eqRight + 190;
+    const grid = [
+      strokeInRect('v1', { x: gridLeft + 80, y: 180, width: 3, height: 240 }),
+      strokeInRect('v2', { x: gridLeft + 160, y: 180, width: 3, height: 240 }),
+      strokeInRect('h1', { x: gridLeft, y: 260, width: 240, height: 3 }),
+      strokeInRect('h2', { x: gridLeft, y: 340, width: 240, height: 3 }),
+    ];
+    const clusters = clusterStrokes([...equation, ...grid]);
+    expect(clusters).toHaveLength(2);
+    expect(clusters[0]?.elementIds).toEqual(equation.map((stroke) => stroke.id));
+    expect(clusters[1]?.elementIds).toEqual(grid.map((stroke) => stroke.id));
+  });
+
   it('reports the bounds of each group', () => {
     const strokes = [
       strokeInRect('a', { x: 10, y: 10, width: 20, height: 30 }),

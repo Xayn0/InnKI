@@ -108,6 +108,13 @@ export function insideArea(
         return expanded;
       }
     }
+    const cleared = innerBoxOf(container.rect, scene, exceptIds);
+    if (
+      cleared.width >= container.rect.width * 0.4 &&
+      cleared.height >= container.rect.height * 0.4
+    ) {
+      return cleared;
+    }
     return insetSubBox(container.rect);
   }
 

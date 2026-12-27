@@ -86,7 +86,11 @@ class SizedInput(BaseModel):
         BeforeValidator(lambda v: v if v in get_args(SizeHint) else None),
     ] = Field(
         default=None,
-        description="Only when asked: 'fill' the box or free room, 'larger' or 'smaller'.",
+        description=(
+            "Omit by default (especially when keeping the current size). "
+            "Set ONLY when explicitly asked to resize: 'fill' to fill a box or page, "
+            "'larger' or 'smaller'."
+        ),
     )
 
 

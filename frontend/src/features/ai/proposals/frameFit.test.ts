@@ -18,6 +18,7 @@ import type { CanvasProposal } from '../protocol';
 import { block, contextWith, rect, sceneOf, typedResult } from '../testing/fixtures';
 import { findFrames } from '../page/frames';
 import { drawLooseFrame, WrittenPage } from '../testing/WrittenPage';
+import { insideArea } from './blockPlacement';
 import { enclosingInterior, innerBoxOf } from './innerBox';
 import { materializeProposal } from './materializeProposal';
 import type { PendingProposal } from './PendingProposal';
@@ -618,6 +619,18 @@ describe('frame interior and default filling', () => {
     expect(Math.max(placed.width / inner.width, placed.height / inner.height)).toBeGreaterThan(
       0.75,
     );
+  });
+
+  it('clears a vertical grid bar clipped by an explicit free sub-box', () => {
+    const bar = polyStroke('grid-bar', linePoints(1165, 380, 1165, 620), 4);
+    const scene = sceneOf(bar);
+    const context = contextWith([]);
+    const cleared = insideArea({ rect: rect(1078, 430, 120, 120) }, context, scene);
+    expect(cleared).not.toBeNull();
+    expect(cleared!.x).toBeGreaterThanOrEqual(1078);
+    expect(cleared!.x + cleared!.width).toBeLessThan(1165);
+    expect(cleared!.width).toBeGreaterThan(70);
+    expect(cleared!.height).toBeGreaterThan(90);
   });
 });
 
