@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { StudyBreak } from '@/services/persistence';
 import { booked, daysAgo, NOON, timed } from '../testing/fixtures';
 import {
+  activitySeries,
   breakStats,
   dailyActivity,
   findPattern,
   followThrough,
+  niceChartCeilingSeconds,
   summaryMetrics,
   timeByNotebook,
   weekHours,
@@ -134,5 +136,158 @@ describe('break analytics and summary metrics', () => {
     expect(chart).toHaveLength(7);
     expect(chart.at(-1)).toMatchObject({ focusSeconds: 50 * 60, breakSeconds: 420, breakCount: 1 });
     expect(chart.at(-2)).toMatchObject({ focusSeconds: 40 * 60, breakSeconds: 280, breakCount: 1 });
+  });
+});
+
+describe('activitySeries', () => {
+  const DEC_27 = new Date(2026, 11, 27, 15, 0);
+
+  const makeBreak = (id: string, startsAt: Date, durationSeconds: number): StudyBreak => ({
+    id,
+    sessionId: null,
+    notebookId: 'math',
+    kind: 'standalone',
+    startsAt: startsAt.toISOString(),
+    targetSeconds: 300,
+    durationSeconds,
+  });
+
+  it('builds 7 daily bars with weekday labels, month-change sublabels, and booked tracking', () => {
+    const jan3 = new Date(2027, 0, 3, 15, 0);
+    const sessions = [
+      booked(new Date(2027, 0, 3, 9, 0), 60),
+      booked(new Date(2027, 0, 3, 11, 0), 0),
+      booked(new Date(2027, 0, 3, 18, 0), 0),
+      timed(new Date(2027, 0, 3, 13, 0), 30),
+      timed(new Date(2027, 0, 1, 10, 0), 45),
+    ];
+    const breaks = [
+      makeBreak('b-1', new Date(2027, 0, 3, 10, 15), 600),
+      makeBreak('b-2', new Date(2027, 0, 3, 13, 45), 900),
+    ];
+
+    const series = activitySeries(sessions, breaks, '7d', jan3);
+    expect(series.unit).toBe('day');
+    expect(series.points).toHaveLength(7);
+    expect(series.points.map((p) => p.axisLabel)).toEqual([
+      'Mon',
+      'Tue',
+      'Wed',
+      'Thu',
+      'Fri',
+      'Sat',
+      'Sun',
+    ]);
+    expect(series.points.map((p) => p.axisSubLabel)).toEqual([
+      '28',
+      '29',
+      '30',
+      '31',
+      'Jan 1',
+      '2',
+      '3',
+    ]);
+    expect(series.points.every((p) => p.showTick)).toBe(true);
+
+    const today = series.points.at(-1);
+    expect(today).toMatchObject({
+      fullTitle: 'Today, Jan 3rd',
+      focusSeconds: 90 * 60,
+      breakSeconds: 1500,
+      sessionCount: 2,
+      breakCount: 2,
+      bookedCount: 2,
+      keptCount: 1,
+      isCurrent: true,
+    });
+    expect(series.points[4]?.fullTitle).toBe('Friday, Jan 1st');
+    expect(series.totalFocusSeconds).toBe(135 * 60);
+    expect(series.totalBreakSeconds).toBe(1500);
+    expect(series.avgFocusSeconds).toBeCloseTo((135 * 60) / 7, 2);
+    expect(series.peakPoint?.key).toBe(today?.key);
+  });
+
+  it('builds 30 daily bars with non-repeating readable date ticks', () => {
+    const series = activitySeries([], [], '30d', DEC_27);
+    expect(series.unit).toBe('day');
+    expect(series.points).toHaveLength(30);
+    const visibleTicks = series.points.filter((p) => p.showTick).map((p) => p.axisLabel);
+    expect(visibleTicks).toEqual([
+      'Nov 28',
+      'Dec 3',
+      'Dec 8',
+      'Dec 13',
+      'Dec 18',
+      'Dec 23',
+      'Dec 27',
+    ]);
+    expect(series.points.every((p) => p.axisLabel !== 'Dec')).toBe(true);
+    expect(series.peakPoint).toBeNull();
+  });
+
+  it('uses daily bars for empty or recent all-time activity (14 to 30 days)', () => {
+    const empty = activitySeries([], [], 'all', DEC_27);
+    expect(empty.unit).toBe('day');
+    expect(empty.points).toHaveLength(14);
+    expect(empty.peakPoint).toBeNull();
+
+    const shortHistory = activitySeries(
+      [timed(new Date(2026, 11, 22, 10, 0), 40)],
+      [],
+      'all',
+      DEC_27,
+    );
+    expect(shortHistory.unit).toBe('day');
+    expect(shortHistory.points).toHaveLength(14);
+
+    const mediumHistory = activitySeries(
+      [timed(new Date(2026, 11, 7, 10, 0), 40)],
+      [],
+      'all',
+      DEC_27,
+    );
+    expect(mediumHistory.unit).toBe('day');
+    expect(mediumHistory.points).toHaveLength(21);
+  });
+
+  it('aggregates into Monday-to-Sunday weekly buckets up to 16 weeks when span exceeds 30 days', () => {
+    const sessions = [
+      timed(new Date(2026, 9, 21, 9, 0), 50),
+      timed(new Date(2026, 11, 15, 9, 0), 40),
+      timed(new Date(2026, 11, 18, 10, 0), 35),
+      timed(new Date(2026, 11, 27, 10, 0), 60),
+    ];
+    const series = activitySeries(sessions, [], 'all', DEC_27);
+    expect(series.unit).toBe('week');
+    expect(series.points).toHaveLength(10);
+    expect(series.points[0]?.axisLabel).toBe('Oct 19');
+    expect(series.points.at(-2)).toMatchObject({
+      fullTitle: 'Week of Dec 14 to Dec 20',
+      axisLabel: 'Dec 14',
+      focusSeconds: 75 * 60,
+      sessionCount: 2,
+    });
+    expect(series.points.at(-1)).toMatchObject({
+      fullTitle: 'Week of Dec 21 to Dec 27',
+      axisLabel: 'Dec 21',
+      focusSeconds: 60 * 60,
+      isCurrent: true,
+    });
+
+    const ancient = activitySeries(
+      [timed(new Date(2025, 0, 5, 9, 0), 30), timed(new Date(2026, 11, 27, 10, 0), 45)],
+      [],
+      'all',
+      DEC_27,
+    );
+    expect(ancient.unit).toBe('week');
+    expect(ancient.points).toHaveLength(16);
+  });
+
+  it('picks clean y-axis ceilings', () => {
+    expect(niceChartCeilingSeconds(0)).toBe(3600);
+    expect(niceChartCeilingSeconds(45 * 60)).toBe(3600);
+    expect(niceChartCeilingSeconds(75 * 60)).toBe(90 * 60);
+    expect(niceChartCeilingSeconds(130 * 60)).toBe(180 * 60);
   });
 });

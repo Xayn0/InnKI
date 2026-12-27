@@ -25,11 +25,38 @@ export function weekDays(monday: Date): Date[] {
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const weekday = new Intl.DateTimeFormat('en', { weekday: 'short' });
 const longWeekday = new Intl.DateTimeFormat('en', { weekday: 'long' });
+const shortMonth = new Intl.DateTimeFormat('en', { month: 'short' });
 const shortDate = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short' });
 
 export const formatTime = (date: Date | string) => time.format(new Date(date));
 export const formatWeekday = (date: Date) => weekday.format(date);
 export const formatDate = (date: Date) => shortDate.format(date);
+export const formatMonthDay = (date: Date) => `${shortMonth.format(date)} ${date.getDate()}`;
+export const formatDayNum = (date: Date) => String(date.getDate());
+
+export function ordinalNumber(day: number): string {
+  const mod100 = day % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${day}th`;
+  const mod10 = day % 10;
+  if (mod10 === 1) return `${day}st`;
+  if (mod10 === 2) return `${day}nd`;
+  if (mod10 === 3) return `${day}rd`;
+  return `${day}th`;
+}
+
+export function formatOrdinalMonthDay(date: Date): string {
+  return `${shortMonth.format(date)} ${ordinalNumber(date.getDate())}`;
+}
+
+export function formatOrdinalDay(date: Date): string {
+  return `${longWeekday.format(date)}, ${formatOrdinalMonthDay(date)}`;
+}
+
+export function daysBetween(from: Date, to: Date): number {
+  const utcFrom = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
+  const utcTo = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate());
+  return Math.round((utcTo - utcFrom) / 86_400_000);
+}
 
 export function formatDay(date: Date, now: Date): string {
   const names: Array<[days: number, name: string]> = [

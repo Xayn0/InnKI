@@ -2,7 +2,14 @@ import { useMemo, useState } from 'react';
 import type { StudyBreak, StudySession } from '@/services/persistence';
 import { cn } from '@/shared/lib/cn';
 import { formatMinutes } from '../../model/days';
-import { dailyActivity, type DailyActivityPoint, type StatsRange } from '../../model/insights';
+import {
+  activitySeries,
+  niceChartCeilingSeconds,
+  type ActivityPoint,
+  type ActivitySeries,
+  type StatsRange,
+} from '../../model/insights';
+import { ActivityPopover } from './ActivityPopover';
 
 interface ActivityChartProps {
   sessions: readonly StudySession[];
@@ -11,19 +18,34 @@ interface ActivityChartProps {
   now: Date;
 }
 
-export function ActivityChart({ sessions, breaks, range, now }: ActivityChartProps) {
-  const daysCount = range === '7d' ? 7 : 14;
-  const points = useMemo(
-    () => dailyActivity(sessions, breaks, daysCount, now),
-    [sessions, breaks, daysCount, now],
-  );
-  const [activeKey, setActiveKey] = useState<string | null>(null);
-  const active = points.find((point) => point.key === activeKey) ?? null;
+const EMPTY_SUBTITLE: Record<StatsRange, string> = {
+  '7d': 'Last 7 days',
+  '30d': 'Last 30 days',
+  all: 'All time',
+};
 
-  const maxTotal = Math.max(60, ...points.map((point) => point.focusSeconds + point.breakSeconds));
-  const topLabel = formatMinutes(maxTotal / 60);
-  const midLabel = formatMinutes(maxTotal / 120);
-  const hasAny = points.some((point) => point.focusSeconds > 0 || point.breakSeconds > 0);
+export function ActivityChart({ sessions, breaks, range, now }: ActivityChartProps) {
+  const series = useMemo(
+    () => activitySeries(sessions, breaks, range, now),
+    [sessions, breaks, range, now],
+  );
+  const { points } = series;
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const activeIndex =
+    activeKey === null ? -1 : points.findIndex((point) => point.key === activeKey);
+  const activePoint = activeIndex >= 0 ? (points[activeIndex] ?? null) : null;
+
+  const hasAny = series.totalFocusSeconds > 0 || series.totalBreakSeconds > 0;
+  const rawMax = points.reduce(
+    (max, point) => Math.max(max, point.focusSeconds + point.breakSeconds),
+    0,
+  );
+  const yMax = niceChartCeilingSeconds(rawMax);
+  const topLabel = formatMinutes(yMax / 60);
+  const midLabel = formatMinutes(yMax / 120);
+  const avgPct =
+    series.avgFocusSeconds > 0 ? Math.min(100, (series.avgFocusSeconds / yMax) * 100) : null;
+  const hasSubLabels = points.some((point) => point.axisSubLabel !== null);
 
   return (
     <section
@@ -32,11 +54,11 @@ export function ActivityChart({ sessions, breaks, range, now }: ActivityChartPro
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 id="daily-activity" className="text-sm font-semibold">
+          <h2 id="daily-activity" className="text-sm font-semibold text-fg">
             Daily focus &amp; breaks
           </h2>
-          <p className="mt-0.5 text-xs text-fg-muted">
-            {active ? describePoint(active) : `Last ${daysCount} days`}
+          <p className="mt-0.5 text-xs text-fg-muted tabular-nums">
+            {formatSubtitle(series, range, hasAny)}
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs text-fg-muted">
@@ -51,97 +73,182 @@ export function ActivityChart({ sessions, breaks, range, now }: ActivityChartPro
         </div>
       </div>
 
-      <div className="mt-4 flex gap-3">
+      <div className="mt-5 flex gap-3">
         <div
           aria-hidden
-          className="flex h-36 w-12 shrink-0 flex-col justify-between pb-6 text-right text-[11px] text-fg-muted tabular-nums"
+          className="flex h-40 w-12 shrink-0 flex-col justify-between text-right text-[11px] leading-none text-fg-muted tabular-nums"
         >
           <span>{topLabel}</span>
           <span>{midLabel}</span>
           <span>0</span>
         </div>
 
-        <div
-          onPointerLeave={() => setActiveKey(null)}
-          className="relative grid h-36 min-w-0 flex-1 items-end gap-1.5"
-          style={{ gridTemplateColumns: `repeat(${daysCount}, minmax(0, 1fr))` }}
-        >
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 border-t border-border"
-          />
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-[calc(50%-12px)] border-t border-dashed border-border"
-          />
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-6 border-t border-border"
-          />
-
-          {points.map((point, index) => {
-            const total = point.focusSeconds + point.breakSeconds;
-            const focusH = (point.focusSeconds / maxTotal) * 100;
-            const breakH = (point.breakSeconds / maxTotal) * 100;
-            const isSelected = point.key === activeKey;
-            const isToday = index === points.length - 1;
-            const showLabel = daysCount <= 7 || index % 2 === 1 || isToday;
-
-            return (
-              <button
-                key={point.key}
-                type="button"
-                aria-label={describePoint(point)}
-                onPointerEnter={() => setActiveKey(point.key)}
-                onPointerDown={() => setActiveKey(point.key)}
-                onFocus={() => setActiveKey(point.key)}
-                onBlur={() => setActiveKey(null)}
-                className="group flex h-full min-w-0 flex-col items-center justify-end gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-accent"
+        <div className="relative min-w-0 flex-1">
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-40">
+            <span className="absolute inset-x-0 top-0 border-t border-border" />
+            <span className="absolute inset-x-0 top-1/2 border-t border-dashed border-border" />
+            <span className="absolute inset-x-0 bottom-0 border-t border-border-strong" />
+            {avgPct !== null && (
+              <div
+                style={{ bottom: `${avgPct}%` }}
+                className="absolute inset-x-0 z-10 flex items-center border-t border-dashed border-accent/60"
               >
-                <span className="flex h-[calc(100%-24px)] w-full max-w-8 flex-col justify-end gap-px">
-                  {total === 0 ? (
-                    <span className="h-0.5 w-full rounded-full bg-surface-active" />
-                  ) : (
-                    <>
-                      {point.breakSeconds > 0 && (
-                        <span
-                          style={{ height: `max(3px, ${breakH}%)` }}
-                          className={cn(
-                            'w-full rounded-t-sm bg-warning transition-opacity',
-                            activeKey !== null && !isSelected && 'opacity-40',
-                          )}
-                        />
-                      )}
-                      {point.focusSeconds > 0 && (
-                        <span
-                          style={{ height: `max(3px, ${focusH}%)` }}
-                          className={cn(
-                            'w-full bg-accent transition-opacity',
-                            point.breakSeconds === 0 ? 'rounded-t-sm' : 'rounded-b-[2px]',
-                            activeKey !== null && !isSelected && 'opacity-40',
-                          )}
-                        />
-                      )}
-                    </>
-                  )}
+                <span className="ml-auto -translate-y-1/2 rounded-xs bg-surface-raised px-1 text-[10px] font-medium text-accent">
+                  Avg
                 </span>
-                <span
-                  className={cn(
-                    'h-4 text-[11px] leading-4 tabular-nums',
-                    isToday ? 'font-semibold text-fg' : 'text-fg-muted',
-                    !showLabel && 'max-sm:invisible',
-                  )}
+              </div>
+            )}
+          </div>
+
+          {activePoint !== null && (
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-40">
+              <ActivityPopover
+                point={activePoint}
+                index={activeIndex}
+                count={points.length}
+                barHeightPct={((activePoint.focusSeconds + activePoint.breakSeconds) / yMax) * 100}
+              />
+            </div>
+          )}
+
+          <div
+            onPointerLeave={(event) => {
+              if (event.pointerType !== 'touch') setActiveKey(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setActiveKey(null);
+            }}
+            className={cn(
+              'grid items-end',
+              points.length <= 7
+                ? 'gap-2.5 sm:gap-3'
+                : points.length <= 16
+                  ? 'gap-1.5'
+                  : 'gap-0.5 sm:gap-1',
+            )}
+            style={{ gridTemplateColumns: `repeat(${points.length}, minmax(0, 1fr))` }}
+          >
+            {points.map((point, index) => {
+              const total = point.focusSeconds + point.breakSeconds;
+              const focusH = (point.focusSeconds / yMax) * 100;
+              const breakH = (point.breakSeconds / yMax) * 100;
+              const isSelected = activePoint?.key === point.key;
+              const isDimmed = activePoint !== null && !isSelected;
+
+              return (
+                <button
+                  key={point.key}
+                  type="button"
+                  aria-label={describePoint(point)}
+                  aria-describedby={isSelected ? 'activity-chart-popover' : undefined}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType !== 'touch') setActiveKey(point.key);
+                  }}
+                  onPointerDown={() => setActiveKey(point.key)}
+                  onClick={() => setActiveKey(point.key)}
+                  onFocus={() => setActiveKey(point.key)}
+                  onBlur={() => setActiveKey(null)}
+                  className="group relative flex min-w-0 flex-col items-center rounded-sm focus-visible:outline-2 focus-visible:outline-accent"
                 >
-                  {daysCount <= 7 ? point.label : point.shortDate.split(' ')[0]}
-                </span>
-              </button>
-            );
-          })}
+                  <span className="relative flex h-40 w-full flex-col items-center justify-end">
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'pointer-events-none absolute -inset-x-0.5 inset-y-0 rounded-md transition-colors',
+                        isSelected ? 'bg-surface-hover' : 'bg-transparent',
+                      )}
+                    />
+                    <span
+                      className={cn(
+                        'relative z-10 flex h-full w-full flex-col justify-end gap-px',
+                        points.length <= 7
+                          ? 'max-w-9'
+                          : points.length <= 16
+                            ? 'max-w-7'
+                            : 'max-w-3.5',
+                      )}
+                    >
+                      {total === 0 ? (
+                        <span
+                          className={cn(
+                            'h-0.5 w-full rounded-full transition-colors',
+                            isSelected ? 'bg-border-strong' : 'bg-surface-active',
+                          )}
+                        />
+                      ) : (
+                        <>
+                          {point.breakSeconds > 0 && (
+                            <span
+                              style={{ height: `max(3px, ${breakH}%)` }}
+                              className={cn(
+                                'w-full rounded-t-[4px] bg-warning transition-opacity duration-150',
+                                point.focusSeconds === 0 && 'rounded-b-[2px]',
+                                isDimmed && 'opacity-35',
+                              )}
+                            />
+                          )}
+                          {point.focusSeconds > 0 && (
+                            <span
+                              style={{ height: `max(3px, ${focusH}%)` }}
+                              className={cn(
+                                'w-full rounded-b-[2px] bg-accent transition-opacity duration-150',
+                                point.breakSeconds === 0 ? 'rounded-t-[4px]' : 'rounded-t-[1px]',
+                                isDimmed && 'opacity-35',
+                              )}
+                            />
+                          )}
+                        </>
+                      )}
+                    </span>
+                  </span>
+
+                  {hasSubLabels ? (
+                    <span className="mt-2 flex h-8 w-full flex-col items-center justify-start leading-tight">
+                      <span
+                        className={cn(
+                          'text-[11px] whitespace-nowrap',
+                          point.isCurrent ? 'font-semibold text-fg' : 'text-fg-muted',
+                        )}
+                      >
+                        {point.axisLabel}
+                      </span>
+                      <span
+                        className={cn(
+                          'mt-0.5 text-[10px] whitespace-nowrap tabular-nums',
+                          point.isCurrent ? 'font-semibold text-accent' : 'text-fg-subtle',
+                        )}
+                      >
+                        {point.axisSubLabel}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="relative mt-2 block h-4 w-full">
+                      {point.showTick && (
+                        <span
+                          className={cn(
+                            'absolute top-0 text-[11px] leading-4 whitespace-nowrap tabular-nums',
+                            index === 0
+                              ? 'left-0'
+                              : index === points.length - 1
+                                ? 'right-0'
+                                : 'left-1/2 -translate-x-1/2',
+                            point.isCurrent ? 'font-semibold text-fg' : 'text-fg-muted',
+                          )}
+                        >
+                          {point.axisLabel}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       {!hasAny && (
-        <p className="mt-2 text-center text-xs text-fg-muted">
+        <p className="mt-3 text-center text-xs text-fg-muted">
           Start a focus timer or take a break to fill this chart.
         </p>
       )}
@@ -149,12 +256,29 @@ export function ActivityChart({ sessions, breaks, range, now }: ActivityChartPro
   );
 }
 
-function describePoint(point: DailyActivityPoint): string {
+function formatSubtitle(series: ActivitySeries, range: StatsRange, hasAny: boolean): string {
+  if (!hasAny) return EMPTY_SUBTITLE[range];
+  if (series.totalFocusSeconds < 60) {
+    const breakText =
+      series.totalBreakSeconds >= 60 ? formatMinutes(series.totalBreakSeconds / 60) : '<1 min';
+    return `No focus · ${breakText} breaks`;
+  }
+  const avgText =
+    series.avgFocusSeconds >= 30 ? formatMinutes(series.avgFocusSeconds / 60) : '<1 min';
+  return `Total ${formatMinutes(series.totalFocusSeconds / 60)} · Avg ${avgText}/${series.unit}`;
+}
+
+function describePoint(point: ActivityPoint): string {
   const focus =
-    point.focusSeconds >= 60 ? `${formatMinutes(point.focusSeconds / 60)} focus` : 'no focus';
+    point.focusSeconds >= 60
+      ? `${formatMinutes(point.focusSeconds / 60)} focus`
+      : point.focusSeconds > 0
+        ? '<1 min focus'
+        : 'no focus';
+  const sessions = `${point.sessionCount} ${point.sessionCount === 1 ? 'session' : 'sessions'}`;
   const breaks =
     point.breakCount > 0
-      ? `${formatMinutes(point.breakSeconds / 60)} breaks (${point.breakCount})`
+      ? `${point.breakSeconds >= 60 ? formatMinutes(point.breakSeconds / 60) : '<1 min'} breaks (${point.breakCount})`
       : 'no breaks';
-  return `${point.shortDate}: ${focus}, ${breaks}`;
+  return `${point.fullTitle}: ${focus}, ${sessions}, ${breaks}`;
 }

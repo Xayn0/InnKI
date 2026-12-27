@@ -1,5 +1,17 @@
 import type { StudyBreak, StudySession } from '@/services/persistence';
-import { addDays, dayKey, formatDate, formatWeekday, startOfDay, startOfWeek } from './days';
+import {
+  addDays,
+  dayKey,
+  daysBetween,
+  formatDate,
+  formatDayNum,
+  formatMonthDay,
+  formatOrdinalDay,
+  formatOrdinalMonthDay,
+  formatWeekday,
+  startOfDay,
+  startOfWeek,
+} from './days';
 import { isBooked, startOf, statusOf, type BookedSession } from './sessions';
 
 export const RECENT_DAYS = 30;
@@ -173,6 +185,275 @@ export function dailyActivity(
       breakCount: b?.count ?? 0,
     };
   });
+}
+
+export type ActivityBucketKind = 'day' | 'week';
+
+export interface ActivityPoint {
+  key: string;
+  kind: ActivityBucketKind;
+  fullTitle: string;
+  axisLabel: string;
+  axisSubLabel: string | null;
+  showTick: boolean;
+  focusSeconds: number;
+  breakSeconds: number;
+  sessionCount: number;
+  breakCount: number;
+  bookedCount: number;
+  keptCount: number;
+  isCurrent: boolean;
+}
+
+export interface ActivitySeries {
+  points: ActivityPoint[];
+  unit: ActivityBucketKind;
+  totalFocusSeconds: number;
+  totalBreakSeconds: number;
+  avgFocusSeconds: number;
+  peakPoint: ActivityPoint | null;
+}
+
+interface BucketTotals {
+  focusSeconds: number;
+  breakSeconds: number;
+  sessionCount: number;
+  breakCount: number;
+  bookedCount: number;
+  keptCount: number;
+}
+
+const MIN_ALL_DAILY_DAYS = 14;
+const MAX_DAILY_DAYS = 30;
+const MAX_WEEKLY_BUCKETS = 16;
+
+const CEILING_MINUTES = [
+  10, 20, 30, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720, 960, 1200, 1440,
+];
+
+export function niceChartCeilingSeconds(rawMaxSeconds: number): number {
+  if (rawMaxSeconds <= 0) return 3600;
+  const minutes = Math.ceil(rawMaxSeconds / 60);
+  const candidate = CEILING_MINUTES.find((step) => step >= minutes);
+  if (candidate !== undefined) return candidate * 60;
+  return Math.ceil(minutes / 120) * 120 * 60;
+}
+
+export function activitySeries(
+  sessions: readonly StudySession[],
+  breaks: readonly StudyBreak[],
+  range: StatsRange,
+  now: Date,
+): ActivitySeries {
+  if (range === '7d') return buildDailyActivitySeries(sessions, breaks, 7, now);
+  if (range === '30d') return buildDailyActivitySeries(sessions, breaks, 30, now);
+
+  const today = startOfDay(now);
+  const earliest = findEarliestActivityDay(sessions, breaks, now);
+  if (earliest === null) {
+    return buildDailyActivitySeries(sessions, breaks, MIN_ALL_DAILY_DAYS, now);
+  }
+
+  const spanDays = daysBetween(earliest, today) + 1;
+  if (spanDays <= MAX_DAILY_DAYS) {
+    return buildDailyActivitySeries(sessions, breaks, Math.max(MIN_ALL_DAILY_DAYS, spanDays), now);
+  }
+  return buildWeeklyActivitySeries(sessions, breaks, earliest, now);
+}
+
+function findEarliestActivityDay(
+  sessions: readonly StudySession[],
+  breaks: readonly StudyBreak[],
+  now: Date,
+): Date | null {
+  const nowMs = now.getTime();
+  const endOfTodayMs = addDays(startOfDay(now), 1).getTime() - 1;
+  let earliestMs = Infinity;
+
+  for (const session of sessions) {
+    const startMs = startOf(session);
+    if (startMs > endOfTodayMs) continue;
+    const endedBooked =
+      isBooked(session) && !['upcoming', 'running'].includes(statusOf(session, nowMs));
+    if (session.studiedSeconds > 0 || endedBooked) {
+      earliestMs = Math.min(earliestMs, startMs);
+    }
+  }
+
+  for (const studyBreak of breaks) {
+    const startMs = new Date(studyBreak.startsAt).getTime();
+    if (startMs <= endOfTodayMs) {
+      earliestMs = Math.min(earliestMs, startMs);
+    }
+  }
+
+  return Number.isFinite(earliestMs) ? startOfDay(new Date(earliestMs)) : null;
+}
+
+function aggregateActivityBuckets(
+  sessions: readonly StudySession[],
+  breaks: readonly StudyBreak[],
+  bucketKeyOf: (date: Date) => string,
+  now: Date,
+): Map<string, BucketTotals> {
+  const nowMs = now.getTime();
+  const endOfTodayMs = addDays(startOfDay(now), 1).getTime() - 1;
+  const map = new Map<string, BucketTotals>();
+
+  const ensure = (key: string): BucketTotals => {
+    const existing = map.get(key);
+    if (existing) return existing;
+    const created: BucketTotals = {
+      focusSeconds: 0,
+      breakSeconds: 0,
+      sessionCount: 0,
+      breakCount: 0,
+      bookedCount: 0,
+      keptCount: 0,
+    };
+    map.set(key, created);
+    return created;
+  };
+
+  for (const session of sessions) {
+    const startMs = startOf(session);
+    if (startMs > endOfTodayMs) continue;
+    const entry = ensure(bucketKeyOf(new Date(session.startsAt)));
+    entry.focusSeconds += session.studiedSeconds;
+    if (session.studiedSeconds >= 60) entry.sessionCount += 1;
+    if (isBooked(session) && !['upcoming', 'running'].includes(statusOf(session, nowMs))) {
+      entry.bookedCount += 1;
+      if (isKept(session, now)) entry.keptCount += 1;
+    }
+  }
+
+  for (const studyBreak of breaks) {
+    const startMs = new Date(studyBreak.startsAt).getTime();
+    if (startMs > endOfTodayMs) continue;
+    const entry = ensure(bucketKeyOf(new Date(studyBreak.startsAt)));
+    entry.breakSeconds += studyBreak.durationSeconds;
+    entry.breakCount += 1;
+  }
+
+  return map;
+}
+
+function shouldShowAxisTick(index: number, count: number, step: number): boolean {
+  if (index === 0 || index === count - 1) return true;
+  if (step <= 1) return true;
+  const minGapToLast = Math.ceil(step / 2);
+  return index % step === 0 && count - 1 - index >= minGapToLast;
+}
+
+function buildDailyActivitySeries(
+  sessions: readonly StudySession[],
+  breaks: readonly StudyBreak[],
+  daysCount: number,
+  now: Date,
+): ActivitySeries {
+  const today = startOfDay(now);
+  const buckets = aggregateActivityBuckets(sessions, breaks, dayKey, now);
+  const step = daysCount <= 7 ? 1 : daysCount <= 14 ? 3 : daysCount <= 21 ? 4 : 5;
+
+  const points: ActivityPoint[] = Array.from({ length: daysCount }, (_, index) => {
+    const date = addDays(today, index - daysCount + 1);
+    const prevDate = index > 0 ? addDays(today, index - daysCount) : null;
+    const key = dayKey(date);
+    const isCurrent = index === daysCount - 1;
+    const totals = buckets.get(key);
+    const monthChanged = prevDate !== null && date.getMonth() !== prevDate.getMonth();
+
+    return {
+      key,
+      kind: 'day',
+      fullTitle: isCurrent ? `Today, ${formatOrdinalMonthDay(date)}` : formatOrdinalDay(date),
+      axisLabel: daysCount <= 7 ? formatWeekday(date) : formatMonthDay(date),
+      axisSubLabel:
+        daysCount <= 7 ? (monthChanged ? formatMonthDay(date) : formatDayNum(date)) : null,
+      showTick: daysCount <= 7 ? true : shouldShowAxisTick(index, daysCount, step),
+      focusSeconds: totals?.focusSeconds ?? 0,
+      breakSeconds: totals?.breakSeconds ?? 0,
+      sessionCount: totals?.sessionCount ?? 0,
+      breakCount: totals?.breakCount ?? 0,
+      bookedCount: totals?.bookedCount ?? 0,
+      keptCount: totals?.keptCount ?? 0,
+      isCurrent,
+    };
+  });
+
+  return finalizeActivitySeries(points, 'day');
+}
+
+function buildWeeklyActivitySeries(
+  sessions: readonly StudySession[],
+  breaks: readonly StudyBreak[],
+  earliestDay: Date,
+  now: Date,
+): ActivitySeries {
+  const currentMonday = startOfWeek(now);
+  const earliestMonday = startOfWeek(earliestDay);
+  const weeksSpan = Math.floor(daysBetween(earliestMonday, currentMonday) / 7) + 1;
+  const weeksCount = Math.min(MAX_WEEKLY_BUCKETS, Math.max(1, weeksSpan));
+  const buckets = aggregateActivityBuckets(
+    sessions,
+    breaks,
+    (date) => dayKey(startOfWeek(date)),
+    now,
+  );
+  const step = weeksCount <= 6 ? 1 : weeksCount <= 12 ? 2 : 3;
+
+  const points: ActivityPoint[] = Array.from({ length: weeksCount }, (_, index) => {
+    const weekStart = addDays(currentMonday, (index - weeksCount + 1) * 7);
+    const weekEnd = addDays(weekStart, 6);
+    const key = dayKey(weekStart);
+    const isCurrent = index === weeksCount - 1;
+    const totals = buckets.get(key);
+
+    return {
+      key,
+      kind: 'week',
+      fullTitle: `Week of ${formatMonthDay(weekStart)} to ${formatMonthDay(weekEnd)}`,
+      axisLabel: formatMonthDay(weekStart),
+      axisSubLabel: null,
+      showTick: shouldShowAxisTick(index, weeksCount, step),
+      focusSeconds: totals?.focusSeconds ?? 0,
+      breakSeconds: totals?.breakSeconds ?? 0,
+      sessionCount: totals?.sessionCount ?? 0,
+      breakCount: totals?.breakCount ?? 0,
+      bookedCount: totals?.bookedCount ?? 0,
+      keptCount: totals?.keptCount ?? 0,
+      isCurrent,
+    };
+  });
+
+  return finalizeActivitySeries(points, 'week');
+}
+
+function finalizeActivitySeries(points: ActivityPoint[], unit: ActivityBucketKind): ActivitySeries {
+  const totalFocusSeconds = points.reduce((sum, point) => sum + point.focusSeconds, 0);
+  const totalBreakSeconds = points.reduce((sum, point) => sum + point.breakSeconds, 0);
+  const avgFocusSeconds = points.length > 0 ? totalFocusSeconds / points.length : 0;
+
+  let peakPoint: ActivityPoint | null = null;
+  for (const point of points) {
+    if (point.focusSeconds === 0 && point.breakSeconds === 0) continue;
+    if (
+      peakPoint === null ||
+      point.focusSeconds > peakPoint.focusSeconds ||
+      (point.focusSeconds === peakPoint.focusSeconds && point.breakSeconds > peakPoint.breakSeconds)
+    ) {
+      peakPoint = point;
+    }
+  }
+
+  return {
+    points,
+    unit,
+    totalFocusSeconds,
+    totalBreakSeconds,
+    avgFocusSeconds,
+    peakPoint,
+  };
 }
 
 export interface BreakStats {
