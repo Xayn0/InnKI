@@ -16,6 +16,7 @@ import {
   findRoomInPlaceOf,
   freeRoomFor,
   insideArea,
+  isExplicitSubBox,
   placeInside,
   letterAt,
   widthInSection,
@@ -87,7 +88,7 @@ export async function materializeProposal(
     case 'plot': {
       const { plot, title } = proposal;
 
-      const style = context.answerStyle;
+      const style = proposal.style ?? context.answerStyle;
       return addNew({ ...proposal, style }, { kind: 'plot', plot, title }, workplace);
     }
     case 'annotate':
@@ -142,9 +143,12 @@ async function addNew(
   const fillFree =
     !frameInside && size === 'fill' ? freeRoomFor(anchor, context, before, exceptIds) : undefined;
   const fitInside = frameInside ?? fillFree;
-  const surroundingLetter = frameInside
-    ? surroundingWritingHeight(frameInside, before.scene, before.zoom)
-    : null;
+  const explicitCell = placement === 'inside' && isExplicitSubBox(anchor, context, before.scene);
+  const surroundingLetter =
+    frameInside && !explicitCell
+      ? surroundingWritingHeight(frameInside, before.scene, before.zoom)
+      : null;
+  const hasExplicitColors = data.kind === 'markdown' && /\\textcolor\b/i.test(data.markdown);
   const replacedElements =
     !fitInside && replacing?.area ? pickElements(before.scene, exceptIds) : [];
   const place = fitInside
@@ -170,6 +174,7 @@ async function addNew(
       maxWidth,
       fitInside,
       surroundingLetter,
+      hasExplicitColors,
       surroundings: before,
     },
     writers,
@@ -302,6 +307,7 @@ async function replace(
     originalWidth: fitInside || size ? undefined : area.width,
     fitInside,
     surroundingLetter,
+    hasExplicitColors: data.kind === 'markdown' && /\\textcolor\b/i.test(data.markdown),
   };
   const result = await composeResult(data, { ...options, surroundings: before }, writers);
 

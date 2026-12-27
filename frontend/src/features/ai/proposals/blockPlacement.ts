@@ -3,6 +3,7 @@ import {
   findPlacementIn,
   inflateRect,
   pickElements,
+  rectArea,
   rectBottom,
   rectCenter,
   rectContainsRect,
@@ -61,6 +62,28 @@ const NARROWEST = 10;
 
 const INSIDE_GAP = 8;
 
+export function isExplicitSubBox(anchor: Anchor, context: RunContext, scene: SceneData): boolean {
+  const container = resolveContainer(anchor, context, scene);
+  if (!container?.isExplicitBox || container.isFrame) return false;
+  if (!container.whole) return true;
+  const expanded = innerBoxAround(container.whole, rectCenter(container.rect), scene);
+  return !(
+    expanded !== null &&
+    rectArea(expanded) >= rectArea(container.whole) * 0.5 &&
+    rectContainsRect(inflateRect(expanded, 12), container.rect)
+  );
+}
+
+function insetSubBox(box: Rect): Rect {
+  const pad = Math.min(Math.min(box.width, box.height) * 0.06, box.width * 0.2, box.height * 0.2);
+  return {
+    x: box.x + pad,
+    y: box.y + pad,
+    width: Math.max(1, box.width - 2 * pad),
+    height: Math.max(1, box.height - 2 * pad),
+  };
+}
+
 export function insideArea(
   anchor: Anchor,
   context: RunContext,
@@ -69,6 +92,24 @@ export function insideArea(
 ): Rect | null {
   const container = resolveContainer(anchor, context, scene);
   if (!container) return null;
+  if (container.isExplicitBox && !container.isFrame) {
+    if (container.whole) {
+      const expanded = innerBoxAround(
+        container.whole,
+        rectCenter(container.rect),
+        scene,
+        exceptIds,
+      );
+      if (
+        expanded &&
+        rectArea(expanded) >= rectArea(container.whole) * 0.5 &&
+        rectContainsRect(inflateRect(expanded, 12), container.rect)
+      ) {
+        return expanded;
+      }
+    }
+    return insetSubBox(container.rect);
+  }
 
   if (container.whole && !hasWalledInterior(container.rect, scene, exceptIds)) {
     const expanded = innerBoxAround(container.whole, rectCenter(container.rect), scene, exceptIds);
@@ -119,8 +160,12 @@ export function findPosition(
   }
 
   const letter = letterAt(place, surroundings);
-  const leftEdge = Math.max(place.lines?.leftEdge ?? place.anchor.x, corner?.x ?? -Infinity);
-  if (anchor.regionId === NEW_SECTION) return startOfSection(leftEdge, obstacles, letter);
+  const rawLeftEdge = Math.max(place.lines?.leftEdge ?? place.anchor.x, corner?.x ?? -Infinity);
+  if (anchor.regionId === NEW_SECTION) {
+    const sectionLeft =
+      rawLeftEdge < viewport.x ? Math.max(viewport.x + 24, corner?.x ?? -Infinity) : rawLeftEdge;
+    return startOfSection(sectionLeft, obstacles, letter);
+  }
   const side = sideFor(anchor, preferred, context);
   const request: PlacementRequest = {
     anchor: place.anchor,
@@ -131,9 +176,8 @@ export function findPosition(
     ],
     preferred: side,
     gap: { x: SIDE_GAP * letter, y: lineGap(place, letter) },
-
     viewport: side === 'below' ? undefined : viewport,
-    leftEdge,
+    leftEdge: rawLeftEdge,
     scale: letter / USUAL_LETTER,
     corner,
   };
@@ -141,7 +185,7 @@ export function findPosition(
   const page = side === 'left' || side === 'above' ? null : rectUnion(obstacles);
   return (
     findPlacementIn(roomAround(place, page, letter), request) ??
-    startOfSection(leftEdge, obstacles, letter)
+    startOfSection(rawLeftEdge, obstacles, letter)
   );
 }
 

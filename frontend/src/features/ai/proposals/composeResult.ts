@@ -51,6 +51,10 @@ export interface CompositionOptions {
 
   size?: SizeHint;
 
+  scaleFactor?: number;
+
+  hasExplicitColors?: boolean;
+
   currentLetter?: number;
 
   originalWidth?: number;
@@ -121,6 +125,7 @@ async function typeset(
     surroundings.zoom,
     sizeHint,
     options.currentLetter,
+    options.scaleFactor,
   );
   const wanted = scaleFor(targetLetter);
   const room = roomFor(surroundings);
@@ -148,6 +153,7 @@ async function typesetInside(
     zoom: surroundings.zoom,
     surrounding: surroundingLetter,
     size: sizeHint,
+    scaleFactor: options.scaleFactor,
     current: currentLetter,
   });
   const scaleBounds = {
@@ -228,11 +234,18 @@ export function newBlock(
   };
 }
 
-function handAt(place: CompositionOptions['place'], surroundings: Surroundings): HandwritingStyle {
+function handAt(
+  place: CompositionOptions['place'],
+  surroundings: Surroundings,
+  preferDefaultColor = false,
+): HandwritingStyle {
   const { pen } = useToolStore.getState().styles;
   const { anchor, strokes } = place ?? { anchor: surroundings.viewport, strokes: [] };
   const letterHeight = letterAt(place, surroundings);
-  const hand = { ...handNear(anchor, strokes, pen, letterHeight), letterHeight };
+  const hand = {
+    ...handNear(anchor, strokes, pen, letterHeight, preferDefaultColor),
+    letterHeight,
+  };
   const distance = place?.lines?.distance;
   if (!distance) return hand;
   const lineDistance = distance / letterHeight;
@@ -240,7 +253,7 @@ function handAt(place: CompositionOptions['place'], surroundings: Surroundings):
 }
 
 function styleForLetter(hand: HandwritingStyle, letterHeight: number): HandwritingStyle {
-  if (letterHeight <= hand.letterHeight) return { ...hand, letterHeight };
+  if (letterHeight === hand.letterHeight) return hand;
   const scaled = hand.size * (letterHeight / Math.max(hand.letterHeight, 1));
   return { ...hand, size: readablePenSize(scaled, letterHeight), letterHeight };
 }
@@ -256,7 +269,7 @@ async function write(
   options: CompositionOptions,
   writers: Writers,
 ): Promise<Composed | null> {
-  const hand = handAt(options.place, options.surroundings);
+  const hand = handAt(options.place, options.surroundings, options.hasExplicitColors);
   const written = options.fitInside
     ? await writeInside(data, hand, options.fitInside, options, writers)
     : await writeFree(data, hand, options, writers);
@@ -294,6 +307,7 @@ async function writeInside(
     zoom: surroundings.zoom,
     surrounding: surroundingLetter,
     size: sizeHint,
+    scaleFactor: options.scaleFactor,
     current: currentLetter,
   });
 
@@ -389,6 +403,7 @@ async function writeFree(
     surroundings.zoom,
     sizeHint,
     currentLetter,
+    options.scaleFactor,
   );
   const width = widthOf(options, scaleFor(baseHeight)) ?? 'medium';
   const limitWidth = Math.min(roomFor(surroundings).width, maxWidth);

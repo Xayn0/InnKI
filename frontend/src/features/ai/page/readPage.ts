@@ -58,7 +58,7 @@ export function readPage(
   const letter = capitalHeight(strokes.filter(({ author }) => author === 'user')) ?? USUAL_LETTER;
 
   const isPdf = elements.some(({ type }) => type === 'pdf-page');
-  const frames = isPdf ? [] : framesOn(elements, letter, waiting);
+  const frames = framesOn(elements, letter, waiting);
   const frameIds = new Set(frames.flatMap(({ elementIds }) => elementIds));
   const unframed = strokes.filter(({ id }) => !frameIds.has(id));
   const dividers = isPdf ? [] : findDividers(unframed, letter);
@@ -84,7 +84,8 @@ export function readPage(
     regions.push(...found);
     const lineGap = readLines(strokesAmong(written))?.gap ?? 0;
     const whole: Part<CanvasRegion> = { items: found, area: enclosure };
-    for (const part of isPdf ? [whole] : divideByGaps(whole, letter, lineGap)) {
+    const partHasPdf = found.some(({ kind }) => kind === 'pdf-page');
+    for (const part of partHasPdf ? [whole] : divideByGaps(whole, letter, lineGap)) {
       const bounds = rectUnion(part.items.map((region) => region.bounds));
       if (!bounds) continue;
       const id = `section-${sections.length + 1}`;

@@ -49,16 +49,29 @@ export function resolveContainer(
   anchor: Anchor,
   context: RunContext,
   scene: SceneData,
-): (ResolvedAnchor & { whole?: Rect }) | null {
-  const region = anchor.regionId === undefined ? undefined : context.regions.get(anchor.regionId);
+): (ResolvedAnchor & { whole?: Rect; isExplicitBox: boolean; isFrame: boolean }) | null {
+  const { regionId = '' } = anchor;
+  const region =
+    anchor.regionId === undefined
+      ? undefined
+      : (context.regions.get(regionId) ?? context.sections.get(regionId));
   const whole = region && currentPlace(region, scene);
   const image = context.images[region?.image ?? 0];
   const box = anchor.rect && image && toWorldRect(image, anchor.rect);
+  const isFrame = regionId.startsWith('frame-');
 
   const isBoxUsable =
     box && (!whole || rectContainsPoint(inflateRect(whole.rect, TOLERANCE), rectCenter(box)));
-  if (isBoxUsable) return { rect: box, elementIds: whole?.elementIds ?? [], whole: whole?.rect };
-  return whole ?? null;
+  if (isBoxUsable) {
+    return {
+      rect: box,
+      elementIds: whole?.elementIds ?? [],
+      whole: whole?.rect,
+      isExplicitBox: true,
+      isFrame,
+    };
+  }
+  return whole ? { ...whole, isExplicitBox: false, isFrame } : null;
 }
 
 export function resolveNeighbor(

@@ -49,6 +49,8 @@ export interface ContextRegion {
   pending?: boolean;
 
   content?: string;
+
+  colors?: string[];
 }
 
 export interface ContextSection {
@@ -174,6 +176,7 @@ export type CanvasProposal =
   | {
       id: string;
       kind: 'plot';
+      style?: AnswerStyle;
       plot: PlotSpec;
       title?: string;
       anchor: Anchor;
@@ -213,6 +216,7 @@ export type CanvasProposal =
       anchor: Anchor;
       placement: Placement;
       size?: SizeHint;
+      scale?: number;
     };
 
 export interface DocumentSection {

@@ -11,6 +11,18 @@ export interface PreviewItem {
   area?: Rect;
 }
 
+export interface SnapshotRegionTag {
+  id: string;
+  bounds: Rect;
+  kind: 'ink' | 'frame';
+}
+
+export interface SnapshotOptions {
+  maxSidePx: number;
+  showRuler?: boolean;
+  regionTags?: readonly SnapshotRegionTag[];
+}
+
 export interface CanvasSnapshot {
   imageBase64: string;
   mediaType: 'image/png' | 'image/jpeg' | 'image/webp';
@@ -42,7 +54,7 @@ export interface CanvasHandle {
 
   revealRect(rect: Rect): void;
 
-  renderSnapshot(region: Rect, options: { maxSidePx: number }): Promise<CanvasSnapshot>;
+  renderSnapshot(region: Rect, options: SnapshotOptions): Promise<CanvasSnapshot>;
 
   subscribe(listener: () => void): () => void;
 }

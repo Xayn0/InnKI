@@ -225,3 +225,52 @@ describe('pendingRegions', () => {
     expect(all).toMatchObject([{ id: 'b', content: 'new', proposalId: 'p' }]);
   });
 });
+
+describe('region colors and block descriptions', () => {
+  it('collects non-default pen colors for ink regions and omits default-only regions', () => {
+    const colored = [
+      { ...stroke('s1', rect(10, 10, 20, 20)), color: 'ink.default' },
+      { ...stroke('s2', rect(35, 10, 20, 20)), color: 'ink.blue' },
+      { ...stroke('s3', rect(60, 10, 20, 20)), color: 'ink.red' },
+    ];
+    const plain = [stroke('p1', rect(500, 500, 20, 20))];
+    const regions = readPage(sceneOf(...colored, ...plain), [], 1000).regions;
+    const inkColored = regions.find((r) => r.elementIds.includes('s1'));
+    const inkPlain = regions.find((r) => r.elementIds.includes('p1'));
+    expect(inkColored?.colors).toEqual(['default', 'blue', 'red']);
+    expect(inkPlain?.colors).toBeUndefined();
+  });
+
+  it('includes block title and full plot axis metadata in region text', () => {
+    const titled = block('b1', rect(10, 10, 100, 50), '$x = 1$');
+    titled.data = { kind: 'markdown', title: 'Solution', markdown: '$x = 1$' };
+    const plot = {
+      ...block('b2', rect(200, 10, 120, 80)),
+      data: {
+        kind: 'plot' as const,
+        title: 'Parabola',
+        plot: {
+          xLabel: 'time',
+          yLabel: 'height',
+          xRange: [0, 4] as [number, number],
+          yRange: [0, 16] as [number, number],
+          series: [
+            {
+              label: 'h(t)',
+              points: [
+                [0, 0],
+                [4, 16],
+              ] as [number, number][],
+            },
+          ],
+        },
+      },
+    };
+    const regions = readPage(sceneOf(titled, plot)).regions;
+    expect(regions.find((r) => r.id === 'b1')?.content).toBe('Solution\n$x = 1$');
+    expect(regions.find((r) => r.id === 'b2')?.content).toContain('Parabola');
+    expect(regions.find((r) => r.id === 'b2')?.content).toContain('y from 0 to 16');
+    expect(regions.find((r) => r.id === 'b2')?.content).toContain('x-axis: time');
+    expect(regions.find((r) => r.id === 'b2')?.content).toContain('y-axis: height');
+  });
+});

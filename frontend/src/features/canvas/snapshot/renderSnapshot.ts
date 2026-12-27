@@ -1,4 +1,4 @@
-import type { CanvasSnapshot } from '../api';
+import type { CanvasSnapshot, SnapshotOptions } from '../api';
 import type { DisplayItem } from '../engine/displayList';
 import { isMarkItem, paintMarks, type MarkItem } from '../engine/paintMarks';
 import { isRasterItem, paintRasters } from '../engine/paintRasters';
@@ -15,6 +15,7 @@ import type { Point, Rect, Size } from '../model/types';
 import type { SceneState } from '../state/sceneStore';
 import { TEXT_LINE_HEIGHT } from '../text/textMarkup';
 import { extraInkPx } from './inkWeight';
+import { paintRegionTags, paintRuler } from './overlay';
 import { snapshotItems } from './snapshotItems';
 import { waitForRasters } from './waitForRasters';
 
@@ -35,7 +36,7 @@ export function snapshotSize(region: Rect, maxSidePx: number): Size & { scale: n
 export async function renderSnapshot(
   { scene, preview }: Pick<SceneState, 'scene' | 'preview'>,
   region: Rect,
-  { maxSidePx }: { maxSidePx: number },
+  { maxSidePx, showRuler, regionTags }: SnapshotOptions,
 ): Promise<CanvasSnapshot> {
   const { scale, width, height } = snapshotSize(region, maxSidePx);
   const items = snapshotItems(scene, preview, region);
@@ -64,6 +65,8 @@ export async function renderSnapshot(
   const marks = items.filter(isMarkItem);
   paintMarks(context, projection, marks, inkOnWhite);
   strengthenInk(context, projection, marks);
+  if (showRuler) paintRuler(context, width, height);
+  if (regionTags?.length) paintRegionTags(context, regionTags, projection, { width, height });
 
   const mediaType = rasters.length > 0 ? 'image/jpeg' : 'image/png';
   const imageBase64 = await toBase64(canvas, mediaType);

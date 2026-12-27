@@ -9,7 +9,7 @@ interface MdNode {
 
 const SKIP_TYPES = new Set(['code', 'inlineCode', 'math', 'inlineMath']);
 const INLINE_COLOR = /\\textcolor(?:\s*(\[html\]))?\s*\{([^{}]+)\}\s*\{([^{}]+)\}/gi;
-const OPEN_COLOR = /\\textcolor(?:\s*(\[html\]))?\s*\{([^{}]+)\}\s*\{$/i;
+const OPEN_COLOR = /\\textcolor(?:\s*(\[html\]))?\s*\{([^{}]+)\}\s*\{([^}]*)$/i;
 
 export function remarkColorSpans() {
   return (tree: MdNode) => transformNode(tree);
@@ -53,25 +53,41 @@ function tryCrossNodeWrap(
 
   let closeIndex = -1;
   let closeOffset = -1;
+  let depth = 1;
+  const openText = open[3] ?? '';
+  for (const ch of openText) {
+    if (ch === '{') depth += 1;
+    else if (ch === '}') depth -= 1;
+  }
   for (let i = startIndex + 1; i < children.length; i += 1) {
     const candidate = children[i]!;
     if (candidate.type === 'text' && candidate.value !== undefined) {
-      const brace = candidate.value.indexOf('}');
-      if (brace !== -1) {
-        closeIndex = i;
-        closeOffset = brace;
-        break;
+      for (let j = 0; j < candidate.value.length; j += 1) {
+        const ch = candidate.value[j];
+        if (ch === '{') depth += 1;
+        else if (ch === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            closeIndex = i;
+            closeOffset = j;
+            break;
+          }
+        }
       }
+      if (closeIndex !== -1) break;
     }
   }
   if (closeIndex === -1) return null;
 
   const before = text.slice(0, open.index);
-  const inner: MdNode[] = children.slice(startIndex + 1, closeIndex);
+  const rawInner: MdNode[] = [];
+  if (openText) rawInner.push({ type: 'text', value: openText });
+  rawInner.push(...children.slice(startIndex + 1, closeIndex));
   const closer = children[closeIndex]!;
   const closerBefore = (closer.value ?? '').slice(0, closeOffset);
   const closerAfter = (closer.value ?? '').slice(closeOffset + 1);
-  if (closerBefore) inner.push({ type: 'text', value: closerBefore });
+  if (closerBefore) rawInner.push({ type: 'text', value: closerBefore });
+  const inner = transformChildren(rawInner);
 
   const nodes: MdNode[] = [];
   if (before) nodes.push(...splitTextColors(before));

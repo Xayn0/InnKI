@@ -21,7 +21,29 @@ export interface CanvasRegion {
 
   content?: string;
 
+  colors?: string[];
+
   proposalId?: string;
+}
+
+const COLOR_NAMES: Readonly<Record<string, string>> = {
+  'ink.default': 'default',
+  'ink.blue': 'blue',
+  'ink.red': 'red',
+  'ink.green': 'green',
+  'ink.orange': 'orange',
+  'ink.ai': 'ai',
+};
+
+export function inkColorsOf(strokes: readonly StrokeElement[]): string[] | undefined {
+  const seen: string[] = [];
+  for (const stroke of strokes) {
+    if (stroke.tool !== 'pen') continue;
+    const name = COLOR_NAMES[stroke.color] ?? stroke.color;
+    if (!seen.includes(name)) seen.push(name);
+  }
+  if (seen.length === 0 || (seen.length === 1 && seen[0] === 'default')) return undefined;
+  return seen;
 }
 
 export function findRegions(
@@ -38,13 +60,19 @@ export function findRegions(
     strokes.filter(isSelected),
     strokes.filter((stroke) => !isSelected(stroke)),
   ].flatMap((group) => findWriting(group, maxHeight));
-  const inkRegions = writing.map(({ elementIds, bounds }, index): CanvasRegion => ({
-    id: `ink-${firstNumber + index}`,
-    kind: 'ink',
-    elementIds,
-    bounds,
-    selected: elementIds.some((id) => selectedIds.has(id)),
-  }));
+  const strokeById = new Map(strokes.map((stroke) => [stroke.id, stroke]));
+  const inkRegions = writing.map(({ elementIds, bounds }, index): CanvasRegion => {
+    const members = elementIds.flatMap((id) => strokeById.get(id) ?? []);
+    const colors = inkColorsOf(members);
+    return {
+      id: `ink-${firstNumber + index}`,
+      kind: 'ink',
+      elementIds,
+      bounds,
+      selected: elementIds.some((id) => selectedIds.has(id)),
+      ...(colors ? { colors } : {}),
+    };
+  });
 
   const otherRegions = elements.flatMap((element): CanvasRegion[] => {
     if (element.type === 'stroke') return [];

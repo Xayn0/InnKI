@@ -128,6 +128,8 @@ export interface InsideBoundsOptions {
   surrounding: number | null;
   size?: SizeHint;
 
+  scaleFactor?: number;
+
   current?: number;
 }
 
@@ -137,10 +139,13 @@ export function insideLetterBounds({
   zoom,
   surrounding,
   size,
+  scaleFactor,
   current,
 }: InsideBoundsOptions): ScaleBounds {
   const safeZoom = Math.max(zoom, 0.05);
   const min = Math.max(2, Math.min(base * 0.25, 10 / safeZoom, target.height * 0.45));
+  if (scaleFactor !== undefined)
+    return { min, max: Math.max(min, (current ?? base) * scaleFactor) };
   if (size === 'fill') return { min, max: Infinity };
   if (size === 'larger') return { min, max: Math.max(min, (current ?? base) * SIZE_STEP) };
   if (size === 'smaller') return { min, max: Math.max(min, (current ?? base) / SIZE_STEP) };
@@ -153,9 +158,11 @@ export function freeLetterHeight(
   zoom: number,
   size?: SizeHint,
   current?: number,
+  scaleFactor?: number,
 ): number {
   const min = Math.max(10, 12 / Math.max(zoom, 0.05));
   const origin = current ?? base;
+  if (scaleFactor !== undefined) return Math.max(min, origin * scaleFactor);
   if (size === 'larger') return origin * SIZE_STEP;
   if (size === 'smaller') return Math.max(min, origin / SIZE_STEP);
   return base;

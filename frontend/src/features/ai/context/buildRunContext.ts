@@ -1,4 +1,4 @@
-import type { CanvasHandle, Rect } from '@/features/canvas';
+import type { CanvasHandle, Rect, SnapshotRegionTag } from '@/features/canvas';
 import { nextTask } from '@/shared/lib/nextTask';
 import { truncate } from '@/shared/lib/truncate';
 import { readPage } from '../page/readPage';
@@ -57,7 +57,17 @@ export async function buildRunContext(
   );
   const found = withPending(page.regions, waiting);
   const plan = planImages(found, viewport, maxSide, scope);
-  const render = (area: Rect) => canvas.renderSnapshot(area, { maxSidePx: IMAGE_SIDE });
+  const regionTags: SnapshotRegionTag[] = found.flatMap<SnapshotRegionTag>((region) => {
+    if (region.id.startsWith('frame-')) {
+      return [{ id: region.id, bounds: region.bounds, kind: 'frame' }];
+    }
+    if (region.id.startsWith('ink-')) {
+      return [{ id: region.id, bounds: region.bounds, kind: 'ink' }];
+    }
+    return [];
+  });
+  const render = (area: Rect) =>
+    canvas.renderSnapshot(area, { maxSidePx: IMAGE_SIDE, showRuler: true, regionTags });
   const [snapshots, pdfText] = await Promise.all([
     capture(render, plan.images, signal),
     readPdfText(scene, plan.images[0] ?? viewport, scope),
@@ -99,6 +109,7 @@ export async function buildRunContext(
         selected: region.selected,
         pending: region.proposalId === undefined ? undefined : true,
         content: region.content,
+        colors: region.colors,
       })),
       sections: sections.map(({ section }) => section),
       pdfText,

@@ -43,4 +43,63 @@ describe('composeResult handwriting inside tiny frames', () => {
     expect(writers.write).toHaveBeenCalled();
     expect(result.placeAt({ x: 0, y: 0 }).elements[0]?.type).toBe('stroke');
   });
+
+  it('scales pen thickness down when letters shrink below surrounding handwriting height', async () => {
+    const bigStroke = {
+      id: 'big',
+      type: 'stroke' as const,
+      author: 'user' as const,
+      createdAt: 0,
+      x: 0,
+      y: 0,
+      width: 20,
+      height: 100,
+      color: 'ink.default' as const,
+      size: 10,
+      tool: 'pen' as const,
+      simulatePressure: false,
+      points: [0, 0, 0.5, 20, 100, 0.5],
+    };
+    const bigStrokes = Array.from({ length: 6 }, (_, i) => ({
+      ...bigStroke,
+      id: `big-${i}`,
+      x: i * 30,
+    }));
+    let capturedSize = 0;
+    const writers: Writers = {
+      size: vi.fn(async () => ({ width: 200, height: 100 })),
+      measure: vi.fn(async (_data, _style, ems) => ems.map(() => ({ width: 10, height: 4 }))),
+      write: vi.fn(async (_data, style) => {
+        capturedSize = style.size;
+        return { strokes: [bigStroke], size: { width: 40, height: 20 } };
+      }),
+    };
+
+    await composeResult(
+      { kind: 'markdown', markdown: 'Hi' },
+      {
+        style: 'handwriting',
+        place: {
+          anchor: { x: 0, y: 0, width: 200, height: 100 },
+          strokes: bigStrokes,
+          lines: null,
+        },
+        fitInside: { x: 0, y: 0, width: 50, height: 40 },
+        surroundings: {
+          scene: {
+            version: 1,
+            paper: 'dots',
+            elements: Object.fromEntries(bigStrokes.map((s) => [s.id, s])),
+            order: bigStrokes.map((s) => s.id),
+          },
+          viewport: { x: 0, y: 0, width: 800, height: 600 },
+          zoom: 1,
+          pending: [],
+        },
+      },
+      writers,
+    );
+
+    expect(capturedSize).toBeLessThan(3);
+  });
 });

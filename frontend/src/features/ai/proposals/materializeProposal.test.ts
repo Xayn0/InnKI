@@ -930,4 +930,68 @@ describe('inside placement and moving', () => {
       expect(movedEdit.proposal.replacement.data).toEqual(editedData);
     }
   });
+
+  it('places inside an explicit non-frame sub-box directly without jumping to a walled center cell', async () => {
+    const gridScene = sceneOf(
+      stroke('v1', rect(200, 100, 4, 300)),
+      stroke('v2', rect(300, 100, 4, 300)),
+      stroke('h1', rect(100, 200, 300, 4)),
+      stroke('h2', rect(100, 300, 300, 4)),
+    );
+    const gridCtx = contextWith([
+      { id: 'ink-1', bounds: rect(100, 100, 300, 300), elementIds: ['v1', 'v2', 'h1', 'h2'] },
+    ]);
+    const topLeftCell = rect(105, 105, 90, 90);
+    const result = await materializeProposal(
+      {
+        id: 'cell-o',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: 'O',
+        anchor: { regionId: 'ink-1', rect: topLeftCell },
+        placement: 'inside',
+        width: 'narrow',
+      },
+      gridCtx,
+      () => ({ scene: gridScene, viewport, zoom: 1, pending: [] }),
+      {
+        size: async () => ({ width: 40, height: 40 }),
+        write: async () => ({
+          strokes: [stroke('o-stroke', rect(0, 0, 40, 40))],
+          size: { width: 40, height: 40 },
+        }),
+      },
+    );
+    const placed = result?.proposal?.kind === 'add' ? result.proposal.elements[0] : undefined;
+    expect(placed).toBeDefined();
+    expect(rectContainsRect(topLeftCell, placed!)).toBe(true);
+  });
+
+  it('scales strokes by a numeric factor with gently scaled pen thickness', async () => {
+    const small = { ...stroke('g1', rect(100, 100, 50, 50)), size: 3 };
+    const smallScene = sceneOf(small);
+    const smallCtx = contextWith([
+      { id: 'ink-1', bounds: rect(100, 100, 50, 50), elementIds: ['g1'] },
+    ]);
+    const result = await materializeProposal(
+      {
+        id: 'scale-3x',
+        kind: 'move',
+        regionIds: ['ink-1'],
+        anchor: {},
+        placement: 'auto',
+        scale: 3,
+      },
+      smallCtx,
+      () => ({ scene: smallScene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    const moved = result?.proposal?.kind === 'move' ? result.proposal.elements[0] : undefined;
+    expect(moved?.type).toBe('stroke');
+    if (moved?.type === 'stroke') {
+      expect(moved.width).toBeCloseTo(150);
+      expect(moved.height).toBeCloseTo(150);
+      expect(moved.size).toBeCloseTo(3 * Math.pow(3, 0.55));
+    }
+  });
 });

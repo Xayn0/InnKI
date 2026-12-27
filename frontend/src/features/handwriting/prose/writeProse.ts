@@ -67,7 +67,10 @@ function writeElement(element: Element, writing: Writing): Box {
       return writeQuote(element, writing);
     case 'hr': {
       const width = Math.min(writing.maxWidth, MAX_RULE * writing.size);
-      const line = looseLine({ x: 0, y: 0 }, { x: width, y: 0 }, writing.size, writing.hand);
+      const line = {
+        ...looseLine({ x: 0, y: 0 }, { x: width, y: 0 }, writing.size, writing.hand),
+        color: writing.color,
+      };
       return combine([lineArt([line])], width);
     }
     default:
@@ -85,7 +88,11 @@ function writeList(list: Element, writing: Writing): Box {
   const first = Number(list.getAttribute('start') ?? 1);
   const markers = items.map((item, index) => {
     if (item.querySelector(':scope > input, :scope > p > input')) return EMPTY_BOX;
-    return writeText(list.localName === 'ol' ? `${first + index}.` : '•', { size }, hand);
+    return writeText(
+      list.localName === 'ol' ? `${first + index}.` : '•',
+      { size, color: writing.color },
+      hand,
+    );
   });
   const widest = Math.max(...markers.map(({ width }) => width));
   const indent = widest > 0 ? Math.max(LIST_INDENT * size, widest + 0.45 * size) : 0;
@@ -109,7 +116,7 @@ function writeQuote(quote: Element, writing: Writing): Box {
     { x: 0.1 * size, y: content.descent },
   ];
   const parts: Placed[] = [
-    lineArt([looseLine(top, bottom, size, hand)]),
+    lineArt([{ ...looseLine(top, bottom, size, hand), color: writing.color }]),
     { box: content, x: indent, y: 0 },
   ];
   return combine(parts);

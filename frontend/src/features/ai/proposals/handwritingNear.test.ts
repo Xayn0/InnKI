@@ -214,4 +214,45 @@ describe('the scale of typed answers and marks', () => {
     }));
     expect(capitalHeight([...letters, ...minuses])!).toBeGreaterThan(95);
   });
+
+  it('does not shrink default scale when zoomed in on an empty page', async () => {
+    expect((await addTo(sceneOf(), write, 4)).scale).toBe(1);
+  });
+
+  it('prefers ink.default as the base color when preferDefaultColor is true on mixed notes', () => {
+    const strokes: StrokeElement[] = [
+      {
+        id: 'd1',
+        type: 'stroke',
+        author: 'user',
+        createdAt: 0,
+        tool: 'pen',
+        color: 'ink.default',
+        size: 3,
+        simulatePressure: false,
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 22,
+        points: [0, 0, 0.5, 10, 22, 0.5],
+      },
+      ...Array.from({ length: 4 }, (_, i): StrokeElement => ({
+        id: `b${i}`,
+        type: 'stroke',
+        author: 'user',
+        createdAt: 0,
+        tool: 'pen',
+        color: 'ink.blue',
+        size: 3,
+        simulatePressure: false,
+        x: 20 + i * 15,
+        y: 0,
+        width: 10,
+        height: 22,
+        points: [0, 0, 0.5, 10, 22, 0.5],
+      })),
+    ];
+    expect(handNear(rect(0, 0, 100, 30), strokes, PEN, 22, false).color).toBe('ink.blue');
+    expect(handNear(rect(0, 0, 100, 30), strokes, PEN, 22, true).color).toBe('ink.default');
+  });
 });

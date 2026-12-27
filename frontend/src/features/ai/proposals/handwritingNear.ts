@@ -36,7 +36,7 @@ export function usualLetterHeight(place: Rect, scene: SceneData, zoom: number): 
       return scale === null ? [] : [{ scale, distance: rectDistance(element, place) }];
     })
     .toSorted((a, b) => a.distance - b.distance);
-  return USUAL_LETTER * (typed[0]?.scale ?? 1 / zoom);
+  return USUAL_LETTER * (typed[0]?.scale ?? 1 / Math.min(zoom, 1));
 }
 
 function typedScale(element: CanvasElement): number | null {
@@ -104,9 +104,14 @@ export function handNear(
   written: readonly StrokeElement[],
   pen: Pick<Hand, 'color' | 'size'>,
   letterHeight: number,
+  preferDefaultColor = false,
 ): Hand {
   const strokes = strokesNear(place, written);
-  const color = mostCommon(strokes.map((stroke) => stroke.color));
+  const hasDefault = strokes.some((stroke) => stroke.color === 'ink.default');
+  const color =
+    preferDefaultColor && hasDefault
+      ? 'ink.default'
+      : mostCommon(strokes.map((stroke) => stroke.color));
   const commonSize = mostCommon(strokes.map((stroke) => stroke.size));
   if (color === undefined || commonSize === undefined) {
     return { color: pen.color, size: readablePenSize(pen.size, letterHeight) };

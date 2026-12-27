@@ -137,4 +137,11 @@ describe('writeByHand', () => {
     expect(colors).toContain('#4363d8');
     expect(colors).toContain('ink.blue');
   });
+
+  it('preserves \\textcolor across mixed text and inline math', async () => {
+    const strokes = await strokesOf(markdown('\\textcolor{red}{Note $x + 1$} plain'));
+    const colors = new Set(strokes.map(({ color }) => color));
+    expect(colors).toContain('ink.red');
+    expect(colors).toContain('ink.blue');
+  });
 });

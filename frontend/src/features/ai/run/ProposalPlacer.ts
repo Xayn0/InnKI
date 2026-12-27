@@ -291,7 +291,9 @@ export class ProposalPlacer {
 
   private findErased(write: WriteLike): ErasedInRun | undefined {
     const active = this.erased.filter((erased) =>
-      erased.ownerId ? this.arePending([erased.ownerId]) : this.arePending(erased.takesBack),
+      erased.ownerId
+        ? this.arePending([erased.ownerId])
+        : erased.target.length === 0 || this.arePending(erased.takesBack),
     );
     const unclaimedCount = active.filter((erased) => !erased.ownerId).length;
     return active.find((erased) =>
@@ -409,6 +411,7 @@ export class ProposalPlacer {
   }
 
   private arePending(ids: readonly string[]): boolean {
+    if (ids.length === 0) return false;
     const { pending } = getSession(this.documentId);
     return ids.every((id) => pending.some((proposal) => proposal.id === id));
   }

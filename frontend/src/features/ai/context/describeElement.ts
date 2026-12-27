@@ -1,5 +1,5 @@
 import { blockSource } from '@/features/blocks';
-import type { BlockData, CanvasElement } from '@/features/canvas/model/types';
+import type { BlockData, CanvasElement, PlotSpec } from '@/features/canvas/model/types';
 import { assertNever } from '@/shared/lib/assert';
 import { truncate } from '@/shared/lib/truncate';
 import { LIMITS } from '../protocol';
@@ -22,5 +22,15 @@ export function describeElement(element: CanvasElement): string | undefined {
 }
 
 export function describeBlock(data: BlockData): string {
-  return truncate(blockSource(data), LIMITS.regionText);
+  const body = data.kind === 'plot' ? describePlotRich(data.plot) : blockSource(data);
+  const full = data.title ? `${data.title}\n${body}` : body;
+  return truncate(full, LIMITS.regionText);
+}
+
+function describePlotRich(plot: PlotSpec): string {
+  const parts = [blockSource({ kind: 'plot', plot })];
+  if (plot.yRange) parts.push(`y from ${plot.yRange[0]} to ${plot.yRange[1]}.`);
+  if (plot.xLabel) parts.push(`x-axis: ${plot.xLabel}.`);
+  if (plot.yLabel) parts.push(`y-axis: ${plot.yLabel}.`);
+  return parts.join(' ');
 }

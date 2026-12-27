@@ -128,4 +128,18 @@ describe('insideLetterBounds and freeLetterHeight', () => {
     expect(freeLetterHeight(55, 0.24, 'smaller')).toBe(50);
     expect(freeLetterHeight(22, 1, 'smaller')).toBeCloseTo(22 / SIZE_STEP);
   });
+
+  it('honors an explicit numeric scaleFactor in insideLetterBounds and freeLetterHeight', () => {
+    expect(freeLetterHeight(22, 1, undefined, 20, 3)).toBe(60);
+    expect(
+      insideLetterBounds({
+        target: { width: 900, height: 300 },
+        base: 22,
+        zoom: 1,
+        surrounding: 22,
+        current: 20,
+        scaleFactor: 3,
+      }).max,
+    ).toBe(60);
+  });
 });

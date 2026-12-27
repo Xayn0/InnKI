@@ -45,6 +45,7 @@ export interface MovedResult {
 }
 
 const SMALLEST_MOVE_SCALE = 0.2;
+const MAX_MOVE_SCALE = 5;
 const MIN_MOVED_STROKE_SIZE = 1.2;
 const MIN_TEXT_FONT_SIZE = 8;
 
@@ -68,7 +69,7 @@ export function letterOf({ elements, pending }: Original): number | undefined {
 }
 
 export async function materializeMove(
-  { id, regionIds, anchor, placement, size }: MoveProposal,
+  { id, regionIds, anchor, placement, size, scale }: MoveProposal,
   { context, lookAround, writers }: MoveWorkplace,
 ): Promise<MovedResult | null> {
   const before = lookAround();
@@ -86,6 +87,7 @@ export async function materializeMove(
       anchor,
       placement,
       size,
+      scale,
       isInPlace,
       context,
       before,
@@ -106,6 +108,7 @@ export async function materializeMove(
       anchor,
       placement,
       size,
+      scale,
       isInPlace,
       context,
       before,
@@ -133,6 +136,7 @@ export async function materializeMove(
       anchor,
       placement,
       size,
+      scale,
       isInPlace,
       context,
       before,
@@ -152,6 +156,7 @@ export async function materializeMove(
     anchor,
     placement,
     size,
+    scale,
     isInPlace,
     context,
     before,
@@ -166,6 +171,7 @@ interface MoveOptions {
   anchor: Anchor;
   placement: Placement;
   size?: SizeHint;
+  scale?: number;
   isInPlace: boolean;
   context: RunContext;
   before: Surroundings;
@@ -223,7 +229,8 @@ async function movePendingResult(pending: Result, options: MoveOptions): Promise
   const currentArea = rectUnion(pending.elements);
   if (!currentArea) return null;
   const { fitInside, surroundingLetter } = resolveTargetRoom(currentArea, options);
-  const shouldRecompose = fitInside !== undefined || options.size !== undefined;
+  const shouldRecompose =
+    fitInside !== undefined || options.size !== undefined || options.scale !== undefined;
 
   if (shouldRecompose) {
     const style: AnswerStyle = pending.elements.some((el) => el.type === 'stroke')
@@ -235,6 +242,7 @@ async function movePendingResult(pending: Result, options: MoveOptions): Promise
       {
         style,
         size: options.size,
+        scaleFactor: options.scale,
         currentLetter,
         place: {
           anchor: fitInside ?? currentArea,
@@ -281,12 +289,13 @@ async function movePendingEdit(
   let nextSize = edit.size;
   let nextScale = edit.scale;
 
-  if (fitInside !== undefined || options.size !== undefined) {
+  if (fitInside !== undefined || options.size !== undefined || options.scale !== undefined) {
     const composed = await composeResult(
       edit.data,
       {
         style: 'typed',
         size: options.size,
+        scaleFactor: options.scale,
         currentLetter: USUAL_LETTER * edit.scale,
         place: {
           anchor: fitInside ?? currentArea,
@@ -349,13 +358,14 @@ async function moveAcceptedElements(
   if (
     currentElements.length === 1 &&
     single?.type === 'block' &&
-    (fitInside !== undefined || options.size !== undefined)
+    (fitInside !== undefined || options.size !== undefined || options.scale !== undefined)
   ) {
     const composed = await composeResult(
       single.data,
       {
         style: 'typed',
         size: options.size,
+        scaleFactor: options.scale,
         currentLetter: USUAL_LETTER * (single.scale ?? 1),
         place: {
           anchor: fitInside ?? currentArea,
@@ -394,6 +404,7 @@ async function moveAcceptedElements(
     fitInside,
     surroundingLetter,
     options.size,
+    options.scale,
   );
   const movedSize = { width: currentArea.width * scale, height: currentArea.height * scale };
   const position = placeMoved(movedSize, currentArea, fitInside, options);
@@ -416,11 +427,22 @@ function computeMoveScale(
   fitInside: Rect | undefined,
   surroundingLetter: number | null,
   size: SizeHint | undefined,
+  scaleFactor?: number,
 ): number {
   const canScale = elements.every(
     (element) => element.type === 'stroke' || element.type === 'text' || element.type === 'block',
   );
   if (!canScale) return 1;
+
+  if (scaleFactor !== undefined) {
+    const wanted = Math.min(MAX_MOVE_SCALE, Math.max(SMALLEST_MOVE_SCALE, scaleFactor));
+    if (!fitInside) return wanted;
+    const fitScale = Math.min(
+      fitInside.width / Math.max(area.width, 1),
+      fitInside.height / Math.max(area.height, 1),
+    );
+    return Math.max(SMALLEST_MOVE_SCALE, Math.min(wanted, fitScale));
+  }
 
   if (fitInside) {
     const fitScale = Math.min(
@@ -455,13 +477,17 @@ function scaleElementInto(
   const x = destination.x + (element.x - origin.x) * scale;
   const y = destination.y + (element.y - origin.y) * scale;
   if (element.type === 'stroke') {
+    const nextSize =
+      scale > 1
+        ? element.size * Math.pow(scale, 0.55)
+        : Math.max(MIN_MOVED_STROKE_SIZE, element.size * scale);
     return {
       ...element,
       x,
       y,
       width: element.width * scale,
       height: element.height * scale,
-      size: Math.max(MIN_MOVED_STROKE_SIZE, element.size * scale),
+      size: nextSize,
 
       points: element.points.map((value, index) => (index % 3 === 2 ? value : value * scale)),
     };

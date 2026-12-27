@@ -72,6 +72,20 @@ describe('readPage', () => {
     expect(readPage(scene).sections).toHaveLength(1);
   });
 
+  it('still detects hand-drawn frames when a PDF page is present', async () => {
+    const page = new WrittenPage();
+    await page.write(['Header text', 'More text'], { x: 40, y: 20 }, 22);
+    page.draw({ x: 100, y: 120 }, { x: 500, y: 120 });
+    page.draw({ x: 500, y: 120 }, { x: 500, y: 360 });
+    page.draw({ x: 500, y: 360 }, { x: 100, y: 360 });
+    page.draw({ x: 100, y: 360 }, { x: 100, y: 120 });
+    const scene = sceneOf(
+      pdfPage('p1', rect(0, 0, 800, 1100)),
+      ...Object.values(page.scene().elements),
+    );
+    expect(readPage(scene).regions.some((r) => r.id === 'frame-1')).toBe(true);
+  });
+
   it('gives every region one section that contains it', async () => {
     const page = new WrittenPage();
     for (let index = 0; index < 6; index += 1) {
