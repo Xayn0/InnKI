@@ -166,4 +166,20 @@ describe('ModelPicker', () => {
     expect(button).toHaveClass('min-w-0', 'shrink', 'overflow-hidden');
     expect(button.querySelector('span')).toHaveClass('min-w-0', 'max-w-full');
   });
+
+  it('supports controlled value and onValueChange without changing settings store', async () => {
+    const models = [CLAUDE, FREE, { ...GEMMA, available: true }];
+    useModelStore.setState({ models });
+    fetchModels.mockResolvedValue({ models });
+    const onValueChange = vi.fn();
+    useSettingsStore.setState({ model: AUTO_MODEL });
+
+    render(<ModelPicker value="auto" onValueChange={onValueChange} />);
+    await openMenu();
+    await userEvent.click(menuItem(/Cloudflare/));
+    await userEvent.click(radioItem(/Gemma/));
+
+    expect(onValueChange).toHaveBeenCalledWith('free-gemma');
+    expect(useSettingsStore.getState().model).toBe(AUTO_MODEL);
+  });
 });

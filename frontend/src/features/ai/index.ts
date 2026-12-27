@@ -4,9 +4,11 @@ export { AssistantPanel, type AssistantPanelProps } from './components/panel/Ass
 export { ProposalActions } from './components/canvas/ProposalActions';
 export { InlineAskPopover, type InlineAskPopoverProps } from './components/canvas/InlineAskPopover';
 export { AssistantNotice } from './components/AssistantNotice';
+export { ModelPicker, type ModelPickerProps } from './components/composer/ModelPicker';
 export { NoteAccess } from './components/NoteAccess';
 export { AssistantSettings } from './components/settings/AssistantSettings';
-export { useAssistantStatus } from './hooks/assistantHooks';
+export { useAssistantStatus, useLoadAssistantAccount } from './hooks/assistantHooks';
+export { postAiJson, streamAiSse, type AiJsonOptions, type AiSseOptions } from './api/aiTransport';
 
 export { completeOpenRouterConnection } from './openrouter/connectOpenRouter';
 

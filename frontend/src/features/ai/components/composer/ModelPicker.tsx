@@ -26,14 +26,18 @@ interface ProviderGroup {
   models: ModelInfo[];
 }
 
-interface ModelPickerProps {
+export interface ModelPickerProps {
+  value?: string;
+  onValueChange?: (modelId: string) => void;
   onConnect?: () => void;
 }
 
-export function ModelPicker({ onConnect }: ModelPickerProps) {
+export function ModelPicker({ value, onValueChange, onConnect }: ModelPickerProps) {
   const models = useModelStore((state) => state.models);
-  const selected = useSettingsStore((state) => state.model);
-  const setModel = useSettingsStore((state) => state.setModel);
+  const storedModel = useSettingsStore((state) => state.model);
+  const setStoredModel = useSettingsStore((state) => state.setModel);
+  const selected = value ?? storedModel;
+  const setModel = onValueChange ?? setStoredModel;
   const connected = useConnectedProviders();
   const [activeProvider, setActiveProvider] = useState<string | null>(null);
   const menu = useRef<HTMLDivElement>(null);

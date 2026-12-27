@@ -5,6 +5,8 @@ import type { Repositories, StudySession } from '@/services/persistence';
 import { TooltipProvider } from '@/shared/ui';
 import { useToastStore } from '@/shared/ui/toastStore';
 import { useNotebookStore } from '../../state/notebookStore';
+import { useStudyDialogStore } from '../../state/studyDialogStore';
+import { useStudyReportStore } from '../../state/studyReportStore';
 import { useStudyStore } from '../../state/studyStore';
 import { booked, NOON } from '../../testing/fixtures';
 import { StudyDashboard } from './StudyDashboard';
@@ -29,6 +31,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOON);
   useToastStore.setState({ toasts: [] });
+  useStudyDialogStore.setState({ dialog: null });
+  useStudyReportStore.getState().clear();
   useNotebookStore.setState({
     notebooks: [{ id: 'math', name: 'Maths' }],
     create: async (name) => ({ id: 'new-nb', name }),
@@ -122,5 +126,18 @@ describe('StudyDashboard', () => {
 
     latestToast?.action?.onClick();
     await waitFor(() => expect(useStudyStore.getState().sessions).toHaveLength(2));
+  });
+
+  it('opens the performance review dialog from the statistics header', async () => {
+    setup([]);
+    render(
+      <TooltipProvider>
+        <StudyDashboard isStatsExpanded={false} onToggleStats={vi.fn()} scrollTrigger={0} />
+      </TooltipProvider>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Performance review' });
+    await user.click(button);
+    expect(useStudyDialogStore.getState().dialog).toEqual({ type: 'performance-review' });
   });
 });

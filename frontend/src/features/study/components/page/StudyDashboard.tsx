@@ -1,11 +1,13 @@
-import { ChartNoAxesColumn, ChevronDown, ChevronUp } from 'lucide-react';
+import { ChartNoAxesColumn, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, EmptyState, SegmentedControl } from '@/shared/ui';
+import { Button, EmptyState, SegmentedControl, Spinner } from '@/shared/ui';
 import { useNow } from '../../hooks/useNow';
 import { formatMinutes } from '../../model/days';
 import { summaryMetrics, weekHours, type StatsRange, type WeekHours } from '../../model/insights';
 import { summarizeDays } from '../../model/sessions';
 import { loadStudy } from '../../state/studyClock';
+import { openStudyDialog } from '../../state/studyDialogStore';
+import { useStudyReportStore } from '../../state/studyReportStore';
 import { useStudyStore } from '../../state/studyStore';
 import { ActivityChart } from './ActivityChart';
 import { BreaksCard } from './BreaksCard';
@@ -35,6 +37,8 @@ export function StudyDashboard({
   const now = useNow();
   const [range, setRange] = useState<StatsRange>('30d');
   const { status, sessions, breaks } = useStudyStore();
+  const isGeneratingReview = useStudyReportStore((state) => state.generating);
+  const reportCount = useStudyReportStore((state) => state.reports.length);
   const statsRef = useRef<HTMLElement>(null);
   const days = useMemo(() => summarizeDays(sessions, now.getTime()), [sessions, now]);
   const metrics = useMemo(
@@ -87,6 +91,23 @@ export function StudyDashboard({
                 onValueChange={setRange}
               />
             )}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => openStudyDialog({ type: 'performance-review' })}
+            >
+              {isGeneratingReview ? (
+                <Spinner className="size-3.5 text-accent" />
+              ) : (
+                <Sparkles aria-hidden className="size-3.5 text-accent" />
+              )}
+              Performance review
+              {reportCount > 0 && (
+                <span className="rounded-full bg-accent-soft px-1.5 py-0.2 text-[11px] font-medium text-accent tabular-nums">
+                  {reportCount}
+                </span>
+              )}
+            </Button>
             <Button
               variant="ghost"
               size="sm"

@@ -25,6 +25,7 @@ import { advance, DEFAULT_BREAK_SECONDS } from '../model/timer';
 import { useNotebookStore } from './notebookStore';
 import { SESSION_TOAST, startSession } from './startTimers';
 import { openStudyDialog } from './studyDialogStore';
+import { useStudyReportStore } from './studyReportStore';
 import { findBreak, findSession, useStudyStore } from './studyStore';
 import {
   adoptStoredTimer,
@@ -64,6 +65,7 @@ export async function loadStudy(): Promise<void> {
   if (!(await useStudyStore.getState().load())) return;
   const { source, setStudied, setBreakDuration } = useStudyStore.getState();
   if (!source) return;
+  void useStudyReportStore.getState().load(source.accountId ?? null);
   for (const [id, seconds] of Object.entries(notedTime(source))) {
     const session = findSession(id);
     if (session && session.studiedSeconds < seconds) setStudied(id, seconds);
@@ -91,6 +93,7 @@ export async function leaveStudy(): Promise<void> {
     storeNotedBreakTime(source).catch(() => {}),
   ]);
   forgetNotedTime();
+  useStudyReportStore.getState().clear();
   clear();
 }
 
