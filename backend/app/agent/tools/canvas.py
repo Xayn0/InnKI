@@ -21,10 +21,12 @@ from app.agent.protocol import (
     PixelRect,
     Placement,
     SizeHint,
+    SketchCircleItem,
     SketchGridItem,
     SketchItem,
     SketchProposal,
     SketchSpec,
+    SketchTextItem,
     WidthHint,
     WriteProposal,
 )
@@ -233,11 +235,21 @@ class SketchInput(StyledInput, PlacedInput):
     done: Done = False
 
 
+_SKETCH_BOUNDS_MESSAGE = (
+    "Sketch item coordinates must stay inside local (0..width, 0..height). "
+    "To place an X, O, or mark inside an existing grid cell or spot on the canvas, "
+    "call write_on_canvas with box (pixel coordinates from the ruler) and side='inside' "
+    "instead of draw_sketch."
+)
+
+
 class DrawSketch(Tool[SketchInput]):
     name = "draw_sketch"
     description = (
-        "Draw grids, tic-tac-toe boards (kind='grid', outer_border=false, optional cells), "
-        "lines, arrows, rectangles, circles, polygons, and text labels on the canvas."
+        "Draw NEW grids, tic-tac-toe boards (kind='grid', outer_border=false, optional cells), "
+        "lines, arrows, rectangles, circles, polygons, and text labels using local "
+        "(0..width, 0..height) coordinates. For placing X, O, or marks inside an existing grid "
+        "or spot, call write_on_canvas with box and side='inside' instead."
     )
     input_type = SketchInput
     running_label = "Drawing on the canvas"
@@ -255,6 +267,12 @@ class DrawSketch(Tool[SketchInput]):
                             f"Grid cell ({cell.row}, {cell.col}) is outside "
                             f"{item.rows}x{item.cols} bounds."
                         )
+            elif isinstance(item, SketchCircleItem):
+                if not (0 <= item.cx <= args.width and 0 <= item.cy <= args.height):
+                    raise ToolInputError(_SKETCH_BOUNDS_MESSAGE)
+            elif isinstance(item, SketchTextItem):
+                if not (0 <= item.x <= args.width and 0 <= item.y <= args.height):
+                    raise ToolInputError(_SKETCH_BOUNDS_MESSAGE)
         style = args.style_in(context)
         anchor = args.resolve_anchor(context)
         placement: Placement = (

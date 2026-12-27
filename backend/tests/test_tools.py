@@ -980,3 +980,21 @@ def test_clean_markdown_keeps_line_breaks_on_non_table_pipe_lines_but_not_gfm_ta
 
     preceded = "Summary:\n| a | b |\n|---|---|\n| 1 | 2 |"
     assert clean_markdown(preceded, style="handwriting") == preceded
+
+
+async def test_draw_sketch_rejects_out_of_bounds_circle_and_text_coordinates():
+    with pytest.raises(ToolInputError, match="write_on_canvas"):
+        await propose(
+            "draw_sketch",
+            width=486,
+            height=487,
+            items=[{"kind": "circle", "cx": 758, "cy": 824, "rx": 35, "ry": 35}],
+        )
+
+    with pytest.raises(ToolInputError, match="write_on_canvas"):
+        await propose(
+            "draw_sketch",
+            width=100,
+            height=100,
+            items=[{"kind": "text", "x": 180, "y": 50, "text": "O"}],
+        )

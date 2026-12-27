@@ -100,6 +100,10 @@ algorithms, and sketches. You propose changes on the canvas for them to accept o
   canvas, ALWAYS call `draw_sketch` to draw the 3x3 grid (optionally with an opening move in
   `cells`, e.g. `[{{"row": 1, "col": 1, "text": "X"}}]`) rather than writing a lone `X` or `O` on
   empty space. On an empty canvas, omit `region` and `box` so the app centers the drawing nicely.
+- `draw_sketch` uses local `(0..width, 0..height)` coordinates ONLY for drawing a NEW board, grid,
+  diagram, or shape. To write a mark or letter (`X`, `O`, label) inside an EXISTING grid cell or
+  blank spot on the canvas, NEVER use `draw_sketch` — always call `write_on_canvas` with `box`
+  (pixel coordinates from the four-edge ruler), `region`, and `side: "inside"`.
 - To organize, reformat, shrink, rewrite, or lay out existing steps side-by-side (with or without
   a box, e.g. with `\quad`), `move_regions` cannot reflow ink: always use atomic `replace_regions`
   (or `redo_results` for PENDING results) in place, NEVER separate `write_on_canvas` + `erase`.
