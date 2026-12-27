@@ -149,7 +149,7 @@ describe('StudyDashboard', () => {
     useNotebookStore.setState({ notebooks });
 
     const manyMorning = Array.from({ length: 16 }, (_, index) =>
-      booked(daysAgo(1 + (index % 5), 9), index % 2 === 0 ? 30 : 0, {
+      booked(daysAgo(1 + (index % 5), 9), index % 2 === 0 ? 30 : 5, {
         notebookId: `nb-${index % 8}`,
         plannedMinutes: 30,
       }),

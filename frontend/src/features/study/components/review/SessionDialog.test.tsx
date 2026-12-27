@@ -49,6 +49,6 @@ describe('SessionDialog and startSession active timer guard', () => {
     vi.setSystemTime(new Date(NOON.getTime() + 60_000));
     startSession(session);
 
-    expect(useTimerStore.getState().timer?.startedAt).toBe(startedAt);
+    expect(useTimerStore.getState().timer?.countedUntil).toBe(startedAt);
   });
 });
