@@ -267,12 +267,14 @@ class DrawSketch(Tool[SketchInput]):
                             f"Grid cell ({cell.row}, {cell.col}) is outside "
                             f"{item.rows}x{item.cols} bounds."
                         )
-            elif isinstance(item, SketchCircleItem):
-                if not (0 <= item.cx <= args.width and 0 <= item.cy <= args.height):
-                    raise ToolInputError(_SKETCH_BOUNDS_MESSAGE)
-            elif isinstance(item, SketchTextItem):
-                if not (0 <= item.x <= args.width and 0 <= item.y <= args.height):
-                    raise ToolInputError(_SKETCH_BOUNDS_MESSAGE)
+            elif (
+                isinstance(item, SketchCircleItem)
+                and not (0 <= item.cx <= args.width and 0 <= item.cy <= args.height)
+            ) or (
+                isinstance(item, SketchTextItem)
+                and not (0 <= item.x <= args.width and 0 <= item.y <= args.height)
+            ):
+                raise ToolInputError(_SKETCH_BOUNDS_MESSAGE)
         style = args.style_in(context)
         anchor = args.resolve_anchor(context)
         placement: Placement = (
