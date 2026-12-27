@@ -1,5 +1,5 @@
 import { BLOCK_WIDTHS } from '@/features/blocks';
-import type { BlockData, ElementId, Rect } from '@/features/canvas';
+import { pickElements, type BlockData, type ElementId, type Rect } from '@/features/canvas';
 import { assertNever } from '@/shared/lib/assert';
 import type { RunContext } from '../context/buildRunContext';
 import { readLines } from '../page/textLines';
@@ -29,7 +29,7 @@ import {
   WRITERS,
   type Writers,
 } from './composeResult';
-import { scaleFor, surroundingWritingHeight } from './handwritingNear';
+import { scaleFor, surroundingWritingHeight, writingStrokesOf } from './handwritingNear';
 import { enclosingInterior } from './innerBox';
 import { letterOf, materializeMove } from './moveProposal';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
@@ -145,10 +145,19 @@ async function addNew(
   const surroundingLetter = frameInside
     ? surroundingWritingHeight(frameInside, before.scene, before.zoom)
     : null;
+  const replacedElements =
+    !fitInside && replacing?.area ? pickElements(before.scene, exceptIds) : [];
   const place = fitInside
     ? { anchor: fitInside, strokes: strokesOf(before.scene), lines: null }
-    : findPagePlace(anchor, context, before.scene);
-  const maxWidth = fitInside ? undefined : widthInSection(anchor, placement, context, before);
+    : replacing?.area
+      ? {
+          anchor: replacing.area,
+          strokes: writingStrokesOf(replacedElements, strokesOf(before.scene)),
+          lines: readLines(replacedElements.filter((el) => el.type === 'stroke')),
+        }
+      : findPagePlace(anchor, context, before.scene);
+  const maxWidth =
+    fitInside || replacing?.area ? undefined : widthInSection(anchor, placement, context, before);
   const result = await composeResult(
     data,
     {
@@ -156,6 +165,7 @@ async function addNew(
       width,
       size,
       currentLetter: replacing?.letterHeight,
+      originalWidth: fitInside || size ? undefined : replacing?.area?.width,
       place,
       maxWidth,
       fitInside,
@@ -286,7 +296,7 @@ async function replace(
     currentLetter: letterOf(beforeOriginal),
     place: {
       anchor: fitInside ?? area,
-      strokes: strokesOf(before.scene),
+      strokes: writingStrokesOf(beforeOriginal.elements, strokesOf(before.scene)),
       lines: readLines(beforeOriginal.elements.filter((element) => element.type === 'stroke')),
     },
     originalWidth: fitInside || size ? undefined : area.width,

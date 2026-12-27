@@ -132,12 +132,19 @@ class PlacedInput(SizedInput):
         if section := regions.find_section(self.region or ""):
             return Anchor(region_id=section)
         region = regions.find(self.region or "")
-        if region and regions.is_gone(region):
+        if region and region.pending and regions.is_gone(region):
             region = regions.nearest(region.rect, region.image)
         if region is None and self.box:
             if self.side == "inside":
                 return Anchor(rect=self.box)
             region = regions.nearest(self.box)
+        if (
+            region is None
+            and self.region is None
+            and self.box is None
+            and (erased := regions.erased_user())
+        ):
+            return Anchor(region_id=erased[0].id)
         candidates = regions.candidates()
         if region is None and len(candidates) == 1:
             [region] = candidates
@@ -337,8 +344,26 @@ class Erase(Tool[EraseInput]):
     running_label = "Choosing what to erase"
 
     async def run(self, args: EraseInput, context: ToolContext) -> ToolOutcome:
-        found = {id_: require_region(context.regions, id_) for id_ in args.regions}
-        context.regions.mark_gone(found.values())
+        found: dict[str, Any] = {}
+        for id_ in args.regions:
+            section_items = context.regions.section_regions(id_)
+            if section_items is not None:
+                erasable = [
+                    region
+                    for region in section_items
+                    if not region.pending
+                    and not region.id.startswith("frame-")
+                    and region.kind not in ("pdf-page", "image")
+                    and not (region.content or "").startswith("A line that divides")
+                ]
+                if not erasable:
+                    raise ToolInputError(f"Section '{id_}' has no erasable content.")
+                for region in erasable:
+                    found[region.id] = region
+            else:
+                region = require_region(context.regions, id_)
+                found[region.id] = region
+        context.regions.mark_erased(found.values())
         proposal = EraseProposal(id=new_proposal_id(), region_ids=list(found))
         count = len(found)
         noun = "1 item" if count == 1 else f"{count} items"

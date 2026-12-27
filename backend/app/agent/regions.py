@@ -10,7 +10,11 @@ class RegionIndex:
     def __init__(self, canvas: CanvasContext) -> None:
         self._regions = {region.id: region for region in canvas.regions}
         self._sections = [section.id for section in canvas.sections]
+        self._section_regions: dict[str, list[str]] = {
+            section.id: list(section.region_ids) for section in canvas.sections
+        }
         self._gone: set[str] = set()
+        self._erased_user: list[ContextRegion] = []
 
     def find(self, region_id: str) -> ContextRegion | None:
         return self._regions.get(region_id.strip())
@@ -18,6 +22,12 @@ class RegionIndex:
     def find_section(self, name: str) -> str | None:
         name = name.strip()
         return name if self._sections and name in (*self._sections, NEW_SECTION) else None
+
+    def section_regions(self, name: str) -> list[ContextRegion] | None:
+        ids = self._section_regions.get(name.strip())
+        if ids is None:
+            return None
+        return [self._regions[rid] for rid in ids if rid in self._regions]
 
     def nearest(self, rect: PixelRect, image: int = 0) -> ContextRegion | None:
         there = [
@@ -51,6 +61,18 @@ class RegionIndex:
 
     def mark_gone(self, regions: Iterable[ContextRegion]) -> None:
         self._gone.update(region.id for region in regions)
+
+    def mark_erased(self, regions: Iterable[ContextRegion]) -> None:
+        items = list(regions)
+        self.mark_gone(items)
+        known = {region.id for region in self._erased_user}
+        for region in items:
+            if not region.pending and region.id not in known:
+                self._erased_user.append(region)
+                known.add(region.id)
+
+    def erased_user(self) -> tuple[ContextRegion, ...]:
+        return tuple(self._erased_user)
 
 
 def _distance(a: PixelRect, b: PixelRect) -> float:

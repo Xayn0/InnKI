@@ -44,7 +44,9 @@ const USUAL_HEIGHT = 28;
 export function legibleSide(scene: SceneData): number {
   const elements = Object.values(scene.elements);
   const strokes = elements.filter((element) => element.type === 'stroke');
-  const typical = median(letterHeights(strokes)) ?? USUAL_HEIGHT;
+  const userPen = strokes.filter((stroke) => stroke.tool === 'pen' && stroke.author === 'user');
+  const sample = userPen.length >= 5 ? userPen : strokes;
+  const typical = median(letterHeights(sample)) ?? USUAL_HEIGHT;
   const hasPrint = elements.some(({ type }) => type === 'pdf-page' || type === 'image');
   const letterHeight = hasPrint ? Math.min(typical, PRINT_HEIGHT) : typical;
   return (IMAGE_SIDE / MIN_LETTER_PX) * letterHeight;

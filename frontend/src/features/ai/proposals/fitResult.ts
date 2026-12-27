@@ -154,7 +154,7 @@ export function freeLetterHeight(
   size?: SizeHint,
   current?: number,
 ): number {
-  const min = Math.max(2, 8 / Math.max(zoom, 0.05));
+  const min = Math.max(10, 12 / Math.max(zoom, 0.05));
   const origin = current ?? base;
   if (size === 'larger') return origin * SIZE_STEP;
   if (size === 'smaller') return Math.max(min, origin / SIZE_STEP);

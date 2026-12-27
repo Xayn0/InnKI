@@ -270,6 +270,72 @@ describe('replacements', () => {
   it('become new blocks when the original is gone', async () => {
     expect(await materialize(replace, sceneOf())).toMatchObject({ kind: 'add' });
   });
+
+  it('places an L-shaped replacement in the vacated area instead of dropping below everything', async () => {
+    const equations = stroke('eq', rect(100, 100, 180, 180));
+    const matrixTopRight = stroke('m1', rect(360, 100, 260, 180));
+    const matrixBottom = stroke('m2', rect(100, 340, 520, 180));
+    const lScene = sceneOf(equations, matrixTopRight, matrixBottom);
+    const lContext = contextWith([
+      { id: 'ink-1', bounds: rect(100, 100, 180, 180), elementIds: ['eq'] },
+      { id: 'ink-2', bounds: rect(360, 100, 260, 180), elementIds: ['m1'] },
+      { id: 'ink-3', bounds: rect(100, 340, 520, 180), elementIds: ['m2'] },
+    ]);
+    const union = rect(100, 100, 520, 420);
+    const made = await materializeProposal(
+      {
+        id: 'p-l',
+        kind: 'replace',
+        style: 'typed',
+        regionIds: ['ink-2', 'ink-3'],
+        markdown: 'clean matrices',
+      },
+      lContext,
+      () => ({ scene: lScene, viewport, zoom: 1, pending: [] }),
+      writersOf({ width: 220, height: 140 }),
+    );
+    if (made?.proposal?.kind !== 'replace') throw new Error('Expected replace');
+    const placed = made.proposal.elements[0]!;
+    expect(rectsIntersect(placed, equations)).toBe(false);
+    expect(rectsIntersect(placed, union)).toBe(true);
+    expect(placed.y).toBeLessThan(union.y + union.height);
+  });
+
+  it('keeps huge zoomed-out matrix replacements readable even with smaller hint and tiny notes nearby', async () => {
+    const hugeStrokes = Array.from({ length: 8 }, (_, i) => ({
+      ...stroke(`big-${i}`, rect(400 + i * 70, 400, 50, 125)),
+      size: 6,
+      points: [0, 0, 0.5, 25, 125, 0.5, 50, 0, 0.5],
+    }));
+    const tinyNotes = Array.from({ length: 30 }, (_, i) => ({
+      ...stroke(`tiny-${i}`, rect(2000 + (i % 10) * 30, 400 + Math.floor(i / 10) * 35, 16, 25)),
+      size: 2.5,
+      points: [0, 0, 0.5, 8, 25, 0.5, 16, 0, 0.5],
+    }));
+    const bigBounds = rect(400, 400, 540, 125);
+    const tinyBounds = rect(2000, 400, 290, 95);
+    const zScene = sceneOf(...hugeStrokes, ...tinyNotes);
+    const zContext = contextWith([
+      { id: 'ink-1', bounds: bigBounds, elementIds: hugeStrokes.map((s) => s.id) },
+      { id: 'ink-2', bounds: tinyBounds, elementIds: tinyNotes.map((s) => s.id) },
+    ]);
+    writeOneStroke.mockClear();
+    const made = await materializeProposal(
+      {
+        id: 'p-z',
+        kind: 'replace',
+        style: 'handwriting',
+        regionIds: ['ink-1'],
+        markdown: 'A = B',
+        size: 'smaller',
+      },
+      zContext,
+      () => ({ scene: zScene, viewport: rect(0, 0, 4000, 2600), zoom: 0.24, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (made?.proposal?.kind !== 'replace') throw new Error('Expected replace');
+    expect(made.proposal.letterHeight!).toBeGreaterThan(70);
+  });
 });
 
 describe('erasing', () => {

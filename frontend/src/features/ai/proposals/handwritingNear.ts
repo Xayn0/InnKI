@@ -62,9 +62,12 @@ export function letterHeightNear(
   usual: number,
 ): number {
   const strokes = strokesNear(place, written);
-
   if (strokes.length < FEW_STROKES) return usual;
-  return letterHeight(strokes) ?? usual;
+  const near = letterHeight(strokes);
+  const inside = strokesInside(place, written);
+  const own = inside.length >= FEW_STROKES ? letterHeight(inside) : null;
+  if (own !== null && near !== null) return Math.max(own, near);
+  return own ?? near ?? usual;
 }
 
 export function surroundingWritingHeight(
@@ -124,12 +127,32 @@ export function handNear(
   };
 }
 
+export function writingStrokesOf(
+  elements: readonly CanvasElement[],
+  fallback: readonly StrokeElement[],
+): StrokeElement[] {
+  const userPen = elements.filter(
+    (element): element is StrokeElement =>
+      element.type === 'stroke' && element.tool === 'pen' && element.author === 'user',
+  );
+  if (userPen.length >= FEW_STROKES && letterHeight(userPen) !== null) return userPen;
+  return [...fallback];
+}
+
+function strokesInside(place: Rect, written: readonly StrokeElement[]): StrokeElement[] {
+  const pen = written.filter(({ tool }) => tool === 'pen');
+  const byUser = pen.filter(({ author }) => author === 'user');
+  return (byUser.length > 0 ? byUser : pen)
+    .toReversed()
+    .filter((stroke) => rectDistance(stroke, place) === 0)
+    .slice(0, MAX_STROKES);
+}
+
 function strokesNear(place: Rect, written: readonly StrokeElement[]): StrokeElement[] {
   const pen = written.filter(({ tool }) => tool === 'pen');
 
   const byUser = pen.filter(({ author }) => author === 'user');
   return (byUser.length > 0 ? byUser : pen)
-
     .toReversed()
     .map((stroke) => ({ stroke, distance: rectDistance(stroke, place) }))
     .toSorted((a, b) => a.distance - b.distance)

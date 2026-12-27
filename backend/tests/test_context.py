@@ -272,6 +272,27 @@ def test_regions_are_listed_in_their_sections():
     assert lines[second + 1].startswith("- ink-3")
 
 
+def test_section_spanning_multiple_images_keeps_continued_regions_under_section():
+    base = document_canvas()
+    rect = {"x": 100, "y": 100, "width": 200, "height": 150}
+    canvas = {
+        **base,
+        "sections": [
+            {
+                "id": "section-1",
+                "image": 1,
+                "rect": rect,
+                "regionIds": ["ink-1", "block-2", "ink-3"],
+            }
+        ],
+    }
+
+    *_, described, _ = texts(version=5, canvas=canvas)
+    assert "In no section:" not in described
+    assert "section-1 (continued):\n- ink-1 (ink):" in described
+    assert "section-1: x 100 to 300" in described
+
+
 def test_what_is_in_view_outlives_the_rest_when_text_is_cut(monkeypatch):
     monkeypatch.setattr(context, "MAX_REGION_TEXT_CHARS", 4)
     elsewhere = {**region("other", content="other"), "image": 1}

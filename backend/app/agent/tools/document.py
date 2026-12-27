@@ -45,6 +45,34 @@ def _find_replaceable(region_ids: list[str], context: ToolContext) -> list[Conte
     return list(found.values())
 
 
+def _expand_replace_regions(region_ids: list[str], context: ToolContext) -> list[ContextRegion]:
+    found: dict[str, ContextRegion] = {}
+    for id_ in region_ids:
+        section_items = context.regions.section_regions(id_)
+        if section_items is not None:
+            writable = [
+                region
+                for region in section_items
+                if not region.pending
+                and not region.id.startswith("frame-")
+                and region.kind not in NOT_REPLACEABLE
+                and region.content != "A line that divides the page"
+            ]
+            if not writable:
+                raise ToolInputError(f"Section '{id_}' has no replaceable writing.")
+            for region in writable:
+                found[region.id] = region
+        else:
+            region = require_region(context.regions, id_)
+            found[region.id] = region
+    if gone := [id_ for id_, region in found.items() if context.regions.is_gone(region)]:
+        raise ToolInputError(
+            f"You already replaced {', '.join(gone)}, and a region can be replaced only once. "
+            "Leave it out. If nothing else is left to do, stop here."
+        )
+    return list(found.values())
+
+
 class RedoInput(StyledInput, SizedInput):
     regions: list[str] = Field(
         min_length=1,
@@ -94,8 +122,10 @@ class ReplaceInput(StyledInput, SizedInput):
         min_length=1,
         max_length=MAX_REGIONS,
         description=(
-            "Ids of the regions that make up this piece. "
-            "Never list a region omitted from `markdown` or a drawing."
+            "ALL region ids that make up the work being replaced, or a section id "
+            "(e.g. 'section-2') to replace all writable regions in that section. "
+            "Never omit parts of the replaced work, and never include a frame- border "
+            "or drawing you want to keep."
         ),
     )
     title: Title = Field(
@@ -104,13 +134,17 @@ class ReplaceInput(StyledInput, SizedInput):
     )
     markdown: str = Field(
         max_length=20_000,
-        description="Everything these regions say, line by line, mistakes included.",
+        description=(
+            "The complete replacement content for these regions (keeping all steps and meaning; "
+            "preserve user mistakes when tidying and report them in mistakes)."
+        ),
     )
     mistakes: list[str] = Field(
+        default_factory=list,
         max_length=10,
         description=(
             "Short sentence per wrong step (sent to chat; `markdown` keeps the line). "
-            "[] if all right."
+            "Omit or pass [] if all right."
         ),
     )
     done: Done = False
@@ -119,14 +153,16 @@ class ReplaceInput(StyledInput, SizedInput):
 class ReplaceRegions(Tool[ReplaceInput]):
     name = "replace_regions"
     description = (
-        "Put a clean version in place of user content (handwriting or blocks) when asked to tidy, "
-        "rewrite, or convert style. One call per coherent piece."
+        "Replace user content (handwriting or blocks) in place: tidy, reorganize, condense, "
+        "lay out side-by-side, shrink, rewrite, or convert style. Pass ALL region ids "
+        "(or a section id like 'section-2') belonging to the replaced work so nothing old is "
+        "left behind."
     )
     input_type = ReplaceInput
     running_label = "Writing a clean version"
 
     async def run(self, args: ReplaceInput, context: ToolContext) -> ToolOutcome:
-        found = _find_replaceable(args.regions, context)
+        found = _expand_replace_regions(args.regions, context)
         for region in found:
             if region.kind in NOT_REPLACEABLE:
                 raise ToolInputError(

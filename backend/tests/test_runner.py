@@ -87,13 +87,28 @@ async def test_erase_runs_and_emits_before_write_while_tool_results_keep_call_or
 
     events = await collect(chain_of(provider))
 
-    proposals = [event.proposal.kind for event in events if isinstance(event, ProposalEvent)]
-    assert proposals == ["erase", "write"]
+    proposals = [event.proposal for event in events if isinstance(event, ProposalEvent)]
+    assert [proposal.kind for proposal in proposals] == ["erase", "write"]
+    assert proposals[1].anchor.region_id == "ink-1"
     last = provider.requests[1].messages[-1]
     assert isinstance(last, ToolResultsMessage)
     assert [result.call_id for result in last.results] == ["call-0", "call-1"]
     assert [result.is_error for result in last.results] == [False, False]
     assert isinstance(events[-1], RunCompleted)
+
+
+async def test_write_without_region_after_erasing_user_work_stays_anchored_on_divided_canvas():
+    from tests.fakes import divided_canvas
+
+    write_call = ("write_on_canvas", {"markdown": "Clean", "done": False})
+    erase_call = ("erase", {"regions": ["ink-1"], "done": False})
+    provider = ScriptedProvider(turn(calls=[write_call, erase_call]), turn("Done."))
+
+    events = await collect(chain_of(provider), run_request(version=5, canvas=divided_canvas()))
+
+    proposals = [event.proposal for event in events if isinstance(event, ProposalEvent)]
+    assert [proposal.kind for proposal in proposals] == ["erase", "write"]
+    assert proposals[1].anchor.region_id == "ink-1"
 
 
 async def test_a_run_that_produced_nothing_is_a_failure():

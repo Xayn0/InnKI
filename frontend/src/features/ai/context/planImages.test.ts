@@ -196,6 +196,19 @@ describe('legibleSide', () => {
     const scene = sceneOf(page('p', rect(0, 0, 800, 1100)), stroke('s', rect(0, 0, 20, 30)));
     expect(legibleSide(scene)).toBeLessThan(IMAGE_SIDE);
   });
+
+  it('ignores tiny AI strokes when enough user pen strokes exist', () => {
+    const userLarge = Array.from({ length: 6 }, (_, i) =>
+      stroke(`u-${i}`, rect(i * 80, 0, 40, 120)),
+    );
+    const aiTiny = Array.from({ length: 20 }, (_, i) => ({
+      ...stroke(`a-${i}`, rect(i * 20, 300, 10, 16)),
+      author: 'ai' as const,
+    }));
+    const withAi = legibleSide(sceneOf(...userLarge, ...aiTiny));
+    const userOnly = legibleSide(sceneOf(...userLarge));
+    expect(withAi).toBeCloseTo(userOnly);
+  });
 });
 
 describe('visible scope', () => {

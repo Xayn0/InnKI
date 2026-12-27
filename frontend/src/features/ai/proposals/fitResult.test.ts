@@ -123,4 +123,9 @@ describe('insideLetterBounds and freeLetterHeight', () => {
     });
     expect(zoomedOut.min).toBeGreaterThan(normal.min * 4);
   });
+
+  it('floors freeLetterHeight at 12 screen pixels when zoomed out and asked for smaller', () => {
+    expect(freeLetterHeight(55, 0.24, 'smaller')).toBe(50);
+    expect(freeLetterHeight(22, 1, 'smaller')).toBeCloseTo(22 / SIZE_STEP);
+  });
 });

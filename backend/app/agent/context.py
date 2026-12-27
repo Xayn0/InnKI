@@ -243,9 +243,12 @@ def _list_regions(image: int, canvas: CanvasContext) -> list[str]:
 
     lines = [f"Regions of image {image + 1}, positions in its pixels:"]
     for section in canvas.sections:
-        if section.image != image:
+        has_here = any(id_ in in_image for id_ in section.region_ids)
+        if section.image != image and not has_here:
             continue
-        lines.append(_describe_section(section))
+        lines.append(
+            _describe_section(section) if section.image == image else f"{section.id} (continued):"
+        )
         inside = [in_image.pop(id_) for id_ in section.region_ids if id_ in in_image]
         lines += map(describe, inside)
     if in_image and canvas.sections:

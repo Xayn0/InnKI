@@ -654,6 +654,112 @@ describe('runAssistant', () => {
     expect(secondEl.y + secondEl.height).toBeLessThanOrEqual(tall.y + tall.height);
   });
 
+  it('merges consecutive nearby erases and a following write into one in-place replace', async () => {
+    canvas.close();
+    const firstPart = stroke('part-1', rect(100, 100, 180, 60));
+    const secondPart = stroke('part-2', rect(100, 180, 180, 60));
+    canvas = openScene(DOC, sceneOf(firstPart, secondPart));
+
+    const run = runAssistant({ ...question, instruction: 'Reorganize both parts' });
+    await requestArrives();
+    const [r1, r2] = requests[0]?.canvas.regions ?? [];
+    send({ type: 'proposal', proposal: { id: 'e1', kind: 'erase', regionIds: [r1?.id ?? ''] } });
+    send({ type: 'proposal', proposal: { id: 'e2', kind: 'erase', regionIds: [r2?.id ?? ''] } });
+    send({
+      type: 'proposal',
+      proposal: {
+        ...write.proposal,
+        id: 'w1',
+        anchor: { regionId: r1?.id ?? '' },
+        placement: 'below',
+      },
+    });
+    send({ type: 'run.completed' });
+    await run;
+
+    const pending = getSession(DOC).pending;
+    expect(pending).toHaveLength(1);
+    const [only] = pending;
+    if (only?.kind !== 'replace') throw new Error('Expected single replace');
+    expect(only.target.map(({ id }) => id).toSorted()).toEqual(['part-1', 'part-2']);
+    expect(only.elements[0]).toMatchObject({ x: 100, y: 100 });
+  });
+
+  it('coalesces erase plus write anchored to the enclosing section into one in-place replace', async () => {
+    canvas.close();
+    const left = stroke('s-left', rect(100, 100, 180, 60));
+    const right = stroke('s-right', rect(100, 200, 180, 60));
+    canvas = openScene(DOC, sceneOf(left, right));
+
+    const run = runAssistant({ ...question, instruction: 'Rewrite section in place' });
+    await requestArrives();
+    const regions = requests[0]?.canvas.regions ?? [];
+    const section = requests[0]?.canvas.sections?.[0];
+    send({
+      type: 'proposal',
+      proposal: { id: 'e1', kind: 'erase', regionIds: regions.map(({ id }) => id) },
+    });
+    send({
+      type: 'proposal',
+      proposal: {
+        ...write.proposal,
+        id: 'w1',
+        anchor: { regionId: section?.id ?? 'section-1' },
+        placement: 'below',
+      },
+    });
+    send({ type: 'run.completed' });
+    await run;
+
+    const pending = getSession(DOC).pending;
+    expect(pending).toHaveLength(1);
+    const [only] = pending;
+    if (only?.kind !== 'replace') throw new Error('Expected single replace');
+    expect(only.target.map(({ id }) => id).toSorted()).toEqual(['s-left', 's-right']);
+    expect(only.elements[0]).toMatchObject({ x: 100, y: 100 });
+  });
+
+  it('keeps huge handwriting height when coalescing erase and write beside tiny notes', async () => {
+    canvas.close();
+    const bigStrokes = Array.from({ length: 8 }, (_, i) => ({
+      ...stroke(`big-${i}`, rect(100 + i * 70, 100, 50, 125)),
+      size: 6,
+      points: [0, 0, 0.5, 25, 125, 0.5, 50, 0, 0.5],
+    }));
+    const tinyStrokes = Array.from({ length: 30 }, (_, i) => ({
+      ...stroke(`tiny-${i}`, rect(900 + (i % 10) * 28, 100 + Math.floor(i / 10) * 32, 14, 22)),
+      size: 2,
+      points: [0, 0, 0.5, 7, 22, 0.5, 14, 0, 0.5],
+    }));
+    canvas = openScene(DOC, sceneOf(...bigStrokes, ...tinyStrokes), rect(0, 0, 1800, 1000));
+
+    const run = runAssistant({ ...question, instruction: 'Rewrite big work' });
+    await requestArrives();
+    const bigRegion = requests[0]?.canvas.regions.find((r) => r.rect.x < 500);
+    if (!bigRegion) throw new Error('Expected big region');
+    send({ type: 'proposal', proposal: { id: 'e1', kind: 'erase', regionIds: [bigRegion.id] } });
+    send({
+      type: 'proposal',
+      proposal: {
+        id: 'w1',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: 'Ok',
+        anchor: { regionId: bigRegion.id },
+        placement: 'below',
+        width: 'medium',
+      },
+    });
+    send({ type: 'run.completed' });
+    await run;
+
+    const pending = getSession(DOC).pending;
+    expect(pending).toHaveLength(1);
+    const [only] = pending;
+    if (only?.kind !== 'replace') throw new Error('Expected replace');
+    expect(only.letterHeight!).toBeGreaterThan(80);
+  });
+
   it('keeps an unrelated write elsewhere separate even when write arrives before erase', async () => {
     canvas.close();
     const topLeft = stroke('s1', rect(50, 50, 120, 30));

@@ -323,6 +323,63 @@ async def test_only_pending_results_can_be_done_again():
         await propose("edit_block", WAITING, region="p-1", markdown="8")
 
 
+async def test_replace_regions_allows_omitting_mistakes():
+    proposal = await propose("replace_regions", regions=["ink-1"], markdown="$x = 2$")
+
+    assert proposal.to_wire() == {
+        "id": proposal.id,
+        "kind": "replace",
+        "style": "typed",
+        "regionIds": ["ink-1"],
+        "markdown": "$x = 2$",
+    }
+
+
+async def test_replace_and_erase_expand_sections_and_skip_frames_dividers_and_media():
+    canvas = {
+        "regions": [
+            region("frame-1", image=0, x=0, content="A frame that the user has drawn."),
+            region("ink-1", image=0, x=50),
+            region("ink-2", image=0, x=300),
+            region("ink-div", image=0, x=0, content="A line that divides the page"),
+            region("pdf-1", image=0, x=0, kind="pdf-page"),
+            region("img-1", image=0, x=0, kind="image"),
+            region("p-1", image=0, x=100, pending=True),
+        ],
+        "sections": [
+            {
+                "id": "section-1",
+                "rect": {"x": 0, "y": 0, "width": 500, "height": 200},
+                "regionIds": ["frame-1", "ink-1", "ink-2", "ink-div", "pdf-1", "img-1", "p-1"],
+            }
+        ],
+    }
+
+    replaced = await propose("replace_regions", canvas, regions=["section-1"], markdown="Clean")
+    assert replaced.region_ids == ["ink-1", "ink-2"]
+
+    erased = await propose("erase", canvas, regions=["section-1"])
+    assert erased.region_ids == ["ink-1", "ink-2"]
+
+
+async def test_erasing_user_work_keeps_anchor_id_while_pending_takeback_redirects():
+    context = context_of(canvas=WAITING)
+
+    erased_user = await propose("erase", context=context, regions=["ink-1"])
+    assert erased_user.region_ids == ["ink-1"]
+    after_user_erase = await propose(
+        "write_on_canvas", context=context, region="ink-1", markdown="8"
+    )
+    assert after_user_erase.anchor.region_id == "ink-1"
+
+    erased_pending = await propose("erase", context=context, regions=["p-1"])
+    assert erased_pending.region_ids == ["p-1"]
+    after_pending_erase = await propose(
+        "write_on_canvas", context=context, region="p-1", markdown="8"
+    )
+    assert after_pending_erase.anchor.region_id == "ink-1"
+
+
 async def test_a_result_goes_next_to_the_users_work_and_not_to_one_that_was_taken_back():
     context = context_of(canvas=WAITING)
 

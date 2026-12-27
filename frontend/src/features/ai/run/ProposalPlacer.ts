@@ -1,8 +1,10 @@
 import {
   getCanvas,
+  pickElements,
   rectBottom,
   rectDistance,
   rectsIntersect,
+  rectUnion,
   type CanvasHandle,
   type Rect,
   type SceneData,
@@ -15,9 +17,14 @@ import { enclosingInterior } from '../proposals/innerBox';
 import { materializeProposal, type ReplaceHint } from '../proposals/materializeProposal';
 import { letterOf } from '../proposals/moveProposal';
 import { findOriginal, targetOf } from '../proposals/originals';
-import { isDocument, type PendingChange, type PendingProposal } from '../proposals/PendingProposal';
+import {
+  isDocument,
+  type PendingChange,
+  type PendingProposal,
+  type TargetElement,
+} from '../proposals/PendingProposal';
 import { resolveAnchor, resolveContainer, resolveNeighbor } from '../proposals/resolveAnchor';
-import type { CanvasProposal } from '../protocol';
+import type { Anchor, CanvasProposal } from '../protocol';
 import { getSession } from '../state/assistantStore';
 import { useSettingsStore } from '../state/settingsStore';
 import type { ProposalEffect } from '../state/thread';
@@ -170,6 +177,46 @@ export class ProposalPlacer {
       if (isReplaced || signal.aborted) return null;
     }
 
+    if (erased.target.length > 0 && pending && !isDocument(pending) && erased.area) {
+      const other = this.erased.find((entry) => {
+        if (entry.ownerId || entry.target.length === 0 || !entry.area) return false;
+        if (!this.arePending(entry.takesBack)) return false;
+        const reach = Math.max(
+          ADJACENT_REACH,
+          Math.max(entry.letterHeight ?? USUAL_LETTER, erased.letterHeight ?? USUAL_LETTER) * 5,
+        );
+        return rectDistance(entry.area, erased.area!) <= reach;
+      });
+      if (other && other.area) {
+        const combinedTarget: TargetElement[] = [
+          ...new Map([...other.target, ...erased.target].map((t) => [t.id, t])).values(),
+        ];
+        const combinedElementIds = combinedTarget.map(({ id }) => id);
+        const combinedRegionIds = [...new Set([...other.regionIds, ...erased.regionIds])];
+        const combinedArea = rectUnion([other.area, erased.area]);
+        const combinedElements = pickElements(this.lookAround().scene, combinedElementIds);
+        const merged: ErasedInRun = {
+          regionIds: combinedRegionIds,
+          target: combinedTarget,
+          takesBack: [proposal.id],
+          area: combinedArea,
+          letterHeight: letterOf({
+            elements: combinedElements,
+            pending: [],
+            area: combinedArea,
+          }),
+        };
+        const combinedPending: PendingChange = {
+          id: proposal.id,
+          kind: 'erase',
+          elementIds: combinedElementIds,
+        };
+        this.erased = this.erased.map((entry) => (entry === other ? merged : entry));
+        this.addChange(proposal, combinedPending, [...other.takesBack, ...takesBack]);
+        return null;
+      }
+    }
+
     this.erased.push(erased);
     if (pending && !isDocument(pending)) this.addChange(proposal, pending, takesBack);
     else this.takeBack(takesBack);
@@ -308,11 +355,19 @@ export class ProposalPlacer {
     );
   }
 
-  private matchesClaimed(
-    { anchor, placement }: WriteLike,
-    { regionIds, exceptIds = [], area }: ErasedInRun,
-  ): boolean {
-    if (anchor.regionId !== undefined && regionIds.includes(anchor.regionId)) return true;
+  private anchorMatchesErased(anchor: Anchor, erased: ErasedInRun): boolean {
+    if (anchor.regionId === undefined) return false;
+    if (erased.regionIds.includes(anchor.regionId)) return true;
+    const section = this.context.sections.get(anchor.regionId);
+    if (!section) return false;
+    const targetIds = erased.exceptIds ?? erased.target.map(({ id }) => id);
+    return section.elementIds.some((id) => targetIds.includes(id));
+  }
+
+  private matchesClaimed(write: WriteLike, erased: ErasedInRun): boolean {
+    const { anchor, placement } = write;
+    const { exceptIds = [], area } = erased;
+    if (this.anchorMatchesErased(anchor, erased)) return true;
     if (!area) return false;
     const { scene } = this.lookAround();
     if (placement === 'inside') {
@@ -326,12 +381,10 @@ export class ProposalPlacer {
     return Boolean(frame && neighbor && rectsIntersect(frame, neighbor));
   }
 
-  private takesPlaceOf(
-    { anchor, placement }: WriteLike,
-    { regionIds, target, area }: ErasedInRun,
-    isOnly: boolean,
-  ): boolean {
-    if (anchor.regionId !== undefined && regionIds.includes(anchor.regionId)) return true;
+  private takesPlaceOf(write: WriteLike, erased: ErasedInRun, isOnly: boolean): boolean {
+    const { anchor, placement } = write;
+    const { target, area } = erased;
+    if (this.anchorMatchesErased(anchor, erased)) return true;
     const isAnywhere = anchor.regionId === undefined && anchor.rect === undefined;
 
     if (isOnly && (isAnywhere || target.length === 0)) return true;

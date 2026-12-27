@@ -2,6 +2,7 @@ import {
   findPlacement,
   findPlacementIn,
   inflateRect,
+  pickElements,
   rectBottom,
   rectCenter,
   rectContainsRect,
@@ -21,7 +22,12 @@ import { clamp } from '@/shared/lib/clamp';
 import type { RunContext } from '../context/buildRunContext';
 import { NEW_SECTION, type Anchor, type Placement } from '../protocol';
 import { occupiedAreas, proposalArea } from './footprint';
-import { letterHeightNear, USUAL_LETTER, usualLetterHeight } from './handwritingNear';
+import {
+  letterHeightNear,
+  USUAL_LETTER,
+  usualLetterHeight,
+  writingStrokesOf,
+} from './handwritingNear';
 import { EVERYWHERE } from '../page/readPage';
 import { hasWalledInterior, innerBoxAround, innerBoxOf } from './innerBox';
 import { findPagePlace, strokesOf, type PagePlace } from './pagePlace';
@@ -246,19 +252,51 @@ export function findRoomInPlaceOf(
   const paperIds = paper.map(({ id }) => id);
   const writing = occupiedAreas(scene, otherPending, [...originalIds, ...paperIds]);
 
-  const inPlace = { x: original.x, y: original.y, ...size };
-  const isFree = (areas: readonly Rect[]) => !areas.some((area) => rectsIntersect(area, inPlace));
+  const isValidSpot = (spot: Point) => {
+    if (spot.x < (corner?.x ?? -Infinity) || spot.y < (corner?.y ?? -Infinity)) return false;
+    const rect = { x: spot.x, y: spot.y, ...size };
+    const writingFree = !writing.some((area) => rectsIntersect(area, rect));
+    return (
+      writingFree &&
+      (rectContainsRect(original, rect) || !paper.some((area) => rectsIntersect(area, rect)))
+    );
+  };
 
-  if (isFree(writing) && (rectContainsRect(original, inPlace) || isFree(paper))) {
-    return { x: inPlace.x, y: inPlace.y };
+  const originSpot: Point = { x: original.x, y: original.y };
+  if (isValidSpot(originSpot)) return originSpot;
+
+  const originalElements = pickElements(scene, originalIds);
+  const letter = letterAt(
+    { anchor: original, strokes: writingStrokesOf(originalElements, strokesOf(scene)) },
+    surroundings,
+  );
+  const gap = NEIGHBOR_GAP * letter;
+  const inPlace = { x: original.x, y: original.y, ...size };
+  const hits = writing.filter((area) => rectsIntersect(area, inPlace));
+  const candidates: Point[] = [];
+  if (hits.length > 0) {
+    candidates.push(
+      { x: Math.max(...hits.map(rectRight)) + gap, y: original.y },
+      { x: original.x, y: Math.max(...hits.map(rectBottom)) + gap },
+    );
   }
-  const letter = letterAt({ anchor: original, strokes: strokesOf(scene) }, surroundings);
+  const topmost = originalElements.toSorted((a, b) => a.y - b.y || a.x - b.x)[0];
+  if (topmost) candidates.push({ x: topmost.x, y: topmost.y });
+  const bestInPlace = candidates
+    .filter((spot) => isValidSpot(spot) && rectsIntersect({ ...spot, ...size }, original))
+    .toSorted(
+      (a, b) =>
+        Math.hypot(a.x - original.x, a.y - original.y) -
+        Math.hypot(b.x - original.x, b.y - original.y),
+    )[0];
+  if (bestInPlace) return bestInPlace;
+
   return findPlacement({
     anchor: { x: original.x, y: original.y, width: 0, height: 0 },
     size,
     obstacles: [...writing, ...paper],
     preferred: 'auto',
-    gap: NEIGHBOR_GAP * letter,
+    gap,
     viewport,
     scale: letter / USUAL_LETTER,
     corner,

@@ -10,7 +10,7 @@ const SHARE_OF_TALL = 0.72;
 
 const CAPITAL_QUANTILE = 0.4;
 
-const DASH = { width: 3, shareOfTall: 0.4 };
+const DASH = { width: 2.2, shareOfTall: 0.4 };
 
 export function letterHeights(strokes: readonly StrokeElement[]): number[] {
   return strokes

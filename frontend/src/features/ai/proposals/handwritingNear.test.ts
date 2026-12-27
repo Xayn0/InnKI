@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { inkWidth, rectUnion, type SceneData, type StrokeElement, median } from '@/features/canvas';
+import {
+  capitalHeight,
+  inkWidth,
+  rectUnion,
+  type SceneData,
+  type StrokeElement,
+  median,
+} from '@/features/canvas';
 import { writeByHand } from '@/features/handwriting';
 import type { CanvasProposal } from '../protocol';
 import { block, contextWith, page as pdfPage, rect, sceneOf } from '../testing/fixtures';
@@ -119,5 +126,92 @@ describe('the scale of typed answers and marks', () => {
     const answer = block('work', rect(100, 900, 200, 100));
     const scene = sceneOf(...Object.values(page.scene().elements), answer);
     expect((await addTo(scene, edit)).scale).toBeGreaterThan(5);
+  });
+
+  it('keeps a large matrix height when dense small equations sit right beside it', async () => {
+    const page = new WrittenPage();
+    const bigStrokes = await page.write(['$A = 12$', '$B = 34$'], { x: 500, y: 100 }, 120);
+    const smallStrokes = await page.write(
+      [
+        '$x_1 + x_2 + x_3 = 0$',
+        '$y_1 + y_2 + y_3 = 0$',
+        '$z_1 + z_2 + z_3 = 0$',
+        '$w_1 + w_2 = 0$',
+      ],
+      { x: 100, y: 100 },
+      30,
+    );
+    expect(smallStrokes.length).toBeGreaterThanOrEqual(40);
+    const scene = page.scene();
+    const bigBounds = rectUnion(bigStrokes)!;
+    const smallBounds = rectUnion(smallStrokes)!;
+    const ctx = contextWith([
+      { id: 'small', bounds: smallBounds, elementIds: smallStrokes.map((s) => s.id) },
+      { id: 'big', bounds: bigBounds, elementIds: bigStrokes.map((s) => s.id) },
+    ]);
+    const surroundings = { scene, viewport: rect(0, 0, 3000, 2000), zoom: 1, pending: [] };
+    const written = await materializeProposal(
+      {
+        id: 'p-w',
+        kind: 'write',
+        style: 'handwriting',
+        markdown: 'Ok',
+        anchor: { regionId: 'big' },
+        placement: 'right',
+        width: 'medium',
+      },
+      ctx,
+      () => surroundings,
+    );
+    const replaced = await materializeProposal(
+      {
+        id: 'p-r',
+        kind: 'replace',
+        style: 'handwriting',
+        regionIds: ['big'],
+        markdown: 'Ok',
+      },
+      ctx,
+      () => surroundings,
+    );
+    if (written?.proposal?.kind !== 'add' || replaced?.proposal?.kind !== 'replace') {
+      throw new Error('Expected add and replace');
+    }
+    expect(written.proposal.letterHeight!).toBeGreaterThan(80);
+    expect(replaced.proposal.letterHeight!).toBeGreaterThan(80);
+  });
+
+  it('ignores slightly slanted minus signs when measuring capitalHeight', () => {
+    const letters = Array.from({ length: 5 }, (_, i): StrokeElement => ({
+      id: `l-${i}`,
+      type: 'stroke',
+      author: 'user',
+      createdAt: 0,
+      tool: 'pen',
+      color: 'ink.default',
+      size: 4,
+      simulatePressure: false,
+      x: i * 80,
+      y: 0,
+      width: 40,
+      height: 120,
+      points: [0, 0, 0.5, 40, 120, 0.5],
+    }));
+    const minuses = Array.from({ length: 8 }, (_, i): StrokeElement => ({
+      id: `m-${i}`,
+      type: 'stroke',
+      author: 'user',
+      createdAt: 0,
+      tool: 'pen',
+      color: 'ink.default',
+      size: 4,
+      simulatePressure: false,
+      x: i * 60,
+      y: 160,
+      width: 48,
+      height: 22,
+      points: [0, 0, 0.5, 48, 22, 0.5],
+    }));
+    expect(capitalHeight([...letters, ...minuses])!).toBeGreaterThan(95);
   });
 });
