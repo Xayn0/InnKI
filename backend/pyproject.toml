@@ -1,6 +1,6 @@
 [project]
 name = "innki-backend"
-version = "1.4.2"
+version = "1.4.3"
 requires-python = ">=3.12"
 
 [tool.ruff]
