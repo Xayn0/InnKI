@@ -150,12 +150,13 @@ export function PerformanceReviewDialog({ reportId, onClose }: PerformanceReview
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {effectiveMode === 'new' && reports.length > 0 ? (
+            {effectiveMode === 'new' && reports.length > 0 && (
               <Button size="sm" variant="secondary" onClick={() => setMode('report')}>
                 <ArrowLeft aria-hidden className="size-3.5" />
                 Back to report
               </Button>
-            ) : (
+            )}
+            {effectiveMode !== 'new' && (
               <Button size="sm" variant="secondary" onClick={() => setMode('new')}>
                 <Plus aria-hidden className="size-3.5" />
                 New review

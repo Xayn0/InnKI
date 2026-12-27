@@ -51,7 +51,12 @@ export function TimesOfDay({ sessions, range = '30d', now }: TimesOfDayProps) {
                 <span title={`${record.hours} o’clock`} className="w-19 shrink-0 font-medium">
                   {record.label}
                 </span>
-                <span aria-hidden className="flex min-w-0 flex-1 flex-wrap gap-1">
+                <span aria-hidden className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                  {record.sessions.length > MAX_BOXES && (
+                    <span className="rounded-sm bg-surface-active px-1.5 py-0.5 text-[10px] font-medium text-fg-muted tabular-nums">
+                      +{record.sessions.length - MAX_BOXES} earlier
+                    </span>
+                  )}
                   {record.sessions.slice(-MAX_BOXES).map((session) => (
                     <StatusMark key={session.id} status={statusOf(session, now.getTime())} />
                   ))}

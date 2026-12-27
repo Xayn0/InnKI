@@ -1,6 +1,6 @@
 import type { StudyBreak, StudySession } from '@/services/persistence';
 import { truncate } from '@/shared/lib/truncate';
-import { addDays, dayKey, startOfDay } from './days';
+import { addDays, dayKey, formatMonthDay, startOfDay } from './days';
 import type { PartOfDay } from './insights';
 import { STUDY_PLANS } from './plans';
 import { isBooked, startOf, statusOf, type BookedSession } from './sessions';
@@ -81,11 +81,25 @@ export function filterBreaksInRange(
 
 export function formatRangeLabel({ fromDate, toDate }: ReportRangeInput): string {
   if (!fromDate && !toDate) return 'All sessions';
+  const start = fromDate ? parseDayStart(fromDate) : null;
+  const end = toDate ? parseDayStart(toDate) : null;
   if (fromDate && toDate) {
-    return fromDate === toDate ? fromDate : `${fromDate} to ${toDate}`;
+    if (fromDate === toDate) {
+      return start ? `${formatMonthDay(start)}, ${start.getFullYear()}` : fromDate;
+    }
+    if (start && end) {
+      const startLabel =
+        start.getFullYear() === end.getFullYear()
+          ? formatMonthDay(start)
+          : `${formatMonthDay(start)}, ${start.getFullYear()}`;
+      return `${startLabel} to ${formatMonthDay(end)}, ${end.getFullYear()}`;
+    }
+    return `${fromDate} to ${toDate}`;
   }
-  if (fromDate) return `From ${fromDate}`;
-  return `Up to ${toDate}`;
+  if (fromDate) {
+    return `From ${start ? `${formatMonthDay(start)}, ${start.getFullYear()}` : fromDate}`;
+  }
+  return `Up to ${end ? `${formatMonthDay(end)}, ${end.getFullYear()}` : toDate}`;
 }
 
 export function buildStudyAnalyticsDigest({

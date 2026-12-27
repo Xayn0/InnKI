@@ -1,6 +1,6 @@
 import { assertNever } from '@/shared/lib/assert';
 import { escapeHtml } from '@/shared/lib/escapeHtml';
-import { formatMinutes } from './days';
+import { dayKey, formatMinutes, formatMonthDay, formatTime } from './days';
 import type {
   BarChart,
   ChartTone,
@@ -28,7 +28,10 @@ const TONE_VARS: Record<ChartTone, string> = {
 };
 
 export function reportFilename(entry: StoredStudyReport): string {
-  const datePart = entry.createdAt.slice(0, 10) || 'report';
+  const parsed = new Date(entry.createdAt);
+  const datePart = Number.isNaN(parsed.getTime())
+    ? entry.createdAt.slice(0, 10) || 'report'
+    : dayKey(parsed);
   const slug = entry.report.title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -403,5 +406,5 @@ function formatChartValue(value: number, unit?: string): string {
 function formatTimestamp(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toISOString().slice(0, 16).replace('T', ' ');
+  return `${formatMonthDay(date)}, ${date.getFullYear()} at ${formatTime(date)}`;
 }

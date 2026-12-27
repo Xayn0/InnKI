@@ -71,10 +71,23 @@ describe('timeByNotebook', () => {
       booked(daysAgo(50, 9), 60),
     ];
     expect(timeByNotebook(sessions, [{ id: 'math', name: 'Maths' }], NOON)).toEqual([
-      { notebookId: 'deleted', name: 'Physics', seconds: 90 * 60 },
+      { notebookId: 'deleted', name: 'Deleted notebook', seconds: 90 * 60 },
       { notebookId: 'math', name: 'Maths', seconds: 50 * 60 },
       { notebookId: null, name: 'No notebook', seconds: 10 * 60 },
     ]);
+  });
+
+  it('uses calendar-day cutoffs matching summaryMetrics across followThrough and timeByNotebook', () => {
+    const startOfWindow = new Date(NOON.getFullYear(), NOON.getMonth(), NOON.getDate() - 6, 1, 0);
+    const beforeWindow = new Date(NOON.getFullYear(), NOON.getMonth(), NOON.getDate() - 7, 23, 59);
+    const sessions = [booked(startOfWindow, 45), booked(beforeWindow, 60)];
+    const records = followThrough(sessions, NOON, 7);
+    const totalShown = records.reduce((sum, record) => sum + record.sessions.length, 0);
+    expect(totalShown).toBe(1);
+    expect(timeByNotebook(sessions, [{ id: 'math', name: 'Maths' }], NOON, 7)).toEqual([
+      { notebookId: 'math', name: 'Maths', seconds: 45 * 60 },
+    ]);
+    expect(summaryMetrics(sessions, [], '7d', NOON).focusSeconds).toBe(45 * 60);
   });
 });
 

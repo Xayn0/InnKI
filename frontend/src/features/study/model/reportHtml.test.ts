@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NOON } from '../testing/fixtures';
+import { dayKey, formatMonthDay, formatTime } from './days';
 import { buildStudyAnalyticsDigest } from './reportData';
 import { buildReportHtml, reportFilename } from './reportHtml';
 import type { StoredStudyReport } from './reportTypes';
@@ -130,8 +131,16 @@ describe('reportHtml', () => {
     expect(html).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
   });
 
-  it('generates a clean download filename', () => {
-    const name = reportFilename(sampleReport());
-    expect(name).toBe('innki-study-review-steady-morning-momentum-2026-12-23.html');
+  it('generates a clean download filename and local timestamp', () => {
+    const createdAt = '2026-12-23T23:30:00.000Z';
+    const localDate = new Date(createdAt);
+    const entry = sampleReport({ createdAt });
+    expect(reportFilename(entry)).toBe(
+      `innki-study-review-steady-morning-momentum-${dayKey(localDate)}.html`,
+    );
+    const html = buildReportHtml(entry);
+    expect(html).toContain(
+      `Generated: ${formatMonthDay(localDate)}, ${localDate.getFullYear()} at ${formatTime(localDate)}`,
+    );
   });
 });

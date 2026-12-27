@@ -19,9 +19,22 @@ export function NotebookTimes({ sessions, range, now }: NotebookTimesProps) {
     () => timeByNotebook(sessions, notebooks, now, days),
     [sessions, notebooks, now, days],
   );
-  const times = allTimes.slice(0, MAX_SHOWN);
+  const times = useMemo(() => {
+    const shown = allTimes.slice(0, MAX_SHOWN);
+    const rest = allTimes.slice(MAX_SHOWN);
+    if (rest.length === 0) return shown;
+    const otherSeconds = rest.reduce((sum, entry) => sum + entry.seconds, 0);
+    return [
+      ...shown,
+      {
+        notebookId: '__other__',
+        name: `Other (${rest.length} ${rest.length === 1 ? 'notebook' : 'notebooks'})`,
+        seconds: otherSeconds,
+      },
+    ];
+  }, [allTimes]);
   const totalSeconds = allTimes.reduce((sum, entry) => sum + entry.seconds, 0);
-  const most = times[0]?.seconds ?? 1;
+  const most = Math.max(1, ...times.map((entry) => entry.seconds));
 
   return (
     <section

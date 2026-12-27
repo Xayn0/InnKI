@@ -24,9 +24,12 @@ export function rangeDays(range: StatsRange): number | null {
   return null;
 }
 
-function rangeCutoffMs(range: StatsRange, now: Date): number {
-  const days = rangeDays(range);
+function daysCutoffMs(days: number | null, now: Date): number {
   return days === null ? -Infinity : addDays(startOfDay(now), -(days - 1)).getTime();
+}
+
+function rangeCutoffMs(range: StatsRange, now: Date): number {
+  return daysCutoffMs(rangeDays(range), now);
 }
 
 export interface WeekHours {
@@ -536,7 +539,7 @@ export function followThrough(
   now: Date,
   days: number | null = RECENT_DAYS,
 ): PartOfDayRecord[] {
-  const since = days === null ? -Infinity : addDays(now, -days).getTime();
+  const since = daysCutoffMs(days, now);
   const over = sessions
     .filter(isBooked)
     .filter((session) => startOf(session) >= since)
@@ -588,14 +591,15 @@ export function timeByNotebook(
   now: Date,
   days: number | null = RECENT_DAYS,
 ): NotebookTime[] {
-  const since = days === null ? -Infinity : addDays(now, -days).getTime();
+  const since = daysCutoffMs(days, now);
   const names = new Map(notebooks.map(({ id, name }) => [id, name]));
   const totals = new Map<string | null, NotebookTime>();
   for (const { notebookId, studiedSeconds, title, ...session } of sessions) {
     if (startOf({ ...session, notebookId, studiedSeconds, title }) < since) continue;
     if (studiedSeconds === 0) continue;
 
-    const name = notebookId === null ? 'No notebook' : (names.get(notebookId) ?? title);
+    const name =
+      notebookId === null ? 'No notebook' : (names.get(notebookId) ?? 'Deleted notebook');
     const total = totals.get(notebookId) ?? { notebookId, name, seconds: 0 };
     totals.set(notebookId, { ...total, seconds: total.seconds + studiedSeconds });
   }

@@ -39,5 +39,6 @@ export function startSession(session: StudySession): void {
   toast.dismiss(SESSION_TOAST);
   const { notebooks, open } = useNotebookStore.getState();
   if (notebooks.some(({ id }) => id === session.notebookId)) open(session.notebookId ?? '');
+  if (getTimer()?.sessionId === session.id) return;
   setTimer(startTimer(session.id, session.plan, Date.now()));
 }

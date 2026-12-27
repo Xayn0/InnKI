@@ -191,9 +191,14 @@ describe('buildStudyAnalyticsDigest', () => {
   it('formats range labels and summarizes previous reports cleanly', () => {
     expect(formatRangeLabel({ fromDate: null, toDate: null })).toBe('All sessions');
     expect(formatRangeLabel({ fromDate: '2026-12-01', toDate: '2026-12-23' })).toBe(
-      '2026-12-01 to 2026-12-23',
+      'Dec 1 to Dec 23, 2026',
     );
-    expect(formatRangeLabel({ fromDate: '2026-12-23', toDate: '2026-12-23' })).toBe('2026-12-23');
+    expect(formatRangeLabel({ fromDate: '2025-12-01', toDate: '2026-01-05' })).toBe(
+      'Dec 1, 2025 to Jan 5, 2026',
+    );
+    expect(formatRangeLabel({ fromDate: '2026-12-23', toDate: '2026-12-23' })).toBe('Dec 23, 2026');
+    expect(formatRangeLabel({ fromDate: '2026-12-01', toDate: null })).toBe('From Dec 1, 2026');
+    expect(formatRangeLabel({ fromDate: null, toDate: '2026-12-23' })).toBe('Up to Dec 23, 2026');
 
     const baseDigest = buildStudyAnalyticsDigest({
       sessions: [],

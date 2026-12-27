@@ -8,7 +8,7 @@ import { useNotebookStore } from '../../state/notebookStore';
 import { useStudyDialogStore } from '../../state/studyDialogStore';
 import { useStudyReportStore } from '../../state/studyReportStore';
 import { useStudyStore } from '../../state/studyStore';
-import { booked, NOON } from '../../testing/fixtures';
+import { booked, daysAgo, NOON } from '../../testing/fixtures';
 import { StudyDashboard } from './StudyDashboard';
 
 const user = userEvent.setup();
@@ -139,5 +139,34 @@ describe('StudyDashboard', () => {
     const button = screen.getByRole('button', { name: 'Performance review' });
     await user.click(button);
     expect(useStudyDialogStore.getState().dialog).toEqual({ type: 'performance-review' });
+  });
+
+  it('reconciles TimesOfDay overflow marks and rolls extra notebooks into Other', () => {
+    const notebooks = Array.from({ length: 8 }, (_, index) => ({
+      id: `nb-${index}`,
+      name: `Subject ${index + 1}`,
+    }));
+    useNotebookStore.setState({ notebooks });
+
+    const manyMorning = Array.from({ length: 16 }, (_, index) =>
+      booked(daysAgo(1 + (index % 5), 9), index % 2 === 0 ? 30 : 0, {
+        notebookId: `nb-${index % 8}`,
+        plannedMinutes: 30,
+      }),
+    );
+    setup(manyMorning);
+
+    render(
+      <TooltipProvider>
+        <StudyDashboard isStatsExpanded onToggleStats={vi.fn()} scrollTrigger={0} />
+      </TooltipProvider>,
+    );
+
+    const timesSection = screen.getByRole('region', { name: 'When you show up' });
+    expect(within(timesSection).getByText('+2 earlier')).toBeInTheDocument();
+    expect(within(timesSection).getByText('8 of 16')).toBeInTheDocument();
+
+    const notebookSection = screen.getByRole('region', { name: 'Where your time went' });
+    expect(within(notebookSection).getByText('Other (2 notebooks)')).toBeInTheDocument();
   });
 });

@@ -102,6 +102,7 @@ describe('PerformanceReviewDialog', () => {
     );
 
     expect(useLoadAssistantAccount).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'New review' })).toBeNull();
     expect(screen.getByText(/1 session/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Generate report' }));

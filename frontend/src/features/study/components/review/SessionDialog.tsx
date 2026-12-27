@@ -10,6 +10,7 @@ import { cancelSession } from '../../state/cancelSession';
 import { useNotebookStore } from '../../state/notebookStore';
 import { startSession } from '../../state/startTimers';
 import { openStudyDialog } from '../../state/studyDialogStore';
+import { useTimerStore } from '../../state/timerStore';
 import { StatusMark } from '../StatusMark';
 
 const STATUS_TEXT = {
@@ -28,11 +29,13 @@ interface SessionDialogProps {
 export function SessionDialog({ session, onClose }: SessionDialogProps) {
   const now = useNow();
   const nowMs = now.getTime();
-  const isStartable = startableSession([session], nowMs) !== null;
+  const activeSessionId = useTimerStore((s) => s.timer?.sessionId);
+  const isActiveTimer = activeSessionId === session.id;
+  const isStartable = !isActiveTimer && startableSession([session], nowMs) !== null;
   const notebook = useNotebookStore((s) => s.notebooks.find(({ id }) => id === session.notebookId));
   const status = statusOf(session, nowMs);
   const isModifiable = canModifySession(session, nowMs);
-  const isOver = !isStartable && status !== 'upcoming';
+  const isOver = !isActiveTimer && !isStartable && status !== 'upcoming';
   const canReview = session.goals.length > 0 && session.reviewedAt === null && status !== 'missed';
 
   const facts = [
