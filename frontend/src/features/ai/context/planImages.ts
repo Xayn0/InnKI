@@ -34,9 +34,9 @@ const CONTENT_MARGIN = { units: 120, share: 0.04 };
 
 const EDGE_MARGIN = 16;
 
-const MIN_LETTER_PX = 14;
+const MIN_LETTER_PX = 20;
 
-const SCREEN_IN_ONE = 1.4;
+const SCREEN_IN_ONE = 1.15;
 
 const PRINT_HEIGHT = 12;
 const USUAL_HEIGHT = 28;

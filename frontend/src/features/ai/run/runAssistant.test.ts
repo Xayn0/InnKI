@@ -410,13 +410,15 @@ describe('runAssistant', () => {
       expect(lastAnswer()).toMatchObject({ status: 'done', changeCount: 1 });
     });
 
-    it('still waits for the user when the write was accepted automatically before', async () => {
+    it('coalesces write then erase into a pending replace even with auto-accept', async () => {
       useSettingsStore.setState({ autoAccept: true });
       const finish = await answerWith('write', 'erase');
       await finish();
-      expect(canvas.store.getState().scene.order).toHaveLength(3);
-      expect(getSession(DOC).pending).toMatchObject([{ id: 'e1', kind: 'erase' }]);
-      expect(lastAnswer()).toMatchObject({ changeCount: 2 });
+      expect(canvas.store.getState().scene.order).toHaveLength(2);
+      expect(getSession(DOC).pending).toMatchObject([
+        { id: 'w1', kind: 'replace', target: [{ id: 'old-poem' }] },
+      ]);
+      expect(lastAnswer()).toMatchObject({ changeCount: 1 });
     });
 
     it('leaves a write alone that the user has rejected before the erase', async () => {
@@ -517,6 +519,173 @@ describe('runAssistant', () => {
     await run;
 
     expect(getSession(DOC).pending.map((p) => p.kind)).toEqual(['erase', 'add']);
+    expect(lastAnswer()).toMatchObject({ status: 'done', changeCount: 2 });
+  });
+
+  it.each([false, true])(
+    'places write(side=below) followed by erase at the erased area with auto-accept %s',
+    async (autoAccept) => {
+      useSettingsStore.setState({ autoAccept });
+      const run = runAssistant({ ...question, instruction: 'Rewrite this neatly' });
+      await requestArrives();
+      send({
+        type: 'proposal',
+        proposal: {
+          ...write.proposal,
+          id: 'w1',
+          anchor: { regionId: 'ink-1' },
+          placement: 'below',
+        },
+      });
+      send({ type: 'proposal', proposal: { id: 'e1', kind: 'erase', regionIds: ['ink-1'] } });
+      send({ type: 'run.completed' });
+      await run;
+
+      expect(canvas.store.getState().scene.order).toHaveLength(1);
+      const pending = getSession(DOC).pending;
+      expect(pending).toMatchObject([{ id: 'w1', kind: 'replace', target: [{ id: 'line' }] }]);
+      const [first] = pending;
+      if (first?.kind !== 'replace') throw new Error('Expected replace');
+      expect(first.elements[0]).toMatchObject({ x: LINE.x, y: LINE.y });
+      expect(lastAnswer()).toMatchObject({ status: 'done', changeCount: 1 });
+    },
+  );
+
+  it.each([false, true])(
+    'coalesces multiple writes(side=below) followed by erase cleanly into the erased area with auto-accept %s',
+    async (autoAccept) => {
+      useSettingsStore.setState({ autoAccept });
+      canvas.close();
+      const tall = rect(100, 100, 200, 300);
+      canvas = openScene(DOC, sceneOf(stroke('work', tall)));
+
+      const run = runAssistant({ ...question, instruction: 'Organize these steps' });
+      await requestArrives();
+      send({
+        type: 'proposal',
+        proposal: {
+          ...write.proposal,
+          id: 'w1',
+          markdown: 'Step 1',
+          anchor: { regionId: 'ink-1' },
+          placement: 'below',
+        },
+      });
+      send({
+        type: 'proposal',
+        proposal: {
+          ...write.proposal,
+          id: 'w2',
+          markdown: 'Step 2',
+          anchor: { regionId: 'ink-1' },
+          placement: 'below',
+        },
+      });
+      send({ type: 'proposal', proposal: { id: 'e1', kind: 'erase', regionIds: ['ink-1'] } });
+      send({ type: 'run.completed' });
+      await run;
+
+      expect(canvas.store.getState().scene.order).toHaveLength(1);
+      const pending = getSession(DOC).pending;
+      expect(pending).toMatchObject([
+        { id: 'w1', kind: 'replace', target: [{ id: 'work' }] },
+        { id: 'w2', kind: 'add' },
+      ]);
+      const [first, second] = pending;
+      if (first?.kind !== 'replace' || second?.kind !== 'add') {
+        throw new Error('Expected replace and add');
+      }
+      const firstEl = first.elements[0]!;
+      const secondEl = second.elements[0]!;
+      expect(firstEl).toMatchObject({ x: tall.x, y: tall.y });
+      expect(secondEl.x).toBe(tall.x);
+      expect(secondEl.y).toBeGreaterThan(firstEl.y + firstEl.height);
+      expect(secondEl.y + secondEl.height).toBeLessThanOrEqual(tall.y + tall.height);
+    },
+  );
+
+  it('stacks multiple writes cleanly inside the erased area when erase arrives first', async () => {
+    useSettingsStore.setState({ autoAccept: true });
+    canvas.close();
+    const tall = rect(100, 100, 200, 300);
+    canvas = openScene(DOC, sceneOf(stroke('work', tall)));
+
+    const run = runAssistant({ ...question, instruction: 'Organize these steps' });
+    await requestArrives();
+    send({ type: 'proposal', proposal: { id: 'e1', kind: 'erase', regionIds: ['ink-1'] } });
+    send({
+      type: 'proposal',
+      proposal: {
+        ...write.proposal,
+        id: 'w1',
+        markdown: 'Step 1',
+        anchor: { regionId: 'ink-1' },
+        placement: 'below',
+      },
+    });
+    send({
+      type: 'proposal',
+      proposal: {
+        ...write.proposal,
+        id: 'w2',
+        markdown: 'Step 2',
+        anchor: { regionId: 'ink-1' },
+        placement: 'below',
+      },
+    });
+    send({ type: 'run.completed' });
+    await run;
+
+    expect(canvas.store.getState().scene.order).toHaveLength(1);
+    const pending = getSession(DOC).pending;
+    expect(pending).toMatchObject([
+      { id: 'w1', kind: 'replace', target: [{ id: 'work' }] },
+      { id: 'w2', kind: 'add' },
+    ]);
+    const [first, second] = pending;
+    if (first?.kind !== 'replace' || second?.kind !== 'add') {
+      throw new Error('Expected replace and add');
+    }
+    const firstEl = first.elements[0]!;
+    const secondEl = second.elements[0]!;
+    expect(firstEl).toMatchObject({ x: tall.x, y: tall.y });
+    expect(secondEl.x).toBe(tall.x);
+    expect(secondEl.y).toBeGreaterThan(firstEl.y + firstEl.height);
+    expect(secondEl.y + secondEl.height).toBeLessThanOrEqual(tall.y + tall.height);
+  });
+
+  it('keeps an unrelated write elsewhere separate even when write arrives before erase', async () => {
+    canvas.close();
+    const topLeft = stroke('s1', rect(50, 50, 120, 30));
+    const bottomRight = stroke('s2', rect(700, 600, 120, 30));
+    canvas = openScene(DOC, sceneOf(topLeft, bottomRight));
+
+    const run = runAssistant({
+      ...question,
+      instruction: 'Answer bottom-right and erase top-left',
+    });
+    await requestArrives();
+    const [r1, r2] = requests[0]?.canvas.regions ?? [];
+    send({
+      type: 'proposal',
+      proposal: {
+        id: 'w1',
+        kind: 'write',
+        style: 'typed',
+        markdown: 'Answer',
+        anchor: { regionId: r2?.id ?? 'ink-2' },
+        placement: 'below',
+        width: 'medium',
+      },
+    });
+    send({
+      type: 'proposal',
+      proposal: { id: 'e1', kind: 'erase', regionIds: [r1?.id ?? 'ink-1'] },
+    });
+    send({ type: 'run.completed' });
+    await run;
+
+    expect(getSession(DOC).pending.map((p) => p.kind)).toEqual(['add', 'erase']);
     expect(lastAnswer()).toMatchObject({ status: 'done', changeCount: 2 });
   });
 

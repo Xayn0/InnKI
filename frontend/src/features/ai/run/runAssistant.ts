@@ -124,6 +124,7 @@ async function answerQuestion(question: Question): Promise<void> {
     const onActivity = (activity: Activity) =>
       change((current) => applyEvent(current, { type: 'activity', ...activity }));
     await askWithNotes({ documentId, chosen, version, signal, send, onActivity });
+    results.flushAutoAccept();
   } catch (error) {
     change((current) =>
       signal.aborted

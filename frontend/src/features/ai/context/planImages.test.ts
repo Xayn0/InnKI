@@ -175,7 +175,21 @@ describe('legibleSide', () => {
   };
 
   it.each([10, 24, 200])('fits as much paper into an image as letters %s high allow', (height) => {
-    expect(pixelsPerLetter(height)).toBeCloseTo(14);
+    expect(pixelsPerLetter(height)).toBeCloseTo(20);
+  });
+
+  it('splits zoomed-out dense handwriting into tiles that preserve legible letter height', () => {
+    const elements = writing(...everyLine(60, 60));
+    const scene = sceneOf(...elements);
+    const side = legibleSide(scene);
+    const screen = rect(-500, 0, 3900, 4000);
+    const { regions } = readPage(scene, [], side);
+    const { images } = planImages(regions, screen, side, 'visible');
+    expect(images.length).toBeGreaterThan(1);
+    for (const { width, height } of images) {
+      const letterPx = (28 * IMAGE_SIDE) / Math.max(width, height);
+      expect(letterPx).toBeGreaterThanOrEqual(17);
+    }
   });
 
   it('keeps print readable, which is smaller than handwriting', () => {

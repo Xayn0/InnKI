@@ -2,7 +2,7 @@ import asyncio
 import logging
 import time
 import uuid
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Literal, get_args
@@ -53,6 +53,8 @@ logger = logging.getLogger(__name__)
 AgentEvents = AsyncGenerator[AgentEvent, None]
 OWN_KEY_ACTIVITY = "own-key"
 RunStatus = Literal["completed", "failed", "cancelled"]
+_ERASE_TOOL = "erase"
+_WRITE_LIKE_TOOLS = frozenset({"write_on_canvas", "draw_graph", "plot_function"})
 
 
 @dataclass(frozen=True)
@@ -210,16 +212,17 @@ class _Run:
                     raise _Stopped(failures.NO_ANSWER)
                 return
 
-            tool_runs: list[_ToolRun] = []
-            for position, call in enumerate(turn.message.tool_calls):
+            ordered_runs: list[_ToolRun | None] = [None] * len(turn.message.tool_calls)
+            for position, call in _execution_order(turn.message.tool_calls):
                 await asyncio.sleep(0)
                 tool_run = self._refuse(step, position, call) or await self._run_tool(step, call)
                 if tool_run.requested_notes:
                     self._requested_notes = tool_run.requested_notes
                     return
-                tool_runs.append(tool_run)
+                ordered_runs[position] = tool_run
                 for event in tool_run.events:
                     yield event
+            tool_runs = [run for run in ordered_runs if run is not None]
             self._is_marked_done |= any(run.completes_request for run in tool_runs)
             if self._is_marked_done and all(run.is_proposal for run in tool_runs):
                 return
@@ -394,6 +397,19 @@ async def _until_deadline(events: AgentEvents, seconds: float) -> AgentEvents:
         except TimeoutError as error:
             raise _Stopped(failures.TIME_LIMIT) from error
         yield event
+
+
+def _execution_order(calls: Sequence[ToolCall]) -> list[tuple[int, ToolCall]]:
+    indexed = list(enumerate(calls))
+    has_erase = any(call.name == _ERASE_TOOL for _, call in indexed)
+    has_write = any(call.name in _WRITE_LIKE_TOOLS for _, call in indexed)
+    if not (has_erase and has_write):
+        return indexed
+    return [
+        *(item for item in indexed if item[1].name == OpenNotes.name),
+        *(item for item in indexed if item[1].name == _ERASE_TOOL),
+        *(item for item in indexed if item[1].name not in (OpenNotes.name, _ERASE_TOOL)),
+    ]
 
 
 def _activity_id(step: int, call_id: str) -> str:

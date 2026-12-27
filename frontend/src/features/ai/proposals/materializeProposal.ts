@@ -50,6 +50,8 @@ export interface Materialized {
 export interface ReplaceHint {
   target: TargetElement[];
 
+  exceptIds?: readonly ElementId[];
+
   takesBack: readonly string[];
 
   area: Rect | null;
@@ -128,7 +130,9 @@ async function addNew(
   { context, lookAround, writers, replacing }: Workplace,
 ): Promise<Materialized> {
   const before = lookAround();
-  const exceptIds: ElementId[] = replacing?.target.map((t) => t.id) ?? [];
+  const exceptIds: ElementId[] = replacing?.exceptIds
+    ? [...replacing.exceptIds]
+    : (replacing?.target.map((t) => t.id) ?? []);
   const frameInside =
     placement === 'inside'
       ? (insideArea(anchor, context, before.scene, exceptIds) ?? undefined)
@@ -169,8 +173,14 @@ async function addNew(
   const cleared = without(surroundings, takesBack);
   const position = fitInside
     ? placeInside(result.size, fitInside, cleared.pending, surroundings.scene)
-    : replacing?.area && placement === 'auto'
-      ? findRoomInPlaceOf(replacing.area, exceptIds, result.size, cleared)
+    : replacing?.area
+      ? findRoomInPlaceOf(
+          replacing.area,
+          exceptIds,
+          result.size,
+          cleared,
+          replacing.target.length > 0,
+        )
       : findPosition(result.size, anchor, placement, context, cleared, exceptIds);
 
   const content = result.placeAt(position);

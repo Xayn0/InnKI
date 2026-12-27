@@ -80,6 +80,22 @@ async def test_the_model_is_not_asked_again_once_it_marked_the_request_as_done()
     assert isinstance(events[-1], RunCompleted)
 
 
+async def test_erase_runs_and_emits_before_write_while_tool_results_keep_call_order():
+    write_first = ("write_on_canvas", {"markdown": "Clean", "region": "ink-1", "done": False})
+    erase_after = ("erase", {"regions": ["ink-1"], "done": False})
+    provider = ScriptedProvider(turn(calls=[write_first, erase_after]), turn("Done."))
+
+    events = await collect(chain_of(provider))
+
+    proposals = [event.proposal.kind for event in events if isinstance(event, ProposalEvent)]
+    assert proposals == ["erase", "write"]
+    last = provider.requests[1].messages[-1]
+    assert isinstance(last, ToolResultsMessage)
+    assert [result.call_id for result in last.results] == ["call-0", "call-1"]
+    assert [result.is_error for result in last.results] == [False, False]
+    assert isinstance(events[-1], RunCompleted)
+
+
 async def test_a_run_that_produced_nothing_is_a_failure():
     events = await collect(chain_of(ScriptedProvider(turn())))
 

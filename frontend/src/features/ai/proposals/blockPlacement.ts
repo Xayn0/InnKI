@@ -235,10 +235,13 @@ export function findRoomInPlaceOf(
   originalIds: readonly ElementId[],
   size: Size,
   surroundings: Surroundings,
+  ignoreMatchingPending = true,
 ): Point {
   const { scene, pending, viewport, corner } = surroundings;
 
-  const otherPending = pending.filter((proposal) => !changesAnyOf(proposal, originalIds));
+  const otherPending = ignoreMatchingPending
+    ? pending.filter((proposal) => !changesAnyOf(proposal, originalIds))
+    : pending;
   const paper = Object.values(scene.elements).filter(isPaper);
   const paperIds = paper.map(({ id }) => id);
   const writing = occupiedAreas(scene, otherPending, [...originalIds, ...paperIds]);

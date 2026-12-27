@@ -24,8 +24,10 @@ export function Composer({ documentId, documentTitle, isPdf }: ComposerProps) {
   const hasPendingBar = useSession(documentId, ({ pending }) => !pending.every(isDocument));
   const isRunning = useIsRunning(documentId);
   const mode = useSettingsStore((state) => state.mode);
+  const scope = useSettingsStore((state) => state.scope);
   const canvas = useCanvasStatus(documentId);
   const hasSelection = canvas === 'selection';
+  const showVisibleHint = !hasSelection && !isPdf && scope === 'visible' && canvas === 'content';
 
   const setDraft = (text: string) => updateSession(documentId, { draft: text });
   const send = () =>
@@ -69,6 +71,12 @@ export function Composer({ documentId, documentTitle, isPdf }: ComposerProps) {
           </>
         }
       />
+      {showVisibleHint && (
+        <p className="px-1 text-[11px] leading-snug text-fg-muted">
+          Sees what is framed on screen. Keep your work visible, lasso-select it, or switch to Whole
+          canvas.
+        </p>
+      )}
     </div>
   );
 }
