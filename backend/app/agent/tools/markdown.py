@@ -30,8 +30,9 @@ _DISPLAY_DOLLARS = re.compile(r"(?<!\\)\$\$")
 _PRICE = re.compile(r"\d[\d.,]*(?:\s+[^\W\d_]{2,}[^\\=^_]*)?$")
 _LINE_START = re.compile(r"\s*(?:[-*+] |\d+[.)] )?")
 _TABLE_ROW = re.compile(r"^[ ]*\|.*\|[ ]*$", re.MULTILINE)
+_TABLE_DELIM_CELL = re.compile(r"^:?-+:?$")
 _MATH_SPAN = re.compile(r"(?<!\\)\$[^$\n]+\$")
-_BLOCK_START = re.compile(r"\||#|>|[-*+] |\d+[.)] |\$\$|```")
+_BLOCK_START = re.compile(r"#|>|[-*+] |\d+[.)] |\$\$|```")
 
 _FENCE_LINE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
 _INDENTED_CODE = re.compile(r"^(?:[ ]{4}|\t)")
@@ -207,16 +208,26 @@ def _fence_programs(text: str) -> str:
 def _is_program(paragraph: str) -> bool:
     lines = paragraph.split("\n")
     is_indented = any(line.startswith("  ") for line in lines[1:])
-    return is_indented and "$" not in paragraph and all(map(_is_paragraph, lines))
+    return (
+        is_indented
+        and "$" not in paragraph
+        and not _gfm_table_lines(lines)
+        and all(map(_is_paragraph, lines))
+    )
 
 
 def _keep_line_breaks(text: str) -> str:
     lines = text.split("\n")
+    table_lines = _gfm_table_lines(lines)
+
+    def is_para(index: int) -> bool:
+        return index not in table_lines and _is_paragraph(lines[index])
+
     for i, line in enumerate(lines):
-        if not _is_paragraph(line):
+        if not is_para(i):
             continue
         cleaned = _strip_hard_break(line)
-        if i + 1 < len(lines) and _is_paragraph(lines[i + 1]):
+        if i + 1 < len(lines) and is_para(i + 1):
             lines[i] = f"{cleaned.rstrip()}  "
         else:
             lines[i] = cleaned
@@ -225,6 +236,46 @@ def _keep_line_breaks(text: str) -> str:
 
 def _is_paragraph(line: str) -> bool:
     return bool(line.strip()) and not _BLOCK_START.match(line.lstrip())
+
+
+def split_table_cells(line: str) -> list[str]:
+    stripped = line.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|") and not stripped.endswith(r"\|"):
+        stripped = stripped[:-1]
+    return [cell.strip() for cell in re.split(r"(?<!\\)\|", stripped)]
+
+
+def is_table_delimiter(line: str) -> bool:
+    stripped = line.strip()
+    if "|" not in stripped:
+        return False
+    cells = split_table_cells(stripped)
+    return bool(cells) and all(_TABLE_DELIM_CELL.match(cell) for cell in cells)
+
+
+def _gfm_table_lines(lines: list[str]) -> set[int]:
+    table_indices: set[int] = set()
+    i = 0
+    while i + 1 < len(lines):
+        header = lines[i]
+        delim = lines[i + 1]
+        if (
+            _is_paragraph(header)
+            and "|" in header
+            and is_table_delimiter(delim)
+            and len(split_table_cells(header)) == len(split_table_cells(delim))
+        ):
+            table_indices.add(i)
+            table_indices.add(i + 1)
+            i += 2
+            while i < len(lines) and _is_paragraph(lines[i]) and "|" in lines[i]:
+                table_indices.add(i)
+                i += 1
+            continue
+        i += 1
+    return table_indices
 
 
 def _protect_pipes(row: re.Match[str]) -> str:

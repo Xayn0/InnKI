@@ -54,7 +54,7 @@ AgentEvents = AsyncGenerator[AgentEvent, None]
 OWN_KEY_ACTIVITY = "own-key"
 RunStatus = Literal["completed", "failed", "cancelled"]
 _ERASE_TOOL = "erase"
-_WRITE_LIKE_TOOLS = frozenset({"write_on_canvas", "draw_graph", "plot_function"})
+_WRITE_LIKE_TOOLS = frozenset({"write_on_canvas", "draw_graph", "draw_sketch", "plot_function"})
 
 
 @dataclass(frozen=True)

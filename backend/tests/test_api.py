@@ -442,14 +442,14 @@ async def test_models_say_whether_the_caller_can_choose_them(client, supabase):
 async def test_free_and_paid_models_name_their_service_and_price(client):
     models = {model["id"]: model for model in (await client.get("/api/models")).json()["models"]}
 
-    assert models["free-cloudflare-gemma-4-26b"] == {
-        "id": "free-cloudflare-gemma-4-26b",
-        "label": "Gemma 4 26B",
+    assert models["free-requesty-gemma-4-31b"] == {
+        "id": "free-requesty-gemma-4-31b",
+        "label": "Gemma 4 31B",
         "tier": "fast",
         "available": False,
         "isFree": True,
-        "service": "Cloudflare",
-        "allowance": "about 50 answers a day",
+        "service": "Requesty",
+        "allowance": "about 150 answers a day",
     }
     assert models["free"]["isFree"] is True
     assert "service" not in models["free"]
@@ -457,6 +457,10 @@ async def test_free_and_paid_models_name_their_service_and_price(client):
     assert models["claude-opus-5-6"]["service"] == "OpenRouter"
     assert models["claude-opus-5-6"]["priceIn"] == 4
     assert models["claude-opus-5-6"]["priceOut"] == 20
+    assert "free-cloudflare-gemma-4-26b" not in models
+    assert "free-cloudflare-llama-4-scout" not in models
+    assert "free-cloudflare-qwen-3.8-27b" not in models
+    assert "free-zai-glm-4.6v-flash" not in models
     assert "free-groq-qwen-3.8-27b" not in models
     assert "free-nvidia-nemotron-3.5-vl" not in models
     assert "free-google-gemma-4-26b" not in models
@@ -464,14 +468,14 @@ async def test_free_and_paid_models_name_their_service_and_price(client):
 
 
 async def test_a_question_to_a_model_without_its_key_is_answered_with_the_reason(client, gateway):
-    gateway.open_error = ModelNotSetUp("Gemma 4 26B is not set up yet.")
+    gateway.open_error = ModelNotSetUp("Gemma 4 31B is not set up yet.")
 
-    response = await run(client, model="free-cloudflare-gemma-4-26b")
+    response = await run(client, model="free-requesty-gemma-4-31b")
 
     assert response.status_code == 503
     assert response.json()["error"] == {
         "code": "model_not_set_up",
-        "message": "Gemma 4 26B is not set up yet.",
+        "message": "Gemma 4 31B is not set up yet.",
     }
 
 

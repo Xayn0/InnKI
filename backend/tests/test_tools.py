@@ -289,6 +289,10 @@ async def test_erase_names_existing_regions_once():
             "draw_graph",
             {"region": "ink-1", "nodes": [{"id": "a"}], "edges": [], "directed": False},
         ),
+        (
+            "draw_sketch",
+            {"region": "ink-1", "items": [{"kind": "grid", "rows": 3, "cols": 3}]},
+        ),
     ],
 )
 async def test_results_have_the_style_of_the_request_unless_the_model_chooses(tool, arguments):
@@ -833,3 +837,146 @@ async def test_erase_rejects_already_replaced_region():
     await propose("replace_regions", context=ctx, regions=["ink-1"], markdown="x = 1")
     with pytest.raises(ToolInputError, match="already erased or replaced"):
         await propose("erase", context=ctx, regions=["ink-1"])
+
+
+async def test_draw_sketch_emits_grid_and_shapes_with_camel_case_wire():
+    call = ToolCall(
+        "1",
+        "draw_sketch",
+        json.dumps(
+            {
+                "items": [
+                    {
+                        "kind": "grid",
+                        "rows": 3,
+                        "cols": 3,
+                        "outer_border": False,
+                        "cells": [{"row": 1, "col": 1, "text": "X", "color": "blue"}],
+                    }
+                ],
+                "done": True,
+            }
+        ),
+    )
+    outcome = await TOOLS.execute(call, context_of(canvas={"regions": []}))
+    assert outcome.label == "Drew a 3x3 grid"
+    assert outcome.completes_request is True
+    assert outcome.proposal is not None
+    assert outcome.proposal.to_wire() == {
+        "id": outcome.proposal.id,
+        "kind": "sketch",
+        "style": "typed",
+        "anchor": {},
+        "placement": "auto",
+        "sketch": {
+            "width": 100.0,
+            "height": 100.0,
+            "items": [
+                {
+                    "kind": "grid",
+                    "rows": 3,
+                    "cols": 3,
+                    "outerBorder": False,
+                    "cells": [{"row": 1, "col": 1, "text": "X", "color": "blue"}],
+                }
+            ],
+        },
+    }
+
+    shapes_call = ToolCall(
+        "2",
+        "draw_sketch",
+        json.dumps(
+            {
+                "width": 200,
+                "height": 150,
+                "box": OUTSIDE,
+                "title": "Venn",
+                "items": [
+                    {"kind": "line", "x1": 0, "y1": 0, "x2": 100, "y2": 100},
+                    {"kind": "arrow", "x1": 10, "y1": 20, "x2": 80, "y2": 20, "label": "f"},
+                    {"kind": "rect", "x": 5, "y": 5, "width": 40, "height": 30, "label": "A"},
+                    {"kind": "circle", "cx": 60, "cy": 60, "rx": 25, "ry": 20, "label": "B"},
+                    {"kind": "polygon", "points": [[0, 0], [50, 0], [25, 40]], "closed": True},
+                    {"kind": "text", "x": 100, "y": 100, "text": "Note"},
+                ],
+            }
+        ),
+    )
+    shapes_outcome = await TOOLS.execute(shapes_call, context_of())
+    assert shapes_outcome.label == "Drew a sketch"
+    assert shapes_outcome.proposal is not None
+    assert shapes_outcome.proposal.placement == "inside"
+    assert shapes_outcome.proposal.anchor.region_id is None
+    assert shapes_outcome.proposal.anchor.rect.model_dump() == OUTSIDE
+    assert shapes_outcome.proposal.title == "Venn"
+    assert len(shapes_outcome.proposal.sketch.items) == 6
+
+
+@pytest.mark.parametrize(
+    ("item", "match"),
+    [
+        (
+            {"kind": "grid", "rows": 3, "cols": 3, "cells": [{"row": 3, "col": 0, "text": "X"}]},
+            "outside 3x3 bounds",
+        ),
+        (
+            {"kind": "grid", "rows": 3, "cols": 3, "cells": [{"row": 0, "col": 3, "text": "O"}]},
+            "outside 3x3 bounds",
+        ),
+        (
+            {"kind": "grid", "rows": 3, "cols": 3, "width": 0},
+            "`width` must be positive",
+        ),
+        (
+            {"kind": "grid", "rows": 3, "cols": 3, "height": -5},
+            "`height` must be positive",
+        ),
+    ],
+)
+async def test_draw_sketch_rejects_invalid_grid_cells_and_dimensions(item, match):
+    with pytest.raises(ToolInputError, match=match):
+        await propose("draw_sketch", items=[item])
+
+
+@pytest.mark.parametrize(
+    ("markdown", "style"),
+    [
+        (" | | \n-+-+-\n | X |\n-+-+-\n | | O", "typed"),
+        (" | | \n-----\n | | \n-----\n | | ", "handwriting"),
+        ("```\n | | \n-+-+-\n | | \n```", "typed"),
+        (" _ | _ | _ \n _ | X | _ \n   |   |   ", "typed"),
+        ("|   |   |   |\n|---|---|---|\n|   |   |   |\n|   |   |   |", "typed"),
+        ("|   |   |   |\n|---|---|---|\n|   |   |   |\n|   |   |   |", "handwriting"),
+        ("| &nbsp; | X | &nbsp; |\n|---|---|---|\n| &nbsp; | O | &nbsp; |", "handwriting"),
+    ],
+)
+async def test_write_on_canvas_rejects_ascii_grids_and_blank_board_tables(markdown, style):
+    with pytest.raises(ToolInputError, match="draw_sketch"):
+        await propose("write_on_canvas", region="ink-1", markdown=markdown, style=style)
+
+
+@pytest.mark.parametrize(
+    ("markdown", "style"),
+    [
+        ("|   | A | B |\n|---|---|---|\n| A | 0 | 1 |\n| B | 1 | 0 |", "typed"),
+        ("|   | A | B |\n|---|---|---|\n| A | 0 | 1 |\n| B | 1 | 0 |", "handwriting"),
+        ("|   | X | O |\n|---|---|---|\n| Score | 3 | 2 |", "typed"),
+        ("$|x|$", "typed"),
+        ("|x| = 3\n|y| = 4", "handwriting"),
+    ],
+)
+async def test_write_on_canvas_allows_math_tables_and_absolute_values(markdown, style):
+    proposal = await propose("write_on_canvas", region="ink-1", markdown=markdown, style=style)
+    assert proposal.kind == "write"
+
+
+def test_clean_markdown_keeps_line_breaks_on_non_table_pipe_lines_but_not_gfm_tables():
+    assert clean_markdown("|H|\n|O|", style="handwriting") == "|H|  \n|O|"
+    assert clean_markdown("|x| = 2\n|y| = 3", style="handwriting") == "|x| = 2  \n|y| = 3"
+
+    gfm = "| Name | Value |\n| :--- | ---: |\n| x | 1 |\n| y | 2 |"
+    assert clean_markdown(gfm, style="handwriting") == gfm
+
+    preceded = "Summary:\n| a | b |\n|---|---|\n| 1 | 2 |"
+    assert clean_markdown(preceded, style="handwriting") == preceded

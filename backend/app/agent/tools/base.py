@@ -96,6 +96,7 @@ _UNSENT_LIMITS = {
     "minItems",
     "minimum",
     "additionalProperties",
+    "discriminator",
 }
 
 
@@ -112,8 +113,10 @@ def input_schema(model: type[BaseModel]) -> dict[str, Any]:
         if "$ref" in node:
             node = {**definitions[node.pop("$ref").rsplit("/", 1)[-1]], **node}
         if "anyOf" in node:
-            [only_type] = [option for option in node.pop("anyOf") if option != {"type": "null"}]
-            return simplify({**only_type, **node})
+            options = [option for option in node.pop("anyOf") if option != {"type": "null"}]
+            if len(options) == 1:
+                return simplify({**options[0], **node})
+            node["anyOf"] = options
         if isinstance(node.get("title"), str):
             del node["title"]
         if node.get("default", ...) is None:

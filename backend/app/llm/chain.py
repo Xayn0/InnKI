@@ -181,10 +181,10 @@ class FallbackChain:
 
     @property
     def _is_only_choice(self) -> bool:
-        return len(self.routes) == 1 and self.routes[0].uses_own_key
+        return len(self.routes) == 1
 
     def _silence_s(self, route: Route) -> float:
-        if self._is_only_choice or len(self.routes) == 1:
+        if self._is_only_choice:
             return self.ONLY_CHOICE_S
         return self.CLAUDE_SILENCE_S if route.model.price else self.SILENCE_S
 

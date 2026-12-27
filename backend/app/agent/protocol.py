@@ -160,6 +160,99 @@ class PlotSpec(WireModel):
     series: list[PlotSeries]
 
 
+class SketchGridCell(WireModel):
+    row: int = Field(ge=0, le=11)
+    col: int = Field(ge=0, le=11)
+    text: str = Field(min_length=1, max_length=24)
+    color: str | None = None
+
+
+class SketchGridItem(WireModel):
+    kind: Literal["grid"] = "grid"
+    rows: int = Field(ge=1, le=12)
+    cols: int = Field(ge=1, le=12)
+    outer_border: bool = False
+    cells: list[SketchGridCell] = Field(default_factory=list, max_length=144)
+    x: float | None = None
+    y: float | None = None
+    width: float | None = None
+    height: float | None = None
+    color: str | None = None
+
+
+class SketchLineItem(WireModel):
+    kind: Literal["line"] = "line"
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    color: str | None = None
+
+
+class SketchArrowItem(WireModel):
+    kind: Literal["arrow"] = "arrow"
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    label: str | None = None
+    color: str | None = None
+
+
+class SketchRectItem(WireModel):
+    kind: Literal["rect"] = "rect"
+    x: float
+    y: float
+    width: float = Field(gt=0)
+    height: float = Field(gt=0)
+    label: str | None = None
+    color: str | None = None
+
+
+class SketchCircleItem(WireModel):
+    kind: Literal["circle"] = "circle"
+    cx: float
+    cy: float
+    rx: float = Field(gt=0)
+    ry: float | None = Field(default=None, gt=0)
+    label: str | None = None
+    color: str | None = None
+
+
+class SketchPolygonItem(WireModel):
+    kind: Literal["polygon"] = "polygon"
+    points: list[tuple[float, float]] = Field(min_length=2, max_length=40)
+    closed: bool = True
+    label: str | None = None
+    color: str | None = None
+
+
+class SketchTextItem(WireModel):
+    kind: Literal["text"] = "text"
+    x: float
+    y: float
+    text: str = Field(min_length=1, max_length=80)
+    color: str | None = None
+
+
+SketchItem = Annotated[
+    SketchGridItem
+    | SketchLineItem
+    | SketchArrowItem
+    | SketchRectItem
+    | SketchCircleItem
+    | SketchPolygonItem
+    | SketchTextItem,
+    Field(discriminator="kind"),
+]
+
+
+class SketchSpec(WireModel):
+    width: float = Field(default=100, gt=0, le=2000)
+    height: float = Field(default=100, gt=0, le=2000)
+    items: list[SketchItem] = Field(min_length=1, max_length=80)
+
+
 class Anchor(WireModel):
     region_id: str | None = None
     rect: PixelRect | None = None
@@ -190,6 +283,12 @@ class PlotProposal(PlacedProposal):
     kind: Literal["plot"] = "plot"
     style: AnswerStyle = "typed"
     plot: PlotSpec
+
+
+class SketchProposal(PlacedProposal):
+    kind: Literal["sketch"] = "sketch"
+    style: AnswerStyle = "typed"
+    sketch: SketchSpec
 
 
 class AnnotateProposal(WireModel):
@@ -251,6 +350,7 @@ CanvasProposal = Annotated[
     WriteProposal
     | GraphProposal
     | PlotProposal
+    | SketchProposal
     | AnnotateProposal
     | EditProposal
     | EraseProposal

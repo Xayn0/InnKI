@@ -256,13 +256,7 @@ def tool_fragment(index: int, arguments: str, **first: str) -> dict:
 @pytest.mark.parametrize(
     ("account", "address", "url"),
     [
-        (
-            "cloudflare",
-            CLOUDFLARE_URL.format(account_id="abc"),
-            "https://api.cloudflare.com/client/v4/accounts/abc/ai/v1/chat/completions",
-        ),
         ("requesty", None, "https://router.requesty.ai/v1/chat/completions"),
-        ("zai", None, "https://api.z.ai/api/paas/v4/chat/completions"),
         (
             "google",
             None,
@@ -276,6 +270,30 @@ async def test_the_servers_own_free_services_are_asked_at_their_address(account,
     gateway = ModelGateway({account: AccountKey("secret-key", address)}, DailyBudget(0), http)
 
     await collect(gateway.open_chain("free", {}), [QUESTION])
+
+    assert str(upstream.requests[0].url) == url
+    assert upstream.requests[0].headers["Authorization"] == "Bearer secret-key"
+
+
+@pytest.mark.parametrize(
+    ("account", "address", "url"),
+    [
+        (
+            "cloudflare",
+            CLOUDFLARE_URL.format(account_id="abc"),
+            "https://api.cloudflare.com/client/v4/accounts/abc/ai/v1/chat/completions",
+        ),
+        ("zai", None, "https://api.z.ai/api/paas/v4/chat/completions"),
+    ],
+)
+async def test_additional_server_services_keep_their_endpoint_addresses(account, address, url):
+    upstream = Upstream(chat_stream(choice({"content": "Hi"}, finish_reason="stop")))
+    http = anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(upstream._answer))
+    gateway = ModelGateway({}, DailyBudget(0), http)
+    provider = gateway._adapter(account, AccountKey("secret-key", address))
+    request = ModelRequest("test-model", 100, None, "Be exact.", (QUESTION,), ())
+
+    _ = [event async for event in provider.stream(request)]
 
     assert str(upstream.requests[0].url) == url
     assert upstream.requests[0].headers["Authorization"] == "Bearer secret-key"

@@ -172,27 +172,6 @@ GOOGLE_FLASH_LITE_31 = _free(
     "gemini-3.1-flash-lite",
     "about 500 answers a day",
 )
-CLOUDFLARE_GEMMA = _free(
-    "cloudflare-gemma-4-26b",
-    "Gemma 4 26B",
-    "cloudflare",
-    "@cf/google/gemma-4-26b-a4b-it",
-    "about 50 answers a day",
-)
-CLOUDFLARE_LLAMA = _free(
-    "cloudflare-llama-4-scout",
-    "Llama 4 Scout",
-    "cloudflare",
-    "@cf/meta/llama-4-scout-17b-16e-instruct",
-    "about 20 answers a day",
-)
-CLOUDFLARE_QWEN = _free(
-    "cloudflare-qwen-3.8-27b",
-    "Qwen 3.8 27B",
-    "cloudflare",
-    "@cf/qwen/qwen3.8-27b",
-    "about 10 answers a day",
-)
 REQUESTY_GEMMA = _free(
     "requesty-gemma-4-31b",
     "Gemma 4 31B",
@@ -203,19 +182,12 @@ REQUESTY_GEMMA = _free(
 OPENROUTER_PARTICLE = _free(
     "openrouter-particle-1", "Particle 1", "openrouter", "particle-ai/particle-1:free", "often busy"
 )
-ZAI_GLM = _free(
-    "zai-glm-4.6v-flash", "GLM 4.6V Flash", "zai", "glm-4.6v-flash", "one question at a time"
-)
 
 FREE_MODELS = (
     GOOGLE_FLASH_LITE_35,
     GOOGLE_FLASH_LITE_31,
-    CLOUDFLARE_GEMMA,
-    CLOUDFLARE_LLAMA,
-    CLOUDFLARE_QWEN,
     REQUESTY_GEMMA,
     OPENROUTER_PARTICLE,
-    ZAI_GLM,
 )
 
 FREE = CatalogModel(

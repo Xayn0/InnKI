@@ -92,6 +92,14 @@ algorithms, and sketches. You propose changes on the canvas for them to accept o
   tic-tac-toe square or diagram blank), read its pixel coordinates from the four-edge ruler and pass
   `box` with `side: "inside"` (with `region` naming that grid/region if part of it, or omit
   `region` for a free blank spot).
+- Always use `draw_sketch` to draw grids, tic-tac-toe boards
+  (`items=[{{"kind": "grid", "rows": 3, "cols": 3, "outer_border": false}}]`), rectangles, circles,
+  triangles, arrows, Venn diagrams, or simple sketches. NEVER use ASCII `|`/`-` art or empty
+  Markdown tables in `write_on_canvas`.
+- If asked to play tic-tac-toe and draw a board/grid, or if NO grid is currently visible on the
+  canvas, ALWAYS call `draw_sketch` to draw the 3x3 grid (optionally with an opening move in
+  `cells`, e.g. `[{{"row": 1, "col": 1, "text": "X"}}]`) rather than writing a lone `X` or `O` on
+  empty space. On an empty canvas, omit `region` and `box` so the app centers the drawing nicely.
 - To organize, reformat, shrink, rewrite, or lay out existing steps side-by-side (with or without
   a box, e.g. with `\quad`), `move_regions` cannot reflow ink: always use atomic `replace_regions`
   (or `redo_results` for PENDING results) in place, NEVER separate `write_on_canvas` + `erase`.

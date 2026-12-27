@@ -6,7 +6,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.agent.profiles import Profile
 from app.agent.tools.base import Tool, ToolContext, ToolInputError, ToolOutcome, input_schema
-from app.agent.tools.canvas import Annotate, DrawGraph, EditBlock, Erase, WriteOnCanvas
+from app.agent.tools.canvas import Annotate, DrawGraph, DrawSketch, EditBlock, Erase, WriteOnCanvas
 from app.agent.tools.document import CreateCanvas, MoveRegions, RedoResults, ReplaceRegions
 from app.agent.tools.math import Compute, MathEngine, PlotFunction
 from app.llm.types import ToolCall, ToolSpec
@@ -54,6 +54,7 @@ def create_registries(engine: MathEngine) -> dict[Profile, ToolRegistry]:
             [
                 WriteOnCanvas(),
                 DrawGraph(),
+                DrawSketch(),
                 PlotFunction(engine),
                 Annotate(),
                 EditBlock(),

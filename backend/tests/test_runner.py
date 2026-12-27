@@ -16,7 +16,7 @@ from app.agent.runner import AgentRunner, RunLimits
 from app.agent.tools.registry import create_registries
 from app.core.errors import InvalidRequest
 from app.llm.base import LLMError
-from app.llm.catalog import CLOUDFLARE_GEMMA, FREE, GOOGLE_FLASH_LITE_35
+from app.llm.catalog import FREE, GOOGLE_FLASH_LITE_35, REQUESTY_GEMMA
 from app.llm.chain import FallbackChain, Route
 from app.llm.types import TextDelta, ToolResultsMessage, TurnStarted
 from tests.fakes import (
@@ -388,17 +388,17 @@ async def test_a_model_the_server_does_not_pay_for_asks_for_an_own_account():
 @pytest.mark.parametrize(
     ("error", "code", "told"),
     [
-        (LLMError("bad_key", 401), "model_unavailable", "Cloudflare did not accept InnKI's key"),
-        (LLMError("no_credit", 402), "model_unavailable", "used up what Cloudflare gives for free"),
-        (LLMError("rejected", 400), "model_unavailable", "Cloudflare refused the question"),
+        (LLMError("bad_key", 401), "model_unavailable", "Requesty did not accept InnKI's key"),
+        (LLMError("no_credit", 402), "model_unavailable", "used up what Requesty gives for free"),
+        (LLMError("rejected", 400), "model_unavailable", "Requesty refused the question"),
         (LLMError("unavailable", 503), "model_unavailable", "did not answer"),
         (LLMError("rate_limited", 429, 1200), "rate_limited", "in about 20 minutes, or choose"),
     ],
 )
 async def test_a_free_model_chosen_by_name_says_what_is_wrong_with_it(error, code, told):
-    [spec] = CLOUDFLARE_GEMMA.routes
+    [spec] = REQUESTY_GEMMA.routes
     provider = ScriptedProvider(*[[error]] * 3)
-    route = Route(CLOUDFLARE_GEMMA, spec, provider, uses_own_key=False)
+    route = Route(REQUESTY_GEMMA, spec, provider, uses_own_key=False)
 
     [failed] = await collect(FallbackChain([route]))
 
@@ -458,7 +458,7 @@ async def test_agent_mode_exposes_rework_and_move_tools():
     await collect(chain_of(provider), run_request(version=5))
     [request] = provider.requests
     names = {tool.name for tool in request.tools}
-    assert {"replace_regions", "create_canvas", "move_regions"} <= names
+    assert {"draw_sketch", "replace_regions", "create_canvas", "move_regions"} <= names
 
 
 async def test_closing_the_stream_closes_the_model_call():

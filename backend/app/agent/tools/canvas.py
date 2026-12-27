@@ -1,3 +1,4 @@
+import re
 import uuid
 from typing import Annotated, Any, Literal, get_args
 
@@ -20,6 +21,10 @@ from app.agent.protocol import (
     PixelRect,
     Placement,
     SizeHint,
+    SketchGridItem,
+    SketchItem,
+    SketchProposal,
+    SketchSpec,
     WidthHint,
     WriteProposal,
 )
@@ -31,7 +36,16 @@ from app.agent.tools.base import (
     ToolOutcome,
     require_region,
 )
-from app.agent.tools.markdown import clean_markdown
+from app.agent.tools.markdown import clean_markdown, is_table_delimiter, split_table_cells
+
+_ASCII_GRID_LINE = re.compile(r"^[|+\-_=:\s]*(?:[XxOo](?![A-Za-z0-9])[|+\-_=:\s]*)*$")
+_EMPTY_CELL = re.compile(r"^(?:&nbsp;|\\ |\\quad|\s|_|·|•|☐|\u00a0)*$", re.IGNORECASE)
+_GAME_CELL = re.compile(r"^[XxOo]$")
+_GRID_REJECT_MESSAGE = (
+    "Do not draw grids or boards with pipes/dashes in write_on_canvas. "
+    'Call draw_sketch with items=[{"kind": "grid", "rows": 3, "cols": 3, "outer_border": false}] '
+    "instead."
+)
 
 
 def new_proposal_id() -> str:
@@ -183,6 +197,8 @@ class WriteOnCanvas(Tool[WriteInput]):
 
     async def run(self, args: WriteInput, context: ToolContext) -> ToolOutcome:
         style = args.style_in(context)
+        if _looks_like_ascii_grid_or_board(args.markdown, style):
+            raise ToolInputError(_GRID_REJECT_MESSAGE)
         anchor = args.resolve_anchor(context)
         placement: Placement = (
             "inside"
@@ -200,6 +216,143 @@ class WriteOnCanvas(Tool[WriteInput]):
             size=args.size,
         )
         return proposed(proposal, done=args.done, label="Wrote the result", detail=args.title)
+
+
+class SketchInput(StyledInput, PlacedInput):
+    width: float = Field(default=100, gt=0, le=2000)
+    height: float = Field(default=100, gt=0, le=2000)
+    items: list[SketchItem] = Field(
+        min_length=1,
+        max_length=80,
+        description=(
+            "Shapes in local 0..width x 0..height coordinates: "
+            "grid (rows, cols, outer_border=false for tic-tac-toe, optional cells), "
+            "line, arrow, rect, circle, polygon, text."
+        ),
+    )
+    done: Done = False
+
+
+class DrawSketch(Tool[SketchInput]):
+    name = "draw_sketch"
+    description = (
+        "Draw grids, tic-tac-toe boards (kind='grid', outer_border=false, optional cells), "
+        "lines, arrows, rectangles, circles, polygons, and text labels on the canvas."
+    )
+    input_type = SketchInput
+    running_label = "Drawing on the canvas"
+
+    async def run(self, args: SketchInput, context: ToolContext) -> ToolOutcome:
+        for item in args.items:
+            if isinstance(item, SketchGridItem):
+                if item.width is not None and item.width <= 0:
+                    raise ToolInputError("Grid `width` must be positive.")
+                if item.height is not None and item.height <= 0:
+                    raise ToolInputError("Grid `height` must be positive.")
+                for cell in item.cells:
+                    if not (0 <= cell.row < item.rows and 0 <= cell.col < item.cols):
+                        raise ToolInputError(
+                            f"Grid cell ({cell.row}, {cell.col}) is outside "
+                            f"{item.rows}x{item.cols} bounds."
+                        )
+        style = args.style_in(context)
+        anchor = args.resolve_anchor(context)
+        placement: Placement = (
+            "inside"
+            if anchor.region_id is None and anchor.rect is not None and args.side == "auto"
+            else args.side
+        )
+        proposal = SketchProposal(
+            id=new_proposal_id(),
+            style=style,
+            sketch=SketchSpec(width=args.width, height=args.height, items=args.items),
+            title=shown_title(args.title, style),
+            anchor=anchor,
+            placement=placement,
+            size=args.size,
+        )
+        if len(args.items) == 1 and isinstance(args.items[0], SketchGridItem):
+            grid = args.items[0]
+            label = f"Drew a {grid.rows}x{grid.cols} grid"
+        else:
+            label = "Drew a sketch"
+        return proposed(proposal, done=args.done, label=label, detail=args.title)
+
+
+def _looks_like_ascii_grid_or_board(source: str, style: AnswerStyle) -> bool:
+    text = source.replace("\r\n", "\n").strip()
+    if not text:
+        return False
+    raw_lines = text.splitlines()
+    if (
+        len(raw_lines) >= 3
+        and raw_lines[0].lstrip().startswith("```")
+        and raw_lines[-1].strip() == "```"
+    ):
+        raw_lines = raw_lines[1:-1]
+    if _has_board_table(raw_lines, style):
+        return True
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    for line in raw_lines:
+        if line.strip():
+            current.append(line.strip())
+        elif current:
+            blocks.append(current)
+            current = []
+    if current:
+        blocks.append(current)
+    return any(_is_ascii_grid_block(block) for block in blocks)
+
+
+def _is_ascii_grid_block(lines: list[str]) -> bool:
+    if len(lines) < 2:
+        return False
+    if not all(_ASCII_GRID_LINE.match(line) for line in lines):
+        return False
+    has_pipe = any("|" in line for line in lines)
+    has_bar = any(
+        "--" in line
+        or "+" in line
+        or "_|" in line.replace(" ", "")
+        or "|_" in line.replace(" ", "")
+        or "-|" in line.replace(" ", "")
+        or "|-" in line.replace(" ", "")
+        for line in lines
+    )
+    return has_pipe and has_bar
+
+
+def _has_board_table(lines: list[str], style: AnswerStyle) -> bool:
+    i = 0
+    while i + 1 < len(lines):
+        header = lines[i]
+        delim = lines[i + 1]
+        if (
+            header.strip()
+            and "|" in header
+            and is_table_delimiter(delim)
+            and len(split_table_cells(header)) == len(split_table_cells(delim))
+        ):
+            data_rows = [split_table_cells(header)]
+            cols = len(data_rows[0])
+            i += 2
+            while i < len(lines) and lines[i].strip() and "|" in lines[i]:
+                data_rows.append(split_table_cells(lines[i]))
+                i += 1
+            if 2 <= len(data_rows) <= 5 and 2 <= cols <= 5:
+                cells = [cell for row in data_rows for cell in row]
+                if all(_is_blank_or_game_cell(cell, style) for cell in cells):
+                    return True
+            continue
+        i += 1
+    return False
+
+
+def _is_blank_or_game_cell(cell: str, style: AnswerStyle) -> bool:
+    if _EMPTY_CELL.match(cell):
+        return True
+    return style == "handwriting" and bool(_GAME_CELL.match(cell))
 
 
 class NodeInput(BaseModel):

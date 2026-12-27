@@ -116,6 +116,14 @@ async def test_the_only_model_of_a_users_own_account_may_think_for_long(short_li
     assert await answer(chain_of(thinking, own_key=True)) == "deep thought"
 
 
+async def test_a_single_server_key_model_gets_only_choice_patience(short_limits):
+    slow = Slow(answer="slowly", silence=0.5)
+    assert await answer(chain_of(slow, own_key=False)) == "slowly"
+
+    thinking = Slow(*[0.1] * 10, answer="deep thought", silence=0)
+    assert await answer(chain_of(thinking, own_key=False)) == "deep thought"
+
+
 async def test_later_steps_stay_on_the_route_that_answered_first():
     first = ScriptedProvider([LLMError("no_credit", 402)], turn("must not be used"))
     second = ScriptedProvider(turn("one"), turn("two"))
@@ -151,12 +159,21 @@ async def test_a_busy_provider_gets_the_time_it_asks_for_and_the_wait_is_announc
 
 
 async def test_nobody_is_made_to_wait_longer_than_the_patience():
-    limited = LLMError("rate_limited", 429, retry_after_s=40)
+    limited = LLMError("rate_limited", 429, retry_after_s=80)
     provider = ScriptedProvider([limited], turn("too late"))
 
     with pytest.raises(NoRouteAvailable):
         await answer(chain_of(provider))
     assert len(provider.requests) == 1
+
+    short_limit = LLMError("rate_limited", 429, retry_after_s=40)
+    first = ScriptedProvider([short_limit], turn("too late"))
+    second = ScriptedProvider([short_limit], turn("too late"))
+
+    with pytest.raises(NoRouteAvailable):
+        await answer(chain_of(first, second))
+    assert len(first.requests) == 1
+    assert len(second.requests) == 1
 
 
 async def test_a_pinned_route_is_retried_through_a_short_rate_limit():
@@ -292,12 +309,8 @@ def test_auto_is_always_free_only():
     assert [route.spec.account for route in routes] == [
         "google",
         "google",
-        "cloudflare",
-        "cloudflare",
-        "cloudflare",
         "requesty",
         "openrouter",
-        "zai",
     ]
 
 
@@ -357,10 +370,10 @@ def test_a_free_model_whose_key_is_missing_says_so():
     gateway = gateway_with(requesty="server")
 
     with pytest.raises(ModelNotSetUp) as caught:
-        gateway.open_chain("free-cloudflare-gemma-4-26b", {})
+        gateway.open_chain("free-google-gemini-3.5-flash-lite", {})
 
-    assert caught.value.message.startswith("Gemma 4 26B is not set up yet")
-    assert "no key for Cloudflare" in caught.value.message
+    assert caught.value.message.startswith("Gemini 3.5 Flash-Lite is not set up yet")
+    assert "no key for Google" in caught.value.message
     assert gateway.open_chain("free-requesty-gemma-4-31b", {}).routes
 
 
