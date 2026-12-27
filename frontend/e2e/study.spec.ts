@@ -231,6 +231,18 @@ test('reviews finished goals with a quote and displays Statistics with breaks tr
 
   await page.getByRole('button', { name: 'Expand statistics' }).click();
   await expect(page.getByRole('heading', { name: 'Daily focus & breaks' })).toBeVisible();
+  const activity = page.getByRole('region', { name: 'Daily focus & breaks' });
+  const dayBars = activity.getByRole('button');
+  await expect(dayBars).toHaveCount(30);
+  for (const label of await dayBars.allInnerTexts()) {
+    expect(label.trim()).not.toMatch(/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/);
+  }
+  await dayBars.nth(28).hover();
+  const popover = activity.getByRole('tooltip');
+  await expect(popover).toBeVisible();
+  await expect(popover).toContainText(/Focus/);
+  await expect(popover).toContainText(/session/i);
+  await expect(popover).toContainText(/Breaks/);
   await expect(page.getByRole('heading', { name: 'Breaks tracker' })).toBeVisible();
   await expect(page.getByText('On target', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Did you show up?' })).toBeVisible();
