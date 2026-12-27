@@ -10,6 +10,8 @@ export interface GridLayout {
 
   gap(column: number): number;
   hasLineBefore: { column(index: number): boolean; row(index: number): boolean };
+  minColumnWidth?: number;
+  emptyColumnWidth?: number;
 }
 
 const SHARE_BEFORE: Record<Alignment, number> = { left: 0, center: 0.5, right: 1 };
@@ -22,9 +24,13 @@ export function arrangeGrid(
 ): Box {
   const columnCount = Math.max(0, ...rows.map((row) => row.length));
   const columns = Array.from({ length: columnCount }, (_, index) => index);
-  const widths = columns.map((column) =>
-    Math.max(0, ...rows.map((row) => row[column]?.width ?? 0)),
-  );
+  const minColumnWidth = layout.minColumnWidth ?? 0;
+  const emptyColumnWidth = layout.emptyColumnWidth ?? 0;
+  const widths = columns.map((column) => {
+    const widest = Math.max(0, ...rows.map((row) => row[column]?.width ?? 0));
+    if (widest === 0) return Math.max(minColumnWidth, emptyColumnWidth);
+    return Math.max(minColumnWidth, widest);
+  });
   const starts: number[] = [];
   let width = 0;
   for (const column of columns) {

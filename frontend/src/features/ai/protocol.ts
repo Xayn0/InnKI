@@ -1,4 +1,22 @@
-import type { AnnotationStyle, GraphSpec, PlotSpec } from '@/features/canvas/model/types';
+import type {
+  AnnotationStyle,
+  GraphSpec,
+  PlotSpec,
+  SketchSpec,
+} from '@/features/canvas/model/types';
+
+export type {
+  SketchArrowItem,
+  SketchCircleItem,
+  SketchGridCell,
+  SketchGridItem,
+  SketchItem,
+  SketchLineItem,
+  SketchPolygonItem,
+  SketchRectItem,
+  SketchSpec,
+  SketchTextItem,
+} from '@/features/canvas/model/types';
 
 export const PROTOCOL_VERSION = 5;
 
@@ -178,6 +196,16 @@ export type CanvasProposal =
       kind: 'plot';
       style?: AnswerStyle;
       plot: PlotSpec;
+      title?: string;
+      anchor: Anchor;
+      placement: Placement;
+      size?: SizeHint;
+    }
+  | {
+      id: string;
+      kind: 'sketch';
+      style: AnswerStyle;
+      sketch: SketchSpec;
       title?: string;
       anchor: Anchor;
       placement: Placement;

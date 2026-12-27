@@ -36,3 +36,5 @@ export async function measureByHand(
   const { measureBlock } = await import('./writeBlock');
   return measureBlock(data, style, lineEms);
 }
+
+export { drawSketch } from './drawing/drawSketch';

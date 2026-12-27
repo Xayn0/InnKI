@@ -1,5 +1,16 @@
+import { nanoid } from 'nanoid';
 import { BLOCK_WIDTHS } from '@/features/blocks';
-import { pickElements, type BlockData, type ElementId, type Rect } from '@/features/canvas';
+import {
+  pickElements,
+  rectsIntersect,
+  useToolStore,
+  type BlockData,
+  type ElementId,
+  type Point,
+  type Rect,
+  type Size,
+} from '@/features/canvas';
+import { drawSketch } from '@/features/handwriting';
 import { assertNever } from '@/shared/lib/assert';
 import type { RunContext } from '../context/buildRunContext';
 import { readLines } from '../page/textLines';
@@ -30,7 +41,8 @@ import {
   WRITERS,
   type Writers,
 } from './composeResult';
-import { scaleFor, surroundingWritingHeight, writingStrokesOf } from './handwritingNear';
+import { occupiedAreas } from './footprint';
+import { handNear, scaleFor, surroundingWritingHeight, writingStrokesOf } from './handwritingNear';
 import { enclosingInterior } from './innerBox';
 import { letterOf, materializeMove } from './moveProposal';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
@@ -91,6 +103,8 @@ export async function materializeProposal(
       const style = proposal.style ?? context.answerStyle;
       return addNew({ ...proposal, style }, { kind: 'plot', plot, title }, workplace);
     }
+    case 'sketch':
+      return materializeSketch(proposal, workplace);
     case 'annotate':
       return only(placeMark(proposal, context, lookAround()));
     case 'edit':
@@ -357,4 +371,156 @@ function erase(
     proposal: elementIds.length > 0 ? { id, kind: 'erase', elementIds } : null,
     takesBack: earlier.map((proposal) => proposal.id),
   };
+}
+
+function materializeSketch(
+  proposal: ProposalOf<'sketch'>,
+  { context, lookAround, replacing }: Workplace,
+): Materialized | null {
+  const before = lookAround();
+  const { anchor, placement, sketch: spec, style, size: sizeHint } = proposal;
+  const exceptIds: ElementId[] = replacing?.exceptIds
+    ? [...replacing.exceptIds]
+    : (replacing?.target.map((t) => t.id) ?? []);
+  const fitInside =
+    placement === 'inside'
+      ? (insideArea(anchor, context, before.scene, exceptIds) ?? undefined)
+      : undefined;
+  const place = fitInside
+    ? { anchor: fitInside, strokes: strokesOf(before.scene), lines: null }
+    : findPagePlace(anchor, context, before.scene);
+  const letter = letterAt(place, before);
+  const { pen } = useToolStore.getState().styles;
+  const hand = handNear(
+    place?.anchor ?? before.viewport,
+    place?.strokes ?? strokesOf(before.scene),
+    pen,
+    letter,
+  );
+
+  const targetSize = sketchTargetSize(spec, fitInside, letter, before, sizeHint);
+  const isTyped = style === 'typed';
+  const rendered = drawSketch(
+    spec,
+    { ...hand, letterHeight: letter, slant: isTyped ? 0 : hand.slant },
+    targetSize,
+    isTyped,
+  );
+  if (rendered.strokes.length === 0) return null;
+
+  const surroundings = lookAround();
+  const takesBack = [
+    ...earlierVersions(proposal.title, context, surroundings.pending),
+    ...(replacing?.takesBack ?? []),
+  ];
+  const cleared = without(surroundings, takesBack);
+  const { viewport } = cleared;
+
+  let position: Point;
+  if (fitInside) {
+    position = placeInside(rendered.size, fitInside, cleared.pending, cleared.scene);
+  } else if (replacing?.area) {
+    position = findRoomInPlaceOf(
+      replacing.area,
+      exceptIds,
+      rendered.size,
+      cleared,
+      replacing.target.length > 0,
+    );
+  } else {
+    const hasAnchor = anchor.regionId !== undefined || anchor.rect !== undefined;
+    const hasVisibleObstacles = occupiedAreas(cleared.scene, cleared.pending, exceptIds).some(
+      (area) => rectsIntersect(area, viewport),
+    );
+    if (!hasAnchor && !hasVisibleObstacles) {
+      const centered: Point = {
+        x: viewport.x + (viewport.width - rendered.size.width) / 2,
+        y: viewport.y + (viewport.height - rendered.size.height) / 2,
+      };
+      position = {
+        x: Math.max(centered.x, cleared.corner?.x ?? -Infinity),
+        y: Math.max(centered.y, cleared.corner?.y ?? -Infinity),
+      };
+    } else {
+      position = findPosition(rendered.size, anchor, placement, context, cleared, exceptIds);
+    }
+  }
+
+  const groupId = nanoid();
+  const strokes = rendered.strokes.map((stroke) => ({
+    ...stroke,
+    id: nanoid(),
+    x: stroke.x + position.x,
+    y: stroke.y + position.y,
+    author: 'ai' as const,
+    groupId,
+  }));
+  const content = {
+    data: { kind: 'markdown' as const, markdown: '', title: proposal.title },
+    elements: strokes,
+    letterHeight: letter,
+  };
+  if (replacing && replacing.target.length > 0) {
+    return {
+      proposal: {
+        id: proposal.id,
+        kind: 'replace',
+        ...content,
+        target: replacing.target,
+        showsOriginal: false,
+      },
+      takesBack,
+    };
+  }
+  return {
+    proposal: { id: proposal.id, kind: 'add', ...content },
+    takesBack,
+  };
+}
+
+function sketchTargetSize(
+  spec: ProposalOf<'sketch'>['sketch'],
+  fitInside: Rect | undefined,
+  letter: number,
+  before: Surroundings,
+  sizeHint: SizeHint | undefined,
+): Size {
+  const specW = spec.width > 0 && Number.isFinite(spec.width) ? spec.width : 1;
+  const specH = spec.height > 0 && Number.isFinite(spec.height) ? spec.height : 1;
+  if (fitInside) {
+    const boxW = fitInside.width * 0.9;
+    const boxH = fitInside.height * 0.9;
+    const scale = Math.min(boxW / specW, boxH / specH);
+    return { width: specW * scale, height: specH * scale };
+  }
+
+  const maxW = before.viewport.width * 0.72;
+  const maxH = before.viewport.height * 0.72;
+  const zoomScale = Math.min(before.zoom, 1);
+
+  let width: number;
+  let height: number;
+  const [onlyItem] = spec.items;
+  if (spec.items.length === 1 && onlyItem?.kind === 'grid') {
+    const rows = Math.max(1, onlyItem.rows);
+    const cols = Math.max(1, onlyItem.cols);
+    const cell = Math.max(letter * 3.4, 88 / zoomScale);
+    width = cols * cell;
+    height = rows * cell;
+  } else {
+    const maxSide = Math.max(letter * 11, 260 / zoomScale);
+    const baseScale = maxSide / Math.max(specW, specH);
+    width = specW * baseScale;
+    height = specH * baseScale;
+  }
+
+  if (sizeHint === 'fill') {
+    const fillScale = Math.min(maxW / width, maxH / height);
+    return { width: width * fillScale, height: height * fillScale };
+  }
+  const factor = sizeHint === 'larger' ? 1.4 : sizeHint === 'smaller' ? 0.7 : 1;
+  width *= factor;
+  height *= factor;
+  const clampScale = Math.min(1, maxW / width, maxH / height);
+  return { width: width * clampScale, height: height * clampScale };
 }

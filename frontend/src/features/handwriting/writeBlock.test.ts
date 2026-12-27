@@ -111,6 +111,25 @@ describe('writeByHand', () => {
     expect(strokes.filter(({ height }) => height > 60)).toHaveLength(1);
   });
 
+  it('draws blank 3x3 tables as legible grids with non-collapsing columns and all row dividers', async () => {
+    const blankGrid = markdown('| | | |\n|---|---|---|\n| | | |\n| | | |');
+    const result = await writeByHand(blankGrid, STYLE, 600);
+    const horizontal = rules(result.strokes);
+    const vertical = result.strokes.filter(({ height, width }) => height > 60 && width < 20);
+    expect(horizontal).toHaveLength(2);
+    expect(vertical).toHaveLength(2);
+    expect(result.size.width).toBeGreaterThan(140);
+    expect(result.size.height).toBeGreaterThan(100);
+    expect(Math.abs(vertical[1]!.x - vertical[0]!.x)).toBeGreaterThan(50);
+  });
+
+  it('draws board tables with short single-character cells with horizontal dividers for every row', async () => {
+    const board = markdown('| X | | O |\n|---|---|---|\n| | X | |\n| O | | |');
+    const result = await writeByHand(board, STYLE, 600);
+    expect(rules(result.strokes)).toHaveLength(2);
+    expect(result.strokes.filter(({ height, width }) => height > 60 && width < 20)).toHaveLength(2);
+  });
+
   it('writes nothing for an empty text', async () => {
     expect(await writeByHand(markdown(''), STYLE, 600)).toEqual({
       strokes: [],

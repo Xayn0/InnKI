@@ -995,3 +995,73 @@ describe('inside placement and moving', () => {
     }
   });
 });
+
+describe('sketches', () => {
+  it('centers a 3x3 grid sketch in an empty viewport with shared groupId', async () => {
+    const proposal: CanvasProposal = {
+      id: 'sk-1',
+      kind: 'sketch',
+      style: 'handwriting',
+      title: 'Tic-Tac-Toe',
+      anchor: {},
+      placement: 'auto',
+      sketch: {
+        width: 300,
+        height: 300,
+        items: [{ kind: 'grid', rows: 3, cols: 3 }],
+      },
+    };
+    const result = await materializeProposal(
+      proposal,
+      contextWith([]),
+      () => ({ scene: sceneOf(), viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    expect(result?.takesBack).toEqual([]);
+    expect(result?.proposal?.kind).toBe('add');
+    if (result?.proposal?.kind !== 'add') throw new Error('Expected add');
+    const elements = result.proposal.elements;
+    expect(elements.length).toBe(4);
+    const groupId = elements[0]?.groupId;
+    expect(groupId).toBeTruthy();
+    expect(elements.every((el) => el.type === 'stroke' && el.groupId === groupId)).toBe(true);
+    const xs = elements.map((el) => el.x);
+    const rights = elements.map((el) => el.x + el.width);
+    const centerX = (Math.min(...xs) + Math.max(...rights)) / 2;
+    expect(Math.abs(centerX - viewport.width / 2)).toBeLessThan(15);
+  });
+
+  it('fits a sketch inside a drawn frame when placement is inside', async () => {
+    const frame = rect(100, 100, 300, 200);
+    const frameScene = sceneOf(
+      stroke('t', rect(100, 100, 300, 4)),
+      stroke('b', rect(100, 296, 300, 4)),
+      stroke('l', rect(100, 100, 4, 200)),
+      stroke('r', rect(396, 100, 4, 200)),
+    );
+    const frameCtx = contextWith([
+      { id: 'ink-1', bounds: frame, elementIds: ['t', 'b', 'l', 'r'] },
+    ]);
+    const proposal: CanvasProposal = {
+      id: 'sk-inside',
+      kind: 'sketch',
+      style: 'typed',
+      anchor: { regionId: 'ink-1' },
+      placement: 'inside',
+      sketch: {
+        width: 200,
+        height: 200,
+        items: [{ kind: 'circle', cx: 100, cy: 100, rx: 80 }],
+      },
+    };
+    const result = await materializeProposal(
+      proposal,
+      frameCtx,
+      () => ({ scene: frameScene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (result?.proposal?.kind !== 'add') throw new Error('Expected add');
+    const [el] = result.proposal.elements;
+    expect(el && rectContainsRect(frame, el)).toBe(true);
+  });
+});

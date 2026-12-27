@@ -22,6 +22,17 @@ export function describeChange(proposal: CanvasProposal, context: Known): string
       const functions = plot.series.map(({ label }) => label).join(', ');
       return `plotted ${functions}, ${describePlace(anchor, placement, context)}`;
     }
+    case 'sketch': {
+      const { sketch, title, anchor, placement } = proposal;
+      const [only] = sketch.items;
+      const what =
+        sketch.items.length === 1 && only?.kind === 'grid'
+          ? `a ${only.rows}x${only.cols} grid`
+          : title
+            ? `a sketch ("${oneLine(title)}")`
+            : 'a sketch';
+      return `drew ${what}, ${describePlace(anchor, placement, context)}`;
+    }
     case 'annotate':
       return `marked a spot${proposal.note ? `: "${oneLine(proposal.note)}"` : ''}`;
     case 'edit':

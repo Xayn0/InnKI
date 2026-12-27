@@ -20,6 +20,8 @@ const MAX_STROKES = 300;
 
 const FEW_STROKES = 5;
 
+const MIN_LOCAL_RADIUS = 400;
+
 export const USUAL_LETTER = 22;
 
 const USUAL_FONT_SIZE = 20;
@@ -146,20 +148,33 @@ export function writingStrokesOf(
 
 function strokesInside(place: Rect, written: readonly StrokeElement[]): StrokeElement[] {
   const pen = written.filter(({ tool }) => tool === 'pen');
-  const byUser = pen.filter(({ author }) => author === 'user');
-  return (byUser.length > 0 ? byUser : pen)
-    .toReversed()
-    .filter((stroke) => rectDistance(stroke, place) === 0)
-    .slice(0, MAX_STROKES);
+  const inside = pen.toReversed().filter((stroke) => rectDistance(stroke, place) === 0);
+  const byUser = inside.filter(({ author }) => author === 'user');
+  return (byUser.length >= FEW_STROKES ? byUser : inside).slice(0, MAX_STROKES);
 }
 
 function strokesNear(place: Rect, written: readonly StrokeElement[]): StrokeElement[] {
   const pen = written.filter(({ tool }) => tool === 'pen');
-
-  const byUser = pen.filter(({ author }) => author === 'user');
-  return (byUser.length > 0 ? byUser : pen)
+  const localRadius = Math.max(place.width, place.height, MIN_LOCAL_RADIUS);
+  const measured = pen
     .toReversed()
-    .map((stroke) => ({ stroke, distance: rectDistance(stroke, place) }))
+    .map((stroke) => ({ stroke, distance: rectDistance(stroke, place) }));
+  const localUser = measured.filter(
+    ({ stroke, distance }) => stroke.author === 'user' && distance <= localRadius,
+  );
+  const localAny = measured.filter(({ distance }) => distance <= localRadius);
+  const byUser = measured.filter(({ stroke }) => stroke.author === 'user');
+  const pool =
+    localUser.length >= FEW_STROKES
+      ? byUser
+      : localAny.length >= FEW_STROKES
+        ? localAny
+        : localAny.length > 0
+          ? measured
+          : byUser.length > 0
+            ? byUser
+            : measured;
+  return pool
     .toSorted((a, b) => a.distance - b.distance)
     .slice(0, MAX_STROKES)
     .filter(({ distance }, index) => distance === 0 || index < ENOUGH_STROKES)

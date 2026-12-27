@@ -12,7 +12,7 @@ import type { CanvasProposal } from '../protocol';
 import { block, contextWith, page as pdfPage, rect, sceneOf } from '../testing/fixtures';
 import { WrittenPage } from '../testing/WrittenPage';
 import type { Writers } from './composeResult';
-import { handNear } from './handwritingNear';
+import { handNear, letterHeightNear } from './handwritingNear';
 import { materializeProposal } from './materializeProposal';
 
 const LINES = ['Let $n$ be an odd number', '$n = 2k + 1$, so $n^2 = 4k^2 + 4k + 1$'];
@@ -254,5 +254,81 @@ describe('the scale of typed answers and marks', () => {
     ];
     expect(handNear(rect(0, 0, 100, 30), strokes, PEN, 22, false).color).toBe('ink.blue');
     expect(handNear(rect(0, 0, 100, 30), strokes, PEN, 22, true).color).toBe('ink.default');
+  });
+
+  it('matches local large AI strokes instead of shrinking to distant small user strokes', () => {
+    const distantUser = Array.from({ length: 20 }, (_, i): StrokeElement => ({
+      id: `u-${i}`,
+      type: 'stroke',
+      author: 'user',
+      createdAt: 0,
+      tool: 'pen',
+      color: 'ink.default',
+      size: 2,
+      simulatePressure: false,
+      x: 5000 + i * 18,
+      y: 5000,
+      width: 12,
+      height: 22,
+      points: [0, 0, 0.5, 12, 22, 0.5],
+    }));
+    const localAi = Array.from({ length: 10 }, (_, i): StrokeElement => ({
+      id: `a-${i}`,
+      type: 'stroke',
+      author: 'ai',
+      createdAt: 0,
+      tool: 'pen',
+      color: 'ink.blue',
+      size: 5,
+      simulatePressure: false,
+      x: 100 + i * 50,
+      y: 100,
+      width: 40,
+      height: 120,
+      points: [0, 0, 0.5, 40, 120, 0.5],
+    }));
+
+    const nearAi = letterHeightNear(rect(100, 100, 400, 120), [...distantUser, ...localAi], 22);
+    expect(nearAi).toBeGreaterThan(95);
+
+    const nearUser = letterHeightNear(rect(5000, 5000, 300, 40), [...distantUser, ...localAi], 22);
+    expect(nearUser).toBeLessThan(30);
+  });
+
+  it('still prefers local user strokes over nearby AI strokes when enough user strokes are local', () => {
+    const localUser = Array.from({ length: 8 }, (_, i): StrokeElement => ({
+      id: `lu-${i}`,
+      type: 'stroke',
+      author: 'user',
+      createdAt: 0,
+      tool: 'pen',
+      color: 'ink.default',
+      size: 3,
+      simulatePressure: false,
+      x: 100 + i * 25,
+      y: 100,
+      width: 18,
+      height: 40,
+      points: [0, 0, 0.5, 18, 40, 0.5],
+    }));
+    const localAi = Array.from({ length: 12 }, (_, i): StrokeElement => ({
+      id: `la-${i}`,
+      type: 'stroke',
+      author: 'ai',
+      createdAt: 0,
+      tool: 'pen',
+      color: 'ink.blue',
+      size: 6,
+      simulatePressure: false,
+      x: 100 + i * 50,
+      y: 200,
+      width: 40,
+      height: 140,
+      points: [0, 0, 0.5, 40, 140, 0.5],
+    }));
+
+    const measured = letterHeightNear(rect(100, 100, 250, 80), [...localUser, ...localAi], 22);
+    expect(measured).toBeGreaterThan(30);
+    expect(measured).toBeLessThan(55);
   });
 });

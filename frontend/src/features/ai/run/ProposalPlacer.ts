@@ -33,7 +33,7 @@ import { acceptPending, addPending, takeBackPending } from './pendingChanges';
 import { showOnCanvas, type PlacedResult } from './showResult';
 
 type CanvasState = Omit<Surroundings, 'pending'>;
-type WriteLike = Extract<CanvasProposal, { kind: 'write' | 'graph' | 'plot' }>;
+type WriteLike = Extract<CanvasProposal, { kind: 'write' | 'graph' | 'plot' | 'sketch' }>;
 
 interface ErasedInRun extends ReplaceHint {
   regionIds: readonly string[];
@@ -455,7 +455,12 @@ function nextStackedArea(erasedArea: Rect | null, lastArea: Rect | null, gap: nu
 }
 
 function isWriteLike(proposal: CanvasProposal): proposal is WriteLike {
-  return proposal.kind === 'write' || proposal.kind === 'graph' || proposal.kind === 'plot';
+  return (
+    proposal.kind === 'write' ||
+    proposal.kind === 'graph' ||
+    proposal.kind === 'plot' ||
+    proposal.kind === 'sketch'
+  );
 }
 
 function isNewContent({ kind }: PendingChange): boolean {

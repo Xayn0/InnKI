@@ -65,6 +65,96 @@ export interface PlotSpec {
   series: Array<{ label: string; points: Array<[number, number | null]> }>;
 }
 
+export interface SketchGridCell {
+  row: number;
+  col: number;
+  text: string;
+  color?: string;
+}
+
+export interface SketchGridItem {
+  kind: 'grid';
+  rows: number;
+  cols: number;
+  outerBorder?: boolean;
+  cells?: SketchGridCell[];
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  color?: string;
+}
+
+export interface SketchLineItem {
+  kind: 'line';
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+}
+
+export interface SketchArrowItem {
+  kind: 'arrow';
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  label?: string;
+  color?: string;
+}
+
+export interface SketchRectItem {
+  kind: 'rect';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label?: string;
+  color?: string;
+}
+
+export interface SketchCircleItem {
+  kind: 'circle';
+  cx: number;
+  cy: number;
+  rx: number;
+  ry?: number;
+  label?: string;
+  color?: string;
+}
+
+export interface SketchPolygonItem {
+  kind: 'polygon';
+  points: Array<[number, number]>;
+  closed?: boolean;
+  label?: string;
+  color?: string;
+}
+
+export interface SketchTextItem {
+  kind: 'text';
+  x: number;
+  y: number;
+  text: string;
+  color?: string;
+}
+
+export type SketchItem =
+  | SketchGridItem
+  | SketchLineItem
+  | SketchArrowItem
+  | SketchRectItem
+  | SketchCircleItem
+  | SketchPolygonItem
+  | SketchTextItem;
+
+export interface SketchSpec {
+  width: number;
+  height: number;
+  items: SketchItem[];
+}
+
 export type BlockData =
   | { kind: 'markdown'; markdown: string; title?: string }
   | { kind: 'graph'; graph: GraphSpec; title?: string }

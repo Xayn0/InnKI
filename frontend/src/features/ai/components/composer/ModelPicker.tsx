@@ -19,7 +19,7 @@ import { CompanyIcon } from './CompanyIcon';
 import { ModelHint, ModelItem } from './ModelItem';
 import { formatUsd, modelLabel, ownModelName } from './modelLabel';
 
-const PROVIDER_ORDER = ['OpenRouter', 'Anthropic', 'Google', 'Cloudflare', 'Requesty', 'Z.ai'];
+const PROVIDER_ORDER = ['OpenRouter', 'Anthropic', 'Google', 'Requesty'];
 
 interface ProviderGroup {
   name: string;
