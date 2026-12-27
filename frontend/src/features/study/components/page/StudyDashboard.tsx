@@ -103,7 +103,7 @@ export function StudyDashboard({
               )}
               Performance review
               {reportCount > 0 && (
-                <span className="rounded-full bg-accent-soft px-1.5 py-0.2 text-[11px] font-medium text-accent tabular-nums">
+                <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent tabular-nums">
                   {reportCount}
                 </span>
               )}

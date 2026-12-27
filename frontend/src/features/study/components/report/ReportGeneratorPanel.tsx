@@ -148,7 +148,7 @@ export function ReportGeneratorPanel({
               </strong>{' '}
               ({formatMinutes(focusMinutes)} focus) in {rangeLabel}.
               {matchingSessions.length < 4 &&
-                ' You can still generate a review — InnKI will be honest about sparse data.'}
+                ' You can still generate a review, InnKI will be honest about sparse data.'}
             </span>
           )}
         </div>
@@ -176,7 +176,7 @@ export function ReportGeneratorPanel({
                 Generating your report for {generatingRangeLabel ?? rangeLabel}…
               </p>
               <p className="text-xs leading-relaxed text-fg-muted">
-                You can close this dialog and keep working in InnKI — generation continues in the
+                You can close this dialog and keep working in InnKI. Generation continues in the
                 background and a notification will open your report when ready.
               </p>
             </div>

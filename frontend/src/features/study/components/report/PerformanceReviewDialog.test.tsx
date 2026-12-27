@@ -150,4 +150,103 @@ describe('PerformanceReviewDialog', () => {
       expect(screen.getByRole('button', { name: 'Generate report' })).toBeInTheDocument();
     });
   });
+
+  it('auto-switches to the newly completed report when reopened mid-generation', async () => {
+    let resolveResponse!: (value: StudyReviewResponse) => void;
+    postAiJson.mockImplementationOnce(
+      () =>
+        new Promise<StudyReviewResponse>((resolve) => {
+          resolveResponse = resolve;
+        }),
+    );
+
+    const pending = useStudyReportStore.getState().generateReport({
+      fromDate: null,
+      toDate: null,
+      model: 'auto',
+      now: NOON,
+    });
+
+    render(
+      <TooltipProvider>
+        <PerformanceReviewDialog onClose={vi.fn()} />
+      </TooltipProvider>,
+    );
+
+    expect(
+      screen.getByText(/You can close this dialog and keep working in InnKI/),
+    ).toBeInTheDocument();
+
+    resolveResponse(makeResponse('Background finished report'));
+    await pending;
+
+    expect(await screen.findByText('Background finished report')).toBeInTheDocument();
+  });
+
+  it('opens a requested reportId once reports finish loading asynchronously', async () => {
+    render(
+      <TooltipProvider>
+        <PerformanceReviewDialog reportId="async-rep" onClose={vi.fn()} />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Generate report' })).toBeInTheDocument();
+
+    const response = makeResponse('Loaded asynchronously');
+    const storage = createReportStorage(crypto.randomUUID());
+    await storage.save({
+      id: 'async-rep',
+      accountId: null,
+      createdAt: NOON.toISOString(),
+      rangeLabel: 'All sessions',
+      fromDate: null,
+      toDate: null,
+      requestedModel: 'auto',
+      resolvedModel: response.resolvedModel,
+      analytics: {
+        totals: {
+          focusMinutes: 50,
+          breakMinutes: 0,
+          focusSharePct: 100,
+          activeDays: 1,
+          currentStreak: 1,
+          longestStreak: 1,
+          sessionCount: 1,
+          bookedCount: 1,
+          keptCount: 1,
+          missedCount: 0,
+          partlyCount: 0,
+          followThroughPct: 100,
+          avgSessionMinutes: 50,
+          plannedVsActualRatio: 1,
+        },
+        subjects: [],
+        timeOfDay: [],
+        hours: [],
+        bestHour: null,
+        worstHour: null,
+        daysOfWeek: [],
+        plans: [],
+        breaks: {
+          totalCount: 0,
+          totalMinutes: 0,
+          avgMinutes: 0,
+          plannedCount: 0,
+          midSessionCount: 0,
+          standaloneCount: 0,
+          onTargetPct: null,
+          avgOverrunMinutes: null,
+          breaksPerFocusHour: null,
+        },
+        reflections: [],
+        dataQuality: 'sparse',
+      },
+      report: response.report,
+      chat: [],
+    });
+    setReportStorage(storage);
+    await useStudyReportStore.getState().load(null);
+
+    expect(await screen.findByText('Loaded asynchronously')).toBeInTheDocument();
+  });
 });

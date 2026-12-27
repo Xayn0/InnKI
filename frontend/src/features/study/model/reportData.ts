@@ -283,7 +283,7 @@ function computeSubjects(
   const map = new Map<string, Accumulator>();
   for (const session of sessions) {
     const name = subjectName(session, notebookNames);
-    const key = session.notebookId ?? `none:${name}`;
+    const key = session.notebookId ?? `title:${name.toLowerCase()}`;
     const entry = map.get(key) ?? {
       name,
       booked: 0,
@@ -577,8 +577,10 @@ function assessDataQuality(totals: StudyTotalsDigest, breaks: BreaksDigest): Dat
 }
 
 function subjectName(session: StudySession, notebookNames: ReadonlyMap<string, string>): string {
-  if (session.notebookId === null) return 'No notebook';
-  return notebookNames.get(session.notebookId) ?? (session.title || 'Untitled');
+  if (session.notebookId !== null) {
+    return notebookNames.get(session.notebookId) ?? (session.title.trim() || 'Untitled');
+  }
+  return session.title.trim() || 'No notebook';
 }
 
 function partOfHour(hour: number): PartOfDay {

@@ -265,4 +265,36 @@ describe('buildStudyAnalyticsDigest', () => {
       },
     ]);
   });
+
+  it('groups untethered sessions by trimmed title case-insensitively and falls back when blank', () => {
+    const digest = buildStudyAnalyticsDigest({
+      sessions: [
+        booked(daysAgo(1, 9), 40, {
+          notebookId: null,
+          title: 'Linear Algebra',
+          plannedMinutes: 40,
+        }),
+        booked(daysAgo(2, 10), 20, {
+          notebookId: null,
+          title: '  linear algebra ',
+          plannedMinutes: 30,
+        }),
+        booked(daysAgo(1, 15), 0, { notebookId: null, title: 'DSA', plannedMinutes: 45 }),
+        booked(daysAgo(2, 16), 15, { notebookId: null, title: '   ', plannedMinutes: 15 }),
+      ],
+      breaks: [],
+      notebooks: [],
+      fromDate: null,
+      toDate: null,
+      now: NOON,
+    });
+
+    expect(
+      digest.subjects.map((subject) => [subject.name, subject.focusMinutes, subject.booked]),
+    ).toEqual([
+      ['Linear Algebra', 60, 2],
+      ['No notebook', 15, 1],
+      ['DSA', 0, 1],
+    ]);
+  });
 });
