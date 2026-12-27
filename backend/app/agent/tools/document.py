@@ -45,21 +45,28 @@ def _find_replaceable(region_ids: list[str], context: ToolContext) -> list[Conte
     return list(found.values())
 
 
-def _expand_replace_regions(region_ids: list[str], context: ToolContext) -> list[ContextRegion]:
+def _expand_target_regions(
+    region_ids: list[str],
+    context: ToolContext,
+    *,
+    allow_images: bool = False,
+) -> list[ContextRegion]:
     found: dict[str, ContextRegion] = {}
     for id_ in region_ids:
         section_items = context.regions.section_regions(id_)
         if section_items is not None:
+            excluded = ("pdf-page",) if allow_images else tuple(NOT_REPLACEABLE)
             writable = [
                 region
                 for region in section_items
                 if not region.pending
                 and not region.id.startswith("frame-")
-                and region.kind not in NOT_REPLACEABLE
+                and region.kind not in excluded
                 and region.content != "A line that divides the page"
             ]
             if not writable:
-                raise ToolInputError(f"Section '{id_}' has no replaceable writing.")
+                noun = "movable items" if allow_images else "replaceable writing"
+                raise ToolInputError(f"Section '{id_}' has no {noun}.")
             for region in writable:
                 found[region.id] = region
         else:
@@ -162,7 +169,7 @@ class ReplaceRegions(Tool[ReplaceInput]):
     running_label = "Writing a clean version"
 
     async def run(self, args: ReplaceInput, context: ToolContext) -> ToolOutcome:
-        found = _expand_replace_regions(args.regions, context)
+        found = _expand_target_regions(args.regions, context)
         for region in found:
             if region.kind in NOT_REPLACEABLE:
                 raise ToolInputError(
@@ -175,7 +182,7 @@ class ReplaceRegions(Tool[ReplaceInput]):
             style=style,
             region_ids=[region.id for region in found],
             markdown=clean_markdown(args.markdown, style),
-            title=args.title,
+            title=shown_title(args.title, style),
             size=args.size,
         )
         context.regions.mark_gone(found)
@@ -261,6 +268,15 @@ class MoveInput(SizedInput):
             "'inside' for a drawn box or blank space; or 'right', 'below', 'left', 'above', 'auto'."
         ),
     )
+    scale: float | None = Field(
+        default=None,
+        ge=0.2,
+        le=5.0,
+        description=(
+            "Numeric scale multiplier (e.g. 2 or 3 for '3x bigger', 0.5 for half). "
+            "Use instead of `size` when a specific multiplier is asked."
+        ),
+    )
     done: Done = False
 
 
@@ -276,7 +292,7 @@ class MoveRegions(Tool[MoveInput]):
     running_label = "Moving it"
 
     async def run(self, args: MoveInput, context: ToolContext) -> ToolOutcome:
-        found = _find_replaceable(args.regions, context)
+        found = _expand_target_regions(args.regions, context, allow_images=True)
         if len(found) > 1 and any(region.pending for region in found):
             raise ToolInputError(
                 "Move PENDING results one call at a time, separately from what is on the canvas."
@@ -294,8 +310,10 @@ class MoveRegions(Tool[MoveInput]):
             )
         in_place = not args.to_region and not args.box
         if in_place:
-            if args.size is None:
-                raise ToolInputError("Give `to_region` (such as a drawn box), `box`, or `size`.")
+            if args.size is None and args.scale is None:
+                raise ToolInputError(
+                    "Give `to_region` (such as a drawn box), `box`, `size`, or `scale`."
+                )
             anchor = Anchor()
             placement: Placement = "auto"
         else:
@@ -310,6 +328,7 @@ class MoveRegions(Tool[MoveInput]):
             anchor=anchor,
             placement=placement,
             size=args.size,
+            scale=args.scale,
         )
         context.regions.mark_gone(found)
         verb = ("Resized", "resizing") if in_place else ("Moved", "moving")

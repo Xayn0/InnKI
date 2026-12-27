@@ -45,7 +45,11 @@ class RegionIndex:
     def describe_ids(self) -> str:
         if not self._regions:
             return "The canvas has no regions, so leave `region` out."
-        return f"Valid ids: {', '.join(self._regions)}."
+        text = f"Valid ids: {', '.join(self._regions)}."
+        if self._sections:
+            sections = ", ".join([*self._sections, NEW_SECTION])
+            text += f" Sections: {sections}."
+        return text
 
     def is_inside(self, rect: PixelRect, region: ContextRegion) -> bool:
         center_x = rect.x + rect.width / 2

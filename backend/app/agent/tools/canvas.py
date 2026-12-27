@@ -1,14 +1,7 @@
 import uuid
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import (
-    BaseModel,
-    BeforeValidator,
-    Field,
-    ValidationError,
-    ValidatorFunctionWrapHandler,
-    WrapValidator,
-)
+from pydantic import BaseModel, BeforeValidator, Field
 
 from app.agent.protocol import (
     MAX_REGIONS,
@@ -84,13 +77,6 @@ def shown_title(title: str | None, style: AnswerStyle) -> str | None:
     return title if style == "typed" else None
 
 
-def _drop_invalid(value: Any, validate: ValidatorFunctionWrapHandler) -> Any:
-    try:
-        return validate(value)
-    except ValidationError:
-        return None
-
-
 Title = Annotated[str | None, BeforeValidator(lambda t: t[:120] if isinstance(t, str) else t)]
 
 
@@ -109,10 +95,11 @@ class PlacedInput(SizedInput):
         default=None,
         description="Id of the region or section this belongs to, as listed, or 'new-section'.",
     )
-    box: Annotated[PixelRect | None, WrapValidator(_drop_invalid)] = Field(
+    box: PixelRect | None = Field(
         default=None,
         description=(
-            "Only if a part of that region is meant, in pixels of its image. Not the destination."
+            "Target part of `region` (or blank spot/grid cell when `region` is omitted), "
+            "in pixels of its image."
         ),
     )
     side: Annotated[
@@ -121,7 +108,7 @@ class PlacedInput(SizedInput):
     ] = Field(
         default="auto",
         description=(
-            "'inside' for a drawn box or blank space; "
+            "'inside' for a drawn box, grid cell, or blank space; "
             "otherwise 'right', 'below', 'left', 'above', or 'auto'."
         ),
     )
@@ -129,30 +116,45 @@ class PlacedInput(SizedInput):
 
     def resolve_anchor(self, context: ToolContext) -> Anchor:
         regions = context.regions
-        if section := regions.find_section(self.region or ""):
-            return Anchor(region_id=section)
-        region = regions.find(self.region or "")
-        if region and region.pending and regions.is_gone(region):
-            region = regions.nearest(region.rect, region.image)
-        if region is None and self.box:
+        raw_region = self.region.strip() if self.region is not None else ""
+        if raw_region:
+            if raw_region == NEW_SECTION:
+                return Anchor(region_id=regions.find_section(NEW_SECTION))
+            if section := regions.find_section(raw_region):
+                return Anchor(region_id=section, rect=self.box)
+            region = regions.find(raw_region)
+            if region is None:
+                raise ToolInputError(f"There is no region '{raw_region}'. {regions.describe_ids()}")
+            if region.pending and regions.is_gone(region):
+                region = regions.nearest(region.rect, region.image)
+                if region is None:
+                    if erased := regions.erased_user():
+                        return Anchor(region_id=erased[0].id)
+                    raise ToolInputError(
+                        f"Region '{raw_region}' was already removed. {regions.describe_ids()}"
+                    )
+            if self.box is not None:
+                if not regions.is_inside(self.box, region):
+                    r = region.rect
+                    raise ToolInputError(
+                        f"`box` is not inside region '{region.id}', which spans x {r.x:.0f} to "
+                        f"{r.x + r.width:.0f} and y {r.y:.0f} to {r.y + r.height:.0f} in pixels of "
+                        f"image {region.image + 1}."
+                    )
+                return Anchor(region_id=region.id, rect=self.box)
+            return Anchor(region_id=region.id)
+        if self.box is not None:
             if self.side == "inside":
                 return Anchor(rect=self.box)
-            region = regions.nearest(self.box)
-        if (
-            region is None
-            and self.region is None
-            and self.box is None
-            and (erased := regions.erased_user())
-        ):
+            if (nearest := regions.nearest(self.box)) and regions.is_inside(self.box, nearest):
+                return Anchor(region_id=nearest.id, rect=self.box)
+            return Anchor(rect=self.box)
+        if erased := regions.erased_user():
             return Anchor(region_id=erased[0].id)
         candidates = regions.candidates()
-        if region is None and len(candidates) == 1:
-            [region] = candidates
-        if region is None:
-            is_selected = any(candidate.selected for candidate in candidates)
-            return Anchor(region_id=None if is_selected else regions.find_section(NEW_SECTION))
-        is_part = self.box is not None and regions.is_inside(self.box, region)
-        return Anchor(region_id=region.id, rect=self.box if is_part else None)
+        if len(candidates) == 1:
+            return Anchor(region_id=candidates[0].id)
+        return Anchor()
 
 
 class WriteInput(StyledInput, PlacedInput):
@@ -177,13 +179,19 @@ class WriteOnCanvas(Tool[WriteInput]):
 
     async def run(self, args: WriteInput, context: ToolContext) -> ToolOutcome:
         style = args.style_in(context)
+        anchor = args.resolve_anchor(context)
+        placement: Placement = (
+            "inside"
+            if anchor.region_id is None and anchor.rect is not None and args.side == "auto"
+            else args.side
+        )
         proposal = WriteProposal(
             id=new_proposal_id(),
             style=style,
             markdown=clean_markdown(args.markdown, style),
             title=shown_title(args.title, style),
-            anchor=args.resolve_anchor(context),
-            placement=args.side,
+            anchor=anchor,
+            placement=placement,
             width=args.width,
             size=args.size,
         )
@@ -363,6 +371,8 @@ class Erase(Tool[EraseInput]):
             else:
                 region = require_region(context.regions, id_)
                 found[region.id] = region
+        if gone := [id_ for id_, region in found.items() if context.regions.is_gone(region)]:
+            raise ToolInputError(f"You already erased or replaced {', '.join(gone)}. Leave it out.")
         context.regions.mark_erased(found.values())
         proposal = EraseProposal(id=new_proposal_id(), region_ids=list(found))
         count = len(found)

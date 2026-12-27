@@ -46,24 +46,37 @@ ON_INK_1 = {"x": 110, "y": 150, "width": 200, "height": 40}
 
 
 @pytest.mark.parametrize(
-    ("place", "expected"),
+    ("place", "expected_region", "expected_rect", "expected_side"),
     [
-        ({"region": "ink-1", "box": OUTSIDE}, "ink-1"),
-        ({"region": "ink-1", "box": [1, 2]}, "ink-1"),
-        ({"box": ON_INK_1}, "ink-1"),
-        ({"region": "ink 1", "box": OUTSIDE}, "block-7"),
-        ({"region": "ink-1", "side": "bottom right", "width": "full"}, "ink-1"),
-        ({"region": "ink-1", "title": "T" * 500, "style": "typed"}, "ink-1"),
-        ({"region": "ink-9"}, None),
-        ({}, None),
+        ({"box": ON_INK_1}, "ink-1", ON_INK_1, "auto"),
+        ({"box": OUTSIDE}, None, OUTSIDE, "inside"),
+        ({"region": "ink-1", "side": "bottom right", "width": "full"}, "ink-1", None, "auto"),
+        ({"region": "ink-1", "title": "T" * 500, "style": "typed"}, "ink-1", None, "auto"),
+        ({}, None, None, "auto"),
     ],
 )
-async def test_a_result_is_never_lost_because_of_its_place(place, expected):
+async def test_valid_write_placements_keep_targets_or_free_boxes(
+    place, expected_region, expected_rect, expected_side
+):
     proposal = await propose("write_on_canvas", markdown="42", **place)
 
-    assert proposal.anchor.region_id == expected
-    assert proposal.anchor.rect is None or expected == "ink-1"
-    assert proposal.placement == "auto"
+    assert proposal.anchor.region_id == expected_region
+    assert (proposal.anchor.rect.model_dump() if proposal.anchor.rect else None) == expected_rect
+    assert proposal.placement == expected_side
+
+
+@pytest.mark.parametrize(
+    ("place", "match"),
+    [
+        ({"region": "ink-1", "box": OUTSIDE}, "not inside region 'ink-1'"),
+        ({"region": "ink-1", "box": [1, 2]}, "box"),
+        ({"region": "ink 1", "box": OUTSIDE}, "There is no region 'ink 1'"),
+        ({"region": "ink-9"}, "There is no region 'ink-9'"),
+    ],
+)
+async def test_invalid_write_placements_raise_tool_input_error(place, match):
+    with pytest.raises(ToolInputError, match=match):
+        await propose("write_on_canvas", markdown="42", **place)
 
 
 @pytest.mark.parametrize(
@@ -72,8 +85,7 @@ async def test_a_result_is_never_lost_because_of_its_place(place, expected):
         ({"region": "ink-2"}, "ink-2"),
         ({"region": "section-2"}, "section-2"),
         ({"region": "new-section"}, "new-section"),
-        ({"region": "section-9"}, "new-section"),
-        ({}, "new-section"),
+        ({}, None),
     ],
 )
 async def test_a_result_can_go_to_a_section(place, expected):
@@ -82,10 +94,27 @@ async def test_a_result_can_go_to_a_section(place, expected):
     assert proposal.anchor.region_id == expected
 
 
+async def test_unknown_section_is_rejected_and_section_box_is_preserved():
+    with pytest.raises(ToolInputError, match="Sections: section-1, section-2, new-section"):
+        await propose("write_on_canvas", divided_canvas(), markdown="42", region="section-9")
+
+    proposal = await propose(
+        "write_on_canvas",
+        divided_canvas(),
+        markdown="42",
+        region="section-2",
+        box=OUTSIDE,
+        side="inside",
+    )
+    assert proposal.anchor.region_id == "section-2"
+    assert proposal.anchor.rect.model_dump() == OUTSIDE
+
+
 async def test_apps_without_sections_never_hear_of_them():
-    for name in ("new-section", "section-1"):
-        proposal = await propose("write_on_canvas", markdown="42", region=name)
-        assert proposal.anchor.region_id is None
+    proposal = await propose("write_on_canvas", markdown="42", region="new-section")
+    assert proposal.anchor.region_id is None
+    with pytest.raises(ToolInputError, match="There is no region 'section-1'"):
+        await propose("write_on_canvas", markdown="42", region="section-1")
 
 
 async def test_a_result_is_anchored_to_its_region():
@@ -743,3 +772,64 @@ def test_clean_markdown_puts_multiline_display_math_delimiters_on_own_lines():
     assert "$$x^2$$" in cleaned
     assert "inline $$x$$" in cleaned
     assert "\\$$\\begin{aligned}" in cleaned
+
+
+def test_clean_markdown_restores_lost_newline_latex_commands_without_breaking_multiline():
+    assert clean_markdown("$\nabla x$") == r"$\nabla x$"
+    assert clean_markdown("$\neq 0$") == r"$\neq 0$"
+    assert clean_markdown("$\neg p$") == r"$\neg p$"
+    assert clean_markdown("$\notin S$") == r"$\notin S$"
+    assert clean_markdown("$\not x$") == r"$\not x$"
+    assert clean_markdown("$\nu$") == r"$\nu$"
+    assert clean_markdown("$$\n\\begin{aligned}\nx &= 1 \\\\\nu &= 2\n\\end{aligned}\n$$") == (
+        "$$\n\\begin{aligned}\nx &= 1 \\\\\nu &= 2\n\\end{aligned}\n$$"
+    )
+    assert clean_markdown("$x + y\nnext$") == "$x + y\nnext$"
+
+
+async def test_move_regions_supports_numeric_scale_and_section_expansion():
+    scaled = await propose("move_regions", regions=["ink-1"], scale=3)
+    assert scaled.scale == 3.0
+    assert scaled.anchor.to_wire() == {}
+    assert scaled.placement == "auto"
+
+    with pytest.raises(ToolInputError, match="scale"):
+        await propose("move_regions", regions=["ink-1"], scale=10)
+
+    section_move = await propose(
+        "move_regions",
+        divided_canvas(),
+        regions=["section-1"],
+        size="smaller",
+    )
+    assert section_move.region_ids == ["ink-1", "ink-2"]
+
+
+async def test_replace_and_plot_strip_titles_in_handwriting_and_plot_honors_style():
+    replaced = await propose(
+        "replace_regions",
+        regions=["ink-1"],
+        style="handwriting",
+        title="Heading",
+        markdown="x = 1",
+    )
+    assert replaced.title is None
+
+    plotted = await propose(
+        "plot_function",
+        region="ink-1",
+        style="handwriting",
+        title="Parabola",
+        functions=[{"expression": "x**2"}],
+        x_min=-2,
+        x_max=2,
+    )
+    assert plotted.style == "handwriting"
+    assert plotted.title is None
+
+
+async def test_erase_rejects_already_replaced_region():
+    ctx = context_of()
+    await propose("replace_regions", context=ctx, regions=["ink-1"], markdown="x = 1")
+    with pytest.raises(ToolInputError, match="already erased or replaced"):
+        await propose("erase", context=ctx, regions=["ink-1"])

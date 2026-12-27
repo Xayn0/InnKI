@@ -191,7 +191,12 @@ def _describe_canvas(canvas: CanvasContext, extent: str, region_text_chars: int)
         if canvas.focus == "selection"
         else "the part of the canvas on the user's screen"
     )
-    lines = [_quoted("document_title", canvas.document_title), f"Image 1 shows {shown}."]
+    lines = [
+        _quoted("document_title", canvas.document_title),
+        f"Image 1 shows {shown}.",
+        "Image 1 has pixel coordinate ticks along the top and left edges "
+        "and faint region labels (ink-N, frame-N) beside items.",
+    ]
     image_count = 1 + len(canvas.more_snapshots)
     if image_count > 1:
         others = "Image 2 shows" if image_count == 2 else f"Images 2 to {image_count} show"
@@ -286,6 +291,8 @@ def _describe_region(
         line += f", contains: {', '.join(contains[region.id])}"
     if parent := inside_of.get(region.id):
         line += f", inside {parent}"
+    if region.colors and any(color != "default" for color in region.colors):
+        line += f", colors: {', '.join(region.colors)}"
     if region.selected:
         line += ", SELECTED"
     if region.pending:

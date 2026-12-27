@@ -61,6 +61,7 @@ class ContextRegion(WireModel):
     selected: bool = False
     pending: bool = False
     content: str | None = Field(default=None, max_length=20_000)
+    colors: list[str] | None = Field(default=None, max_length=10)
 
 
 class ContextSection(WireModel):
@@ -187,6 +188,7 @@ class GraphProposal(PlacedProposal):
 
 class PlotProposal(PlacedProposal):
     kind: Literal["plot"] = "plot"
+    style: AnswerStyle = "typed"
     plot: PlotSpec
 
 
@@ -242,6 +244,7 @@ class MoveProposal(WireModel):
     anchor: Anchor
     placement: Placement = "inside"
     size: SizeHint | None = None
+    scale: float | None = Field(default=None, ge=0.2, le=5.0)
 
 
 CanvasProposal = Annotated[

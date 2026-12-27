@@ -42,6 +42,17 @@ def test_regions_are_listed_with_position_selection_and_text():
     assert '<region_text id="b1">\n$x=2$\n</region_text>' in canvas
 
 
+def test_non_default_region_colors_are_listed_and_default_only_are_omitted():
+    colored = {**region("ink-c"), "kind": "ink", "colors": ["default", "blue", "red"]}
+    plain = {**region("ink-p"), "kind": "ink", "colors": ["default"]}
+    [canvas, _] = texts(version=5, canvas={"regions": [colored, plain]})
+
+    lines = canvas.splitlines()
+    assert "- ink-c (ink): x 0 to 10, y 0 to 10, colors: default, blue, red" in lines
+    assert "- ink-p (ink): x 0 to 10, y 0 to 10" in lines
+    assert "pixel coordinate ticks" in canvas
+
+
 def test_results_that_wait_for_the_user_are_marked():
     [canvas, _] = texts(version=2, canvas={"regions": [{**region("b1"), "pending": True}]})
 

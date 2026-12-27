@@ -5,7 +5,14 @@ from pydantic import BaseModel, Field
 
 from app.agent.protocol import PlotProposal, PlotSeries, PlotSpec
 from app.agent.tools.base import Tool, ToolContext, ToolInputError, ToolOutcome
-from app.agent.tools.canvas import Done, PlacedInput, new_proposal_id, proposed
+from app.agent.tools.canvas import (
+    Done,
+    PlacedInput,
+    StyledInput,
+    new_proposal_id,
+    proposed,
+    shown_title,
+)
 from app.sandbox import ComputeResult, PlotSeriesData, SandboxError
 
 
@@ -60,7 +67,7 @@ class FunctionInput(BaseModel):
     label: str | None = Field(default=None, description="Legend text: 'f(x) = x² - 3x'.")
 
 
-class PlotInput(PlacedInput):
+class PlotInput(StyledInput, PlacedInput):
     functions: list[FunctionInput] = Field(min_length=1, max_length=6)
     x_min: float
     x_max: float = Field(description="Pick a range that shows the roots, extrema and asymptotes.")
@@ -90,15 +97,17 @@ class PlotFunction(Tool[PlotInput]):
             PlotSeries(label=fn.label or data.label, points=data.points)
             for fn, data in zip(args.functions, sampled, strict=True)
         ]
+        style = args.style_in(context)
         proposal = PlotProposal(
             id=new_proposal_id(),
+            style=style,
             plot=PlotSpec(
                 x_label="x",
                 x_range=(args.x_min, args.x_max),
                 y_range=visible_y_range(series),
                 series=series,
             ),
-            title=args.title,
+            title=shown_title(args.title, style),
             anchor=args.resolve_anchor(context),
             placement=args.side,
             size=args.size,

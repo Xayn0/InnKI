@@ -7,6 +7,13 @@ from app.agent.tools.base import ToolInputError
 _LOST_COMMANDS = {"\f": r"\f", "\b": r"\b", "\v": r"\v"}
 _LOST_TAB = re.compile(r"\t(?=[a-z])")
 _LOST_RETURN = re.compile(r"\r(?=[a-z])")
+_LOST_NEWLINE_LONG = re.compile(
+    r"(?<!\\)(?<!\$\$)(?<!\n)\n(?=(?:abla|atural|cong|eg|eq|ewline|geq|gtr|Leftarrow|leftarrow"
+    r"|Leftrightarrow|leftrightarrow|leq|less|mid|ormalsize|otin|ot|parallel|Rightarrow|rightarrow"
+    r"|sim|subseteq|supseteq|vdash|vDash)(?![A-Za-z]))"
+)
+_LOST_NEWLINE_SHORT = re.compile(r"(?<!\\)(?<!\$\$)(?<!\n)\n(?=[uie](?![A-Za-z])(?!\s*&=))")
+_ALL_MATH = re.compile(r"\$\$.*?\$\$|(?<!\\)\$[^$]+\$", re.DOTALL)
 
 _DISPLAY_MATH = re.compile(r"(?<!\\)\\\[((?:(?!(?<!\\)\\\[).)+?)\\\]", re.DOTALL)
 _INLINE_MATH = re.compile(r"(?<!\\)\\\(((?:(?!(?<!\\)\\\().)+?)\\\)", re.DOTALL)
@@ -41,6 +48,7 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
     text = _LOST_RETURN.sub(lambda _: r"\r", text)
     text = _DISPLAY_MATH.sub(lambda match: f"$${match[1]}$$", text)
     text = _INLINE_MATH.sub(lambda match: f"${match[1].strip()}$", text)
+    text = _map_outside(_CODE, text, _restore_lost_newline_commands)
     text = _map_outside(_CODE_BLOCK, text, _own_line_display_math)
     text = _map_outside(_CODE, text, _normalize_html_color)
     text = _map_outside(_CODE_OR_MATH, text, _strip_color_space_escape)
@@ -54,6 +62,14 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
         text = _map_outside(_CODE_BLOCK, text, _fence_programs)
         text = _map_outside(_CODE_BLOCK, text, _keep_line_breaks)
     return text
+
+
+def _restore_lost_newline_commands(text: str) -> str:
+    def fix_span(match: re.Match[str]) -> str:
+        span = _LOST_NEWLINE_LONG.sub(r"\\n", match[0])
+        return _LOST_NEWLINE_SHORT.sub(r"\\n", span)
+
+    return _ALL_MATH.sub(fix_span, text)
 
 
 def _own_line_display_math(text: str) -> str:
