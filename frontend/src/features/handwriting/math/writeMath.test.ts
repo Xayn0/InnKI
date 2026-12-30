@@ -176,4 +176,17 @@ describe('mathPieces', () => {
       writeMath(parse('a = b', false), mathStyle(SIZE, false), new Hand('x')),
     );
   });
+
+  it('honors mathcolor and style color attributes on mrow, mi, mo, and mtext', () => {
+    const container = document.createElement('div');
+    container.innerHTML =
+      '<math><mrow style="color: red"><mi>A</mi><mi mathcolor="blue">v</mi><mo style="color: green">=</mo><mtext mathcolor="orange">ok</mtext></mrow></math>';
+    const math = container.querySelector('math')!;
+    const box = writeMath(math, mathStyle(SIZE, false), new Hand('color'));
+    const colors = new Set(box.lines.map((line) => line.color));
+    expect(colors).toContain('ink.red');
+    expect(colors).toContain('ink.blue');
+    expect(colors).toContain('ink.green');
+    expect(colors).toContain('ink.orange');
+  });
 });

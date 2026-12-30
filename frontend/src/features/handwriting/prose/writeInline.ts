@@ -23,9 +23,12 @@ const SMALLEST_FORMULA = 0.6;
 
 type Before = 'nothing' | 'space' | 'line';
 
+const CLOSING_PUNCT = /^[.,;:!?)\]}'"»”’]/;
+
 export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
   const pieces: Piece[] = [];
   let before: Before = 'nothing';
+  let prevWasColorSpan = false;
 
   const add = (added: readonly Piece[], { size, hand }: Writing) => {
     const [first, ...rest] = added;
@@ -34,6 +37,7 @@ export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
     const breakable = before !== 'nothing';
     pieces.push({ ...first, gap: gap * size, breakable, startsLine: before === 'line' }, ...rest);
     before = 'nothing';
+    prevWasColorSpan = false;
   };
 
   const visit = (node: Node, current: Writing) => {
@@ -60,12 +64,25 @@ export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
     }
     const inkColor = node.getAttribute('data-ink-color');
     if (inkColor) {
+      if (
+        prevWasColorSpan &&
+        before === 'nothing' &&
+        pieces.length > 0 &&
+        !startsWithClosingPunct(node)
+      ) {
+        before = 'space';
+      }
+      const countBefore = pieces.length;
       visitChildren({ ...current, color: inkColor });
+      if (pieces.length > countBefore && before === 'nothing') {
+        prevWasColorSpan = true;
+      }
       return;
     }
     switch (node.localName) {
       case 'br':
         before = 'line';
+        prevWasColorSpan = false;
         return;
       case 'strong':
       case 'b':
@@ -85,6 +102,11 @@ export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
 
   for (const node of nodes) visit(node, writing);
   return pieces;
+}
+
+function startsWithClosingPunct(node: Element): boolean {
+  const text = node.textContent ?? '';
+  return CLOSING_PUNCT.test(text);
 }
 
 const RIGHT_TO_LEFT = /\p{Script=Arabic}|\p{Script=Hebrew}/u;

@@ -75,7 +75,7 @@ const LINE_WIDTHS: Record<WidthHint, number> = { narrow: 16, medium: 26, wide: 4
 const MAX_SHARE_OF_SCREEN = 0.85;
 
 const SMALLEST_SCALE = 0.7;
-const SMALLEST_INSIDE_LETTER = 10;
+const SMALLEST_TYPED_SCALE = 0.65;
 
 const LINE_DISTANCES = { min: 1.6, max: 2.4 };
 const TYPED_HINTS: readonly WidthHint[] = ['narrow', 'medium', 'wide'];
@@ -158,7 +158,7 @@ async function typesetInside(
     current: currentLetter,
   });
   const scaleBounds = {
-    min: scaleFor(letterBounds.min),
+    min: Math.max(SMALLEST_TYPED_SCALE, scaleFor(letterBounds.min)),
     max: Number.isFinite(letterBounds.max) ? letterBounds.max / USUAL_LETTER : Infinity,
   };
   const candidates = await typedCandidates(data, writers);
@@ -179,7 +179,7 @@ async function typesetInside(
     };
   }
 
-  const scale = Math.max(0.1, Math.floor(choice.scale * 100) / 100);
+  const scale = Math.max(SMALLEST_TYPED_SCALE, Math.floor(choice.scale * 100) / 100);
   const { width, height } = choice.natural;
   const size: Size = { width: width * scale, height: height * scale };
   return {
@@ -211,8 +211,10 @@ export async function sizeTyped(
   const { width, height } = await writers.size(data, hint);
   const fitting = Math.min(wanted, room.width / width, room.height / height);
   const isInside = room.height < Infinity;
-  const smallest = isInside ? scaleFor(SMALLEST_INSIDE_LETTER) : wanted * SMALLEST_SCALE;
-  const scale = Math.min(wanted, Math.max(smallest, fitting));
+  const smallest = isInside
+    ? SMALLEST_TYPED_SCALE
+    : Math.max(SMALLEST_TYPED_SCALE, wanted * SMALLEST_SCALE);
+  const scale = Math.max(SMALLEST_TYPED_SCALE, Math.min(wanted, Math.max(smallest, fitting)));
   return { size: { width: width * scale, height: height * scale }, scale };
 }
 

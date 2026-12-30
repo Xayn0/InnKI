@@ -18,9 +18,10 @@ import {
   type SceneData,
   type Size,
 } from '@/features/canvas';
-import { drawSketch } from '@/features/handwriting';
+import { drawOverlaySketch, drawSketch } from '@/features/handwriting';
 import { assertNever } from '@/shared/lib/assert';
 import type { RunContext } from '../context/buildRunContext';
+import { resolveElement, resolveElementIds, resolveRegion } from '../context/resolveId';
 import { readLines } from '../page/textLines';
 import type {
   Anchor,
@@ -35,9 +36,8 @@ import {
   findRoomInPlaceOf,
   freeRoomFor,
   insideArea,
-  isExplicitSubBox,
-  placeInside,
   letterAt,
+  placeInside,
   widthInSection,
   type Surroundings,
 } from './blockPlacement';
@@ -51,12 +51,12 @@ import {
 } from './composeResult';
 import { occupiedAreas } from './footprint';
 import { handNear, scaleFor, surroundingWritingHeight, writingStrokesOf } from './handwritingNear';
-import { enclosingInterior } from './innerBox';
 import { letterOf, materializeMove } from './moveProposal';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
 import { findPagePlace, strokesOf } from './pagePlace';
 import { changesAnyOf, type PendingProposal, type TargetElement } from './PendingProposal';
 import { placeMark } from './placeMark';
+import { resolveContainer } from './resolveAnchor';
 
 type LookAround = () => Surroundings;
 
@@ -156,18 +156,16 @@ async function addNew(
   const exceptIds: ElementId[] = replacing?.exceptIds
     ? [...replacing.exceptIds]
     : (replacing?.target.map((t) => t.id) ?? []);
+  const container = placement === 'inside' ? resolveContainer(anchor, context, before.scene) : null;
   const frameInside =
     placement === 'inside'
       ? (insideArea(anchor, context, before.scene, exceptIds) ?? undefined)
-      : placement === 'auto' && replacing?.area
-        ? (enclosingInterior(replacing.area, exceptIds, before.scene) ?? undefined)
-        : undefined;
+      : undefined;
   const fillFree =
     !frameInside && size === 'fill' ? freeRoomFor(anchor, context, before, exceptIds) : undefined;
   const fitInside = frameInside ?? fillFree;
-  const explicitCell = placement === 'inside' && isExplicitSubBox(anchor, context, before.scene);
   const surroundingLetter =
-    frameInside && !explicitCell
+    frameInside && !container?.isExplicitBox
       ? surroundingWritingHeight(frameInside, before.scene, before.zoom)
       : null;
   const hasExplicitColors = data.kind === 'markdown' && /\\textcolor\b/i.test(data.markdown);
@@ -258,13 +256,15 @@ async function edit(
     const data: BlockData = { kind: 'markdown', markdown, title: title ?? earlier.data.title };
     return replace(id, [blockId], 'typed', data, undefined, workplace);
   }
-  const block = scene.elements[blockId];
-  if (block?.type !== 'block') {
+  const resolved = resolveElement(blockId, context, scene);
+  const block = resolved?.type === 'block' ? resolved : undefined;
+  if (!block) {
     const anchor = { regionId: blockId };
     const content: NewContent = { id, style: 'typed', anchor, placement: 'auto' };
     return addNew(content, { kind: 'markdown', markdown, title }, workplace);
   }
 
+  const realBlockId = block.id;
   const data: BlockData = { kind: 'markdown', markdown, title: title ?? block.data.title };
   const hint = block.width / (block.scale ?? 1) > BLOCK_WIDTHS.medium ? 'wide' : 'medium';
   const before = lookAround();
@@ -273,21 +273,21 @@ async function edit(
   const { size, scale } = await sizeTyped(data, hint, scaleFor(letter), room, writers);
 
   const surroundings = lookAround();
-  const current = surroundings.scene.elements[blockId];
-  const position = current ? findRoomInPlaceOf(current, [blockId], size, surroundings) : block;
+  const current = surroundings.scene.elements[realBlockId];
+  const position = current ? findRoomInPlaceOf(current, [realBlockId], size, surroundings) : block;
   const { x, y } = current ?? block;
   return {
     proposal: {
       id,
       kind: 'edit',
-      blockId,
+      blockId: realBlockId,
       data,
       size,
       scale,
       offset: { x: position.x - x, y: position.y - y },
       replacement: newBlock(data, size, scale, position),
     },
-    takesBack: [],
+    takesBack: earlier?.kind === 'edit' ? [earlier.id] : [],
   };
 }
 
@@ -308,15 +308,11 @@ async function replace(
     return addNew({ id, style, anchor, placement: 'auto', size }, data, workplace);
   }
   const beforeIds = beforeOriginal.elements.map((element) => element.id);
-  const beforeEnclosing = enclosingInterior(area, beforeIds, before.scene);
   const fillFree =
-    !beforeEnclosing && size === 'fill'
+    size === 'fill'
       ? freeRoomFor({ regionId: regionIds[0] }, context, before, beforeIds)
       : undefined;
-  const fitInside = beforeEnclosing ?? fillFree;
-  const surroundingLetter = beforeEnclosing
-    ? surroundingWritingHeight(beforeEnclosing, before.scene, before.zoom)
-    : null;
+  const fitInside = fillFree;
   const options = {
     style,
     size,
@@ -328,7 +324,7 @@ async function replace(
     },
     originalWidth: fitInside || size ? undefined : area.width,
     fitInside,
-    surroundingLetter,
+    surroundingLetter: null,
     hasExplicitColors: data.kind === 'markdown' && /\\textcolor\b/i.test(data.markdown),
   };
   const result = await composeResult(data, { ...options, surroundings: before }, writers);
@@ -337,12 +333,10 @@ async function replace(
   const { elements, pending, area: currentArea } = findOriginal(regionIds, context, surroundings);
   const takesBack = pending.map((earlier) => earlier.id);
   const elementIds = elements.map((element) => element.id);
-  const enclosing = enclosingInterior(currentArea ?? area, elementIds, surroundings.scene);
-  const targetBox = enclosing ?? fillFree;
-  const position = targetBox
+  const position = fillFree
     ? placeInside(
         result.size,
-        targetBox,
+        fillFree,
         without(surroundings, takesBack).pending.filter(
           (proposal) => !changesAnyOf(proposal, elementIds),
         ),
@@ -400,7 +394,7 @@ function regionBoxesOf(
   const covered = new Set<ElementId>();
   const boxes: Rect[] = [];
   for (const regionId of regionIds) {
-    const region = context.regions.get(regionId);
+    const region = resolveRegion(regionId, context);
     if (!region || (region.proposalId && pendingIds.has(region.proposalId))) continue;
     const regionElements = pickElements(scene, region.elementIds).filter(
       (element) => !element.locked && element.type !== 'annotation',
@@ -453,6 +447,50 @@ function materializeSketch(
 ): Materialized | null {
   const before = lookAround();
   const { anchor, placement, sketch: spec, style, size: sizeHint } = proposal;
+  const isOverlay = placement === 'overlay' || spec.coordinateSpace === 'image';
+
+  if (isOverlay) {
+    const mapping = context.images[spec.image ?? 0] ?? context.images[0];
+    if (!mapping) return null;
+    const worldPerPx =
+      (mapping.worldRect.width / mapping.widthPx + mapping.worldRect.height / mapping.heightPx) / 2;
+    const { pen } = useToolStore.getState().styles;
+    const letter = Math.max(16 * worldPerPx, letterAt(null, before));
+    const rendered = drawOverlaySketch(spec, mapping, {
+      color: pen.color,
+      size: Math.max(2 * worldPerPx, pen.size),
+      letterHeight: letter,
+      slant: 0,
+    });
+    if (rendered.strokes.length === 0) return null;
+
+    const groupId = nanoid();
+    const sourceText = describeSketch(proposal.title, spec);
+    const strokes = rendered.strokes.map((stroke, index) => ({
+      ...stroke,
+      id: nanoid(),
+      author: 'ai' as const,
+      groupId,
+      ...(index === 0 && sourceText ? { sourceText } : {}),
+    }));
+    const targetIds = anchor.regionId
+      ? resolveElementIds(anchor.regionId, context, before.scene)
+      : [];
+    const target =
+      targetIds.length > 0 ? targetOf(pickElements(before.scene, targetIds)) : undefined;
+    return {
+      proposal: {
+        id: proposal.id,
+        kind: 'add',
+        data: { kind: 'markdown' as const, markdown: '', title: proposal.title },
+        elements: strokes,
+        letterHeight: letter,
+        ...(target && target.length > 0 ? { target } : {}),
+      },
+      takesBack: [],
+    };
+  }
+
   const exceptIds: ElementId[] = replacing?.exceptIds
     ? [...replacing.exceptIds]
     : (replacing?.target.map((t) => t.id) ?? []);

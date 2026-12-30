@@ -44,24 +44,37 @@ export function arrangeGrid(
   let top = 0;
   let y = 0;
   rows.forEach((row, index) => {
-    const ascent = Math.max(0.9 * size, ...row.map((cell) => cell.ascent));
+    const extents = row.map(inkVerticalBounds);
+    const ascent = Math.max(0.9 * size, ...extents.map((extent) => extent.ascent));
     if (index === 0) top = -ascent;
     else {
-      if (layout.hasLineBefore.row(index)) rowLines.push(y + layout.rowGap / 2);
-      y += layout.rowGap + ascent;
+      const hasRule = layout.hasLineBefore.row(index);
+      const effectiveGap = hasRule ? Math.max(layout.rowGap, 0.9 * size) : layout.rowGap;
+      if (hasRule) rowLines.push(y + effectiveGap / 2);
+      y += effectiveGap + ascent;
     }
+    let rowBottom = y + 0.05 * size;
     row.forEach((box, column) => {
       const free = (widths[column] ?? 0) - box.width;
       const x = (starts[column] ?? 0) + free * SHARE_BEFORE[layout.align(column)];
-      parts.push({ box, x: x + hand.vary(0.05 * size), y: y + hand.vary(0.03 * size) });
+      const cellY = y + hand.vary(0.03 * size);
+      parts.push({ box, x: x + hand.vary(0.05 * size), y: cellY });
+      rowBottom = Math.max(rowBottom, cellY + (extents[column]?.descent ?? box.descent));
     });
-    y += Math.max(0.05 * size, ...row.map((cell) => cell.descent));
+    y = rowBottom;
   });
 
   const loose = () => hand.vary(0.15 * size);
+  const ruleSway = () => hand.vary(Math.min(0.04 * size, layout.rowGap * 0.1));
+  const ruleWobble = Math.min(size, layout.rowGap * 0.6);
   const lines = [
     ...rowLines.map((at) =>
-      looseLine({ x: loose(), y: at + loose() / 3 }, { x: width + loose(), y: at }, size, hand),
+      looseLine(
+        { x: loose(), y: at + ruleSway() },
+        { x: width + loose(), y: at + ruleSway() },
+        ruleWobble,
+        hand,
+      ),
     ),
     ...columns.filter(layout.hasLineBefore.column).map((column) => {
       const x = (starts[column] ?? 0) - layout.gap(column) / 2;
@@ -70,4 +83,19 @@ export function arrangeGrid(
   ];
   parts.push(lineArt(lines));
   return combine(parts, width);
+}
+
+function inkVerticalBounds(box: Box): { ascent: number; descent: number } {
+  let minY = 0;
+  let maxY = 0;
+  for (const line of box.lines) {
+    for (const point of line.points) {
+      if (point.y < minY) minY = point.y;
+      if (point.y > maxY) maxY = point.y;
+    }
+  }
+  return {
+    ascent: Math.max(box.ascent, -minY),
+    descent: Math.max(box.descent, maxY),
+  };
 }

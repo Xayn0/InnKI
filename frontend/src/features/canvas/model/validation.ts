@@ -69,11 +69,12 @@ export function isCanvasElement(value: unknown): value is CanvasElement {
 }
 
 const ELEMENT_CHECKS: Record<ElementType, (element: Fields) => boolean> = {
-  stroke: ({ tool, color, size, points, simulatePressure }) =>
+  stroke: ({ tool, color, size, points, simulatePressure, opacity }) =>
     isInkTool(tool) &&
     isText(color) &&
     isLength(size) &&
     isFlag(simulatePressure) &&
+    isOptional(opacity, isOpacity) &&
     isListOf(points, isCoordinate) &&
     points.length > 0 &&
     points.length % 3 === 0,
@@ -141,6 +142,10 @@ function isLength(value: unknown): boolean {
 
 function isScale(value: unknown): boolean {
   return isCoordinate(value) && value > 0;
+}
+
+function isOpacity(value: unknown): boolean {
+  return isNumber(value) && value > 0 && value <= 1;
 }
 
 function isPoint(value: unknown): boolean {

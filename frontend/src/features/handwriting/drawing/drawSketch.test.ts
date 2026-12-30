@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isCanvasElement, rectUnion } from '@/features/canvas';
 import type { SketchSpec } from '@/features/canvas/model/types';
 import type { HandwritingStyle } from '../index';
-import { drawSketch } from './drawSketch';
+import { drawOverlaySketch, drawSketch } from './drawSketch';
 
 const STYLE: HandwritingStyle = {
   color: 'ink.default',
@@ -144,5 +144,104 @@ describe('drawSketch', () => {
     expect(cellBounds.width).toBeLessThan(100);
     expect(cellBounds.x).toBeGreaterThan(95);
     expect(cellBounds.x + cellBounds.width).toBeLessThan(205);
+  });
+});
+
+describe('drawOverlaySketch', () => {
+  const mapping = {
+    worldRect: { x: 100, y: 200, width: 800, height: 600 },
+    widthPx: 400,
+    heightPx: 300,
+  };
+
+  it('maps image pixels 1:1 into canvas world coordinates without origin subtraction or thickness clamp', () => {
+    const spec: SketchSpec = {
+      width: 400,
+      height: 300,
+      coordinateSpace: 'image',
+      image: 0,
+      items: [
+        {
+          kind: 'line',
+          x1: 50,
+          y1: 50,
+          x2: 150,
+          y2: 50,
+          color: 'red',
+          strokeWidth: 4,
+          opacity: 0.4,
+          tool: 'highlighter',
+        },
+        {
+          kind: 'circle',
+          cx: 250,
+          cy: 150,
+          rx: 40,
+          ry: 20,
+          color: 'blue',
+          strokeWidth: 3,
+        },
+      ],
+    };
+
+    const result = drawOverlaySketch(spec, mapping, STYLE);
+    expect(result.strokes).toHaveLength(2);
+    expect(result.strokes.every(isCanvasElement)).toBe(true);
+
+    const [line, circle] = result.strokes;
+    expect(line?.color).toBe('ink.red');
+    expect(line?.tool).toBe('highlighter');
+    expect(line?.opacity).toBeCloseTo(0.4);
+    expect(line?.size).toBeCloseTo(8);
+    expect(line!.x + line!.width / 2).toBeCloseTo(300, 0);
+    expect(line!.y + line!.height / 2).toBeCloseTo(300, 0);
+    expect(line!.width).toBeCloseTo(208, 0);
+
+    expect(circle?.color).toBe('ink.blue');
+    expect(circle!.x + circle!.width / 2).toBeCloseTo(600, 0);
+    expect(circle!.y + circle!.height / 2).toBeCloseTo(500, 0);
+    expect(circle!.width).toBeCloseTo(166, 0);
+    expect(circle!.height).toBeCloseTo(86, 0);
+  });
+
+  it('supports arcs, dashed strokes, and aligned sized text', () => {
+    const spec: SketchSpec = {
+      width: 400,
+      height: 300,
+      coordinateSpace: 'image',
+      items: [
+        { kind: 'line', x1: 20, y1: 20, x2: 220, y2: 20, dashed: true, color: 'green' },
+        {
+          kind: 'arc',
+          cx: 200,
+          cy: 150,
+          r: 50,
+          startDeg: 0,
+          endDeg: 90,
+          dashed: true,
+          label: '90',
+          color: 'orange',
+        },
+        {
+          kind: 'text',
+          x: 200,
+          y: 240,
+          text: 'Center',
+          fontSize: 18,
+          align: 'center',
+          color: 'red',
+        },
+      ],
+    };
+
+    const result = drawOverlaySketch(spec, mapping, STYLE);
+    expect(result.strokes.every(isCanvasElement)).toBe(true);
+    const greenDashes = result.strokes.filter((s) => s.color === 'ink.green');
+    expect(greenDashes.length).toBeGreaterThan(5);
+    const orangeArc = result.strokes.filter((s) => s.color === 'ink.orange');
+    expect(orangeArc.length).toBeGreaterThan(3);
+    const redText = result.strokes.filter((s) => s.color === 'ink.red');
+    const textBounds = rectUnion(redText)!;
+    expect(Math.abs(textBounds.x + textBounds.width / 2 - 500)).toBeLessThan(15);
   });
 });

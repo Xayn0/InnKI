@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Rect, StrokeElement } from '@/features/canvas';
 import { rect, sceneOf } from '../testing/fixtures';
-import { enclosingInterior, innerBoxOf } from './innerBox';
+import { innerBoxOf } from './innerBox';
 
 function polyStroke(id: string, coords: Array<[number, number]>, size = 4): StrokeElement {
   const xs = coords.map(([x]) => x);
@@ -151,85 +151,5 @@ describe('innerBoxOf', () => {
     expect(inner.x + inner.width).toBeLessThan(556);
     expect(inner.y).toBeGreaterThan(204);
     expect(inner.y + inner.height).toBeLessThan(416);
-  });
-});
-
-describe('enclosingInterior', () => {
-  it('detects a single closed rectangle enclosing replaced content', () => {
-    const outer = rect(100, 100, 400, 220);
-    const frame = polyStroke('frame', [
-      ...linePoints(100, 100, 500, 100),
-      ...linePoints(500, 100, 500, 320),
-      ...linePoints(500, 320, 100, 320),
-      ...linePoints(100, 320, 100, 100),
-    ]);
-    const poem = polyStroke('poem', linePoints(160, 180, 420, 220));
-    const inner = enclosingInterior(poem, ['poem'], sceneOf(frame, poem));
-    expect(inner).not.toBeNull();
-    expectStrictlyInside(inner!, outer);
-  });
-
-  it('detects a 4-stroke rectangle with slanted bottom and merged header above it', () => {
-    const header = polyStroke('header', linePoints(120, 130, 440, 130), 4);
-    const top = polyStroke('top', linePoints(100, 180, 500, 180), 4);
-    const right = polyStroke('right', linePoints(500, 180, 500, 400), 4);
-    const bottom = polyStroke('bottom', linePoints(100, 370, 500, 400), 4);
-    const left = polyStroke('left', linePoints(100, 180, 100, 370), 4);
-    const poem = polyStroke('poem', linePoints(180, 250, 400, 300), 4);
-    const inner = enclosingInterior(
-      poem,
-      ['poem'],
-      sceneOf(header, top, right, bottom, left, poem),
-    );
-    expect(inner).not.toBeNull();
-    expect(inner!.y).toBeGreaterThan(184);
-    expect(inner!.y + inner!.height).toBeLessThan(370);
-  });
-
-  it('returns null for the middle line of an open paragraph', () => {
-    const l1 = polyStroke('l1', linePoints(100, 100, 400, 100));
-    const l2 = polyStroke('l2', linePoints(140, 140, 360, 140));
-    const l3 = polyStroke('l3', linePoints(100, 180, 400, 180));
-    expect(enclosingInterior(l2, ['l2'], sceneOf(l1, l2, l3))).toBeNull();
-  });
-
-  it('does not mistake a gap in the next line for the place of a word in a paragraph', () => {
-    const words: Array<[string, number, number, number]> = [
-      ['a1', 100, 420, 100],
-      ['b1', 100, 160, 140],
-      ['b2', 180, 250, 140],
-      ['b3', 270, 420, 140],
-      ['c1', 100, 170, 180],
-      ['c2', 390, 420, 180],
-      ['d1', 100, 420, 220],
-    ];
-    const strokes = words.map(([id, from, to, y]) =>
-      polyStroke(
-        id,
-        Array.from({ length: 13 }, (_, i): [number, number] => [
-          from + ((to - from) * i) / 12,
-          y + (i % 2) * 20,
-        ]),
-      ),
-    );
-    const word = strokes.find(({ id }) => id === 'b2')!;
-    const inner = enclosingInterior(word, ['b2'], sceneOf(...strokes));
-
-    if (inner) expect(inner.y).toBeLessThan(160);
-  });
-
-  it('detects a clean draw-and-hold circle with overlap seam as an enclosing frame', () => {
-    const cx = 300;
-    const cy = 260;
-    const r = 110;
-    const coords: Array<[number, number]> = Array.from({ length: 75 }, (_, i) => {
-      const a = (2 * Math.PI * i) / 72;
-      return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
-    });
-    const circle = polyStroke('clean-circle', coords, 2.5);
-    const label = polyStroke('label', linePoints(270, 260, 330, 260), 2.5);
-    const inner = enclosingInterior(label, ['label'], sceneOf(circle, label));
-    expect(inner).not.toBeNull();
-    expectStrictlyInside(inner!, circle);
   });
 });

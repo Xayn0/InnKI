@@ -2,9 +2,9 @@ import {
   canScaleElements,
   capitalHeight,
   moveElement,
-  rectCenter,
   rectUnion,
   scaleElement,
+  type BlockData,
   type CanvasElement,
   type ElementId,
   type Point,
@@ -24,7 +24,6 @@ import {
 import { composeResult, type Writers } from './composeResult';
 import { MAX_DEFAULT_FILL_RATIO, SIZE_STEP } from './fitResult';
 import { surroundingWritingHeight, USUAL_LETTER } from './handwritingNear';
-import { enclosingInterior, hasWalledInterior, innerBoxAround } from './innerBox';
 import type { ReplaceHint } from './materializeProposal';
 import { findOriginal, targetOf, type Original } from './originals';
 import { strokesOf } from './pagePlace';
@@ -159,46 +158,28 @@ interface TargetRoom {
   allExceptIds: ElementId[];
 }
 
-function resolveTargetRoom(
-  currentArea: Rect,
-  { anchor, placement, size, isInPlace, context, before, elementIds, replacing }: MoveOptions,
-): TargetRoom {
+function resolveTargetRoom({
+  anchor,
+  placement,
+  size,
+  isInPlace,
+  context,
+  before,
+  elementIds,
+  replacing,
+}: MoveOptions): TargetRoom {
   const allExceptIds = [...elementIds, ...(replacing?.exceptIds ?? [])];
   let frameInside: Rect | undefined;
   let destinationArea: Rect | undefined;
   if (placement === 'inside' && !isInPlace) {
     const container = resolveContainer(anchor, context, before.scene);
-    const isWalled = Boolean(
-      container &&
-      (container.isFrame ||
-        hasWalledInterior(container.rect, before.scene, allExceptIds) ||
-        (container.whole &&
-          innerBoxAround(
-            container.whole,
-            rectCenter(container.rect),
-            before.scene,
-            allExceptIds,
-          ) !== null)),
-    );
-    if (isWalled) {
+    if (container?.isFrame) {
       frameInside = insideArea(anchor, context, before.scene, allExceptIds) ?? undefined;
     } else {
-      const replacingEnclosing = replacing?.area
-        ? (enclosingInterior(replacing.area, allExceptIds, before.scene) ?? undefined)
-        : undefined;
-      if (replacingEnclosing) {
-        frameInside = replacingEnclosing;
-      } else {
-        destinationArea = replacing?.area ?? container?.rect;
-      }
+      destinationArea = replacing?.area ?? container?.rect;
     }
-  } else if (isInPlace) {
-    frameInside = enclosingInterior(currentArea, allExceptIds, before.scene) ?? undefined;
   } else if (replacing?.area) {
-    const replacingEnclosing =
-      enclosingInterior(replacing.area, allExceptIds, before.scene) ?? undefined;
-    if (replacingEnclosing) frameInside = replacingEnclosing;
-    else destinationArea = replacing.area;
+    destinationArea = replacing.area;
   }
   const fillFree =
     !frameInside && size === 'fill'
@@ -235,11 +216,40 @@ function placeMoved(
   );
 }
 
+function recomposeElements(
+  data: BlockData,
+  style: AnswerStyle,
+  currentArea: Rect,
+  currentLetter: number | undefined,
+  { fitInside, surroundingLetter }: TargetRoom,
+  options: MoveOptions,
+) {
+  return composeResult(
+    data,
+    {
+      style,
+      size: options.size,
+      scaleFactor: options.scale,
+      currentLetter,
+      hasExplicitColors: data.kind === 'markdown' && /\\textcolor\b/i.test(data.markdown),
+      place: {
+        anchor: fitInside ?? currentArea,
+        strokes: strokesOf(options.before.scene),
+        lines: null,
+      },
+      fitInside,
+      surroundingLetter,
+      surroundings: options.before,
+    },
+    options.writers,
+  );
+}
+
 async function movePendingResult(pending: Result, options: MoveOptions): Promise<Result | null> {
   const currentArea = rectUnion(pending.elements);
   if (!currentArea) return null;
-  const targetRoom = resolveTargetRoom(currentArea, options);
-  const { fitInside, surroundingLetter } = targetRoom;
+  const targetRoom = resolveTargetRoom(options);
+  const { fitInside } = targetRoom;
   const shouldRecompose =
     fitInside !== undefined || options.size !== undefined || options.scale !== undefined;
 
@@ -248,23 +258,13 @@ async function movePendingResult(pending: Result, options: MoveOptions): Promise
       ? 'handwriting'
       : 'typed';
     const currentLetter = currentLetterOf(pending.elements, pending.letterHeight);
-    const result = await composeResult(
+    const result = await recomposeElements(
       pending.data,
-      {
-        style,
-        size: options.size,
-        scaleFactor: options.scale,
-        currentLetter,
-        place: {
-          anchor: fitInside ?? currentArea,
-          strokes: strokesOf(options.before.scene),
-          lines: null,
-        },
-        fitInside,
-        surroundingLetter,
-        surroundings: options.before,
-      },
-      options.writers,
+      style,
+      currentArea,
+      currentLetter,
+      targetRoom,
+      options,
     );
     const position = placeMoved(result.size, currentArea, targetRoom, options);
     return result.placeAt(position);
@@ -295,30 +295,20 @@ async function movePendingEdit(
     width: edit.size.width,
     height: edit.size.height,
   };
-  const targetRoom = resolveTargetRoom(currentArea, options);
-  const { fitInside, surroundingLetter } = targetRoom;
+  const targetRoom = resolveTargetRoom(options);
+  const { fitInside } = targetRoom;
   let nextData = edit.data;
   let nextSize = edit.size;
   let nextScale = edit.scale;
 
   if (fitInside !== undefined || options.size !== undefined || options.scale !== undefined) {
-    const composed = await composeResult(
+    const composed = await recomposeElements(
       edit.data,
-      {
-        style: 'typed',
-        size: options.size,
-        scaleFactor: options.scale,
-        currentLetter: USUAL_LETTER * edit.scale,
-        place: {
-          anchor: fitInside ?? currentArea,
-          strokes: strokesOf(options.before.scene),
-          lines: null,
-        },
-        fitInside,
-        surroundingLetter,
-        surroundings: options.before,
-      },
-      options.writers,
+      'typed',
+      currentArea,
+      USUAL_LETTER * edit.scale,
+      targetRoom,
+      options,
     );
     const placed = composed.placeAt({ x: 0, y: 0 }).elements[0];
     nextSize = composed.size;
@@ -364,7 +354,7 @@ async function moveAcceptedElements(
 ): Promise<MovedResult | null> {
   const currentArea = rectUnion(currentElements);
   if (!currentArea) return null;
-  const targetRoom = resolveTargetRoom(currentArea, options);
+  const targetRoom = resolveTargetRoom(options);
   const { fitInside, surroundingLetter } = targetRoom;
 
   const [single] = currentElements;
@@ -373,23 +363,13 @@ async function moveAcceptedElements(
     single?.type === 'block' &&
     (fitInside !== undefined || options.size !== undefined || options.scale !== undefined)
   ) {
-    const composed = await composeResult(
+    const composed = await recomposeElements(
       single.data,
-      {
-        style: 'typed',
-        size: options.size,
-        scaleFactor: options.scale,
-        currentLetter: USUAL_LETTER * (single.scale ?? 1),
-        place: {
-          anchor: fitInside ?? currentArea,
-          strokes: strokesOf(options.before.scene),
-          lines: null,
-        },
-        fitInside,
-        surroundingLetter,
-        surroundings: options.before,
-      },
-      options.writers,
+      'typed',
+      currentArea,
+      USUAL_LETTER * (single.scale ?? 1),
+      targetRoom,
+      options,
     );
     const position = placeMoved(composed.size, currentArea, targetRoom, options);
     const placed = composed.placeAt(position).elements[0];

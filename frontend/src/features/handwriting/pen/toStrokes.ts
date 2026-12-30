@@ -13,6 +13,10 @@ export interface Ink {
   letterHeight: number;
 }
 
+export interface StrokeOptions {
+  exact?: boolean;
+}
+
 const SAMPLE_DISTANCE = 0.17;
 
 const PRESSURE = 0.46;
@@ -28,25 +32,44 @@ const LIFTING = 0.55;
 
 const RESPONSE = 0.5;
 
-export function toStrokes(lines: readonly PenLine[], wanted: Ink, hand: Hand): StrokeElement[] {
-  const ink = legible(wanted);
+export function toStrokes(
+  lines: readonly PenLine[],
+  wanted: Ink,
+  hand: Hand,
+  options?: StrokeOptions,
+): StrokeElement[] {
+  const exact = options?.exact === true;
+  const ink = exact ? { ...wanted, pressure: wanted.pressure ?? 0.5 } : legible(wanted);
 
   const id = nanoid();
   const createdAt = Date.now();
   return lines.map((line, index): StrokeElement => {
-    const samples = sampleCurve(line.points, SAMPLE_DISTANCE * ink.letterHeight);
-    const box = boundsOf(samples, ink.size);
+    const strokeSize =
+      line.strokeWidth !== undefined && Number.isFinite(line.strokeWidth) && line.strokeWidth > 0
+        ? line.strokeWidth
+        : ink.size;
+    const sampleStep = exact ? Math.max(1.5, strokeSize * 0.6) : SAMPLE_DISTANCE * ink.letterHeight;
+    const samples = sampleCurve(line.points, sampleStep);
+    const box = boundsOf(samples, strokeSize);
+    const points = exact
+      ? uniformPressure(samples, box, ink.pressure)
+      : withPressure(samples, box, ink.pressure + (line.firm ? FIRMNESS : 0), hand);
+    const opacity =
+      line.opacity !== undefined && Number.isFinite(line.opacity) && line.opacity > 0
+        ? Math.min(1, line.opacity)
+        : undefined;
     return {
       id: `${id}-${index}`,
       type: 'stroke',
       author: 'ai',
       createdAt,
-      tool: 'pen',
+      tool: line.tool ?? 'pen',
       color: line.color ?? ink.color,
-      size: ink.size,
+      size: strokeSize,
+      ...(opacity !== undefined ? { opacity } : {}),
       simulatePressure: false,
       ...box,
-      points: withPressure(samples, box, ink.pressure + (line.firm ? FIRMNESS : 0), hand),
+      points,
     };
   });
 }
@@ -72,6 +95,15 @@ function boundsOf(samples: readonly Point[], size: number) {
     width: round(right - left + size),
     height: round(bottom - top + size),
   };
+}
+
+function uniformPressure(samples: readonly Point[], origin: Point, base: number): number[] {
+  const clamped = round(Math.min(1, Math.max(0.05, base)));
+  const points: number[] = [];
+  for (const sample of samples) {
+    points.push(round(sample.x - origin.x), round(sample.y - origin.y), clamped);
+  }
+  return points;
 }
 
 function withPressure(

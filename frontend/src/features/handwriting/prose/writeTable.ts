@@ -5,7 +5,7 @@ import { joinPieces, type Piece } from '../layout/pieces';
 import { writeInline, type Writing } from './writeInline';
 
 const COLUMN_GAP = 1.1;
-const ROW_GAP = 0.75;
+const ROW_GAP = 0.85;
 const GRID_ROW_GAP = 1.4;
 const GRID_EMPTY_ASCENT = 1.5;
 const EMPTY_CELL_WIDTH = 2.2;
@@ -26,7 +26,7 @@ export function writeTable(table: Element, writing: Writing): Box {
         hand,
       );
       const minAscent = cell.length === 0 ? emptyAscent : size;
-      return { ...box, ascent: Math.max(box.ascent, minAscent) };
+      return withInkBounds(box, minAscent);
     }),
   );
   const alignments = (rows[0] ?? []).map((cell) => alignmentOf(cell, gridBoard));
@@ -93,4 +93,20 @@ function alignmentOf(cell: Element, gridBoard: boolean): Alignment {
   const align = cell instanceof HTMLElement ? cell.style.textAlign : '';
   if (align === 'right' || align === 'center' || align === 'left') return align;
   return gridBoard ? 'center' : 'left';
+}
+
+function withInkBounds(box: Box, minAscent: number): Box {
+  let minY = 0;
+  let maxY = 0;
+  for (const line of box.lines) {
+    for (const point of line.points) {
+      if (point.y < minY) minY = point.y;
+      if (point.y > maxY) maxY = point.y;
+    }
+  }
+  return {
+    ...box,
+    ascent: Math.max(box.ascent, minAscent, -minY),
+    descent: Math.max(box.descent, maxY),
+  };
 }

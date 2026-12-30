@@ -179,11 +179,11 @@ describe('buildRunContext', () => {
     });
     const pending = canvas.regions.filter((region) => region.pending);
     expect(pending.map(({ id, content }) => [id, content])).toEqual([
-      ['near-result', '$1$'],
-      ['far-result', '$2$'],
+      ['pending-1', '$1$'],
+      ['pending-2', '$2$'],
     ]);
     expect(pending[1]?.rect.height).toBe(0);
-    expect(regions.get('far-result')?.proposalId).toBe('p2');
+    expect(regions.get('pending-2')?.proposalId).toBe('p2');
   });
 });
 

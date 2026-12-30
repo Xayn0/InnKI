@@ -142,4 +142,23 @@ describe('insideLetterBounds and freeLetterHeight', () => {
       }).max,
     ).toBe(60);
   });
+
+  it('enforces readable minimum letter height floors in insideLetterBounds', () => {
+    const small = insideLetterBounds({
+      target: { width: 80, height: 18 },
+      base: 22,
+      zoom: 1,
+      surrounding: null,
+    });
+    expect(small.min).toBeGreaterThanOrEqual(12);
+    expect(small.min).toBeCloseTo(13, 1);
+
+    const zoomedOut = insideLetterBounds({
+      target: { width: 1000, height: 400 },
+      base: 100,
+      zoom: 0.25,
+      surrounding: null,
+    });
+    expect(zoomedOut.min).toBeCloseTo(52, 1);
+  });
 });

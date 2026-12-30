@@ -102,4 +102,35 @@ describe('composeResult handwriting inside tiny frames', () => {
 
     expect(capturedSize).toBeLessThan(3);
   });
+
+  it('never shrinks typed blocks below the 0.65 readability scale floor', async () => {
+    const writers: Writers = {
+      size: vi.fn(async () => ({ width: 480, height: 320 })),
+      sizeAt: vi.fn(async (_data, widths: readonly number[]) =>
+        widths.map((w) => ({ width: w, height: 300 })),
+      ),
+      write: vi.fn(async () => ({ strokes: [], size: { width: 0, height: 0 } })),
+    };
+
+    const result = await composeResult(
+      { kind: 'markdown', markdown: 'Important notes' },
+      {
+        style: 'typed',
+        place: null,
+        fitInside: { x: 0, y: 0, width: 120, height: 60 },
+        surroundings: {
+          scene: { version: 1, paper: 'dots', elements: {}, order: [] },
+          viewport: { x: 0, y: 0, width: 800, height: 600 },
+          zoom: 1,
+          pending: [],
+        },
+      },
+      writers,
+    );
+    const blockEl = result.placeAt({ x: 0, y: 0 }).elements[0];
+    expect(blockEl?.type).toBe('block');
+    if (blockEl?.type === 'block') {
+      expect(blockEl.scale).toBeGreaterThanOrEqual(0.65);
+    }
+  });
 });

@@ -1,4 +1,5 @@
 import type { RunContext } from '../context/buildRunContext';
+import { resolveRegion } from '../context/resolveId';
 import { isFrameRegion } from '../page/readPage';
 import { NEW_SECTION, type Anchor, type CanvasProposal, type Placement } from '../protocol';
 import { assertNever } from '@/shared/lib/assert';
@@ -54,11 +55,13 @@ export function describeChange(proposal: CanvasProposal, context: Known): string
 
 function describePlace({ regionId }: Anchor, placement: Placement, { regions }: Known): string {
   if (regionId === NEW_SECTION) return 'in a new section below everything else';
-  const region = regionId === undefined ? undefined : regions.get(regionId);
+  const region = resolveRegion(regionId, { regions });
   const target = region && isFrameRegion(region) ? 'the drawn frame' : 'what was there';
   switch (placement) {
     case 'inside':
       return region && isFrameRegion(region) ? 'inside the drawn frame' : 'inside the marked place';
+    case 'overlay':
+      return 'directly over what was there';
     case 'right':
     case 'left':
       return `to the ${placement} of ${target}, not in it`;

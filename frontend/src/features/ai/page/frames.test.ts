@@ -169,7 +169,7 @@ describe('a page with a frame', () => {
     const { regions, sections } = readPage(page.scene());
 
     const [frame, ...others] = regions;
-    expect(frame).toMatchObject({ id: 'frame-1', kind: 'ink' });
+    expect(frame).toMatchObject({ id: 'frame-1', kind: 'frame' });
     expect(frame?.elementIds.toSorted()).toEqual(idsOf(sides));
     expect(frame?.content).toContain('still empty');
 

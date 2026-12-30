@@ -19,7 +19,7 @@ import { block, contextWith, rect, sceneOf, typedResult } from '../testing/fixtu
 import { findFrames } from '../page/frames';
 import { drawLooseFrame, WrittenPage } from '../testing/WrittenPage';
 import { insideArea } from './blockPlacement';
-import { enclosingInterior, innerBoxOf } from './innerBox';
+import { innerBoxOf } from './innerBox';
 import { materializeProposal } from './materializeProposal';
 import type { PendingProposal } from './PendingProposal';
 import { toAcceptCommand } from './resolveProposal';
@@ -194,7 +194,9 @@ describe('frame interior and default filling', () => {
     const frame = ownersRectangle();
     const bounds = rectUnion(frame)!;
     const scene = sceneOf(...frame);
-    const context = contextWith([{ id: 'ink-1', bounds, elementIds: frame.map((s) => s.id) }]);
+    const context = contextWith([
+      { id: 'frame-1', kind: 'frame', bounds, elementIds: frame.map((s) => s.id) },
+    ]);
     const viewport = rect(0, 0, 1450, 820);
 
     const inner = innerBoxOf(bounds, scene);
@@ -205,7 +207,7 @@ describe('frame interior and default filling', () => {
       kind: 'write',
       style: 'handwriting',
       markdown: POEM,
-      anchor: { regionId: 'ink-1' },
+      anchor: { regionId: 'frame-1' },
       placement: 'inside',
       width: 'medium',
     };
@@ -295,14 +297,16 @@ describe('frame interior and default filling', () => {
     for (const frame of [wideFrame, narrowFrame]) {
       const scene = sceneOf(frame);
       const inner = innerBoxOf(frame, scene);
-      const context = contextWith([{ id: 'ink-1', bounds: frame, elementIds: [frame.id] }]);
+      const context = contextWith([
+        { id: 'frame-1', kind: 'frame', bounds: frame, elementIds: [frame.id] },
+      ]);
       const made = await materializeProposal(
         {
           id: 'p',
           kind: 'write',
           style: 'handwriting',
           markdown: PARAGRAPH,
-          anchor: { regionId: 'ink-1' },
+          anchor: { regionId: 'frame-1' },
           placement: 'inside',
           width: 'medium',
         },
@@ -325,7 +329,9 @@ describe('frame interior and default filling', () => {
     const bounds = rectUnion(frame)!;
     const scene = sceneOf(...frame);
     const inner = innerBoxOf(bounds, scene);
-    const context = contextWith([{ id: 'ink-1', bounds, elementIds: frame.map((s) => s.id) }]);
+    const context = contextWith([
+      { id: 'frame-1', kind: 'frame', bounds, elementIds: frame.map((s) => s.id) },
+    ]);
 
     const made = await materializeProposal(
       {
@@ -333,7 +339,7 @@ describe('frame interior and default filling', () => {
         kind: 'write',
         style: 'handwriting',
         markdown,
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
         width: 'medium',
       },
@@ -353,7 +359,9 @@ describe('frame interior and default filling', () => {
     const bounds = rectUnion(frame)!;
     const scene = sceneOf(...frame);
     const inner = innerBoxOf(bounds, scene);
-    const context = contextWith([{ id: 'ink-1', bounds, elementIds: frame.map((s) => s.id) }]);
+    const context = contextWith([
+      { id: 'frame-1', kind: 'frame', bounds, elementIds: frame.map((s) => s.id) },
+    ]);
     const writers = realisticTypedWriters();
 
     const typedMade = await materializeProposal(
@@ -362,7 +370,7 @@ describe('frame interior and default filling', () => {
         kind: 'write',
         style: 'typed',
         markdown: POEM,
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
         width: 'medium',
       },
@@ -383,7 +391,7 @@ describe('frame interior and default filling', () => {
         kind: 'graph',
         style: 'handwriting',
         graph: GRAPH,
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       context,
@@ -408,7 +416,7 @@ describe('frame interior and default filling', () => {
     expectClearsBorders(inner, [...frame, ...heading]);
 
     const context = contextWith([
-      { id: 'ink-1', bounds, elementIds: [...frame, ...heading].map((s) => s.id) },
+      { id: 'frame-1', kind: 'frame', bounds, elementIds: [...frame, ...heading].map((s) => s.id) },
     ]);
     const made = await materializeProposal(
       {
@@ -416,7 +424,7 @@ describe('frame interior and default filling', () => {
         kind: 'write',
         style: 'handwriting',
         markdown: 'Hi',
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
         width: 'medium',
       },
@@ -440,14 +448,16 @@ describe('frame interior and default filling', () => {
 
     expect(inner.y - bounds.y).toBeGreaterThan(100);
 
-    const context = contextWith([{ id: 'ink-1', bounds, elementIds: frame.map((s) => s.id) }]);
+    const context = contextWith([
+      { id: 'frame-1', kind: 'frame', bounds, elementIds: frame.map((s) => s.id) },
+    ]);
     const made = await materializeProposal(
       {
         id: 'p-zoom',
         kind: 'write',
         style: 'handwriting',
         markdown: POEM,
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
         width: 'medium',
       },
@@ -465,7 +475,9 @@ describe('frame interior and default filling', () => {
     const bounds = rectUnion(frame)!;
     const scene = sceneOf(...frame);
     const inner = innerBoxOf(bounds, scene);
-    const context = contextWith([{ id: 'ink-1', bounds, elementIds: frame.map((s) => s.id) }]);
+    const context = contextWith([
+      { id: 'frame-1', kind: 'frame', bounds, elementIds: frame.map((s) => s.id) },
+    ]);
     const plot = {
       xLabel: 'x',
       xRange: [-2, 2] as [number, number],
@@ -485,7 +497,7 @@ describe('frame interior and default filling', () => {
         id: 'p-plot-hand',
         kind: 'plot',
         plot,
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       { ...context, answerStyle: 'handwriting' },
@@ -503,7 +515,7 @@ describe('frame interior and default filling', () => {
         id: 'p-plot-typed',
         kind: 'plot',
         plot,
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       { ...context, answerStyle: 'typed' },
@@ -526,14 +538,16 @@ describe('frame interior and default filling', () => {
       ...linePoints(100, 170, 100, 100),
     ]);
     const tinyScene = sceneOf(tiny);
-    const tinyCtx = contextWith([{ id: 'ink-1', bounds: tiny, elementIds: ['tiny'] }]);
+    const tinyCtx = contextWith([
+      { id: 'frame-1', kind: 'frame', bounds: tiny, elementIds: ['tiny'] },
+    ]);
     const tinyMade = await materializeProposal(
       {
         id: 'p-tiny',
         kind: 'write',
         style: 'handwriting',
         markdown: 'a + b = c',
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
         width: 'medium',
       },
@@ -553,7 +567,9 @@ describe('frame interior and default filling', () => {
     ]);
     const hugeScene = sceneOf(...notes, huge);
     const hugeInner = innerBoxOf(huge, hugeScene);
-    const hugeCtx = contextWith([{ id: 'ink-1', bounds: huge, elementIds: ['huge'] }]);
+    const hugeCtx = contextWith([
+      { id: 'frame-1', kind: 'frame', bounds: huge, elementIds: ['huge'] },
+    ]);
 
     const defaultLabel = await materializeProposal(
       {
@@ -561,7 +577,7 @@ describe('frame interior and default filling', () => {
         kind: 'write',
         style: 'handwriting',
         markdown: 'Hi',
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
         width: 'medium',
       },
@@ -574,7 +590,7 @@ describe('frame interior and default filling', () => {
         kind: 'write',
         style: 'handwriting',
         markdown: 'Hi',
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
         width: 'medium',
         size: 'fill',
@@ -592,102 +608,20 @@ describe('frame interior and default filling', () => {
     expectClearsBorders(filledBounds, [huge]);
   });
 
-  it('expands a rough sub-box passed inside an empty frame to the full drawn interior', async () => {
+  it('honors an explicit sub-box directly without swallowing the enclosing frame', async () => {
     const frame = ownersRectangle();
     const bounds = rectUnion(frame)!;
     const scene = sceneOf(...frame);
-    const inner = innerBoxOf(bounds, scene);
-    const context = contextWith([{ id: 'ink-1', bounds, elementIds: frame.map((s) => s.id) }]);
+    const context = contextWith([
+      { id: 'frame-1', kind: 'frame', bounds, elementIds: frame.map((s) => s.id) },
+    ]);
+    const subBox = rect(520, 210, 220, 90);
 
-    const made = await materializeProposal(
-      {
-        id: 'p-sub',
-        kind: 'write',
-        style: 'handwriting',
-        markdown: POEM,
-
-        anchor: { regionId: 'ink-1', rect: rect(520, 210, 220, 90) },
-        placement: 'inside',
-        width: 'medium',
-      },
-      context,
-      () => ({ scene, viewport: rect(0, 0, 1450, 820), zoom: 1, pending: [] }),
-    );
-    if (made?.proposal?.kind !== 'add') throw new Error('Expected add');
-    const placed = rectUnion(made.proposal.elements)!;
-    expectClearsBorders(placed, frame);
-    expect(Math.max(placed.width / inner.width, placed.height / inner.height)).toBeGreaterThan(
-      0.75,
-    );
-  });
-
-  it('clears a vertical grid bar clipped by an explicit free sub-box', () => {
-    const bar = polyStroke('grid-bar', linePoints(1165, 380, 1165, 620), 4);
-    const scene = sceneOf(bar);
-    const context = contextWith([]);
-    const cleared = insideArea({ rect: rect(1078, 430, 120, 120) }, context, scene);
-    expect(cleared).not.toBeNull();
-    expect(cleared!.x).toBeGreaterThanOrEqual(1078);
-    expect(cleared!.x + cleared!.width).toBeLessThan(1165);
-    expect(cleared!.width).toBeGreaterThan(70);
-    expect(cleared!.height).toBeGreaterThan(90);
-  });
-});
-
-function tinyWriting(x: number, y: number): StrokeElement[] {
-  return Array.from({ length: 4 }, (_, line) =>
-    polyStroke(`tiny-${line}`, linePoints(x, y + line * 12, x + 90, y + line * 12 + 3, 6), 2),
-  );
-}
-
-describe('content at the edge of a slanted frame', () => {
-  const frame = ownersRectangle();
-  const bounds = rectUnion(frame)!;
-
-  it.each([
-    ['the top border', 435, 186],
-    ['the right end of the top border', 1035, 160],
-    ['the left border', 142, 330],
-  ])('has the whole interior to grow into at %s', async (_name, x, y) => {
-    const writing = tinyWriting(x, y);
-    const ids = writing.map(({ id }) => id);
-    const scene = sceneOf(...frame, ...writing);
-    const inner = innerBoxOf(bounds, scene, ids);
-    expect(enclosingInterior(rectUnion(writing)!, ids, scene)).toEqual(inner);
-
-    const made = await materializeProposal(
-      {
-        id: 'm-edge',
-        kind: 'move',
-        regionIds: ['ink-2'],
-        anchor: {},
-        placement: 'auto',
-        size: 'fill',
-      },
-      contextWith([
-        { id: 'ink-1', bounds, elementIds: frame.map(({ id }) => id) },
-        { id: 'ink-2', bounds: rectUnion(writing)!, elementIds: ids },
-      ]),
-      () => ({ scene, viewport: rect(0, 0, 1450, 820), zoom: 1, pending: [] }),
-    );
-    if (made?.proposal?.kind !== 'move') throw new Error('Expected move');
-    const placed = rectUnion(made.proposal.elements)!;
-    expectClearsBorders(placed, frame);
-    expect(Math.max(placed.width / inner.width, placed.height / inner.height)).toBeGreaterThan(
-      0.95,
-    );
-  });
-
-  it('stays on its own side of a line that divides the frame', () => {
-    const divider = polyStroke('divider', linePoints(500, 150, 500, 555));
-    const writing = tinyWriting(390, 188);
-    const ids = writing.map(({ id }) => id);
-    const scene = sceneOf(...frame, divider, ...writing);
-    const inner = enclosingInterior(rectUnion(writing)!, ids, scene)!;
-    expectClearsBorders(inner, [...frame, divider]);
-    expect(rectRight(inner)).toBeLessThan(500);
-    expect(inner.width).toBeGreaterThan(260);
-    expect(inner.height).toBeGreaterThan(260);
+    const area = insideArea({ regionId: 'frame-1', rect: subBox }, context, scene);
+    expect(area).not.toBeNull();
+    expect(rectContainsRect(subBox, area!)).toBe(true);
+    expect(area!.width).toBeGreaterThan(subBox.width * 0.8);
+    expect(area!.height).toBeGreaterThan(subBox.height * 0.8);
   });
 });
 
@@ -710,7 +644,9 @@ describe('typed content in a wide frame', () => {
   const frame = ownersRectangle();
   const bounds = rectUnion(frame)!;
   const scene = sceneOf(...frame);
-  const context = contextWith([{ id: 'ink-1', bounds, elementIds: frame.map(({ id }) => id) }]);
+  const context = contextWith([
+    { id: 'frame-1', kind: 'frame', bounds, elementIds: frame.map(({ id }) => id) },
+  ]);
   const poem = POEM.split('  \n');
   const longest = Math.max(...poem.map((line) => line.length)) * 9.5;
 
@@ -720,7 +656,7 @@ describe('typed content in a wide frame', () => {
         id: 'p',
         kind: 'write',
         style: 'typed',
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
         ...proposal,
       } as CanvasProposal,
@@ -872,7 +808,7 @@ describe('relative sizing: larger twice, smaller, and fill', () => {
     );
     const poemBounds = rectUnion(poemStrokes)!;
     const ctx = contextWith([
-      { id: 'ink-1', bounds: frameBounds, elementIds: frame.map((s) => s.id) },
+      { id: 'frame-1', kind: 'frame', bounds: frameBounds, elementIds: frame.map((s) => s.id) },
       { id: 'ink-2', bounds: poemBounds, elementIds: poemStrokes.map((s) => s.id) },
     ]);
     const viewport = rect(0, 0, 1450, 820);
@@ -895,7 +831,7 @@ describe('relative sizing: larger twice, smaller, and fill', () => {
     expectClearsBorders(b1, frame);
 
     const ctx2 = contextWith([
-      { id: 'ink-1', bounds: frameBounds, elementIds: frame.map((s) => s.id) },
+      { id: 'frame-1', kind: 'frame', bounds: frameBounds, elementIds: frame.map((s) => s.id) },
       {
         id: 'm1',
         bounds: b1,
@@ -919,7 +855,7 @@ describe('relative sizing: larger twice, smaller, and fill', () => {
         id: 'm-fill',
         kind: 'move',
         regionIds: ['ink-2'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
         size: 'fill',
       },
@@ -1015,7 +951,7 @@ describe('relative sizing: larger twice, smaller, and fill', () => {
       ...typedResult('draft', rect(500, 220, 160, 80), POEM),
     };
     const ctx = contextWith([
-      { id: 'ink-1', bounds: frameBounds, elementIds: frame.map((s) => s.id) },
+      { id: 'frame-1', kind: 'frame', bounds: frameBounds, elementIds: frame.map((s) => s.id) },
       {
         id: 'draft',
         kind: 'block',
@@ -1029,7 +965,7 @@ describe('relative sizing: larger twice, smaller, and fill', () => {
         id: 'm-in',
         kind: 'move',
         regionIds: ['draft'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       ctx,

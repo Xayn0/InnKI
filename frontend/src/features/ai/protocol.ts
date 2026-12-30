@@ -7,6 +7,7 @@ import type {
 } from '@/features/canvas/model/types';
 
 export type {
+  SketchArcItem,
   SketchArrowItem,
   SketchCircleItem,
   SketchGridCell,
@@ -19,7 +20,7 @@ export type {
   SketchTextItem,
 } from '@/features/canvas/model/types';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export const SECTIONS_VERSION = 4;
 
@@ -54,7 +55,8 @@ export interface PixelRect {
   height: number;
 }
 
-export type ContextRegionKind = 'ink' | 'block' | 'text' | 'annotation' | 'pdf-page' | 'image';
+export type ContextRegionKind =
+  'ink' | 'ai' | 'frame' | 'divider' | 'block' | 'text' | 'image' | 'pdf-page' | 'annotation';
 
 export interface ContextRegion {
   id: string;
@@ -72,6 +74,8 @@ export interface ContextRegion {
   colors?: string[];
 
   author?: Author;
+
+  grid?: { rows: number; cols: number };
 }
 
 export interface ContextSection {
@@ -158,7 +162,7 @@ export interface AgentRunRequest {
   library?: ListedNote[];
 }
 
-export type Placement = 'auto' | 'right' | 'below' | 'left' | 'above' | 'inside';
+export type Placement = 'auto' | 'below' | 'right' | 'left' | 'above' | 'inside' | 'overlay';
 
 export const NEW_SECTION = 'new-section';
 
@@ -214,7 +218,14 @@ export type CanvasProposal =
       placement: Placement;
       size?: SizeHint;
     }
-  | { id: string; kind: 'annotate'; target: Anchor; style: AnnotationStyle; note?: string }
+  | {
+      id: string;
+      kind: 'annotate';
+      target: Anchor;
+      style: AnnotationStyle;
+      note?: string;
+      color?: string;
+    }
   | {
       id: string;
       kind: 'edit';

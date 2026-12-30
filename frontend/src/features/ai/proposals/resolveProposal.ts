@@ -108,8 +108,12 @@ function toCommand(resolution: Resolution, scene: SceneData): Command | null {
 
 function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
   switch (proposal.kind) {
-    case 'add':
-      return { kind: 'add', elements: proposal.elements };
+    case 'add': {
+      const elements = proposal.target
+        ? (followTarget(proposal.elements, proposal.target, scene) ?? proposal.elements)
+        : proposal.elements;
+      return { kind: 'add', elements };
+    }
     case 'mark': {
       const elements = followTarget([proposal.element], proposal.target, scene);
       return elements ? { kind: 'add', elements } : { kind: 'obsolete' };

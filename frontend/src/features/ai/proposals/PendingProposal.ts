@@ -22,7 +22,7 @@ export interface Result {
 }
 
 export type PendingChange =
-  | (Result & { id: string; kind: 'add' })
+  | (Result & { id: string; kind: 'add'; target?: TargetElement[] })
   | {
       id: string;
       kind: 'mark';

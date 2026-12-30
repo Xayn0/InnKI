@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PlotSpec } from '@/features/canvas/model/types';
+import { writeText } from '../layout/writeText';
 import { Hand } from '../pen/Hand';
-import { drawPlot, ticks } from './drawPlot';
+import { drawPlot, PLOT_SERIES_COLORS, ticks } from './drawPlot';
 
 const SIZE = 10;
 
@@ -39,6 +40,26 @@ describe('drawPlot', () => {
   it('survives plots without any values', () => {
     expect(draw({ xRange: [1, 1] }).lines.length).toBeGreaterThan(0);
     expect(draw({ series: [curve(() => null)] }).lines.length).toBeGreaterThan(0);
+  });
+
+  it('assigns distinct ink colors per curve and matching legend labels for multi-series plots', () => {
+    const hand = new Hand('multi');
+    const plot: PlotSpec = {
+      xRange: [-3, 3],
+      yRange: [-3, 3],
+      series: [
+        { ...curve((x) => x), label: 'f' },
+        { ...curve((x) => -x), label: 'g' },
+        { ...curve((x) => 0.5 * x * x), label: 'h' },
+        { ...curve((x) => Math.sin(x)), label: 'k' },
+      ],
+    };
+    const names = plot.series.map(({ label }) => writeText(label, { size: SIZE }, hand));
+    const box = drawPlot(plot, names, SIZE, 1000, hand);
+    const colors = new Set(box.lines.map((line) => line.color).filter(Boolean));
+    for (const expected of PLOT_SERIES_COLORS) {
+      expect(colors).toContain(expected);
+    }
   });
 });
 

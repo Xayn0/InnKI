@@ -173,6 +173,20 @@ describe('marks', () => {
   it('are dropped when their target is unknown', async () => {
     expect(await materialize(annotate({ regionId: 'nonsense' }))).toBeNull();
   });
+
+  it('honors proposal color and defaults to ink.ai when omitted', async () => {
+    const red = await materialize({
+      id: 'p-red',
+      kind: 'annotate',
+      style: 'circle',
+      target: { regionId: 'ink-1' },
+      color: 'red',
+    });
+    expect(red).toMatchObject({ kind: 'mark', element: { color: 'ink.red' } });
+
+    const fallback = await materialize(annotate({ regionId: 'ink-1' }));
+    expect(fallback).toMatchObject({ kind: 'mark', element: { color: 'ink.ai' } });
+  });
 });
 
 describe('edits', () => {
@@ -254,13 +268,14 @@ describe('replacements', () => {
     expect(rectsIntersect(element, drawing)).toBe(false);
   });
 
-  it('stay on a PDF page unless they would hide more of its print', async () => {
+  it('stays in place on a PDF page instead of evicting the replacement off the page', async () => {
     const sheet = page('page', rect(0, 0, 800, 1000));
     const onPage = sceneOf(sheet, ...Object.values(scene.elements));
     const fitting = await materializeReplacement(replace, onPage, [], SMALL);
     expect(fitting.element).toMatchObject({ x: 100, y: 100 });
     const large = await materializeReplacement(replace, onPage, [], { width: 200, height: 300 });
-    expect(rectsIntersect(large.element, sheet)).toBe(false);
+    expect(large.element).toMatchObject({ x: 100, y: 100 });
+    expect(rectsIntersect(large.element, sheet)).toBe(true);
   });
 
   it('take the place of an earlier proposal for the same work', async () => {
@@ -624,7 +639,7 @@ describe('inside placement and moving', () => {
       boxScene.elements['poem-2']!,
     );
     const tightContext = contextWith([
-      { id: 'ink-1', bounds: tightBox, elementIds: ['t', 'r', 'b', 'l'] },
+      { id: 'frame-1', kind: 'frame', bounds: tightBox, elementIds: ['t', 'r', 'b', 'l'] },
       { id: 'ink-2', bounds: rect(560, 120, 220, 100), elementIds: ['poem-1', 'poem-2'] },
     ]);
     const result = await materializeProposal(
@@ -632,7 +647,7 @@ describe('inside placement and moving', () => {
         id: 'm1',
         kind: 'move',
         regionIds: ['ink-2'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       tightContext,
@@ -660,7 +675,7 @@ describe('inside placement and moving', () => {
       ...typedResult('draft', rect(600, 120, 150, 80)),
     };
     const ctx = contextWith([
-      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      { id: 'frame-1', kind: 'frame', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
       {
         id: 'draft',
         kind: 'block',
@@ -675,7 +690,7 @@ describe('inside placement and moving', () => {
         id: 'm-add',
         kind: 'move',
         regionIds: ['draft'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       ctx,
@@ -698,7 +713,7 @@ describe('inside placement and moving', () => {
       ],
     };
     const ctx2 = contextWith([
-      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      { id: 'frame-1', kind: 'frame', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
       {
         id: 'first-move',
         kind: 'ink',
@@ -712,7 +727,7 @@ describe('inside placement and moving', () => {
         id: 'm-2',
         kind: 'move',
         regionIds: ['first-move'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       ctx2,
@@ -727,7 +742,7 @@ describe('inside placement and moving', () => {
     }
   });
 
-  it('keeps replaced accepted strokes and redone pending adds inside an enclosing rectangle', async () => {
+  it('replaces accepted strokes and redone pending adds in place when they fit inside a frame', async () => {
     const insidePoem = {
       ...stroke('inner-poem', rect(170, 160, 220, 80)),
       groupId: 'inner-g',
@@ -740,18 +755,14 @@ describe('inside placement and moving', () => {
       insidePoem,
     );
     const enclosedContext = contextWith([
-      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      { id: 'frame-1', kind: 'frame', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
       { id: 'ink-2', bounds: rect(170, 160, 220, 80), elementIds: ['inner-poem'] },
     ]);
 
     writeOneStroke.mockReset();
     writeOneStroke.mockImplementationOnce(async () => ({
-      strokes: [stroke('big', rect(0, 0, 480, 240))],
-      size: { width: 480, height: 240 },
-    }));
-    writeOneStroke.mockImplementationOnce(async () => ({
-      strokes: [stroke('fit', rect(0, 0, 240, 100))],
-      size: { width: 240, height: 100 },
+      strokes: [stroke('fit', rect(0, 0, 220, 80))],
+      size: { width: 220, height: 80 },
     }));
 
     const replaced = await materializeProposal(
@@ -780,7 +791,7 @@ describe('inside placement and moving', () => {
       elements: [stroke('p-stroke', rect(170, 160, 200, 80))],
     };
     const redoCtx = contextWith([
-      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      { id: 'frame-1', kind: 'frame', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
       {
         id: 'p-stroke',
         kind: 'ink',
@@ -838,7 +849,7 @@ describe('inside placement and moving', () => {
       showsOriginal: true,
     };
     const ctx = contextWith([
-      { id: 'ink-1', bounds: tightBox, elementIds: ['t', 'r', 'b', 'l'] },
+      { id: 'frame-1', kind: 'frame', bounds: tightBox, elementIds: ['t', 'r', 'b', 'l'] },
       {
         id: 'rep-block',
         kind: 'block',
@@ -852,7 +863,7 @@ describe('inside placement and moving', () => {
         id: 'mr-tight',
         kind: 'move',
         regionIds: ['rep-block'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       ctx,
@@ -871,7 +882,7 @@ describe('inside placement and moving', () => {
         id: 'mr-right',
         kind: 'move',
         regionIds: ['rep-block'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'right',
       },
       ctx,
@@ -1091,6 +1102,38 @@ describe('sketches', () => {
     expect(strokes.length).toBeGreaterThan(1);
     expect(strokes[0]?.sourceText).toBe('3x3 grid');
     expect(strokes.slice(1).every((el) => el.sourceText === undefined)).toBe(true);
+  });
+
+  it('maps overlay sketches 1:1 to world coordinates and tracks anchor target moves', async () => {
+    const overlayCtx = {
+      ...context,
+      images: [{ worldRect: rect(100, 200, 800, 600), widthPx: 400, heightPx: 300 }],
+    };
+    const made = await materializeProposal(
+      {
+        id: 'sk-overlay',
+        kind: 'sketch',
+        style: 'typed',
+        anchor: { regionId: 'ink-1' },
+        placement: 'overlay',
+        sketch: {
+          width: 400,
+          height: 300,
+          coordinateSpace: 'image',
+          image: 0,
+          items: [{ kind: 'circle', cx: 100, cy: 100, rx: 25, color: 'red' }],
+        },
+      },
+      overlayCtx,
+      () => ({ scene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    expect(made?.proposal?.kind).toBe('add');
+    if (made?.proposal?.kind !== 'add') throw new Error('Expected add');
+    const [strokeEl] = made.proposal.elements;
+    expect(strokeEl!.x + strokeEl!.width / 2).toBeCloseTo(300, 0);
+    expect(strokeEl!.y + strokeEl!.height / 2).toBeCloseTo(400, 0);
+    expect(made.proposal.target).toEqual([{ id: 'line-1', x: LINE_1.x, y: LINE_1.y }]);
   });
 });
 

@@ -10,10 +10,10 @@ import {
   type SceneData,
 } from '@/features/canvas';
 import type { RunContext } from '../context/buildRunContext';
+import { resolveRegionOrSection } from '../context/resolveId';
 import { proposalArea } from '../proposals/footprint';
 import { insideArea, type Surroundings } from '../proposals/blockPlacement';
 import { USUAL_LETTER } from '../proposals/handwritingNear';
-import { enclosingInterior } from '../proposals/innerBox';
 import { materializeProposal, type ReplaceHint } from '../proposals/materializeProposal';
 import { letterOf } from '../proposals/moveProposal';
 import { findOriginal, targetOf } from '../proposals/originals';
@@ -68,11 +68,13 @@ export class ProposalPlacer {
   async place(proposal: CanvasProposal, signal: AbortSignal): Promise<ProposalEffect | null> {
     if (proposal.kind === 'erase') return this.placeErase(proposal, signal);
 
-    const erased = isWriteLike(proposal)
-      ? this.findErased(proposal)
-      : proposal.kind === 'move'
-        ? this.findErasedForMove(proposal)
-        : undefined;
+    const overlay = isOverlayProposal(proposal);
+    const erased =
+      isWriteLike(proposal) && !overlay
+        ? this.findErased(proposal)
+        : proposal.kind === 'move'
+          ? this.findErasedForMove(proposal)
+          : undefined;
     const replacing =
       proposal.kind === 'move' && erased
         ? {
@@ -109,7 +111,7 @@ export class ProposalPlacer {
     );
     const wasClaimed = Boolean(erased?.ownerId);
     if (erased) this.advanceErased(erased, pending);
-    else if (isWriteLike(proposal)) this.written.push(proposal);
+    else if (isWriteLike(proposal) && !overlay) this.written.push(proposal);
 
     this.addChange(proposal, pending, takesBack, !isReplacingUserWork);
     return erased && !wasClaimed ? null : 'canvas';
@@ -396,10 +398,10 @@ export class ProposalPlacer {
   private anchorMatchesErased(anchor: Anchor, erased: ErasedInRun): boolean {
     if (anchor.regionId === undefined) return false;
     if (erased.regionIds.includes(anchor.regionId)) return true;
-    const section = this.context.sections.get(anchor.regionId);
-    if (!section) return false;
+    const resolved = resolveRegionOrSection(anchor.regionId, this.context);
+    if (!resolved) return false;
     const targetIds = erased.exceptIds ?? erased.target.map(({ id }) => id);
-    return section.elementIds.some((id) => targetIds.includes(id));
+    return resolved.elementIds.some((id) => targetIds.includes(id));
   }
 
   private matchesClaimed(write: WriteLike, erased: ErasedInRun): boolean {
@@ -414,9 +416,7 @@ export class ProposalPlacer {
       if (container && rectsIntersect(container, area)) return true;
       if (interior && rectsIntersect(interior, area)) return true;
     }
-    const frame = enclosingInterior(area, exceptIds, scene);
-    const neighbor = resolveNeighbor(anchor, this.context, scene)?.rect;
-    return Boolean(frame && neighbor && rectsIntersect(frame, neighbor));
+    return false;
   }
 
   private takesPlaceOf(write: WriteLike, erased: ErasedInRun, isOnly: boolean): boolean {
@@ -436,9 +436,7 @@ export class ProposalPlacer {
       if (container && rectsIntersect(container, area)) return true;
       if (interior && rectsIntersect(interior, area)) return true;
     }
-    const frame = enclosingInterior(area, exceptIds, scene);
-    const neighbor = resolveNeighbor(anchor, this.context, scene)?.rect;
-    return Boolean(frame && neighbor && rectsIntersect(frame, neighbor));
+    return false;
   }
 
   private areaOfChange(change: PendingChange): Rect | null {
@@ -488,6 +486,13 @@ function nextStackedArea(erasedArea: Rect | null, lastArea: Rect | null, gap: nu
     width: erasedArea.width,
     height: Math.max(0, rectBottom(erasedArea) - y),
   };
+}
+
+function isOverlayProposal(proposal: CanvasProposal): boolean {
+  return (
+    proposal.kind === 'sketch' &&
+    (proposal.placement === 'overlay' || proposal.sketch.coordinateSpace === 'image')
+  );
 }
 
 function isWriteLike(proposal: CanvasProposal): proposal is WriteLike {

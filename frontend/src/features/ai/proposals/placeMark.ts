@@ -8,6 +8,7 @@ import {
   type Point,
   type Rect,
 } from '@/features/canvas';
+import { parseColorToken } from '@/shared/lib/inkColor';
 import type { RunContext } from '../context/buildRunContext';
 import type { CanvasProposal } from '../protocol';
 import { letterAt, type Surroundings } from './blockPlacement';
@@ -24,7 +25,7 @@ const ARROW_GAP = 40;
 const AI_INK = 'ink.ai';
 
 export function placeMark(
-  { id, target, style, note }: Extract<CanvasProposal, { kind: 'annotate' }>,
+  { id, target, style, note, color }: Extract<CanvasProposal, { kind: 'annotate' }>,
   context: RunContext,
   surroundings: Surroundings,
 ): PendingProposal | null {
@@ -34,6 +35,7 @@ export function placeMark(
 
   const isOnInk = strokesOf(scene, place.elementIds).length > 0;
   const strokes = isOnInk ? strokesOf(scene) : [];
+  const resolvedColor = (color ? parseColorToken(color) : null) ?? AI_INK;
   const bare: AnnotationElement = {
     id: nanoid(),
     type: 'annotation',
@@ -41,7 +43,7 @@ export function placeMark(
     createdAt: Date.now(),
     ...place.rect,
     style,
-    color: AI_INK,
+    color: resolvedColor,
     scale: scaleFor(letterAt({ anchor: place.rect, strokes }, surroundings)),
   };
   return {

@@ -85,7 +85,11 @@ function paintStroke(stroke: StrokeElement): string {
   const [first, ...rest] = inkOutline(stroke);
   if (!first) return '';
   const path = `M${numbers(first.x, first.y)}L${rest.map(({ x, y }) => numbers(x, y)).join(' ')}Z`;
-  return `<path d="${path}" fill="${cssColor(stroke.color)}"/>`;
+  const opacity =
+    stroke.opacity !== undefined && stroke.opacity < 1
+      ? ` fill-opacity="${Math.round(stroke.opacity * 100) / 100}"`
+      : '';
+  return `<path d="${path}" fill="${cssColor(stroke.color)}"${opacity}/>`;
 }
 
 function paintAnnotation(annotation: AnnotationElement): string {

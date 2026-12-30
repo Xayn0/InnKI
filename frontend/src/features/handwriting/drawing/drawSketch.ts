@@ -1,8 +1,11 @@
 import { rectUnion } from '@/features/canvas/model/geometry';
 import type {
   InkColor,
+  InkTool,
   Point,
+  Rect,
   Size,
+  SketchArcItem,
   SketchArrowItem,
   SketchCircleItem,
   SketchGridItem,
@@ -20,24 +23,44 @@ import type { Handwriting, HandwritingStyle } from '../index';
 import { combine, lineArt, scaleBox, type Box, type Placed } from '../layout/box';
 import { writeText } from '../layout/writeText';
 import { Hand } from '../pen/Hand';
-import type { PenLine } from '../pen/line';
+import type { PenLine, PenPoint } from '../pen/line';
 import { arrowhead, loop, looseLine, loosePolyline } from '../pen/shapes';
 import { toStrokes } from '../pen/toStrokes';
+
+export interface OverlayMapping {
+  worldRect: Rect;
+  widthPx: number;
+  heightPx: number;
+}
 
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const MIN_TEXT_SIZE = 10;
 const CELL_FONT_RATIO = 0.56;
 const CELL_TEXT_PADDING = 0.82;
+const DASH_PX = 8;
+const GAP_PX = 6;
+const ELLIPSE_STEPS = 64;
+
+interface StrokeStyleProps {
+  color?: string;
+  dashed?: boolean;
+  strokeWidth?: number;
+  opacity?: number;
+  tool?: InkTool;
+}
 
 interface SketchCanvas {
   spec: SketchSpec;
-  scale: number;
+  scaleX: number;
+  scaleY: number;
+  worldPerPx: number;
   offsetX: number;
   offsetY: number;
   wobbleSize: number;
   letterHeight: number;
   defaultColor: InkColor;
   hand: Hand;
+  exact: boolean;
 }
 
 export function drawSketch(
@@ -66,20 +89,19 @@ export function drawSketch(
 
   const ctx: SketchCanvas = {
     spec,
-    scale,
+    scaleX: scale,
+    scaleY: scale,
+    worldPerPx: scale,
     offsetX,
     offsetY,
     wobbleSize,
     letterHeight,
     defaultColor: style.color,
     hand,
+    exact: false,
   };
 
-  const parts: Placed[] = [];
-  for (const item of spec.items) {
-    parts.push(...drawItem(item, ctx));
-  }
-
+  const parts = renderItems(spec.items, ctx);
   const combined = combine(parts);
   if (combined.lines.length === 0) {
     return { strokes: [], size: { width: 0, height: 0 } };
@@ -87,6 +109,61 @@ export function drawSketch(
 
   const strokes = toStrokes(combined.lines, effectiveStyle, hand);
   return normalizeHandwriting(strokes);
+}
+
+export function drawOverlaySketch(
+  spec: SketchSpec,
+  mapping: OverlayMapping,
+  style: HandwritingStyle,
+): Handwriting {
+  if (
+    spec.items.length === 0 ||
+    !isPositiveFinite(mapping.widthPx) ||
+    !isPositiveFinite(mapping.heightPx) ||
+    !isPositiveFinite(mapping.worldRect.width) ||
+    !isPositiveFinite(mapping.worldRect.height)
+  ) {
+    return { strokes: [], size: { width: 0, height: 0 } };
+  }
+
+  const scaleX = mapping.worldRect.width / mapping.widthPx;
+  const scaleY = mapping.worldRect.height / mapping.heightPx;
+  const worldPerPx = (scaleX + scaleY) / 2;
+  const effectiveStyle: HandwritingStyle = { ...style, slant: 0 };
+  const hand = new Hand(JSON.stringify(spec), 0);
+  const letterHeight = Math.max(MIN_TEXT_SIZE * worldPerPx, style.letterHeight);
+
+  const ctx: SketchCanvas = {
+    spec,
+    scaleX,
+    scaleY,
+    worldPerPx,
+    offsetX: mapping.worldRect.x,
+    offsetY: mapping.worldRect.y,
+    wobbleSize: 0,
+    letterHeight,
+    defaultColor: style.color,
+    hand,
+    exact: true,
+  };
+
+  const parts = renderItems(spec.items, ctx);
+  const combined = combine(parts);
+  if (combined.lines.length === 0) {
+    return { strokes: [], size: { width: 0, height: 0 } };
+  }
+
+  const strokes = toStrokes(combined.lines, effectiveStyle, hand, { exact: true });
+  const bounds = rectUnion(strokes) ?? { x: 0, y: 0, width: 0, height: 0 };
+  return { strokes, size: { width: bounds.width, height: bounds.height } };
+}
+
+function renderItems(items: readonly SketchItem[], ctx: SketchCanvas): Placed[] {
+  const parts: Placed[] = [];
+  for (const item of items) {
+    parts.push(...drawItem(item, ctx));
+  }
+  return parts;
 }
 
 function drawItem(item: SketchItem, ctx: SketchCanvas): Placed[] {
@@ -101,6 +178,8 @@ function drawItem(item: SketchItem, ctx: SketchCanvas): Placed[] {
       return drawRect(item, ctx);
     case 'circle':
       return drawCircle(item, ctx);
+    case 'arc':
+      return drawArc(item, ctx);
     case 'polygon':
       return drawPolygon(item, ctx);
     case 'text':
@@ -121,8 +200,8 @@ function drawGrid(item: SketchGridItem, ctx: SketchCanvas): Placed[] {
 
   const gx = mapX(item.x ?? 0, ctx);
   const gy = mapY(item.y ?? 0, ctx);
-  const gw = rawWidth * ctx.scale;
-  const gh = rawHeight * ctx.scale;
+  const gw = rawWidth * ctx.scaleX;
+  const gh = rawHeight * ctx.scaleY;
   const cellW = gw / cols;
   const cellH = gh / rows;
   const color = resolveColor(item.color, ctx.defaultColor);
@@ -130,34 +209,18 @@ function drawGrid(item: SketchGridItem, ctx: SketchCanvas): Placed[] {
   const lines: PenLine[] = [];
   for (let col = 1; col < cols; col += 1) {
     const x = gx + col * cellW;
-    lines.push(
-      withColor(looseLine({ x, y: gy }, { x, y: gy + gh }, ctx.wobbleSize, ctx.hand), color),
-    );
+    lines.push(...styledSegment({ x, y: gy }, { x, y: gy + gh }, { color }, ctx));
   }
   for (let row = 1; row < rows; row += 1) {
     const y = gy + row * cellH;
-    lines.push(
-      withColor(looseLine({ x: gx, y }, { x: gx + gw, y }, ctx.wobbleSize, ctx.hand), color),
-    );
+    lines.push(...styledSegment({ x: gx, y }, { x: gx + gw, y }, { color }, ctx));
   }
   if (item.outerBorder === true) {
     lines.push(
-      withColor(
-        looseLine({ x: gx, y: gy }, { x: gx + gw, y: gy }, ctx.wobbleSize, ctx.hand),
-        color,
-      ),
-      withColor(
-        looseLine({ x: gx, y: gy + gh }, { x: gx + gw, y: gy + gh }, ctx.wobbleSize, ctx.hand),
-        color,
-      ),
-      withColor(
-        looseLine({ x: gx, y: gy }, { x: gx, y: gy + gh }, ctx.wobbleSize, ctx.hand),
-        color,
-      ),
-      withColor(
-        looseLine({ x: gx + gw, y: gy }, { x: gx + gw, y: gy + gh }, ctx.wobbleSize, ctx.hand),
-        color,
-      ),
+      ...styledSegment({ x: gx, y: gy }, { x: gx + gw, y: gy }, { color }, ctx),
+      ...styledSegment({ x: gx, y: gy + gh }, { x: gx + gw, y: gy + gh }, { color }, ctx),
+      ...styledSegment({ x: gx, y: gy }, { x: gx, y: gy + gh }, { color }, ctx),
+      ...styledSegment({ x: gx + gw, y: gy }, { x: gx + gw, y: gy + gh }, { color }, ctx),
     );
   }
 
@@ -197,8 +260,7 @@ function drawGrid(item: SketchGridItem, ctx: SketchCanvas): Placed[] {
 function drawLine(item: SketchLineItem, ctx: SketchCanvas): Placed[] {
   const from = mapPoint(item.x1, item.y1, ctx);
   const to = mapPoint(item.x2, item.y2, ctx);
-  const color = resolveColor(item.color, ctx.defaultColor);
-  return [lineArt([withColor(looseLine(from, to, ctx.wobbleSize, ctx.hand), color)])];
+  return [lineArt(styledSegment(from, to, item, ctx))];
 }
 
 function drawArrow(item: SketchArrowItem, ctx: SketchCanvas): Placed[] {
@@ -209,11 +271,14 @@ function drawArrow(item: SketchArrowItem, ctx: SketchCanvas): Placed[] {
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy);
 
-  const lines: PenLine[] = [withColor(looseLine(from, to, ctx.wobbleSize, ctx.hand), color)];
+  const lines: PenLine[] = [...styledSegment(from, to, item, ctx)];
   if (length > 0) {
     const angle = Math.atan2(dy, dx);
-    const headSize = Math.min(Math.max(14, ctx.letterHeight * 1.1), length * 0.8);
-    lines.push(withColor(arrowhead(to, angle, headSize, ctx.hand), color));
+    const headSize = Math.min(Math.max(14 * ctx.worldPerPx, ctx.letterHeight * 1.1), length * 0.8);
+    const head = ctx.exact
+      ? exactArrowhead(to, angle, headSize)
+      : arrowhead(to, angle, headSize, ctx.hand);
+    lines.push(applyLineStyle(head, { ...item, dashed: false }, ctx));
   }
 
   const parts: Placed[] = [lineArt(lines)];
@@ -244,8 +309,8 @@ function drawRect(item: SketchRectItem, ctx: SketchCanvas): Placed[] {
   if (!isPositiveFinite(item.width) || !isPositiveFinite(item.height)) return [];
   const x = mapX(item.x, ctx);
   const y = mapY(item.y, ctx);
-  const width = item.width * ctx.scale;
-  const height = item.height * ctx.scale;
+  const width = item.width * ctx.scaleX;
+  const height = item.height * ctx.scaleY;
   const color = resolveColor(item.color, ctx.defaultColor);
 
   const corners: Point[] = [
@@ -255,9 +320,7 @@ function drawRect(item: SketchRectItem, ctx: SketchCanvas): Placed[] {
     { x, y: y + height },
     { x, y },
   ];
-  const parts: Placed[] = [
-    lineArt([withColor(loosePolyline(corners, ctx.wobbleSize, ctx.hand), color)]),
-  ];
+  const parts: Placed[] = [lineArt(styledPolyline(corners, item, ctx))];
 
   const label = item.label?.trim();
   if (label) {
@@ -276,15 +339,15 @@ function drawCircle(item: SketchCircleItem, ctx: SketchCanvas): Placed[] {
   const rawRy = item.ry ?? item.rx;
   if (!isPositiveFinite(item.rx) || !isPositiveFinite(rawRy)) return [];
   const center = mapPoint(item.cx, item.cy, ctx);
-  const rx = item.rx * ctx.scale;
-  const ry = rawRy * ctx.scale;
+  const rx = item.rx * ctx.scaleX;
+  const ry = rawRy * ctx.scaleY;
   const color = resolveColor(item.color, ctx.defaultColor);
 
-  const parts: Placed[] = [
-    lineArt([
-      withColor(loop(center, { width: 2 * rx, height: 2 * ry }, ctx.wobbleSize, ctx.hand), color),
-    ]),
-  ];
+  const baseLine: PenLine =
+    ctx.exact || item.dashed
+      ? { points: ellipsePoints(center, rx, ry, 0, Math.PI * 2, ELLIPSE_STEPS) }
+      : loop(center, { width: 2 * rx, height: 2 * ry }, ctx.wobbleSize, ctx.hand);
+  const parts: Placed[] = [lineArt(styledLines(baseLine, item, ctx))];
 
   const label = item.label?.trim();
   if (label) {
@@ -299,6 +362,43 @@ function drawCircle(item: SketchCircleItem, ctx: SketchCanvas): Placed[] {
   return parts;
 }
 
+function drawArc(item: SketchArcItem, ctx: SketchCanvas): Placed[] {
+  if (
+    !isPositiveFinite(item.r) ||
+    !Number.isFinite(item.startDeg) ||
+    !Number.isFinite(item.endDeg)
+  ) {
+    return [];
+  }
+  const center = mapPoint(item.cx, item.cy, ctx);
+  const rx = item.r * ctx.scaleX;
+  const ry = item.r * ctx.scaleY;
+  const startRad = (item.startDeg * Math.PI) / 180;
+  const endRad = (item.endDeg * Math.PI) / 180;
+  const sweep = Math.abs(endRad - startRad);
+  if (sweep < 1e-6) return [];
+
+  const steps = Math.max(8, Math.ceil((sweep / (Math.PI * 2)) * ELLIPSE_STEPS));
+  const points = ellipsePoints(center, rx, ry, startRad, endRad, steps);
+  const parts: Placed[] = [lineArt(styledLines({ points }, item, ctx))];
+
+  const label = item.label?.trim();
+  if (label) {
+    const color = resolveColor(item.color, ctx.defaultColor);
+    const labelSize = Math.max(MIN_TEXT_SIZE, ctx.letterHeight * 0.85);
+    const box = writeText(label, { size: labelSize, color }, ctx.hand);
+    const midAngle = (startRad + endRad) / 2;
+    const offsetR = Math.max(labelSize * 0.8, Math.min(rx, ry) * 0.25);
+    const at: Point = {
+      x: center.x + Math.cos(midAngle) * (rx + offsetR),
+      y: center.y + Math.sin(midAngle) * (ry + offsetR),
+    };
+    parts.push(placeCentered(box, at));
+  }
+
+  return parts;
+}
+
 function drawPolygon(item: SketchPolygonItem, ctx: SketchCanvas): Placed[] {
   if (item.points.length < 2) return [];
   const mapped = item.points.map(([px, py]) => mapPoint(px, py, ctx));
@@ -306,9 +406,7 @@ function drawPolygon(item: SketchPolygonItem, ctx: SketchCanvas): Placed[] {
   const corners = shouldClose ? [...mapped, mapped[0]!] : mapped;
   const color = resolveColor(item.color, ctx.defaultColor);
 
-  const parts: Placed[] = [
-    lineArt([withColor(loosePolyline(corners, ctx.wobbleSize, ctx.hand), color)]),
-  ];
+  const parts: Placed[] = [lineArt(styledPolyline(corners, item, ctx))];
 
   const label = item.label?.trim();
   if (label) {
@@ -329,8 +427,138 @@ function drawText(item: SketchTextItem, ctx: SketchCanvas): Placed[] {
   if (!text) return [];
   const point = mapPoint(item.x, item.y, ctx);
   const color = resolveColor(item.color, ctx.defaultColor);
-  const box = writeText(text, { size: ctx.letterHeight, color }, ctx.hand);
-  return [{ box, x: point.x, y: point.y + box.ascent }];
+  const fontSize =
+    item.fontSize !== undefined && isPositiveFinite(item.fontSize)
+      ? item.fontSize * ctx.worldPerPx
+      : ctx.letterHeight;
+  const box = writeText(text, { size: fontSize, color }, ctx.hand);
+  const offsetX =
+    item.align === 'center' ? -box.width / 2 : item.align === 'right' ? -box.width : 0;
+  return [{ box, x: point.x + offsetX, y: point.y + box.ascent }];
+}
+
+function styledSegment(
+  from: Point,
+  to: Point,
+  props: StrokeStyleProps,
+  ctx: SketchCanvas,
+): PenLine[] {
+  const base: PenLine = ctx.exact
+    ? { points: [from, to] }
+    : looseLine(from, to, ctx.wobbleSize, ctx.hand);
+  return styledLines(base, props, ctx);
+}
+
+function styledPolyline(
+  corners: readonly Point[],
+  props: StrokeStyleProps,
+  ctx: SketchCanvas,
+): PenLine[] {
+  const base: PenLine = ctx.exact
+    ? {
+        points: corners.map((point, index) =>
+          index > 0 && index < corners.length - 1 ? { ...point, corner: true } : { ...point },
+        ),
+      }
+    : loosePolyline(corners, ctx.wobbleSize, ctx.hand);
+  return styledLines(base, props, ctx);
+}
+
+function styledLines(base: PenLine, props: StrokeStyleProps, ctx: SketchCanvas): PenLine[] {
+  if (!props.dashed) return [applyLineStyle(base, props, ctx)];
+  const dash = DASH_PX * ctx.worldPerPx;
+  const gap = GAP_PX * ctx.worldPerPx;
+  return splitDashed(base.points, dash, gap).map((points) =>
+    applyLineStyle({ points }, props, ctx),
+  );
+}
+
+function applyLineStyle(line: PenLine, props: StrokeStyleProps, ctx: SketchCanvas): PenLine {
+  const color = resolveColor(props.color, ctx.defaultColor);
+  const strokeWidth =
+    props.strokeWidth !== undefined && isPositiveFinite(props.strokeWidth)
+      ? props.strokeWidth * ctx.worldPerPx
+      : undefined;
+  const opacity =
+    props.opacity !== undefined && isPositiveFinite(props.opacity)
+      ? Math.min(1, props.opacity)
+      : undefined;
+  return {
+    ...line,
+    color,
+    ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+    ...(opacity !== undefined ? { opacity } : {}),
+    ...(props.tool !== undefined ? { tool: props.tool } : {}),
+  };
+}
+
+function splitDashed(points: readonly PenPoint[], dash: number, gap: number): PenPoint[][] {
+  if (points.length < 2 || dash <= 0) return points.length >= 2 ? [[...points]] : [];
+  const dashes: PenPoint[][] = [];
+  let drawing = true;
+  let remaining = dash;
+  let current: PenPoint[] = [{ ...points[0]! }];
+
+  for (let i = 0; i + 1 < points.length; i += 1) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const segLen = Math.hypot(dx, dy);
+    if (segLen <= 1e-6) continue;
+
+    let consumed = 0;
+    while (consumed < segLen - 1e-6) {
+      const step = Math.min(remaining, segLen - consumed);
+      consumed += step;
+      remaining -= step;
+      const t = consumed / segLen;
+      const pt: PenPoint = { x: a.x + dx * t, y: a.y + dy * t };
+      if (drawing) {
+        current.push(pt);
+      }
+      if (remaining <= 1e-6) {
+        if (drawing) {
+          if (current.length >= 2) dashes.push(current);
+          current = [];
+          drawing = false;
+          remaining = gap;
+        } else {
+          drawing = true;
+          remaining = dash;
+          current = [pt];
+        }
+      }
+    }
+  }
+  if (drawing && current.length >= 2) dashes.push(current);
+  return dashes;
+}
+
+function ellipsePoints(
+  center: Point,
+  rx: number,
+  ry: number,
+  startRad: number,
+  endRad: number,
+  steps: number,
+): PenPoint[] {
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const angle = startRad + ((endRad - startRad) * i) / steps;
+    return {
+      x: center.x + Math.cos(angle) * rx,
+      y: center.y + Math.sin(angle) * ry,
+    };
+  });
+}
+
+function exactArrowhead(tip: Point, angle: number, size: number): PenLine {
+  const wing = (offset: number): Point => {
+    const direction = angle + Math.PI + offset;
+    const length = size * 0.38;
+    return { x: tip.x + Math.cos(direction) * length, y: tip.y + Math.sin(direction) * length };
+  };
+  return { points: [wing(0.45), { ...tip, corner: true }, wing(-0.45)] };
 }
 
 function resolveColor(raw: string | undefined, fallback: InkColor): InkColor {
@@ -347,16 +575,12 @@ function resolveColor(raw: string | undefined, fallback: InkColor): InkColor {
   return parseColorToken(trimmed) ?? fallback;
 }
 
-function withColor(line: PenLine, color: InkColor): PenLine {
-  return { ...line, color };
-}
-
 function mapX(x: number, ctx: SketchCanvas): number {
-  return ctx.offsetX + x * ctx.scale;
+  return ctx.offsetX + x * ctx.scaleX;
 }
 
 function mapY(y: number, ctx: SketchCanvas): number {
-  return ctx.offsetY + y * ctx.scale;
+  return ctx.offsetY + y * ctx.scaleY;
 }
 
 function mapPoint(x: number, y: number, ctx: SketchCanvas): Point {

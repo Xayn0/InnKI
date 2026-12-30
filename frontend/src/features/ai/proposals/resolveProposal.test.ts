@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnnotationElement, ImageElement } from '@/features/canvas';
-import { sceneOf } from '../testing/fixtures';
+import { rect, sceneOf, stroke } from '../testing/fixtures';
 import type { PendingProposal } from './PendingProposal';
 import { toAcceptCommand, toPreviewItem } from './resolveProposal';
 
@@ -91,5 +91,23 @@ describe('resolveProposal move scaling', () => {
       scale: 2,
       noteOffset: { x: 200, y: 0 },
     });
+  });
+
+  it('shifts an overlay add proposal when its anchor target moves before accept', () => {
+    const overlayStroke = stroke('ov-1', rect(120, 140, 40, 40));
+    const proposal: PendingProposal = {
+      id: 'add-overlay',
+      kind: 'add',
+      data: { kind: 'markdown', markdown: '' },
+      elements: [overlayStroke],
+      target: [{ id: image.id, x: image.x, y: image.y }],
+    };
+    const draggedScene = sceneOf({ ...image, x: image.x + 50, y: image.y + 30 });
+    const preview = toPreviewItem(proposal, draggedScene);
+    expect(preview?.elements[0]).toMatchObject({ x: 170, y: 170 });
+
+    const command = toAcceptCommand([proposal], draggedScene);
+    const after = command!.apply(draggedScene);
+    expect(after.elements['ov-1']).toMatchObject({ x: 170, y: 170 });
   });
 });

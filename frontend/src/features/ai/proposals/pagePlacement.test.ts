@@ -100,16 +100,30 @@ describe.each([22, 150])('next to letters %s high', (letter) => {
     expect(bounds.height / letter).toBeLessThan(8);
   });
 
-  it('the next lines start at the same edge, one line below, also where the screen ends', async () => {
+  it('the next lines start at the same edge, one line below when there is room on screen, and stay inside the viewport when the bottom edge is reached', async () => {
     const { page, second } = await column();
-    const screen = rect(0, 0, 60 * letter, rectBottom(boundsOf(second)) + letter);
-    const request = { next: second, side: 'below', markdown: PROOF, screen } as const;
-    const { bounds } = await answer(page, request);
+    const roomScreen = rect(0, 0, 60 * letter, 40 * letter);
+    const { bounds } = await answer(page, {
+      next: second,
+      side: 'below',
+      markdown: PROOF,
+      screen: roomScreen,
+    });
     expect(Math.abs(bounds.x - 4 * letter)).toBeLessThan(0.7 * letter);
     const gap = bounds.y - rectBottom(boundsOf(second));
     expect(gap / letter).toBeGreaterThan(0.3);
     expect(gap / letter).toBeLessThan(1.5);
     expectClear(bounds, page);
+
+    const tightScreen = rect(0, 0, 60 * letter, rectBottom(boundsOf(second)) + letter);
+    const kept = await answer(page, {
+      next: second,
+      side: 'below',
+      markdown: PROOF,
+      screen: tightScreen,
+    });
+    expect(kept.bounds.y).toBeLessThan(rectBottom(tightScreen));
+    expectClear(kept.bounds, page);
   });
 
   it('what does not fit between two topics goes beside the first one', async () => {

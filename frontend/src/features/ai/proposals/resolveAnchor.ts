@@ -15,6 +15,7 @@ import {
 import type { CanvasRegion } from '../context/findRegions';
 import { toWorldRect } from '../context/pixelMapping';
 import type { RunContext } from '../context/buildRunContext';
+import { resolveRegionOrSection } from '../context/resolveId';
 import type { Anchor } from '../protocol';
 
 export interface ResolvedAnchor {
@@ -32,9 +33,14 @@ export function resolveAnchor(
   context: RunContext,
   scene: SceneData,
 ): ResolvedAnchor | null {
-  const { regionId = '' } = anchor;
-  const region = context.regions.get(regionId) ?? context.sections.get(regionId);
-  const whole = region && currentPlace(region, scene);
+  const { regionId } = anchor;
+  const region = resolveRegionOrSection(regionId, context);
+  const rawElement = !region && regionId ? scene.elements[regionId] : undefined;
+  const whole = region
+    ? currentPlace(region, scene)
+    : rawElement
+      ? { rect: rawElement, elementIds: [rawElement.id] }
+      : undefined;
 
   const image = context.images[region?.image ?? 0];
   const box = anchor.rect && image && toWorldRect(image, anchor.rect);
@@ -52,13 +58,18 @@ export function resolveContainer(
 ): (ResolvedAnchor & { whole?: Rect; isExplicitBox: boolean; isFrame: boolean }) | null {
   const { regionId = '' } = anchor;
   const region =
-    anchor.regionId === undefined
-      ? undefined
-      : (context.regions.get(regionId) ?? context.sections.get(regionId));
-  const whole = region && currentPlace(region, scene);
+    anchor.regionId === undefined ? undefined : resolveRegionOrSection(regionId, context);
+  const rawElement = !region && anchor.regionId ? scene.elements[anchor.regionId] : undefined;
+  const whole = region
+    ? currentPlace(region, scene)
+    : rawElement
+      ? { rect: rawElement, elementIds: [rawElement.id] }
+      : undefined;
   const image = context.images[region?.image ?? 0];
   const box = anchor.rect && image && toWorldRect(image, anchor.rect);
-  const isFrame = regionId.startsWith('frame-');
+  const isFrame =
+    (region !== undefined && 'kind' in region && region.kind === 'frame') ||
+    regionId.startsWith('frame-');
 
   const isBoxUsable =
     box && (!whole || rectContainsPoint(inflateRect(whole.rect, TOLERANCE), rectCenter(box)));

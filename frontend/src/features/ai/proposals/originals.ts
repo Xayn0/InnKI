@@ -7,6 +7,7 @@ import {
   type SceneData,
 } from '@/features/canvas';
 import type { RunContext } from '../context/buildRunContext';
+import { resolveRegion } from '../context/resolveId';
 import type { Surroundings } from './blockPlacement';
 import { proposalArea } from './footprint';
 import type { PendingProposal, TargetElement } from './PendingProposal';
@@ -40,7 +41,7 @@ export function pendingAmong(
   context: RunContext,
   pending: readonly PendingProposal[],
 ): PendingProposal[] {
-  const ids = regionIds.map((regionId) => context.regions.get(regionId)?.proposalId);
+  const ids = regionIds.map((regionId) => resolveRegion(regionId, context)?.proposalId);
   return pending.filter(({ id }) => ids.includes(id));
 }
 
@@ -54,9 +55,13 @@ export function removableElements(
   const pendingIds = new Set(pending.map(({ id }) => id));
   const elementIds = new Set<ElementId>(alsoIds);
   for (const regionId of regionIds) {
-    const region = context.regions.get(regionId);
-    if (!region || (region.proposalId && pendingIds.has(region.proposalId))) continue;
-    for (const elementId of region.elementIds) elementIds.add(elementId);
+    const region = resolveRegion(regionId, context);
+    if (region) {
+      if (region.proposalId && pendingIds.has(region.proposalId)) continue;
+      for (const elementId of region.elementIds) elementIds.add(elementId);
+    } else if (regionId in scene.elements) {
+      elementIds.add(regionId);
+    }
   }
   return pickElements(scene, [...elementIds]).filter((element) => !element.locked);
 }

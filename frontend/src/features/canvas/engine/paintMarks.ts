@@ -25,7 +25,10 @@ export function paintMarks(
       if (paintPass(element) !== pass) continue;
       const color = (onPage ? inkOnWhite : resolveColor)(element.color);
       applyProjection(context, projection, at, scale);
-      context.globalAlpha = opacity;
+      context.globalAlpha =
+        element.type === 'stroke' && element.opacity !== undefined
+          ? opacity * element.opacity
+          : opacity;
       if (element.type === 'stroke') {
         context.fillStyle = color;
         context.fill(strokePath(element));

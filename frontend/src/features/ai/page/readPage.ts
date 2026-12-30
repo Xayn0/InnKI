@@ -94,9 +94,7 @@ export function readPage(
       sections.push({ id, regions: part.items, bounds, area: part.area, enclosure });
     }
   }
-  regions.push(
-    ...dividers.map((divider, index) => describeDivider(divider, inkCount + 1 + index, selection)),
-  );
+  regions.push(...dividers.map((divider, index) => describeDivider(divider, index + 1, selection)));
   return {
     regions: regions.toSorted(
       (a, b) =>
@@ -137,8 +135,10 @@ function isFrame(item: CanvasElement | PageFrame): item is PageFrame {
 
 const FRAME_ID = 'frame-';
 
-export function isFrameRegion({ id }: Pick<CanvasRegion, 'id'>): boolean {
-  return id.startsWith(FRAME_ID);
+export function isFrameRegion(
+  region: Pick<CanvasRegion, 'id'> & Partial<Pick<CanvasRegion, 'kind'>>,
+): boolean {
+  return region.kind === 'frame' || region.id.startsWith(FRAME_ID);
 }
 
 function describeFrame(
@@ -148,7 +148,7 @@ function describeFrame(
 ): CanvasRegion {
   return {
     id: `${FRAME_ID}${number}`,
-    kind: 'ink',
+    kind: 'frame',
     elementIds,
     bounds: { x, y, width, height },
     selected: elementIds.some((id) => selection.includes(id)),
@@ -165,8 +165,8 @@ function describeDivider(
   selection: readonly ElementId[],
 ): CanvasRegion {
   return {
-    id: `ink-${number}`,
-    kind: 'ink',
+    id: `div-${number}`,
+    kind: 'divider',
     elementIds,
     bounds,
     selected: elementIds.some((id) => selection.includes(id)),

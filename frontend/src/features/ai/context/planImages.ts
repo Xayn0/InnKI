@@ -41,13 +41,17 @@ const SCREEN_IN_ONE = 1.15;
 const PRINT_HEIGHT = 12;
 const USUAL_HEIGHT = 28;
 
-export function legibleSide(scene: SceneData): number {
+export function legibleSide(scene: SceneData, area?: Rect): number {
   const elements = Object.values(scene.elements);
   const strokes = elements.filter((element) => element.type === 'stroke');
   const userPen = strokes.filter((stroke) => stroke.tool === 'pen' && stroke.author === 'user');
   const sample = userPen.length >= 5 ? userPen : strokes;
   const typical = median(letterHeights(sample)) ?? USUAL_HEIGHT;
-  const hasPrint = elements.some(({ type }) => type === 'pdf-page' || type === 'image');
+  const hasPrint = elements.some(
+    (element) =>
+      (element.type === 'pdf-page' || element.type === 'image') &&
+      (area === undefined || rectsIntersect(element, area)),
+  );
   const letterHeight = hasPrint ? Math.min(typical, PRINT_HEIGHT) : typical;
   return (IMAGE_SIDE / MIN_LETTER_PX) * letterHeight;
 }
