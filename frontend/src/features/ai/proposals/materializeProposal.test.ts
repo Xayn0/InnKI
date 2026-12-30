@@ -3,6 +3,8 @@ import {
   rectContainsRect,
   rectDistance,
   rectsIntersect,
+  type AnnotationElement,
+  type ImageElement,
   type Rect,
   type SceneData,
   type Size,
@@ -1136,5 +1138,155 @@ describe('move scale outside walled containers', () => {
     if (openRegion?.proposal?.kind !== 'move') throw new Error('Expected move');
     expect(openRegion.proposal.elements[0]?.width).toBe(220);
     expect(openRegion.proposal.elements[0]?.height).toBe(120);
+  });
+
+  it('scales images, annotations, and mixed chunks during AI move_regions', async () => {
+    const img: ImageElement = {
+      id: 'img-1',
+      type: 'image',
+      author: 'user',
+      createdAt: 0,
+      assetId: 'asset-1',
+      x: 100,
+      y: 100,
+      width: 120,
+      height: 80,
+    };
+    const mark: AnnotationElement = {
+      id: 'mark-1',
+      type: 'annotation',
+      author: 'ai',
+      createdAt: 0,
+      style: 'check',
+      color: 'ink.green',
+      x: 240,
+      y: 100,
+      width: 60,
+      height: 40,
+      scale: 1,
+      noteOffset: { x: 80, y: 0 },
+    };
+    const s = stroke('s-1', rect(100, 190, 80, 30));
+    const mixScene = sceneOf(img, mark, s);
+    const mixCtx = contextWith([
+      { id: 'img-reg', bounds: rect(100, 100, 120, 80), elementIds: ['img-1'] },
+      { id: 'mix-reg', bounds: rect(100, 100, 200, 120), elementIds: ['img-1', 'mark-1', 's-1'] },
+    ]);
+
+    const imgResized = await materializeProposal(
+      {
+        id: 'm-img',
+        kind: 'move',
+        regionIds: ['img-reg'],
+        anchor: {},
+        placement: 'auto',
+        scale: 1.5,
+      },
+      mixCtx,
+      () => ({ scene: mixScene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (imgResized?.proposal?.kind !== 'move') throw new Error('Expected move');
+    expect(imgResized.proposal.elements[0]).toMatchObject({ width: 180, height: 120 });
+
+    const mixResized = await materializeProposal(
+      {
+        id: 'm-mix',
+        kind: 'move',
+        regionIds: ['mix-reg'],
+        anchor: {},
+        placement: 'auto',
+        scale: 2,
+      },
+      mixCtx,
+      () => ({ scene: mixScene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (mixResized?.proposal?.kind !== 'move') throw new Error('Expected move');
+    const byId = Object.fromEntries(mixResized.proposal.elements.map((el) => [el.id, el]));
+    expect(byId['img-1']).toMatchObject({ width: 240, height: 160 });
+    expect(byId['mark-1']).toMatchObject({
+      width: 120,
+      height: 80,
+      scale: 2,
+      noteOffset: { x: 160, y: 0 },
+    });
+    expect(byId['s-1']).toMatchObject({ width: 160, height: 60 });
+  });
+});
+
+describe('orphaned annotation cleanup', () => {
+  const crossOn = (id: string, target: Rect, locked = false): AnnotationElement => ({
+    id,
+    type: 'annotation',
+    author: 'ai',
+    createdAt: 0,
+    style: 'cross',
+    color: 'ink.red',
+    ...target,
+    ...(locked ? { locked: true } : {}),
+  });
+
+  it('removes overlapping unlocked annotations on erase and replace without touching nearby or locked marks', async () => {
+    const cross1 = crossOn('cross-1', LINE_1);
+    const crossLocked = crossOn('cross-locked', LINE_1, true);
+    const checkOnLine2 = crossOn('check-2', LINE_2);
+    const spanningGap = crossOn('span', rect(100, 100, 200, 90));
+    const localScene = sceneOf(
+      stroke('line-1', LINE_1),
+      stroke('line-2', LINE_2),
+      cross1,
+      crossLocked,
+      checkOnLine2,
+      spanningGap,
+    );
+    const localCtx = contextWith([
+      { id: 'ink-1', bounds: LINE_1, elementIds: ['line-1'] },
+      { id: 'ink-2', bounds: LINE_2, elementIds: ['line-2'] },
+    ]);
+
+    const erased = await materializeProposal(
+      { id: 'e1', kind: 'erase', regionIds: ['ink-1'] },
+      localCtx,
+      () => ({ scene: localScene, viewport, zoom: 1, pending: [] }),
+    );
+    expect(erased?.proposal?.kind).toBe('erase');
+    if (erased?.proposal?.kind === 'erase') {
+      expect(erased.proposal.elementIds).toContain('line-1');
+      expect(erased.proposal.elementIds).toContain('cross-1');
+      expect(erased.proposal.elementIds).not.toContain('cross-locked');
+      expect(erased.proposal.elementIds).not.toContain('check-2');
+      expect(erased.proposal.elementIds).not.toContain('span');
+    }
+
+    const erasedBoth = await materializeProposal(
+      { id: 'e2', kind: 'erase', regionIds: ['ink-1', 'ink-2'] },
+      localCtx,
+      () => ({ scene: localScene, viewport, zoom: 1, pending: [] }),
+    );
+    if (erasedBoth?.proposal?.kind === 'erase') {
+      expect(erasedBoth.proposal.elementIds).toContain('cross-1');
+      expect(erasedBoth.proposal.elementIds).toContain('check-2');
+      expect(erasedBoth.proposal.elementIds).not.toContain('span');
+    }
+
+    const replaced = await materializeProposal(
+      {
+        id: 'r1',
+        kind: 'replace',
+        style: 'typed',
+        regionIds: ['ink-1'],
+        markdown: 'fixed',
+      },
+      localCtx,
+      () => ({ scene: localScene, viewport, zoom: 1, pending: [] }),
+      writersOf({ width: 120, height: 40 }),
+    );
+    if (replaced?.proposal?.kind !== 'replace') throw new Error('Expected replace');
+    const replacedIds = replaced.proposal.target.map((t) => t.id);
+    expect(replacedIds).toContain('line-1');
+    expect(replacedIds).toContain('cross-1');
+    expect(replacedIds).not.toContain('cross-locked');
+    expect(replacedIds).not.toContain('check-2');
   });
 });

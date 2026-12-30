@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { sceneOf, strokeOf, textOf } from '../testing/fixtures';
+import { pageOf, sceneOf, strokeOf, textOf } from '../testing/fixtures';
 import { createSceneStore } from './sceneStore';
-import { nudgeSelection } from './selectionActions';
+import { nudgeSelection, resizeSelection } from './selectionActions';
 
 const a = strokeOf('a', [{ x: 0, y: 0 }]);
 const b = textOf('b', 'n is even', { x: 100, y: 100 });
@@ -44,6 +44,46 @@ describe('nudgeSelection', () => {
 
     store.getState().undo();
     expect(store.getState().scene).toEqual(sceneOf(b, c));
+    expect(store.getState().canUndo).toBe(false);
+  });
+});
+
+describe('resizeSelection', () => {
+  it('scales up and down around center, coalesces rapid steps, and shifts onto paper edge', () => {
+    const nearEdge = {
+      ...strokeOf('edge', [
+        { x: 0, y: 0 },
+        { x: 100, y: 60 },
+      ]),
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+    };
+    const store = createSceneStore(sceneOf(nearEdge));
+    store.getState().setSelection(['edge']);
+    const first = resizeSelection(store, 1.2, null);
+    resizeSelection(store, 1.2, first);
+    const grown = store.getState().scene.elements.edge!;
+    expect(grown.width).toBeCloseTo(144, 0);
+    expect(grown.x).toBeGreaterThanOrEqual(0);
+    expect(grown.y).toBeGreaterThanOrEqual(0);
+
+    store.getState().undo();
+    expect(store.getState().scene.elements.edge).toBe(nearEdge);
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  it('refuses pdf-page and locked selections', () => {
+    const sheet = pageOf('page', { x: 0, y: 0, width: 300, height: 400 });
+    const locked = { ...textOf('locked', 'no', { x: 20, y: 20 }), locked: true };
+    const store = createSceneStore(sceneOf(sheet, locked));
+    store.getState().setSelection(['page']);
+    resizeSelection(store, 1.5, null);
+    expect(store.getState().canUndo).toBe(false);
+
+    store.getState().setSelection(['locked']);
+    resizeSelection(store, 1.5, null);
     expect(store.getState().canUndo).toBe(false);
   });
 });

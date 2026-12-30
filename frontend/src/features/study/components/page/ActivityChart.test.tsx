@@ -134,4 +134,12 @@ describe('ActivityChart', () => {
     expect(within(popover).getByText('1/2 booked kept')).toBeInTheDocument();
     expect(within(popover).getByText('12 min · 1 break')).toBeInTheDocument();
   });
+
+  it('keeps multi-part y-axis labels like 1 h 30 min on a single line', () => {
+    const sessions = [timed(new Date(2026, 11, 27, 10, 0), 80)];
+    render(<ActivityChart sessions={sessions} breaks={[]} range="7d" now={DEC_27} />);
+    const topTick = screen.getByText('1 h 30 min');
+    expect(topTick.parentElement).toHaveClass('whitespace-nowrap');
+    expect(topTick.parentElement).toHaveClass('min-w-12');
+  });
 });

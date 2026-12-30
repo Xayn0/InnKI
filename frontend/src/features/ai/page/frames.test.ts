@@ -207,6 +207,20 @@ describe('a page with a frame', () => {
     expect(regions[0]?.elementIds.toSorted()).toEqual(idsOf([...word, box]));
   });
 
+  it('keeps a drawn 320x190 rectangle separate from scaled writing inside it', async () => {
+    const page = new WrittenPage();
+    const box = drawBox(page, { x: 100, y: 100 }, 320, 190);
+    const equation = await page.write(['y = 2x + 1'], { x: 120, y: 170 }, 40);
+
+    const { regions } = readPage(page.scene());
+    const frame = regions.find((region) => region.id === 'frame-1');
+    const inner = regions.filter((region) => region.id !== 'frame-1');
+
+    expect(frame?.elementIds.toSorted()).toEqual(idsOf(box));
+    expect(frame?.content).toContain('around what is in it');
+    expect(inner.flatMap(({ elementIds }) => elementIds).toSorted()).toEqual(idsOf(equation));
+  });
+
   it('is not empty while a result in it waits for the user', async () => {
     const page = new WrittenPage();
     await page.write(['a = 2k'], { x: -600, y: 60 }, 40);

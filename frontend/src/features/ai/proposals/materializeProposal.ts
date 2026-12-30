@@ -1,13 +1,21 @@
 import { nanoid } from 'nanoid';
 import { BLOCK_WIDTHS } from '@/features/blocks';
 import {
+  intersection,
   pickElements,
+  rectArea,
+  rectCenter,
+  rectContainsPoint,
   rectsIntersect,
+  rectUnion,
+  sceneElements,
   useToolStore,
   type BlockData,
+  type CanvasElement,
   type ElementId,
   type Point,
   type Rect,
+  type SceneData,
   type Size,
 } from '@/features/canvas';
 import { drawSketch } from '@/features/handwriting';
@@ -347,7 +355,12 @@ async function replace(
         without(surroundings, takesBack),
       );
   const content = result.placeAt(position);
-  const target = targetOf(elements);
+  const withOrphans = withOrphanedAnnotations(
+    surroundings.scene,
+    elements,
+    regionBoxesOf(regionIds, context, surroundings.scene, pending, elements),
+  );
+  const target = targetOf(withOrphans);
   return {
     proposal:
       target.length > 0
@@ -363,14 +376,75 @@ function erase(
   { scene, pending }: Surroundings,
 ): Materialized | null {
   const earlier = pendingAmong(regionIds, context, pending);
-  const elementIds = removableElements(regionIds, context, scene, earlier).map(
-    (element) => element.id,
-  );
+  const removable = removableElements(regionIds, context, scene, earlier);
+  const elementIds = withOrphanedAnnotations(
+    scene,
+    removable,
+    regionBoxesOf(regionIds, context, scene, earlier, removable),
+  ).map((element) => element.id);
   if (earlier.length === 0 && elementIds.length === 0) return null;
   return {
     proposal: elementIds.length > 0 ? { id, kind: 'erase', elementIds } : null,
     takesBack: earlier.map((proposal) => proposal.id),
   };
+}
+
+function regionBoxesOf(
+  regionIds: readonly string[],
+  context: RunContext,
+  scene: SceneData,
+  pending: readonly PendingProposal[],
+  elements: readonly CanvasElement[],
+): Rect[] {
+  const pendingIds = new Set(pending.map(({ id }) => id));
+  const covered = new Set<ElementId>();
+  const boxes: Rect[] = [];
+  for (const regionId of regionIds) {
+    const region = context.regions.get(regionId);
+    if (!region || (region.proposalId && pendingIds.has(region.proposalId))) continue;
+    const regionElements = pickElements(scene, region.elementIds).filter(
+      (element) => !element.locked && element.type !== 'annotation',
+    );
+    const union = rectUnion(regionElements);
+    if (!union) continue;
+    boxes.push(union);
+    for (const element of regionElements) covered.add(element.id);
+  }
+  for (const element of elements) {
+    if (element.type !== 'annotation' && !covered.has(element.id)) boxes.push(element);
+  }
+  return boxes;
+}
+
+function withOrphanedAnnotations(
+  scene: SceneData,
+  elements: readonly CanvasElement[],
+  regionBoxes: readonly Rect[],
+): CanvasElement[] {
+  if (regionBoxes.length === 0) return [...elements];
+  const included = new Set(elements.map((element) => element.id));
+  const extras: CanvasElement[] = [];
+  for (const element of sceneElements(scene)) {
+    if (element.type !== 'annotation' || element.locked || included.has(element.id)) continue;
+    const target: Rect = {
+      x: element.x,
+      y: element.y,
+      width: element.width,
+      height: element.height,
+    };
+    const isDegenerate = target.width < 1 || target.height < 1;
+    const center = rectCenter(target);
+    const targetArea = Math.max(1, rectArea(target));
+    const orphaned = regionBoxes.some((box) => {
+      if (isDegenerate) return rectContainsPoint(box, center);
+      const overlap = intersection(target, box);
+      if (!overlap) return false;
+      const ratio = rectArea(overlap) / targetArea;
+      return ratio >= 0.6 || (rectContainsPoint(box, center) && ratio >= 0.5);
+    });
+    if (orphaned) extras.push(element);
+  }
+  return extras.length > 0 ? [...elements, ...extras] : [...elements];
 }
 
 function materializeSketch(

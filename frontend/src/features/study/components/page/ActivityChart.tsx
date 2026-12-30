@@ -76,7 +76,7 @@ export function ActivityChart({ sessions, breaks, range, now }: ActivityChartPro
       <div className="mt-5 flex gap-3">
         <div
           aria-hidden
-          className="flex h-40 w-12 shrink-0 flex-col justify-between text-right text-[11px] leading-none text-fg-muted tabular-nums"
+          className="flex h-40 min-w-12 shrink-0 flex-col justify-between text-right text-[11px] leading-none whitespace-nowrap text-fg-muted tabular-nums"
         >
           <span>{topLabel}</span>
           <span>{midLabel}</span>

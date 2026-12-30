@@ -162,6 +162,73 @@ describe('lasso', () => {
     drag('lasso', [[600, 600]]);
     expect(store.getState().selection).toEqual([]);
   });
+
+  it('resizes a selection from the SE and NW corners as single undo steps and clamps to paper edge', () => {
+    const big = {
+      ...strokeOf('big', [
+        { x: 100, y: 100 },
+        { x: 300, y: 200 },
+      ]),
+      x: 100,
+      y: 100,
+      width: 200,
+      height: 100,
+    };
+    const label = textOf('label', 'fx', { x: 100, y: 100 });
+    store = createSceneStore(sceneOf(big, label));
+    store.getState().setSelection(['big', 'label']);
+
+    drag('lasso', [
+      [310, 210],
+      [510, 310],
+    ]);
+    const afterGrow = store.getState().scene.elements;
+    expect(afterGrow.big?.width).toBeCloseTo(400, 0);
+    expect(afterGrow.big?.height).toBeCloseTo(200, 0);
+    expect(afterGrow.label).toMatchObject({ fontSize: 40 });
+
+    store.getState().undo();
+    expect(store.getState().scene.elements.big).toBe(big);
+    expect(store.getState().scene.elements.label).toBe(label);
+
+    drag('lasso', [
+      [90, 90],
+      [-400, -400],
+    ]);
+    expect(store.getState().scene.elements.big?.x).toBeGreaterThanOrEqual(0);
+    expect(store.getState().scene.elements.big?.y).toBeGreaterThanOrEqual(0);
+  });
+
+  it('cancels a corner resize without committing', () => {
+    const big = {
+      ...strokeOf('big', [
+        { x: 100, y: 100 },
+        { x: 300, y: 200 },
+      ]),
+      x: 100,
+      y: 100,
+      width: 200,
+      height: 100,
+    };
+    store = createSceneStore(sceneOf(big));
+    store.getState().setSelection(['big']);
+
+    const lasso = press('lasso', [
+      [310, 210],
+      [510, 310],
+    ]);
+    expect(view.getState().interaction.kind).toBe('resizing');
+    lasso.onPointerCancel();
+    expect(view.getState().interaction.kind).toBe('idle');
+    expect(store.getState().scene.elements.big).toBe(big);
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  it('keeps the selection when tapping a corner handle without dragging', () => {
+    store.getState().setSelection(['top']);
+    drag('lasso', [[top.x + top.width + 10, top.y + top.height + 10]]);
+    expect(store.getState().selection).toEqual(['top']);
+  });
 });
 
 describe('hand', () => {

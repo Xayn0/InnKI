@@ -1,14 +1,16 @@
 import { createStore, type StoreApi } from 'zustand';
 import type { Command } from '../commands/commands';
+import type { ResizeCorner } from '../model/scale';
 import type { StrokeStyle } from '../model/stroke';
-import type { Camera, ElementId, Point, Size, TextElement } from '../model/types';
+import type { Camera, ElementId, Point, Rect, Size, TextElement } from '../model/types';
 
 export type Interaction =
   | { kind: 'idle' }
   | { kind: 'drawing'; points: number[]; style: StrokeStyle }
   | { kind: 'erasing'; ids: ReadonlySet<ElementId>; at: Point; radius: number }
   | { kind: 'lassoing'; path: Point[] }
-  | { kind: 'moving'; offset: Point };
+  | { kind: 'moving'; offset: Point }
+  | { kind: 'resizing'; corner: ResizeCorner; origin: Rect; anchor: Point; scale: number };
 
 export const IDLE: Interaction = { kind: 'idle' };
 

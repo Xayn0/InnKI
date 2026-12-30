@@ -169,6 +169,26 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
             fontSize: moved.fontSize,
           };
         }
+        if (current.type === 'image' && moved.type === 'image') {
+          return {
+            ...current,
+            x: moved.x,
+            y: moved.y,
+            width: moved.width,
+            height: moved.height,
+          };
+        }
+        if (current.type === 'annotation' && moved.type === 'annotation') {
+          return {
+            ...current,
+            x: moved.x,
+            y: moved.y,
+            width: moved.width,
+            height: moved.height,
+            scale: moved.scale,
+            noteOffset: moved.noteOffset,
+          };
+        }
         return { ...current, x: moved.x, y: moved.y };
       });
       return { kind: 'move', elements, elementIds: elements.map(({ id }) => id) };

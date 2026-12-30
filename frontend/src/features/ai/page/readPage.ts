@@ -43,7 +43,7 @@ export const EVERYWHERE: Limits = {
 
 const USUAL_LETTER = 22;
 
-const LABEL_SIZE = { width: 12, height: 6 };
+const LABEL_SIZE = { width: 7, height: 3.3 };
 
 const SPECK = 0.3;
 

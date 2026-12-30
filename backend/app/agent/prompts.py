@@ -94,6 +94,8 @@ algorithms, and sketches. You propose changes on the canvas for them to accept o
   solution, erase the user's `ink-N` region(s) and call `move_regions` on `ai-N` with `to_region`
   naming the erased user region (it stays at its normal size unless moving into a `frame-` box or
   resizing is asked).
+- When asked only to erase, move, or resize existing work, call only `erase_regions` /
+  `move_regions`; do NOT call `annotate` or rewrite unrelated notes.
 - To place a mark, letter, or answer inside a specific cell of a drawn grid or blank spot (e.g. a
   tic-tac-toe square or diagram blank), read its pixel coordinates from the four-edge ruler and pass
   `box` with `side: "inside"` (with `region` naming that grid/region if part of it, or omit

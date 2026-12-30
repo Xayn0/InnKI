@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, type ReactNode } from 'react';
-import { Copy, MessageCircle, Trash2 } from 'lucide-react';
+import { Copy, Maximize2, MessageCircle, Minimize2, Trash2 } from 'lucide-react';
 import { useStore } from 'zustand';
 import { Button, IconButton } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
@@ -7,8 +7,18 @@ import { mergeRefs } from '@/shared/lib/mergeRefs';
 import { useCanvas } from '../hooks/canvasContext';
 import { useFollowView } from '../hooks/useFollowView';
 import { placeSelectionToolbar } from '../layout/chromePlacement';
-import { deleteSelection, duplicateSelection } from '../state/selectionActions';
+import { pickElements } from '../model/elements';
+import { canScaleElements } from '../model/scale';
+import {
+  deleteSelection,
+  duplicateSelection,
+  resizeSelection,
+  type Nudge,
+} from '../state/selectionActions';
 import { selectionScreenRect } from '../state/selectionBounds';
+
+const SHRINK_FACTOR = 0.85;
+const GROW_FACTOR = 1 / SHRINK_FACTOR;
 
 interface SelectionToolbarProps {
   onAsk?: (anchor: DOMRect) => void;
@@ -19,7 +29,11 @@ interface SelectionToolbarProps {
 export function SelectionToolbar({ onAsk, actions }: SelectionToolbarProps) {
   const { store, view } = useCanvas();
   const ref = useRef<HTMLDivElement>(null);
+  const lastResize = useRef<Nudge | null>(null);
   const hasSelection = useStore(store, (state) => state.selection.length > 0);
+  const canScale = useStore(store, (state) =>
+    canScaleElements(pickElements(state.scene, state.selection)),
+  );
 
   const isShown = useStore(view, (state) => hasSelection && state.interaction.kind === 'idle');
 
@@ -59,6 +73,26 @@ export function SelectionToolbar({ onAsk, actions }: SelectionToolbarProps) {
           <MessageCircle aria-hidden />
           Ask AI
         </Button>
+      )}
+      {canScale && (
+        <>
+          <IconButton
+            label="Make smaller"
+            onClick={() => {
+              lastResize.current = resizeSelection(store, SHRINK_FACTOR, lastResize.current);
+            }}
+          >
+            <Minimize2 />
+          </IconButton>
+          <IconButton
+            label="Make larger"
+            onClick={() => {
+              lastResize.current = resizeSelection(store, GROW_FACTOR, lastResize.current);
+            }}
+          >
+            <Maximize2 />
+          </IconButton>
+        </>
       )}
       <IconButton label="Duplicate" shortcut="Mod+D" onClick={() => duplicateSelection(store)}>
         <Copy />

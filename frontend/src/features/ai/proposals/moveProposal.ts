@@ -1,8 +1,10 @@
 import {
+  canScaleElements,
   capitalHeight,
   moveElement,
   rectCenter,
   rectUnion,
+  scaleElement,
   type CanvasElement,
   type ElementId,
   type Point,
@@ -50,8 +52,6 @@ export interface MovedResult {
 
 const SMALLEST_MOVE_SCALE = 0.2;
 const MAX_MOVE_SCALE = 5;
-const MIN_MOVED_STROKE_SIZE = 1.2;
-const MIN_TEXT_FONT_SIZE = 8;
 
 export function currentLetterOf(
   elements: readonly CanvasElement[],
@@ -426,7 +426,7 @@ async function moveAcceptedElements(
       ? currentElements.map((element) =>
           moveElement(element, { x: position.x - currentArea.x, y: position.y - currentArea.y }),
         )
-      : currentElements.map((element) => scaleElementInto(element, currentArea, position, scale));
+      : currentElements.map((element) => scaleElement(element, currentArea, position, scale));
 
   return {
     proposal: { id, kind: 'move', elements: movedElements, target },
@@ -442,10 +442,7 @@ function computeMoveScale(
   size: SizeHint | undefined,
   scaleFactor?: number,
 ): number {
-  const canScale = elements.every(
-    (element) => element.type === 'stroke' || element.type === 'text' || element.type === 'block',
-  );
-  if (!canScale) return 1;
+  if (!canScaleElements(elements)) return 1;
 
   if (scaleFactor !== undefined) {
     const wanted = Math.min(MAX_MOVE_SCALE, Math.max(SMALLEST_MOVE_SCALE, scaleFactor));
@@ -479,54 +476,6 @@ function computeMoveScale(
   if (size === 'larger') return SIZE_STEP;
   if (size === 'smaller') return Math.max(SMALLEST_MOVE_SCALE, 1 / SIZE_STEP);
   return 1;
-}
-
-function scaleElementInto(
-  element: CanvasElement,
-  origin: Rect,
-  destination: Point,
-  scale: number,
-): CanvasElement {
-  const x = destination.x + (element.x - origin.x) * scale;
-  const y = destination.y + (element.y - origin.y) * scale;
-  if (element.type === 'stroke') {
-    const nextSize =
-      scale > 1
-        ? element.size * Math.pow(scale, 0.55)
-        : Math.max(MIN_MOVED_STROKE_SIZE, element.size * scale);
-    return {
-      ...element,
-      x,
-      y,
-      width: element.width * scale,
-      height: element.height * scale,
-      size: nextSize,
-
-      points: element.points.map((value, index) => (index % 3 === 2 ? value : value * scale)),
-    };
-  }
-  if (element.type === 'text') {
-    return {
-      ...element,
-      x,
-      y,
-      width: element.width * scale,
-      height: element.height * scale,
-      fontSize: Math.max(MIN_TEXT_FONT_SIZE, Math.round(element.fontSize * scale)),
-    };
-  }
-  if (element.type === 'block') {
-    return {
-      ...element,
-      x,
-      y,
-      width: element.width * scale,
-      height: element.height * scale,
-
-      scale: (element.scale ?? 1) * scale,
-    };
-  }
-  return { ...element, x, y };
 }
 
 function without(surroundings: Surroundings, proposalIds: readonly string[]): Surroundings {

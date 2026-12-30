@@ -1,10 +1,18 @@
 import { UpdateElementsCommand } from '../commands/commands';
-import { distance, rectContainsPoint } from '../model/geometry';
+import { distance, rectContainsPoint, rectUnion } from '../model/geometry';
 import { moveElement, pickElements, wholeGroup } from '../model/elements';
 import { elementAtPoint, elementsInLasso } from '../model/hitTest';
 import { stopAtEdge } from '../model/paper';
-import type { Point } from '../model/types';
-import { selectionScreenRect } from '../state/selectionBounds';
+import {
+  canScaleElements,
+  computeCornerScale,
+  cornerPoint,
+  oppositeCorner,
+  scaleElementsAboutAnchor,
+  type ResizeCorner,
+} from '../model/scale';
+import type { Point, Rect } from '../model/types';
+import { resizeHandleAt, selectionScreenRect } from '../state/selectionBounds';
 import { IDLE } from '../state/viewStore';
 import { editText } from '../text/textEditing';
 import {
@@ -17,6 +25,8 @@ import {
 
 const TAP_TOLERANCE_PX = 10;
 const DOUBLE_TAP_MS = 350;
+const HANDLE_HIT_RADIUS_PX = 16;
+const HANDLE_HIT_RADIUS_TOUCH_PX = 22;
 
 export class LassoTool implements Tool {
   readonly cursor = 'crosshair';
@@ -24,6 +34,8 @@ export class LassoTool implements Tool {
   private start: PointerSample | null = null;
 
   private grabbedSelection = false;
+  private resizeCorner: ResizeCorner | null = null;
+  private resizeOrigin: Rect | null = null;
   private path: Point[] = [];
   private lastTapAt = -Infinity;
 
@@ -34,7 +46,28 @@ export class LassoTool implements Tool {
   onPointerDown(event: ToolPointerEvent): void {
     this.start = event.current;
     this.path = [event.current.world];
-    this.grabbedSelection = this.isOnSelection(event.current);
+    this.resizeCorner = null;
+    this.resizeOrigin = null;
+    this.grabbedSelection = false;
+
+    const box = selectionScreenRect(this.context.store, this.context.view);
+    const { scene, selection } = this.context.store.getState();
+    const selected = pickElements(scene, selection);
+    const hitRadius =
+      event.pointerType === 'touch' ? HANDLE_HIT_RADIUS_TOUCH_PX : HANDLE_HIT_RADIUS_PX;
+    const corner =
+      box && canScaleElements(selected)
+        ? resizeHandleAt(event.current.screen, box, hitRadius)
+        : null;
+    if (corner) {
+      const origin = rectUnion(selected);
+      if (origin) {
+        this.resizeCorner = corner;
+        this.resizeOrigin = origin;
+        return;
+      }
+    }
+    this.grabbedSelection = box !== null && rectContainsPoint(box, event.current.screen);
   }
 
   onPointerMove(event: ToolPointerEvent): void {
@@ -42,6 +75,32 @@ export class LassoTool implements Tool {
     const { interaction } = this.context.view.getState();
 
     if (interaction.kind === 'idle' && this.isTap(event.current)) return;
+
+    if (this.resizeCorner && this.resizeOrigin) {
+      const { paperCorner } = this.context.store.getState();
+      const anchor = oppositeCorner(this.resizeOrigin, this.resizeCorner);
+      const handleStart = cornerPoint(this.resizeOrigin, this.resizeCorner);
+      const targetCorner = {
+        x: handleStart.x + (event.current.world.x - this.start.world.x),
+        y: handleStart.y + (event.current.world.y - this.start.world.y),
+      };
+      const scale = computeCornerScale(
+        this.resizeOrigin,
+        this.resizeCorner,
+        targetCorner,
+        paperCorner,
+      );
+      this.context.view.setState({
+        interaction: {
+          kind: 'resizing',
+          corner: this.resizeCorner,
+          origin: this.resizeOrigin,
+          anchor,
+          scale,
+        },
+      });
+      return;
+    }
 
     if (this.grabbedSelection) {
       const { world } = event.current;
@@ -59,6 +118,17 @@ export class LassoTool implements Tool {
     const { interaction } = this.context.view.getState();
     const { scene, selection, execute, setSelection } = this.context.store.getState();
     switch (interaction.kind) {
+      case 'resizing': {
+        if (Math.abs(interaction.scale - 1) < 1e-3) break;
+        const scaled = scaleElementsAboutAnchor(
+          pickElements(scene, selection),
+          interaction.origin,
+          interaction.anchor,
+          interaction.scale,
+        );
+        execute(UpdateElementsCommand.fromScene(scene, scaled, 'Resize'));
+        break;
+      }
       case 'moving': {
         const { offset } = interaction;
 
@@ -71,7 +141,7 @@ export class LassoTool implements Tool {
         setSelection(elementsInLasso(scene, this.path));
         break;
       default:
-        this.tap(event.current);
+        if (!this.resizeCorner) this.tap(event.current);
     }
     this.onPointerCancel();
   }
@@ -79,6 +149,9 @@ export class LassoTool implements Tool {
   onPointerCancel(): void {
     this.start = null;
     this.path = [];
+    this.resizeCorner = null;
+    this.resizeOrigin = null;
+    this.grabbedSelection = false;
     this.context.view.setState({ interaction: IDLE });
   }
 
@@ -98,10 +171,5 @@ export class LassoTool implements Tool {
 
   private isTap(sample: PointerSample): boolean {
     return this.start !== null && distance(this.start.screen, sample.screen) < TAP_DISTANCE_PX;
-  }
-
-  private isOnSelection(sample: PointerSample): boolean {
-    const box = selectionScreenRect(this.context.store, this.context.view);
-    return box !== null && rectContainsPoint(box, sample.screen);
   }
 }

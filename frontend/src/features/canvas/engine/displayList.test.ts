@@ -51,6 +51,21 @@ describe('buildDisplayList', () => {
     ]);
   });
 
+  it('keeps the original element reference and sets scale during live resize', () => {
+    const interaction: Interaction = {
+      kind: 'resizing',
+      corner: 'se',
+      origin: { x: 100, y: 100, width: 50, height: 20 },
+      anchor: { x: 100, y: 100 },
+      scale: 2,
+    };
+    const [item] = show(sceneOf(near), { interaction, selection: ['near'] });
+    expect(item?.element).toBe(near);
+    expect(item?.at).toEqual({ x: 100, y: 100 });
+    expect(item?.scale).toBe(2);
+    expect(item?.bounds.width).toBeGreaterThan(near.width * 1.9);
+  });
+
   it('knows which ink lies on a PDF page', () => {
     const page = pageOf('page', { x: 0, y: 0, width: 300, height: 400 });
     const beside = strokeInRect('beside', { x: 500, y: 100, width: 20, height: 20 });

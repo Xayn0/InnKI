@@ -13,6 +13,15 @@ export function applyProjection(
   context: CanvasRenderingContext2D,
   { originX, originY, scale }: Projection,
   at: Point = NO_OFFSET,
+  itemScale = 1,
 ): void {
-  context.setTransform(scale, 0, 0, scale, (at.x - originX) * scale, (at.y - originY) * scale);
+  const combined = scale * itemScale;
+  context.setTransform(
+    combined,
+    0,
+    0,
+    combined,
+    (at.x - originX) * scale,
+    (at.y - originY) * scale,
+  );
 }

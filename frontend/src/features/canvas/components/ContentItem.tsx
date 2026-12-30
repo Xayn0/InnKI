@@ -33,12 +33,23 @@ export const ContentItem = memo(function ContentItem({
   const follow = useCallback(
     (node: HTMLDivElement) => {
       const { interaction } = view.getState();
-      const isDragged =
-        interaction.kind === 'moving' && !ghost && store.getState().selection.includes(id);
-      const { x, y } = isDragged ? interaction.offset : { x: 0, y: 0 };
+      const isSelected = !ghost && store.getState().selection.includes(id);
+      if (interaction.kind === 'resizing' && isSelected) {
+        const s = interaction.scale;
+        const dx = interaction.anchor.x + (element.x - interaction.anchor.x) * s - element.x;
+        const dy = interaction.anchor.y + (element.y - interaction.anchor.y) * s - element.y;
+        node.style.transformOrigin = 'top left';
+        node.style.translate = `${dx}px ${dy}px`;
+        node.style.scale = String(s);
+        return;
+      }
+      const { x, y } =
+        interaction.kind === 'moving' && isSelected ? interaction.offset : { x: 0, y: 0 };
+      node.style.transformOrigin = '';
+      node.style.scale = '';
       node.style.translate = `${x}px ${y}px`;
     },
-    [store, view, ghost, id],
+    [store, view, ghost, id, element.x, element.y],
   );
   const ref = useFollowView<HTMLDivElement>(follow);
 

@@ -1,7 +1,13 @@
+import { pickElements } from '../../model/elements';
 import { rectContainsPoint } from '../../model/geometry';
+import { canScaleElements, type ResizeCorner } from '../../model/scale';
 import type { Point } from '../../model/types';
 import type { SceneStore } from '../../state/sceneStore';
-import { selectionScreenRect } from '../../state/selectionBounds';
+import {
+  resizeCornerCursor,
+  resizeHandleAt,
+  selectionScreenRect,
+} from '../../state/selectionBounds';
 import { isStyledTool, type ToolName, type useToolStore } from '../../state/toolStore';
 import type { ViewStore } from '../../state/viewStore';
 import { screenToWorld } from '../../model/camera';
@@ -160,8 +166,18 @@ export class PointerRouter {
     if (this.active?.pointerId === event.pointerId) {
       if (event.pointerType === 'pen') this.followPenButtons(event);
       this.active.tool.onPointerMove(this.toToolEvent(event));
+      if (this.options.view.getState().interaction.kind === 'resizing') this.updateCursor();
     } else if (move && !this.active) {
       this.options.camera.pinch(move);
+    } else if (
+      !this.active &&
+      event.pointerType !== 'touch' &&
+      this.options.store.getState().selection.length > 0
+    ) {
+      this.bounds = this.options.surface.getBoundingClientRect();
+      const handle = this.resizeHandleFor(event);
+      if (handle) this.options.surface.style.cursor = resizeCornerCursor(handle);
+      else this.updateCursor();
     }
   };
 
@@ -240,8 +256,20 @@ export class PointerRouter {
     return event.pressure === 0 ? 'assumed' : null;
   }
 
+  private resizeHandleFor(event: PointerEvent): ResizeCorner | null {
+    const { store, view } = this.options;
+    const { scene, selection } = store.getState();
+    if (selection.length === 0) return null;
+    const box = selectionScreenRect(store, view);
+    if (!box) return null;
+    if (!canScaleElements(pickElements(scene, selection))) return null;
+    const hitRadius = event.pointerType === 'touch' ? 22 : 16;
+    return resizeHandleAt(this.toScreen(event), box, hitRadius);
+  }
+
   private grabsSelection(event: PointerEvent, tool: ToolName): boolean {
     if (!isStyledTool(tool)) return false;
+    if (this.resizeHandleFor(event) !== null) return true;
     const box = selectionScreenRect(this.options.store, this.options.view);
     return box !== null && rectContainsPoint(box, this.toScreen(event));
   }
@@ -306,7 +334,12 @@ export class PointerRouter {
   }
 
   private updateCursor(): void {
-    const { surface, settings, tools } = this.options;
+    const { surface, settings, tools, view } = this.options;
+    const { interaction } = view.getState();
+    if (interaction.kind === 'resizing') {
+      surface.style.cursor = resizeCornerCursor(interaction.corner);
+      return;
+    }
     const tool = this.active?.tool ?? tools[this.panKeyHeld ? 'hand' : settings.getState().tool];
     const isDraggingPaper = this.active?.tool === tools.hand;
     surface.style.cursor = isDraggingPaper ? 'grabbing' : tool.cursor;
