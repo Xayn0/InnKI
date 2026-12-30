@@ -1,6 +1,7 @@
 import { assertNever } from '@/shared/lib/assert';
 import { escapeHtml } from '@/shared/lib/escapeHtml';
 import { dayKey, formatMinutes, formatMonthDay, formatTime } from './days';
+import { formatChartUnitValue } from './reportFormat';
 import type {
   BarChart,
   ChartTone,
@@ -62,15 +63,15 @@ export function buildReportHtml(entry: StoredStudyReport): string {
   }
 
   sections.push(
-    `<section class="card profile"><p class="eyebrow">Profile overview</p><p class="overview">${safeText(report.profileOverview)}</p></section>`,
+    `<section class="card profile"><p class="eyebrow">Profile overview</p>${renderParagraphs(report.profileOverview, 'overview')}</section>`,
   );
 
   if (report.comparisonToPrevious) {
     const cmp = report.comparisonToPrevious;
     const groups = [
       renderDeltaGroup('Improved', cmp.improved, 'studied'),
-      renderDeltaGroup('Needs attention', cmp.worsening, 'danger'),
-      renderDeltaGroup('Holding steady', cmp.steady, 'accent'),
+      renderDeltaGroup('Worsening', cmp.worsening, 'danger'),
+      renderDeltaGroup('Steady', cmp.steady, 'accent'),
     ].filter(Boolean);
     sections.push(
       `<section class="card"><h2>Since last report</h2><p class="summary">${safeText(cmp.summary)}</p>${
@@ -89,7 +90,7 @@ export function buildReportHtml(entry: StoredStudyReport): string {
 
   if (report.highlights.length > 0) {
     sections.push(
-      `<section class="section"><h2>Findings &amp; next steps</h2><div class="highlights-grid">${report.highlights
+      `<section class="section"><h2>Insights &amp; next moves</h2><div class="highlights-grid">${report.highlights
         .map(renderHighlightHtml)
         .join('')}</div></section>`,
     );
@@ -176,9 +177,10 @@ h3 { margin: 0; font-size: 15px; line-height: 1.35; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
 .profile { background: var(--subtle); }
 .overview { margin: 0; font-size: 16px; line-height: 1.65; }
+.overview + .overview { margin-top: 10px; }
 .notice { background: var(--warning-soft); border: 1px solid var(--warning); color: var(--fg); border-radius: 10px; padding: 14px 16px; font-size: 14px; }
 .summary { margin: 0 0 14px; color: var(--fg); }
-.delta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.delta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px; }
 .delta-col { background: var(--subtle); border-radius: 8px; padding: 12px 14px; }
 .delta-col h3 { font-size: 13px; margin-bottom: 8px; }
 .delta-col ul { margin: 0; padding-left: 18px; font-size: 13px; }
@@ -186,17 +188,18 @@ h3 { margin: 0; font-size: 15px; line-height: 1.35; }
 .tone-studied { color: var(--studied); }
 .tone-danger { color: var(--danger); }
 .tone-accent { color: var(--accent); }
-.charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
 .chart-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
 .chart-sub { margin: 4px 0 12px; font-size: 12px; color: var(--muted); }
 .chart-svg { width: 100%; height: auto; display: block; overflow: visible; }
 .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.table-wrap { overflow-x: auto; }
 table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
 table.data-table th, table.data-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
 table.data-table th { font-size: 12px; color: var(--muted); font-weight: 600; }
-.highlights-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.highlights-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; }
 .highlight { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 .badge { align-self: flex-start; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
 .badge-strength { background: var(--studied-soft); color: var(--studied); }
@@ -216,7 +219,24 @@ table.data-table th { font-size: 12px; color: var(--muted); font-weight: 600; }
 .turn-role { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 4px; }
 .turn p { margin: 0; font-size: 14px; }
 @media print {
-  body { background: #ffffff; color: #111111; padding: 0; }
+  :root {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --subtle: #f6f5f1;
+    --border: rgba(62, 57, 46, 0.16);
+    --fg: #1f1e1b;
+    --muted: #57544d;
+    --accent: #2a6cb5;
+    --accent-soft: rgba(42, 108, 181, 0.1);
+    --studied: #2f8f5f;
+    --studied-soft: rgba(47, 143, 95, 0.14);
+    --warning: #a85a0c;
+    --warning-soft: rgba(168, 90, 12, 0.12);
+    --danger: #c4392f;
+    --danger-soft: rgba(196, 57, 47, 0.1);
+  }
+  body { background: var(--bg); color: var(--fg); padding: 0; }
   .card, .chart-card, .highlight { break-inside: avoid; }
 }
 </style>
@@ -244,6 +264,17 @@ table.data-table th { font-size: 12px; color: var(--muted); font-weight: 600; }
 </main>
 </body>
 </html>`;
+}
+
+function renderParagraphs(text: string, className: string): string {
+  const paragraphs = text
+    .split(/\r?\n\s*\r?\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return `<p class="${className}"></p>`;
+  return paragraphs
+    .map((part) => `<p class="${className}">${safeText(part).replaceAll('\n', '<br />')}</p>`)
+    .join('');
 }
 
 function renderDeltaGroup(
@@ -287,26 +318,39 @@ function renderChartHtml(chart: ReportChart): string {
 
 function renderBarSvg(chart: BarChart): string {
   const max = Math.max(1, ...chart.items.map((item) => item.value));
-  const rowHeight = 32;
-  const height = Math.max(40, chart.items.length * rowHeight + 8);
-  const labelWidth = 116;
+  const labelWidth = 120;
   const barWidth = 220;
   const valueX = labelWidth + barWidth + 10;
-  const totalWidth = 420;
+  const totalWidth = 460;
+  let currentY = 4;
   const rows = chart.items
-    .map((item, index) => {
-      const y = index * rowHeight + 4;
-      const width = Math.max(2, Math.round((item.value / max) * barWidth));
+    .map((item) => {
+      const y = currentY;
+      const hasDetail = Boolean(item.detail && item.detail.trim());
+      currentY += hasDetail ? 46 : 32;
       const fill = TONE_VARS[item.tone ?? 'accent'];
-      const valueLabel = formatChartValue(item.value, chart.unit);
+      const valueLabel = formatChartUnitValue(item.value, chart.unit);
+      const barRect =
+        item.value > 0
+          ? `<rect x="${labelWidth}" y="5" width="${Math.max(2, Math.round((item.value / max) * barWidth))}" height="14" rx="4" fill="${fill}" />`
+          : '';
+      const detailText = hasDetail
+        ? `<text x="${labelWidth}" y="34" font-size="11" fill="var(--muted)">${safeText(trimLabel(item.detail!.trim(), 56))}</text>`
+        : '';
+      const tooltip = hasDetail
+        ? `${item.label}: ${valueLabel} — ${item.detail!.trim()}`
+        : `${item.label}: ${valueLabel}`;
       return `<g transform="translate(0,${y})">
+        <title>${safeText(tooltip)}</title>
         <text x="0" y="16" font-size="12" fill="var(--fg)">${safeText(trimLabel(item.label, 18))}</text>
         <rect x="${labelWidth}" y="5" width="${barWidth}" height="14" rx="4" fill="var(--subtle)" />
-        <rect x="${labelWidth}" y="5" width="${width}" height="14" rx="4" fill="${fill}" />
+        ${barRect}
         <text x="${valueX}" y="16" font-size="12" fill="var(--muted)">${safeText(valueLabel)}</text>
+        ${detailText}
       </g>`;
     })
     .join('');
+  const height = Math.max(40, currentY + 4);
   return `<svg class="chart-svg" viewBox="0 0 ${totalWidth} ${height}" role="img" aria-label="${safeText(chart.title)}">${rows}</svg>`;
 }
 
@@ -314,21 +358,29 @@ function renderStackedBarSvg(chart: StackedBarChart): string {
   const max = Math.max(1, ...chart.items.map((item) => item.primary + item.secondary));
   const rowHeight = 32;
   const height = Math.max(40, chart.items.length * rowHeight + 8);
-  const labelWidth = 116;
+  const labelWidth = 120;
   const barWidth = 220;
   const valueX = labelWidth + barWidth + 10;
-  const totalWidth = 420;
+  const totalWidth = 460;
   const rows = chart.items
     .map((item, index) => {
       const y = index * rowHeight + 4;
-      const primaryW = Math.round((item.primary / max) * barWidth);
-      const secondaryW = Math.round((item.secondary / max) * barWidth);
-      const totalLabel = formatChartValue(item.primary + item.secondary, chart.unit);
+      const total = item.primary + item.secondary;
+      const totalW = total > 0 ? Math.min(barWidth, Math.round((total / max) * barWidth)) : 0;
+      const primaryCap = item.secondary > 0 && totalW > 1 ? totalW - 1 : totalW;
+      const primaryW =
+        item.primary > 0
+          ? Math.min(primaryCap, Math.max(1, Math.round((item.primary / max) * barWidth)))
+          : 0;
+      const secondaryW = item.secondary > 0 ? Math.max(0, totalW - primaryW) : 0;
+      const totalLabel = formatChartUnitValue(total, chart.unit);
+      const primaryTitle = `${chart.series[0]}: ${formatChartUnitValue(item.primary, chart.unit)}`;
+      const secondaryTitle = `${chart.series[1]}: ${formatChartUnitValue(item.secondary, chart.unit)}`;
       return `<g transform="translate(0,${y})">
         <text x="0" y="16" font-size="12" fill="var(--fg)">${safeText(trimLabel(item.label, 18))}</text>
         <rect x="${labelWidth}" y="5" width="${barWidth}" height="14" rx="4" fill="var(--subtle)" />
-        ${primaryW > 0 ? `<rect x="${labelWidth}" y="5" width="${primaryW}" height="14" rx="3" fill="var(--accent)" />` : ''}
-        ${secondaryW > 0 ? `<rect x="${labelWidth + primaryW}" y="5" width="${secondaryW}" height="14" rx="3" fill="var(--warning)" />` : ''}
+        ${primaryW > 0 ? `<rect x="${labelWidth}" y="5" width="${primaryW}" height="14" rx="3" fill="var(--accent)"><title>${safeText(primaryTitle)}</title></rect>` : ''}
+        ${secondaryW > 0 ? `<rect x="${labelWidth + primaryW}" y="5" width="${secondaryW}" height="14" rx="3" fill="var(--warning)"><title>${safeText(secondaryTitle)}</title></rect>` : ''}
         <text x="${valueX}" y="16" font-size="12" fill="var(--muted)">${safeText(totalLabel)}</text>
       </g>`;
     })
@@ -341,14 +393,15 @@ function renderStackedBarSvg(chart: StackedBarChart): string {
 }
 
 function renderTrendSvg(chart: TrendChart): string {
-  const width = 420;
+  const width = 460;
   const height = 164;
-  const padLeft = 36;
-  const padRight = 16;
+  const padLeft = 64;
+  const padRight = 20;
   const padTop = 14;
   const padBottom = 28;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
+  const midY = Math.round((padTop + plotH / 2) * 10) / 10;
   const max = Math.max(1, ...chart.points.map((point) => point.value));
   const coords = chart.points.map((point, index) => {
     const x =
@@ -360,11 +413,20 @@ function renderTrendSvg(chart: TrendChart): string {
   });
   const polyline = coords.map(({ x, y }) => `${x},${y}`).join(' ');
   const dots = coords
-    .map(({ x, y }) => `<circle cx="${x}" cy="${y}" r="3.5" fill="var(--accent)" />`)
+    .map(
+      ({ x, y, point }) =>
+        `<circle cx="${x}" cy="${y}" r="3.5" fill="var(--accent)"><title>${safeText(`${point.label}: ${formatChartUnitValue(point.value, chart.unit)}`)}</title></circle>`,
+    )
     .join('');
   const step = Math.max(1, Math.ceil(coords.length / 6));
+  const lastX = coords.at(-1)?.x ?? padLeft;
   const labels = coords
-    .filter((_, index) => index === 0 || index === coords.length - 1 || index % step === 0)
+    .filter((_, index) => {
+      if (index === 0 || index === coords.length - 1) return true;
+      if (index % step !== 0) return false;
+      if (step > 1 && coords.length - 1 - index <= Math.floor(step / 2)) return false;
+      return lastX - coords[index]!.x >= 48;
+    })
     .map(
       ({ x, point }) =>
         `<text x="${x}" y="${height - 8}" text-anchor="middle" font-size="10" fill="var(--muted)">${safeText(trimLabel(point.label, 10))}</text>`,
@@ -372,8 +434,9 @@ function renderTrendSvg(chart: TrendChart): string {
     .join('');
   return `<svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${safeText(chart.title)}">
     <line x1="${padLeft}" y1="${padTop}" x2="${width - padRight}" y2="${padTop}" stroke="var(--border)" />
+    <line x1="${padLeft}" y1="${midY}" x2="${width - padRight}" y2="${midY}" stroke="var(--border)" stroke-dasharray="3 3" />
     <line x1="${padLeft}" y1="${padTop + plotH}" x2="${width - padRight}" y2="${padTop + plotH}" stroke="var(--border)" />
-    <text x="${padLeft - 6}" y="${padTop + 4}" text-anchor="end" font-size="10" fill="var(--muted)">${safeText(formatChartValue(max, chart.unit))}</text>
+    <text x="${padLeft - 6}" y="${padTop + 4}" text-anchor="end" font-size="10" fill="var(--muted)">${safeText(formatChartUnitValue(max, chart.unit))}</text>
     <text x="${padLeft - 6}" y="${padTop + plotH + 4}" text-anchor="end" font-size="10" fill="var(--muted)">0</text>
     ${coords.length > 1 ? `<polyline fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="${polyline}" />` : ''}
     ${dots}
@@ -386,7 +449,7 @@ function renderColumnsTable(chart: ColumnsChart): string {
   const body = chart.rows
     .map((row) => `<tr>${row.map((cell) => `<td>${safeText(cell)}</td>`).join('')}</tr>`)
     .join('');
-  return `<table class="data-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  return `<div class="table-wrap"><table class="data-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 function safeText(value: string): string {
@@ -395,12 +458,6 @@ function safeText(value: string): string {
 
 function trimLabel(value: string, max: number): string {
   return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
-}
-
-function formatChartValue(value: number, unit?: string): string {
-  const formatted = Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
-  if (!unit) return formatted;
-  return unit === '%' ? `${formatted}%` : `${formatted} ${unit}`;
 }
 
 function formatTimestamp(iso: string): string {

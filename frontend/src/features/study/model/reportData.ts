@@ -1,13 +1,14 @@
-import type { StudyBreak, StudySession } from '@/services/persistence';
+import type { StudyBreak, StudyPlanId, StudySession } from '@/services/persistence';
 import { truncate } from '@/shared/lib/truncate';
-import { addDays, dayKey, formatMonthDay, startOfDay } from './days';
-import type { PartOfDay } from './insights';
+import { addDays, dayKey, daysBetween, formatMonthDay, startOfDay } from './days';
+import { activitySeriesInRange, type PartOfDay } from './insights';
 import { STUDY_PLANS } from './plans';
 import { isBooked, startOf, statusOf, type BookedSession } from './sessions';
 import type {
   BreaksDigest,
   DataQuality,
   DayOfWeekBucket,
+  DaySplitBucket,
   HourBucket,
   PlanDigest,
   PreviousReportSummary,
@@ -16,7 +17,11 @@ import type {
   StudyAnalyticsDigest,
   StudyTotalsDigest,
   SubjectDigest,
+  SubjectPlanBucket,
+  SubjectTimeBucket,
   TimeOfDayBucket,
+  TrendSeriesDigest,
+  WeekdayVsWeekendDigest,
 } from './reportTypes';
 
 export interface ReportRangeInput {
@@ -38,12 +43,23 @@ const PARTS: ReadonlyArray<{ part: PartOfDay; label: string; hours: string; from
   { part: 'night', label: 'Night', hours: '22 to 5', from: 22 },
 ];
 
+const PART_LABEL_BY_ID = new Map<PartOfDay, string>(PARTS.map(({ part, label }) => [part, label]));
+const PLAN_LABEL_BY_ID = new Map<StudyPlanId, string>(
+  STUDY_PLANS.map(({ id, name }) => [id, name]),
+);
+
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
 const MIN_SESSION_SECONDS = 60;
+const MIN_EXTREME_HOUR_SAMPLES = 2;
+const MIN_MATRIX_SAMPLES = 2;
+const MAX_MATRIX_SUBJECTS = 8;
+const MAX_MATRIX_ENTRIES = 24;
 const MAX_REFLECTIONS = 24;
 const MAX_SUBJECTS = 24;
-const MAX_PREVIOUS_REPORTS = 20;
+const MAX_PREVIOUS_REPORTS = 5;
+const MAX_PREVIOUS_OVERVIEW_CHARS = 400;
+const MAX_PREVIOUS_HIGHLIGHT_ITEMS = 5;
 const MAX_GOAL_TEXT = 200;
 const MAX_NOTE_TEXT = 240;
 
@@ -85,21 +101,19 @@ export function formatRangeLabel({ fromDate, toDate }: ReportRangeInput): string
   const end = toDate ? parseDayStart(toDate) : null;
   if (fromDate && toDate) {
     if (fromDate === toDate) {
-      return start ? `${formatMonthDay(start)}, ${start.getFullYear()}` : fromDate;
+      return start ? formatShortDate(start) : fromDate;
     }
     if (start && end) {
       const startLabel =
-        start.getFullYear() === end.getFullYear()
-          ? formatMonthDay(start)
-          : `${formatMonthDay(start)}, ${start.getFullYear()}`;
-      return `${startLabel} to ${formatMonthDay(end)}, ${end.getFullYear()}`;
+        start.getFullYear() === end.getFullYear() ? formatMonthDay(start) : formatShortDate(start);
+      return `${startLabel} to ${formatShortDate(end)}`;
     }
     return `${fromDate} to ${toDate}`;
   }
   if (fromDate) {
-    return `From ${start ? `${formatMonthDay(start)}, ${start.getFullYear()}` : fromDate}`;
+    return `From ${start ? formatShortDate(start) : fromDate}`;
   }
-  return `Up to ${end ? `${formatMonthDay(end)}, ${end.getFullYear()}` : toDate}`;
+  return `Up to ${end ? formatShortDate(end) : toDate}`;
 }
 
 export function buildStudyAnalyticsDigest({
@@ -118,25 +132,51 @@ export function buildStudyAnalyticsDigest({
     .filter((session) => isEndedBooked(session, nowMs));
   const notebookNames = new Map(notebooks.map(({ id, name }) => [id, name]));
 
-  const totals = computeTotals(inRangeSessions, endedBooked, inRangeBreaks, toDate, now);
+  const bounds = resolveRangeBounds(inRangeSessions, inRangeBreaks, fromDate, toDate, now);
+  const rangeCalendarDays =
+    bounds === null ? 0 : Math.max(0, daysBetween(bounds.startDay, bounds.endDay) + 1);
+
+  const totals = computeTotals(inRangeSessions, sessions, endedBooked, inRangeBreaks, toDate, now);
+  const trendSeries = computeTrendSeries(inRangeSessions, inRangeBreaks, bounds, now);
   const subjects = computeSubjects(inRangeSessions, notebookNames, nowMs);
+  const topSubjectKeys = new Set(
+    subjects.slice(0, MAX_MATRIX_SUBJECTS).map((subject) => subject.name.toLowerCase()),
+  );
+  const subjectTimeMatrix = computeSubjectTimeMatrix(
+    inRangeSessions,
+    notebookNames,
+    topSubjectKeys,
+    nowMs,
+  );
+  const subjectPlanMatrix = computeSubjectPlanMatrix(
+    inRangeSessions,
+    notebookNames,
+    topSubjectKeys,
+    nowMs,
+  );
   const timeOfDay = computeTimeOfDay(inRangeSessions, nowMs);
   const hours = computeHours(inRangeSessions, nowMs);
   const { bestHour, worstHour } = pickExtremeHours(hours);
   const daysOfWeek = computeDaysOfWeek(inRangeSessions, nowMs);
+  const weekdayVsWeekend = computeWeekdayVsWeekend(inRangeSessions, nowMs);
   const plans = computePlans(inRangeSessions, inRangeBreaks, nowMs);
   const breaksDigest = computeBreaks(inRangeBreaks, totals.focusMinutes);
   const reflections = computeReflections(inRangeSessions, notebookNames);
   const dataQuality = assessDataQuality(totals, breaksDigest);
 
   return {
+    rangeCalendarDays,
     totals,
+    trendSeries,
     subjects,
+    subjectTimeMatrix,
+    subjectPlanMatrix,
     timeOfDay,
     hours,
     bestHour,
     worstHour,
     daysOfWeek,
+    weekdayVsWeekend,
     plans,
     breaks: breaksDigest,
     reflections,
@@ -151,21 +191,18 @@ export function summarizePreviousReports(
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, MAX_PREVIOUS_REPORTS)
     .map((entry) => ({
-      id: entry.id,
-      createdAt: entry.createdAt,
+      createdAt: formatShortDateIso(entry.createdAt),
       rangeLabel: entry.rangeLabel,
-      fromDate: entry.fromDate,
-      toDate: entry.toDate,
       title: truncate(entry.report.title, 200),
-      profileOverview: truncate(entry.report.profileOverview, 5000),
+      profileOverview: truncate(entry.report.profileOverview, MAX_PREVIOUS_OVERVIEW_CHARS),
       strengths: entry.report.highlights
         .filter((item) => item.category === 'strength')
         .map((item) => truncate(item.title, 160))
-        .slice(0, 12),
+        .slice(0, MAX_PREVIOUS_HIGHLIGHT_ITEMS),
       warnings: entry.report.highlights
         .filter((item) => item.category === 'warning')
         .map((item) => truncate(item.title, 160))
-        .slice(0, 12),
+        .slice(0, MAX_PREVIOUS_HIGHLIGHT_ITEMS),
       focusMinutes: Math.max(0, entry.analytics.totals.focusMinutes),
       followThroughPct: entry.analytics.totals.followThroughPct,
     }));
@@ -176,22 +213,81 @@ function isEndedBooked(session: BookedSession, nowMs: number): boolean {
   return status !== 'upcoming' && status !== 'running';
 }
 
-function computeTotals(
+function resolveRangeBounds(
   sessions: readonly StudySession[],
+  breaks: readonly StudyBreak[],
+  fromDate: string | null,
+  toDate: string | null,
+  now: Date,
+): { startDay: Date; endDay: Date } | null {
+  const today = startOfDay(now);
+  const parsedTo = toDate ? parseDayStart(toDate) : null;
+  const endDay = parsedTo ? minDate(today, parsedTo) : today;
+
+  if (fromDate) {
+    const parsedFrom = parseDayStart(fromDate);
+    if (!parsedFrom || parsedFrom.getTime() > endDay.getTime()) return null;
+    return { startDay: parsedFrom, endDay };
+  }
+
+  let earliestMs = Infinity;
+  for (const session of sessions) {
+    earliestMs = Math.min(earliestMs, startOf(session));
+  }
+  for (const studyBreak of breaks) {
+    earliestMs = Math.min(earliestMs, new Date(studyBreak.startsAt).getTime());
+  }
+  if (!Number.isFinite(earliestMs)) return null;
+  const earliestDay = startOfDay(new Date(earliestMs));
+  if (earliestDay.getTime() > endDay.getTime()) return null;
+  return { startDay: earliestDay, endDay };
+}
+
+function computeTrendSeries(
+  sessions: readonly StudySession[],
+  breaks: readonly StudyBreak[],
+  bounds: { startDay: Date; endDay: Date } | null,
+  now: Date,
+): TrendSeriesDigest {
+  if (bounds === null || (sessions.length === 0 && breaks.length === 0)) {
+    return { unit: 'day', points: [] };
+  }
+  const series = activitySeriesInRange(sessions, breaks, bounds.startDay, bounds.endDay, now);
+  return {
+    unit: series.unit,
+    points: series.points.map((point) => {
+      const parsed = parseDayStart(point.key);
+      return {
+        label: parsed ? formatMonthDay(parsed) : point.axisLabel,
+        focusMinutes: round1(point.focusSeconds / 60),
+        breakMinutes: round1(point.breakSeconds / 60),
+        sessionCount: point.sessionCount,
+        booked: point.bookedCount,
+        kept: point.keptCount,
+        followThroughPct:
+          point.bookedCount > 0 ? Math.round((point.keptCount / point.bookedCount) * 100) : null,
+      };
+    }),
+  };
+}
+
+function computeTotals(
+  inRangeSessions: readonly StudySession[],
+  allSessions: readonly StudySession[],
   endedBooked: readonly BookedSession[],
   breaks: readonly StudyBreak[],
   toDate: string | null,
   now: Date,
 ): StudyTotalsDigest {
   const nowMs = now.getTime();
-  const focusSeconds = sessions.reduce((sum, session) => sum + session.studiedSeconds, 0);
+  const focusSeconds = inRangeSessions.reduce((sum, session) => sum + session.studiedSeconds, 0);
   const breakSeconds = breaks.reduce((sum, studyBreak) => sum + studyBreak.durationSeconds, 0);
   const focusMinutes = round1(focusSeconds / 60);
   const breakMinutes = round1(breakSeconds / 60);
   const totalSeconds = focusSeconds + breakSeconds;
   const focusSharePct = totalSeconds > 0 ? Math.round((focusSeconds / totalSeconds) * 100) : null;
 
-  const studiedSessions = sessions.filter(
+  const studiedSessions = inRangeSessions.filter(
     (session) => session.studiedSeconds >= MIN_SESSION_SECONDS,
   );
   const sessionCount = studiedSessions.length;
@@ -208,13 +304,19 @@ function computeTotals(
             sessionCount,
         )
       : 0;
+  const medianSessionMinutes = computeMedianMinutes(studiedSessions);
 
   const plannedSeconds = endedBooked.reduce((sum, session) => sum + session.plannedMinutes * 60, 0);
   const actualBookedSeconds = endedBooked.reduce((sum, session) => sum + session.studiedSeconds, 0);
   const plannedVsActualRatio =
     plannedSeconds > 0 ? round2(actualBookedSeconds / plannedSeconds) : null;
 
-  const { activeDays, currentStreak, longestStreak } = computeStreaks(sessions, toDate, now);
+  const { activeDays, currentStreak, longestStreak } = computeStreaks(
+    inRangeSessions,
+    allSessions,
+    toDate,
+    now,
+  );
 
   return {
     focusMinutes,
@@ -230,15 +332,21 @@ function computeTotals(
     partlyCount,
     followThroughPct,
     avgSessionMinutes,
+    medianSessionMinutes,
     plannedVsActualRatio,
   };
 }
 
-function computeStreaks(
-  sessions: readonly StudySession[],
-  toDate: string | null,
-  now: Date,
-): { activeDays: number; currentStreak: number; longestStreak: number } {
+function computeMedianMinutes(studiedSessions: readonly StudySession[]): number {
+  if (studiedSessions.length === 0) return 0;
+  const sorted = studiedSessions.map((session) => session.studiedSeconds).sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const medianSeconds =
+    sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+  return round1(medianSeconds / 60);
+}
+
+function activeDayKeys(sessions: readonly StudySession[]): Set<string> {
   const byDay = new Map<string, number>();
   for (const session of sessions) {
     const key = dayKey(session.startsAt);
@@ -248,33 +356,55 @@ function computeStreaks(
   for (const [key, seconds] of byDay) {
     if (seconds >= MIN_SESSION_SECONDS) active.add(key);
   }
-  if (active.size === 0) return { activeDays: 0, currentStreak: 0, longestStreak: 0 };
+  return active;
+}
 
+function computeStreaks(
+  inRangeSessions: readonly StudySession[],
+  allSessions: readonly StudySession[],
+  toDate: string | null,
+  now: Date,
+): { activeDays: number; currentStreak: number; longestStreak: number } {
+  const activeInRange = activeDayKeys(inRangeSessions);
   const today = startOfDay(now);
   const anchor = toDate ? minDate(today, parseDayStart(toDate) ?? today) : today;
+  const anchorKey = dayKey(anchor);
+  const nowMs = now.getTime();
+
+  const historyUpToAnchor = allSessions.filter(
+    (session) => startOf(session) <= nowMs && dayKey(session.startsAt) <= anchorKey,
+  );
+  const activeHistory = activeDayKeys(historyUpToAnchor);
+
   let currentStreak = 0;
-  let cursor = active.has(dayKey(anchor)) ? anchor : addDays(anchor, -1);
-  while (active.has(dayKey(cursor))) {
-    currentStreak += 1;
-    cursor = addDays(cursor, -1);
-  }
-
-  const sorted = [...active].sort();
-  let longestStreak = 0;
-  let run = 0;
-  let previous: Date | null = null;
-  for (const key of sorted) {
-    const current = new Date(`${key}T12:00:00`);
-    if (previous && Math.round((current.getTime() - previous.getTime()) / 86_400_000) === 1) {
-      run += 1;
-    } else {
-      run = 1;
+  if (activeHistory.size > 0) {
+    let cursor = activeHistory.has(anchorKey) ? anchor : addDays(anchor, -1);
+    while (activeHistory.has(dayKey(cursor))) {
+      currentStreak += 1;
+      cursor = addDays(cursor, -1);
     }
-    longestStreak = Math.max(longestStreak, run);
-    previous = current;
   }
 
-  return { activeDays: active.size, currentStreak, longestStreak };
+  let inRangeLongest = 0;
+  if (activeInRange.size > 0) {
+    const sorted = [...activeInRange].sort();
+    let run = 0;
+    let previous: Date | null = null;
+    for (const key of sorted) {
+      const current = parseDayStart(key);
+      if (!current) continue;
+      if (previous && daysBetween(previous, current) === 1) {
+        run += 1;
+      } else {
+        run = 1;
+      }
+      inRangeLongest = Math.max(inRangeLongest, run);
+      previous = current;
+    }
+  }
+
+  const longestStreak = Math.max(inRangeLongest, currentStreak);
+  return { activeDays: activeInRange.size, currentStreak, longestStreak };
 }
 
 function computeSubjects(
@@ -284,8 +414,10 @@ function computeSubjects(
 ): SubjectDigest[] {
   interface Accumulator {
     name: string;
+    sessionCount: number;
     booked: number;
     kept: number;
+    partly: number;
     missed: number;
     focusSeconds: number;
     completionSum: number;
@@ -300,8 +432,10 @@ function computeSubjects(
     const key = session.notebookId ?? `title:${name.toLowerCase()}`;
     const entry = map.get(key) ?? {
       name,
+      sessionCount: 0,
       booked: 0,
       kept: 0,
+      partly: 0,
       missed: 0,
       focusSeconds: 0,
       completionSum: 0,
@@ -310,10 +444,12 @@ function computeSubjects(
       goalsAnswered: 0,
     };
     entry.focusSeconds += session.studiedSeconds;
+    if (session.studiedSeconds >= MIN_SESSION_SECONDS) entry.sessionCount += 1;
     if (isBooked(session) && isEndedBooked(session, nowMs)) {
       const status = statusOf(session, nowMs);
       entry.booked += 1;
       if (status === 'done') entry.kept += 1;
+      if (status === 'partly') entry.partly += 1;
       if (status === 'missed') entry.missed += 1;
       if (session.plannedMinutes > 0) {
         entry.completionSum += Math.min(
@@ -335,23 +471,170 @@ function computeSubjects(
   return [...map.values()]
     .map((entry) => ({
       name: entry.name,
+      sessionCount: entry.sessionCount,
       booked: entry.booked,
       kept: entry.kept,
+      partly: entry.partly,
       missed: entry.missed,
       followThroughPct: entry.booked > 0 ? Math.round((entry.kept / entry.booked) * 100) : null,
       focusMinutes: round1(entry.focusSeconds / 60),
       avgCompletionPct:
         entry.completionCount > 0 ? Math.round(entry.completionSum / entry.completionCount) : null,
+      completionSampleCount: entry.completionCount,
       goalReachPct:
         entry.goalsAnswered > 0
           ? Math.round((entry.goalsReached / entry.goalsAnswered) * 100)
           : null,
+      goalsAnswered: entry.goalsAnswered,
     }))
     .sort(
       (a, b) =>
         b.focusMinutes - a.focusMinutes || b.booked - a.booked || a.name.localeCompare(b.name),
     )
     .slice(0, MAX_SUBJECTS);
+}
+
+function computeSubjectTimeMatrix(
+  sessions: readonly StudySession[],
+  notebookNames: ReadonlyMap<string, string>,
+  topSubjects: ReadonlySet<string>,
+  nowMs: number,
+): SubjectTimeBucket[] {
+  interface Cell {
+    subject: string;
+    part: PartOfDay;
+    evidenceCount: number;
+    sessionCount: number;
+    booked: number;
+    kept: number;
+    focusSeconds: number;
+  }
+
+  const map = new Map<string, Cell>();
+  for (const session of sessions) {
+    const subject = subjectName(session, notebookNames);
+    if (!topSubjects.has(subject.toLowerCase())) continue;
+    const part = partOfHour(new Date(session.startsAt).getHours());
+    const key = `${subject.toLowerCase()}::${part}`;
+    const cell = map.get(key) ?? {
+      subject,
+      part,
+      evidenceCount: 0,
+      sessionCount: 0,
+      booked: 0,
+      kept: 0,
+      focusSeconds: 0,
+    };
+    const studied = session.studiedSeconds >= MIN_SESSION_SECONDS;
+    const ended = isBooked(session) && isEndedBooked(session, nowMs);
+    if (studied || ended) cell.evidenceCount += 1;
+    if (studied) cell.sessionCount += 1;
+    cell.focusSeconds += session.studiedSeconds;
+    if (ended) {
+      cell.booked += 1;
+      if (statusOf(session, nowMs) === 'done') cell.kept += 1;
+    }
+    map.set(key, cell);
+  }
+
+  return [...map.values()]
+    .filter((cell) => cell.evidenceCount >= MIN_MATRIX_SAMPLES)
+    .map((cell) => ({
+      subject: cell.subject,
+      part: cell.part,
+      label: PART_LABEL_BY_ID.get(cell.part) ?? cell.part,
+      sessionCount: cell.sessionCount,
+      booked: cell.booked,
+      kept: cell.kept,
+      followThroughPct: cell.booked > 0 ? Math.round((cell.kept / cell.booked) * 100) : null,
+      focusMinutes: round1(cell.focusSeconds / 60),
+    }))
+    .sort(
+      (a, b) =>
+        b.focusMinutes - a.focusMinutes ||
+        b.booked - a.booked ||
+        a.subject.localeCompare(b.subject) ||
+        a.part.localeCompare(b.part),
+    )
+    .slice(0, MAX_MATRIX_ENTRIES);
+}
+
+function computeSubjectPlanMatrix(
+  sessions: readonly StudySession[],
+  notebookNames: ReadonlyMap<string, string>,
+  topSubjects: ReadonlySet<string>,
+  nowMs: number,
+): SubjectPlanBucket[] {
+  interface Cell {
+    subject: string;
+    plan: StudyPlanId;
+    evidenceCount: number;
+    sessionCount: number;
+    booked: number;
+    kept: number;
+    focusSeconds: number;
+    completionSum: number;
+    completionCount: number;
+  }
+
+  const map = new Map<string, Cell>();
+  for (const session of sessions) {
+    const subject = subjectName(session, notebookNames);
+    if (!topSubjects.has(subject.toLowerCase())) continue;
+    const plan = session.plan;
+    const key = `${subject.toLowerCase()}::${plan}`;
+    const cell = map.get(key) ?? {
+      subject,
+      plan,
+      evidenceCount: 0,
+      sessionCount: 0,
+      booked: 0,
+      kept: 0,
+      focusSeconds: 0,
+      completionSum: 0,
+      completionCount: 0,
+    };
+    const studied = session.studiedSeconds >= MIN_SESSION_SECONDS;
+    const ended = isBooked(session) && isEndedBooked(session, nowMs);
+    if (studied || ended) cell.evidenceCount += 1;
+    if (studied) cell.sessionCount += 1;
+    cell.focusSeconds += session.studiedSeconds;
+    if (ended) {
+      cell.booked += 1;
+      if (statusOf(session, nowMs) === 'done') cell.kept += 1;
+      if (session.plannedMinutes > 0) {
+        cell.completionSum += Math.min(
+          200,
+          (session.studiedSeconds / (session.plannedMinutes * 60)) * 100,
+        );
+        cell.completionCount += 1;
+      }
+    }
+    map.set(key, cell);
+  }
+
+  return [...map.values()]
+    .filter((cell) => cell.evidenceCount >= MIN_MATRIX_SAMPLES)
+    .map((cell) => ({
+      subject: cell.subject,
+      plan: cell.plan,
+      planLabel: PLAN_LABEL_BY_ID.get(cell.plan) ?? cell.plan,
+      sessionCount: cell.sessionCount,
+      booked: cell.booked,
+      kept: cell.kept,
+      followThroughPct: cell.booked > 0 ? Math.round((cell.kept / cell.booked) * 100) : null,
+      focusMinutes: round1(cell.focusSeconds / 60),
+      avgCompletionPct:
+        cell.completionCount > 0 ? Math.round(cell.completionSum / cell.completionCount) : null,
+    }))
+    .sort(
+      (a, b) =>
+        b.focusMinutes - a.focusMinutes ||
+        b.booked - a.booked ||
+        a.subject.localeCompare(b.subject) ||
+        a.plan.localeCompare(b.plan),
+    )
+    .slice(0, MAX_MATRIX_ENTRIES);
 }
 
 function computeTimeOfDay(sessions: readonly StudySession[], nowMs: number): TimeOfDayBucket[] {
@@ -415,14 +698,11 @@ function pickExtremeHours(hours: readonly HourBucket[]): {
   bestHour: HourBucket | null;
   worstHour: HourBucket | null;
 } {
-  const withBookings = hours.filter((bucket) => bucket.booked > 0);
-  const repeatedBookings = withBookings.filter((bucket) => bucket.booked >= 2);
-  const pool =
-    repeatedBookings.length >= 2
-      ? repeatedBookings
-      : withBookings.length > 0
-        ? withBookings
-        : hours.filter((bucket) => bucket.focusMinutes > 0);
+  const repeatedBookings = hours.filter((bucket) => bucket.booked >= MIN_EXTREME_HOUR_SAMPLES);
+  const repeatedSessions = hours.filter(
+    (bucket) => bucket.sessionCount >= MIN_EXTREME_HOUR_SAMPLES,
+  );
+  const pool = repeatedBookings.length > 0 ? repeatedBookings : repeatedSessions;
 
   if (pool.length === 0) return { bestHour: null, worstHour: null };
 
@@ -467,6 +747,37 @@ function computeDaysOfWeek(sessions: readonly StudySession[], nowMs: number): Da
   });
 }
 
+function computeDaySplitBucket(sessions: readonly StudySession[], nowMs: number): DaySplitBucket {
+  const focusSeconds = sessions.reduce((sum, session) => sum + session.studiedSeconds, 0);
+  const sessionCount = sessions.filter(
+    (session) => session.studiedSeconds >= MIN_SESSION_SECONDS,
+  ).length;
+  const endedBooked = sessions.filter(isBooked).filter((session) => isEndedBooked(session, nowMs));
+  const kept = endedBooked.filter((session) => statusOf(session, nowMs) === 'done').length;
+  return {
+    focusMinutes: round1(focusSeconds / 60),
+    sessionCount,
+    booked: endedBooked.length,
+    kept,
+    followThroughPct: endedBooked.length > 0 ? Math.round((kept / endedBooked.length) * 100) : null,
+    activeDays: activeDayKeys(sessions).size,
+  };
+}
+
+function computeWeekdayVsWeekend(
+  sessions: readonly StudySession[],
+  nowMs: number,
+): WeekdayVsWeekendDigest {
+  const weekdaySessions = sessions.filter((session) => mondayIndex(new Date(session.startsAt)) < 5);
+  const weekendSessions = sessions.filter(
+    (session) => mondayIndex(new Date(session.startsAt)) >= 5,
+  );
+  return {
+    weekday: computeDaySplitBucket(weekdaySessions, nowMs),
+    weekend: computeDaySplitBucket(weekendSessions, nowMs),
+  };
+}
+
 function computePlans(
   sessions: readonly StudySession[],
   breaks: readonly StudyBreak[],
@@ -476,10 +787,13 @@ function computePlans(
   return STUDY_PLANS.map(({ id, name }) => {
     const matching = sessions.filter((session) => session.plan === id);
     const focusSeconds = matching.reduce((sum, session) => sum + session.studiedSeconds, 0);
+    const sessionCount = matching.filter(
+      (session) => session.studiedSeconds >= MIN_SESSION_SECONDS,
+    ).length;
     const endedBooked = matching
       .filter(isBooked)
       .filter((session) => isEndedBooked(session, nowMs));
-    const kept = endedBooked.filter((session) => statusOf(session, nowMs) === 'done').length;
+    const keptCount = endedBooked.filter((session) => statusOf(session, nowMs) === 'done').length;
     const completionRates = endedBooked
       .filter((session) => session.plannedMinutes > 0)
       .map((session) =>
@@ -499,9 +813,11 @@ function computePlans(
     return {
       plan: id,
       label: name,
-      count: matching.length,
+      sessionCount,
+      bookedCount: endedBooked.length,
+      keptCount,
       focusMinutes: round1(focusSeconds / 60),
-      keptPct: endedBooked.length > 0 ? Math.round((kept / endedBooked.length) * 100) : null,
+      keptPct: endedBooked.length > 0 ? Math.round((keptCount / endedBooked.length) * 100) : null,
       avgCompletionPct:
         completionRates.length > 0
           ? Math.round(
@@ -510,8 +826,15 @@ function computePlans(
           : null,
       breakAdherencePct:
         planBreaks.length > 0 ? Math.round((onTargetBreaks / planBreaks.length) * 100) : null,
+      targetedBreakCount: planBreaks.length,
     };
-  });
+  }).filter(
+    (entry) =>
+      entry.sessionCount > 0 ||
+      entry.bookedCount > 0 ||
+      entry.focusMinutes > 0 ||
+      entry.targetedBreakCount > 0,
+  );
 }
 
 function computeBreaks(breaks: readonly StudyBreak[], focusMinutes: number): BreaksDigest {
@@ -538,6 +861,8 @@ function computeBreaks(breaks: readonly StudyBreak[], focusMinutes: number): Bre
       : overruns.length === 0
         ? 0
         : round1(overruns.reduce((sum, value) => sum + value, 0) / 60 / overruns.length);
+  const maxOverrunMinutes =
+    targeted.length === 0 ? null : overruns.length === 0 ? 0 : round1(Math.max(...overruns) / 60);
 
   const breaksPerFocusHour = focusMinutes >= 30 ? round2(totalCount / (focusMinutes / 60)) : null;
 
@@ -548,8 +873,11 @@ function computeBreaks(breaks: readonly StudyBreak[], focusMinutes: number): Bre
     plannedCount,
     midSessionCount,
     standaloneCount,
+    targetedCount: targeted.length,
+    overrunCount: overruns.length,
     onTargetPct: targeted.length > 0 ? Math.round((onTargetCount / targeted.length) * 100) : null,
     avgOverrunMinutes,
+    maxOverrunMinutes,
     breaksPerFocusHour,
   };
 }
@@ -558,22 +886,31 @@ function computeReflections(
   sessions: readonly StudySession[],
   notebookNames: ReadonlyMap<string, string>,
 ): ReflectionEntry[] {
-  return [...sessions]
-    .filter((session) => session.goals.length > 0 || session.reviewedAt !== null)
-    .sort((a, b) => startOf(b) - startOf(a))
-    .slice(0, MAX_REFLECTIONS)
-    .map((session) => ({
-      date: dayKey(session.startsAt),
+  const entries: ReflectionEntry[] = [];
+  const sorted = [...sessions].sort((a, b) => startOf(b) - startOf(a));
+  for (const session of sorted) {
+    const goals = session.goals
+      .map((goal) => ({
+        text: truncate(goal.text.trim(), MAX_GOAL_TEXT),
+        isReached: goal.isReached,
+        note: truncate(goal.note.trim(), MAX_NOTE_TEXT),
+      }))
+      .filter((goal) => goal.text.length > 0 || goal.note.length > 0 || goal.isReached !== null)
+      .slice(0, 8);
+    if (goals.length === 0) continue;
+
+    const parsed = new Date(session.startsAt);
+    entries.push({
+      date: Number.isNaN(parsed.getTime()) ? '' : formatMonthDay(parsed),
       subject: subjectName(session, notebookNames),
       title: truncate(session.title, 120),
       studiedMinutes: round1(session.studiedSeconds / 60),
       plannedMinutes: session.plannedMinutes,
-      goals: session.goals.slice(0, 8).map((goal) => ({
-        text: truncate(goal.text, MAX_GOAL_TEXT),
-        isReached: goal.isReached,
-        note: truncate(goal.note.trim(), MAX_NOTE_TEXT),
-      })),
-    }));
+      goals,
+    });
+    if (entries.length >= MAX_REFLECTIONS) break;
+  }
+  return entries;
 }
 
 function assessDataQuality(totals: StudyTotalsDigest, breaks: BreaksDigest): DataQuality {
@@ -603,6 +940,16 @@ function partOfHour(hour: number): PartOfDay {
 
 function formatHourLabel(hour: number): string {
   return `${String(hour).padStart(2, '0')}:00`;
+}
+
+function formatShortDate(date: Date): string {
+  return `${formatMonthDay(date)}, ${date.getFullYear()}`;
+}
+
+function formatShortDateIso(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return formatShortDate(date);
 }
 
 function mondayIndex(date: Date): number {

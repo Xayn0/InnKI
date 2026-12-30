@@ -1,5 +1,5 @@
 import type { StudyPlanId } from '@/services/persistence';
-import type { PartOfDay } from './insights';
+import type { ActivityBucketKind, PartOfDay } from './insights';
 
 export type HighlightCategory = 'strength' | 'pattern' | 'warning' | 'experiment';
 
@@ -115,18 +115,61 @@ export interface StudyTotalsDigest {
   partlyCount: number;
   followThroughPct: number | null;
   avgSessionMinutes: number;
+  medianSessionMinutes: number;
   plannedVsActualRatio: number | null;
+}
+
+export interface TrendSeriesPoint {
+  label: string;
+  focusMinutes: number;
+  breakMinutes: number;
+  sessionCount: number;
+  booked: number;
+  kept: number;
+  followThroughPct: number | null;
+}
+
+export interface TrendSeriesDigest {
+  unit: ActivityBucketKind;
+  points: TrendSeriesPoint[];
 }
 
 export interface SubjectDigest {
   name: string;
+  sessionCount: number;
   booked: number;
   kept: number;
+  partly: number;
   missed: number;
   followThroughPct: number | null;
   focusMinutes: number;
   avgCompletionPct: number | null;
+  completionSampleCount: number;
   goalReachPct: number | null;
+  goalsAnswered: number;
+}
+
+export interface SubjectTimeBucket {
+  subject: string;
+  part: PartOfDay;
+  label: string;
+  sessionCount: number;
+  booked: number;
+  kept: number;
+  followThroughPct: number | null;
+  focusMinutes: number;
+}
+
+export interface SubjectPlanBucket {
+  subject: string;
+  plan: StudyPlanId;
+  planLabel: string;
+  sessionCount: number;
+  booked: number;
+  kept: number;
+  followThroughPct: number | null;
+  focusMinutes: number;
+  avgCompletionPct: number | null;
 }
 
 export interface TimeOfDayBucket {
@@ -160,14 +203,31 @@ export interface DayOfWeekBucket {
   followThroughPct: number | null;
 }
 
+export interface DaySplitBucket {
+  focusMinutes: number;
+  sessionCount: number;
+  booked: number;
+  kept: number;
+  followThroughPct: number | null;
+  activeDays: number;
+}
+
+export interface WeekdayVsWeekendDigest {
+  weekday: DaySplitBucket;
+  weekend: DaySplitBucket;
+}
+
 export interface PlanDigest {
   plan: StudyPlanId;
   label: string;
-  count: number;
+  sessionCount: number;
+  bookedCount: number;
+  keptCount: number;
   focusMinutes: number;
   keptPct: number | null;
   avgCompletionPct: number | null;
   breakAdherencePct: number | null;
+  targetedBreakCount: number;
 }
 
 export interface BreaksDigest {
@@ -177,8 +237,11 @@ export interface BreaksDigest {
   plannedCount: number;
   midSessionCount: number;
   standaloneCount: number;
+  targetedCount: number;
+  overrunCount: number;
   onTargetPct: number | null;
   avgOverrunMinutes: number | null;
+  maxOverrunMinutes: number | null;
   breaksPerFocusHour: number | null;
 }
 
@@ -198,13 +261,18 @@ export interface ReflectionEntry {
 }
 
 export interface StudyAnalyticsDigest {
+  rangeCalendarDays: number;
   totals: StudyTotalsDigest;
+  trendSeries: TrendSeriesDigest;
   subjects: SubjectDigest[];
+  subjectTimeMatrix: SubjectTimeBucket[];
+  subjectPlanMatrix: SubjectPlanBucket[];
   timeOfDay: TimeOfDayBucket[];
   hours: HourBucket[];
   bestHour: HourBucket | null;
   worstHour: HourBucket | null;
   daysOfWeek: DayOfWeekBucket[];
+  weekdayVsWeekend: WeekdayVsWeekendDigest;
   plans: PlanDigest[];
   breaks: BreaksDigest;
   reflections: ReflectionEntry[];
@@ -212,11 +280,11 @@ export interface StudyAnalyticsDigest {
 }
 
 export interface PreviousReportSummary {
-  id: string;
+  id?: string;
   createdAt: string;
   rangeLabel: string;
-  fromDate: string | null;
-  toDate: string | null;
+  fromDate?: string | null;
+  toDate?: string | null;
   title: string;
   profileOverview: string;
   strengths: string[];

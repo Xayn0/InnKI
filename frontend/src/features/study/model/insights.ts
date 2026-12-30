@@ -135,7 +135,7 @@ function studyStreaks(
   let prev: Date | null = null;
   for (const key of sorted) {
     const date = new Date(`${key}T12:00:00`);
-    if (prev && Math.round((date.getTime() - prev.getTime()) / 86_400_000) === 1) run += 1;
+    if (prev && daysBetween(prev, date) === 1) run += 1;
     else run = 1;
     best = Math.max(best, run);
     prev = date;
@@ -264,6 +264,26 @@ export function activitySeries(
   return buildWeeklyActivitySeries(sessions, breaks, earliest, now);
 }
 
+export function activitySeriesInRange(
+  sessions: readonly StudySession[],
+  breaks: readonly StudyBreak[],
+  startDay: Date,
+  endDay: Date,
+  now: Date,
+  maxDailyDays = 24,
+): ActivitySeries {
+  const normalizedStart = startOfDay(startDay);
+  const normalizedEnd = startOfDay(endDay);
+  if (normalizedStart.getTime() > normalizedEnd.getTime()) {
+    return finalizeActivitySeries([], 'day');
+  }
+  const spanDays = daysBetween(normalizedStart, normalizedEnd) + 1;
+  if (spanDays <= maxDailyDays) {
+    return buildDailyActivitySeries(sessions, breaks, spanDays, now, normalizedEnd);
+  }
+  return buildWeeklyActivitySeries(sessions, breaks, normalizedStart, now, normalizedEnd);
+}
+
 function findEarliestActivityDay(
   sessions: readonly StudySession[],
   breaks: readonly StudyBreak[],
@@ -353,16 +373,17 @@ function buildDailyActivitySeries(
   breaks: readonly StudyBreak[],
   daysCount: number,
   now: Date,
+  endDay: Date = startOfDay(now),
 ): ActivitySeries {
-  const today = startOfDay(now);
+  const todayKey = dayKey(now);
   const buckets = aggregateActivityBuckets(sessions, breaks, dayKey, now);
   const step = daysCount <= 7 ? 1 : daysCount <= 14 ? 3 : daysCount <= 21 ? 4 : 5;
 
   const points: ActivityPoint[] = Array.from({ length: daysCount }, (_, index) => {
-    const date = addDays(today, index - daysCount + 1);
-    const prevDate = index > 0 ? addDays(today, index - daysCount) : null;
+    const date = addDays(endDay, index - daysCount + 1);
+    const prevDate = index > 0 ? addDays(endDay, index - daysCount) : null;
     const key = dayKey(date);
-    const isCurrent = index === daysCount - 1;
+    const isCurrent = key === todayKey;
     const totals = buckets.get(key);
     const monthChanged = prevDate !== null && date.getMonth() !== prevDate.getMonth();
 
@@ -392,10 +413,12 @@ function buildWeeklyActivitySeries(
   breaks: readonly StudyBreak[],
   earliestDay: Date,
   now: Date,
+  endDay: Date = startOfDay(now),
 ): ActivitySeries {
-  const currentMonday = startOfWeek(now);
+  const endMonday = startOfWeek(endDay);
+  const currentMondayKey = dayKey(startOfWeek(now));
   const earliestMonday = startOfWeek(earliestDay);
-  const weeksSpan = Math.floor(daysBetween(earliestMonday, currentMonday) / 7) + 1;
+  const weeksSpan = Math.floor(daysBetween(earliestMonday, endMonday) / 7) + 1;
   const weeksCount = Math.min(MAX_WEEKLY_BUCKETS, Math.max(1, weeksSpan));
   const buckets = aggregateActivityBuckets(
     sessions,
@@ -406,10 +429,10 @@ function buildWeeklyActivitySeries(
   const step = weeksCount <= 6 ? 1 : weeksCount <= 12 ? 2 : 3;
 
   const points: ActivityPoint[] = Array.from({ length: weeksCount }, (_, index) => {
-    const weekStart = addDays(currentMonday, (index - weeksCount + 1) * 7);
+    const weekStart = addDays(endMonday, (index - weeksCount + 1) * 7);
     const weekEnd = addDays(weekStart, 6);
     const key = dayKey(weekStart);
-    const isCurrent = index === weeksCount - 1;
+    const isCurrent = key === currentMondayKey;
     const totals = buckets.get(key);
 
     return {

@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid';
 import { create } from 'zustand';
 import { postAiJson, streamAiSse } from '@/features/ai';
+import { truncate } from '@/shared/lib/truncate';
 import { toast } from '@/shared/ui';
 import {
   buildStudyAnalyticsDigest,
@@ -18,8 +19,11 @@ import type {
 } from '../model/reportTypes';
 import { useNotebookStore } from './notebookStore';
 import { reportStorage, type ReportStorage } from './reportStorage';
-import { openStudyDialog } from './studyDialogStore';
+import { openStudyDialog, useStudyDialogStore } from './studyDialogStore';
 import { useStudyStore } from './studyStore';
+
+export const MAX_CHAT_USER_CHARS = 6_000;
+export const MAX_CHAT_TURN_CHARS = 12_000;
 
 export interface GenerateReportOptions {
   fromDate: string | null;
@@ -31,6 +35,7 @@ export interface GenerateReportOptions {
 export interface ChatStreamState {
   isStreaming: boolean;
   streamingText: string;
+  pendingUserText?: string;
   error: string | null;
 }
 
@@ -49,6 +54,7 @@ interface StudyReportState {
   cancelGeneration(): void;
   sendChatMessage(reportId: string, model: string, text: string): Promise<void>;
   cancelChat(reportId: string): void;
+  dismissChatError(reportId: string): void;
   deleteReport(reportId: string): Promise<void>;
 }
 
@@ -199,13 +205,15 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
         generationError: null,
       }));
 
-      toast.success('Performance review ready', {
-        description: entry.report.title,
-        action: {
-          label: 'Open report',
-          onClick: () => openStudyDialog({ type: 'performance-review', reportId: entry.id }),
-        },
-      });
+      if (useStudyDialogStore.getState().dialog?.type !== 'performance-review') {
+        toast.success('Performance review ready', {
+          description: entry.report.title,
+          action: {
+            label: 'Open report',
+            onClick: () => openStudyDialog({ type: 'performance-review', reportId: entry.id }),
+          },
+        });
+      }
       return entry;
     } catch (error) {
       if (controller.signal.aborted) {
@@ -247,36 +255,41 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
     const target = get().reports.find((item) => item.id === reportId);
     if (!target) return;
 
-    const accountId = get().accountId;
-    const history = target.chat.slice(-MAX_CHAT_HISTORY).map((turn) => ({
-      role: turn.role,
-      text: turn.text,
-    }));
-    const userMessage: StudyChatMessage = {
-      id: nanoid(),
-      role: 'user',
-      text: trimmed,
-      createdAt: new Date().toISOString(),
-    };
+    if (trimmed.length > MAX_CHAT_USER_CHARS) {
+      set((state) => ({
+        chatStreams: {
+          ...state.chatStreams,
+          [reportId]: {
+            isStreaming: false,
+            streamingText: '',
+            error: `Message is too long. Please keep questions under ${MAX_CHAT_USER_CHARS.toLocaleString()} characters.`,
+          },
+        },
+      }));
+      return;
+    }
 
-    const withUser: StoredStudyReport = {
-      ...target,
-      chat: [...target.chat, userMessage],
-    };
+    const accountId = get().accountId;
+    const history = target.chat
+      .slice(-MAX_CHAT_HISTORY)
+      .map((turn) => ({
+        role: turn.role,
+        text: truncate(turn.text, MAX_CHAT_TURN_CHARS).trim(),
+      }))
+      .filter((turn) => turn.text.length > 0);
+    const userCreatedAt = new Date().toISOString();
 
     set((state) => ({
-      reports: state.reports.map((item) => (item.id === reportId ? withUser : item)),
       chatStreams: {
         ...state.chatStreams,
-        [reportId]: { isStreaming: true, streamingText: '', error: null },
+        [reportId]: {
+          isStreaming: true,
+          streamingText: '',
+          pendingUserText: trimmed,
+          error: null,
+        },
       },
     }));
-
-    try {
-      await activeStorage.save(withUser);
-    } catch (storageError) {
-      console.warn('Study chat message could not be saved locally', storageError);
-    }
 
     const controller = new AbortController();
     chatControllers.set(reportId, controller);
@@ -317,7 +330,12 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
           set((state) => ({
             chatStreams: {
               ...state.chatStreams,
-              [reportId]: { isStreaming: true, streamingText: accumulated, error: null },
+              [reportId]: {
+                isStreaming: true,
+                streamingText: accumulated,
+                pendingUserText: trimmed,
+                error: null,
+              },
             },
           }));
         } else if (event.type === 'run.completed') {
@@ -333,13 +351,18 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
         set((state) => ({
           chatStreams: {
             ...state.chatStreams,
-            [reportId]: { isStreaming: false, streamingText: '', error: failureMessage },
+            [reportId]: {
+              isStreaming: false,
+              streamingText: '',
+              pendingUserText: trimmed,
+              error: failureMessage,
+            },
           },
         }));
         return;
       }
 
-      const finalText = (completedText ?? accumulated).trim();
+      const finalText = truncate((completedText ?? accumulated).trim(), MAX_CHAT_TURN_CHARS).trim();
       if (!finalText) {
         set((state) => ({
           chatStreams: {
@@ -347,6 +370,7 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
             [reportId]: {
               isStreaming: false,
               streamingText: '',
+              pendingUserText: trimmed,
               error: 'The assistant returned an empty reply.',
             },
           },
@@ -354,6 +378,12 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
         return;
       }
 
+      const userMessage: StudyChatMessage = {
+        id: nanoid(),
+        role: 'user',
+        text: trimmed,
+        createdAt: userCreatedAt,
+      };
       const assistantMessage: StudyChatMessage = {
         id: nanoid(),
         role: 'assistant',
@@ -367,7 +397,7 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
 
       const updated: StoredStudyReport = {
         ...latest,
-        chat: [...latest.chat, assistantMessage],
+        chat: [...latest.chat, userMessage, assistantMessage],
       };
 
       try {
@@ -399,7 +429,12 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
       set((state) => ({
         chatStreams: {
           ...state.chatStreams,
-          [reportId]: { isStreaming: false, streamingText: '', error: message },
+          [reportId]: {
+            isStreaming: false,
+            streamingText: '',
+            pendingUserText: trimmed,
+            error: message,
+          },
         },
       }));
     } finally {
@@ -414,6 +449,16 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
     controller?.abort();
     chatControllers.delete(reportId);
     set((state) => {
+      const nextStreams = { ...state.chatStreams };
+      delete nextStreams[reportId];
+      return { chatStreams: nextStreams };
+    });
+  },
+
+  dismissChatError(reportId) {
+    if (get().chatStreams[reportId]?.isStreaming) return;
+    set((state) => {
+      if (!(reportId in state.chatStreams)) return state;
       const nextStreams = { ...state.chatStreams };
       delete nextStreams[reportId];
       return { chatStreams: nextStreams };
