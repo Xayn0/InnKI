@@ -1,5 +1,4 @@
 import { Coffee, Timer as TimerIcon } from 'lucide-react';
-import { useEffect } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { IconButton, Popover, PopoverContent, PopoverTrigger } from '@/shared/ui';
 import { useNow } from '../../hooks/useNow';
@@ -51,12 +50,6 @@ function RunningTimerParts({
   const waiting = isBreakWaiting(shown);
   const isBreak = shown.phase === 'break';
   const clock = formatClock(shownSeconds(shown));
-  const title = waiting
-    ? 'Break ready · InnKI'
-    : isBreak
-      ? `Break ${clock} · InnKI`
-      : `${clock} · InnKI`;
-  useWindowTitle(title);
   const isFocus = shown.phase === 'focus' && shown.isRunning;
 
   const ariaLabel = waiting
@@ -88,15 +81,4 @@ function RunningTimerParts({
       </PopoverContent>
     </>
   );
-}
-
-function useWindowTitle(title: string): void {
-  useEffect(() => {
-    document.title = title;
-  }, [title]);
-  useEffect(() => {
-    return () => {
-      document.title = 'InnKI';
-    };
-  }, []);
 }

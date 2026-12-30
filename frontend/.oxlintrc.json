@@ -10,6 +10,13 @@
     "no-restricted-imports": [
       "error",
       {
+        "paths": [
+          {
+            "name": "react",
+            "importNames": ["useEffect", "useLayoutEffect"],
+            "message": "Do not use useEffect or useLayoutEffect (see docs/CONVENTIONS.md)."
+          }
+        ],
         "patterns": [
           {
             "group": [

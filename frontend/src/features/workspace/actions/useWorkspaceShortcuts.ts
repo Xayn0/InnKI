@@ -1,10 +1,11 @@
-import { useEffect } from 'react';
+import { useCallback, type RefCallback } from 'react';
 import { isTyping, matchesShortcut } from '@/shared/lib/shortcut';
 import { useLibraryStore } from '../state/libraryStore';
 import { isActionAvailable, WORKSPACE_ACTIONS } from './workspaceActions';
 
-export function useWorkspaceShortcuts(): void {
-  useEffect(() => {
+export function useWorkspaceShortcuts(): RefCallback<HTMLElement> {
+  return useCallback((node) => {
+    if (!node) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       const action = WORKSPACE_ACTIONS.find(
         ({ shortcut, shortcutAlias }) =>

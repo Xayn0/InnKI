@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useCallback, useRef, type KeyboardEvent, type RefCallback } from 'react';
 import { cn } from '@/shared/lib/cn';
 
 interface NameInputProps {
@@ -9,12 +9,11 @@ interface NameInputProps {
 }
 
 export function NameInput({ name, onSubmit, onClose, className }: NameInputProps) {
-  const ref = useRef<HTMLInputElement>(null);
   const isCancelled = useRef(false);
-
-  useEffect(() => {
-    ref.current?.focus();
-    ref.current?.select();
+  const inputRef = useCallback<RefCallback<HTMLInputElement>>((input) => {
+    if (!input) return;
+    input.focus();
+    input.select();
   }, []);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -31,7 +30,7 @@ export function NameInput({ name, onSubmit, onClose, className }: NameInputProps
 
   return (
     <input
-      ref={ref}
+      ref={inputRef}
       aria-label="Name"
       name="name"
       autoComplete="off"

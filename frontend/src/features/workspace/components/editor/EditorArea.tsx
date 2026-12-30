@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { focusedGroup, mergedTabs } from '../../model/editorLayout';
 import { evenSplit } from '../../model/panelRoom';
 import { useEditorStore } from '../../state/editorStore';
@@ -18,13 +18,7 @@ export function EditorArea() {
   const { target, settled } = usePanelRoomContext();
   const ref = useRef<HTMLDivElement>(null);
 
-  const isSplit = layout.groups.length > 1;
-  const wasSplit = useRef(isSplit);
   const middle = evenSplit(target, window.innerWidth);
-  useLayoutEffect(() => {
-    if (isSplit && !wasSplit.current) setSplitRatio(middle);
-    wasSplit.current = isSplit;
-  }, [isSplit, middle, setSplitRatio]);
 
   const [first, second] = isCompact ? [focusedGroup(layout)] : layout.groups;
   if (!first) return null;

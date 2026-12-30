@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useCallback, type ReactNode, type RefCallback } from 'react';
 import { cn } from '@/shared/lib/cn';
 import {
   DRAWER_WIDTH,
@@ -9,7 +9,7 @@ import {
   type PanelName,
 } from '../../state/panelStore';
 import { ResizeHandle } from './ResizeHandle';
-import { useSwipeToClose } from './useSwipeToClose';
+import { attachSwipeToClose } from './useSwipeToClose';
 
 interface SidePanelProps {
   panel: PanelName;
@@ -25,15 +25,41 @@ export function SidePanel({ panel, side, label, children }: SidePanelProps) {
   const setWidth = usePanelStore((s) => s.setWidth);
   const setPanelOpen = usePanelStore((s) => s.setPanelOpen);
 
-  const ref = useRef<HTMLElement>(null);
   const close = useCallback(() => setPanelOpen(panel, false), [setPanelOpen, panel]);
-  useSwipeToClose(ref, { side, enabled: isDrawer && isOpen, onClose: close });
-  useDrawerFocus(ref, isDrawer && isOpen);
-  useCloseOnEscape(ref, { enabled: isDrawer && isOpen, onClose: close });
+  const isActiveDrawer = isDrawer && isOpen;
+  const panelRef = useCallback<RefCallback<HTMLElement>>(
+    (drawer) => {
+      if (!drawer || !isActiveDrawer) return;
+      const stopSwipe = attachSwipeToClose(drawer, { side, onClose: close });
+
+      const previous = document.activeElement;
+      drawer.focus({ preventScroll: true });
+
+      const handleKeyDown = (event: KeyboardEvent) => {
+        const { target } = event;
+        const isMeant =
+          target === document.body || (target instanceof Node && drawer.contains(target));
+        if (event.key !== 'Escape' || event.defaultPrevented || !isMeant) return;
+
+        event.preventDefault();
+        close();
+      };
+      document.addEventListener('keydown', handleKeyDown);
+
+      return () => {
+        stopSwipe();
+        document.removeEventListener('keydown', handleKeyDown);
+        const { activeElement } = document;
+        const wasInside = activeElement === document.body || drawer.contains(activeElement);
+        if (wasInside && previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+      };
+    },
+    [isActiveDrawer, side, close],
+  );
 
   return (
     <aside
-      ref={ref}
+      ref={panelRef}
       aria-label={label}
       tabIndex={-1}
       inert={!isOpen}
@@ -79,38 +105,4 @@ export function SidePanel({ panel, side, label, children }: SidePanelProps) {
       )}
     </aside>
   );
-}
-
-function useDrawerFocus(ref: RefObject<HTMLElement | null>, isOpen: boolean): void {
-  useEffect(() => {
-    const drawer = ref.current;
-    if (!drawer || !isOpen) return;
-    const previous = document.activeElement;
-    drawer.focus({ preventScroll: true });
-    return () => {
-      const { activeElement } = document;
-      const wasInside = activeElement === document.body || drawer.contains(activeElement);
-      if (wasInside && previous instanceof HTMLElement) previous.focus({ preventScroll: true });
-    };
-  }, [ref, isOpen]);
-}
-
-function useCloseOnEscape(
-  ref: RefObject<HTMLElement | null>,
-  { enabled, onClose }: { enabled: boolean; onClose: () => void },
-): void {
-  useEffect(() => {
-    if (!enabled) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const { target } = event;
-      const isMeant =
-        target === document.body || (target instanceof Node && ref.current?.contains(target));
-      if (event.key !== 'Escape' || event.defaultPrevented || !isMeant) return;
-
-      event.preventDefault();
-      onClose();
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [ref, enabled, onClose]);
 }

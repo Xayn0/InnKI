@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { AccountError, fetchUsage, type AccountUsage } from '../api/accountApi';
 
 export type UsageState =
@@ -6,15 +6,49 @@ export type UsageState =
   | { status: 'ready'; usage: AccountUsage }
   | { status: 'failed'; message: string };
 
-export function useUsage() {
-  const [state, setState] = useState<UsageState>({ status: 'loading' });
-  useEffect(() => void loadUsage().then(setState), []);
+const LOADING: UsageState = { status: 'loading' };
 
-  const reload = () => {
-    setState({ status: 'loading' });
-    void loadUsage().then(setState);
+function createUsageController() {
+  let state: UsageState = LOADING;
+  let generation = 0;
+  const listeners = new Set<() => void>();
+
+  const notify = () => {
+    listeners.forEach((listener) => listener());
   };
-  return { state, reload };
+
+  const start = () => {
+    generation += 1;
+    const current = generation;
+    void loadUsage().then((next) => {
+      if (current !== generation) return;
+      state = next;
+      notify();
+    });
+  };
+
+  return {
+    getSnapshot: () => state,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      if (listeners.size === 1) start();
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) generation += 1;
+      };
+    },
+    reload: () => {
+      state = LOADING;
+      notify();
+      start();
+    },
+  };
+}
+
+export function useUsage() {
+  const [controller] = useState(createUsageController);
+  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  return { state, reload: controller.reload };
 }
 
 async function loadUsage(): Promise<UsageState> {

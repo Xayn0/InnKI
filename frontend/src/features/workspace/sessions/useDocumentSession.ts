@@ -1,7 +1,6 @@
-import { useEffect } from 'react';
-import { useShallow } from 'zustand/shallow';
+import { useCallback, useSyncExternalStore } from 'react';
 import type { DocumentSession } from './DocumentSession';
-import { openSession, useSessionStore } from './sessionStore';
+import { openSession, useSessionStore, type SessionEntry } from './sessionStore';
 
 type SessionView =
   | { status: 'loading' }
@@ -9,20 +8,33 @@ type SessionView =
   | { status: 'ready'; session: DocumentSession };
 
 const LOADING: SessionView = { status: 'loading' };
+const READY_VIEWS = new WeakMap<DocumentSession, Extract<SessionView, { status: 'ready' }>>();
+
+function viewOf(entry: SessionEntry | undefined): SessionView {
+  if (!entry) return LOADING;
+  if (entry.status !== 'ready') return entry;
+  let view = READY_VIEWS.get(entry.session);
+  if (!view) {
+    view = { status: 'ready', session: entry.session };
+    READY_VIEWS.set(entry.session, view);
+  }
+  return view;
+}
 
 export function useDocumentSession(documentId: string): SessionView {
-  const view = useSessionStore(
-    useShallow(({ entries }) => {
-      const entry = entries[documentId];
-      if (entry?.status !== 'ready') return entry;
-      return { status: entry.status, session: entry.session };
-    }),
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      const stop = useSessionStore.subscribe(onStoreChange);
+      if (useSessionStore.getState().entries[documentId] === undefined) {
+        openSession(documentId);
+      }
+      return stop;
+    },
+    [documentId],
   );
-  const isMissing = view === undefined;
-
-  useEffect(() => {
-    if (isMissing) openSession(documentId);
-  }, [documentId, isMissing]);
-
-  return view ?? LOADING;
+  const getSnapshot = useCallback(
+    () => viewOf(useSessionStore.getState().entries[documentId]),
+    [documentId],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, () => LOADING);
 }

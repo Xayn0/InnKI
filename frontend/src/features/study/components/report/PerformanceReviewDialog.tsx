@@ -1,5 +1,5 @@
 import { ArrowLeft, Download, MessageSquareText, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useLoadAssistantAccount } from '@/features/ai';
 import { saveFile } from '@/shared/lib/shareFiles';
 import { Button, Dialog, DialogContent, IconButton, Select, Spinner } from '@/shared/ui';
@@ -35,36 +35,26 @@ export function PerformanceReviewDialog({ reportId, onClose }: PerformanceReview
     if (generating && !reportId) return 'new';
     return reports.length > 0 ? 'report' : 'new';
   });
-  const handledReportIdRef = useRef<string | null>(
+  const [handledReportId, setHandledReportId] = useState<string | null>(() =>
     reportId && reports.some((item) => item.id === reportId) ? reportId : null,
   );
-  const prevGeneratingRef = useRef(generating);
-  const prevTopIdRef = useRef<string | null>(reports[0]?.id ?? null);
+  const [prevGenerating, setPrevGenerating] = useState(generating);
+  const topId = reports[0]?.id ?? null;
+  const [prevTopId, setPrevTopId] = useState<string | null>(topId);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [model, setModel] = useState('auto');
 
-  useEffect(() => {
-    if (
-      reportId &&
-      handledReportIdRef.current !== reportId &&
-      reports.some((item) => item.id === reportId)
-    ) {
-      handledReportIdRef.current = reportId;
-      setSelectedId(reportId);
-      setMode('report');
-    } else if (
-      prevGeneratingRef.current &&
-      !generating &&
-      reports[0]?.id &&
-      reports[0].id !== prevTopIdRef.current
-    ) {
-      setSelectedId(reports[0].id);
-      setMode('report');
-    }
-    prevGeneratingRef.current = generating;
-    prevTopIdRef.current = reports[0]?.id ?? null;
-  }, [reportId, generating, reports]);
+  if (reportId && handledReportId !== reportId && reports.some((item) => item.id === reportId)) {
+    setHandledReportId(reportId);
+    setSelectedId(reportId);
+    setMode('report');
+  } else if (prevGenerating && !generating && topId && topId !== prevTopId) {
+    setSelectedId(topId);
+    setMode('report');
+  }
+  if (prevGenerating !== generating) setPrevGenerating(generating);
+  if (prevTopId !== topId) setPrevTopId(topId);
 
   const activeReport =
     reports.find((item) => item.id === selectedId) ??

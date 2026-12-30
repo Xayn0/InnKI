@@ -1,5 +1,5 @@
 import { Send, Square } from 'lucide-react';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useState } from 'react';
 import { ModelPicker } from '@/features/ai';
 import { cn } from '@/shared/lib/cn';
 import { Button, Spinner, Textarea } from '@/shared/ui';
@@ -23,14 +23,17 @@ export function ReportChat({ report, model, onModelChange }: ReportChatProps) {
   const stream = useStudyReportStore((state) => state.chatStreams[report.id]);
   const sendChatMessage = useStudyReportStore((state) => state.sendChatMessage);
   const cancelChat = useStudyReportStore((state) => state.cancelChat);
-  const scrollerRef = useRef<HTMLDivElement>(null);
-
   const isStreaming = stream?.isStreaming ?? false;
+  const messageCount = report.chat.length;
+  const streamingText = stream?.streamingText ?? '';
 
-  useEffect(() => {
-    const el = scrollerRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [report.chat.length, stream?.streamingText]);
+  const scrollerRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el) return;
+      if (messageCount > 0 || streamingText !== '') el.scrollTop = el.scrollHeight;
+    },
+    [messageCount, streamingText],
+  );
 
   const submit = (text: string) => {
     const trimmed = text.trim();

@@ -1,16 +1,8 @@
-import {
-  type RefObject,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { useAuth } from '@/features/auth';
 import { getCanvas } from '@/features/canvas';
 import { matchesShortcut } from '@/shared/lib/shortcut';
-import { fetchOwnModels } from '../api/accountApi';
+import { fetchOwnModels, type OwnKey } from '../api/accountApi';
 import { toFailure } from '../api/AssistantError';
 import { PROVIDER_IDS } from '../lib/providers';
 import type { OwnModelsResponse, ProviderId } from '../protocol';
@@ -22,20 +14,36 @@ import { keyLocation, refreshConnections, useConnectionStore } from '../state/co
 import { loadModels } from '../state/modelStore';
 import { runningAnswer } from '../state/thread';
 
-export function useAnswerView(documentId: string, ref: RefObject<HTMLElement | null>): void {
-  useEffect(() => {
-    if (ref.current) return registerAnswerView(documentId, ref.current);
-  }, [documentId, ref]);
+export function useAnswerView(documentId: string) {
+  return useCallback(
+    (node: HTMLElement | null) => {
+      if (!node) return;
+      const unregister = registerAnswerView(documentId, node);
+      return () => {
+        unregister();
+      };
+    },
+    [documentId],
+  );
 }
+
+const getNull = () => null;
 
 export function useLoadAssistantAccount(): void {
   const { status, user } = useAuth();
   const userId = user?.id;
-  useEffect(() => {
-    void loadModels();
-    if (status === 'loading') return;
-    refreshConnections().catch(() => undefined);
-  }, [status, userId]);
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      void onChange;
+      void loadModels();
+      if (status !== 'loading' && (userId === undefined || userId.length > 0)) {
+        refreshConnections().catch(() => undefined);
+      }
+      return () => {};
+    },
+    [status, userId],
+  );
+  useSyncExternalStore(subscribe, getNull, getNull);
 }
 
 export function useConnectedProviders(): ProviderId[] {
@@ -45,25 +53,32 @@ export function useConnectedProviders(): ProviderId[] {
 
 const OVERLAYS = '[role="dialog"], [role="menu"], [role="listbox"]';
 
-export function useAssistantShortcuts(documentId: string | null): void {
-  useEffect(() => {
-    if (documentId === null) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const inOverlay = event.target instanceof Element && event.target.closest(OVERLAYS) !== null;
-      if (event.defaultPrevented || inOverlay) return;
-      if (event.key === 'Escape' && isRunning(documentId)) {
-        stopAssistant(documentId);
-      } else if (matchesShortcut(event, 'Mod+Enter') && getSession(documentId).pending.length > 0) {
-        void acceptPending(documentId);
-      } else {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [documentId]);
+export function useAssistantShortcuts(documentId: string | null) {
+  return useCallback(
+    (node: HTMLElement | null) => {
+      if (!node || documentId === null) return;
+      const handleKeyDown = (event: KeyboardEvent) => {
+        const inOverlay =
+          event.target instanceof Element && event.target.closest(OVERLAYS) !== null;
+        if (event.defaultPrevented || inOverlay) return;
+        if (event.key === 'Escape' && isRunning(documentId)) {
+          stopAssistant(documentId);
+        } else if (
+          matchesShortcut(event, 'Mod+Enter') &&
+          getSession(documentId).pending.length > 0
+        ) {
+          void acceptPending(documentId);
+        } else {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      window.addEventListener('keydown', handleKeyDown, { capture: true });
+      return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
+    },
+    [documentId],
+  );
 }
 
 export function useAssistantStatus(documentId: string): {
@@ -94,37 +109,78 @@ export function useCanvasStatus(documentId: string): CanvasStatus {
 
 const END_DISTANCE = 48;
 
-export function useFollowEnd(scrollerRef: RefObject<HTMLElement | null>, itemCount: number) {
-  const listRef = useRef<HTMLOListElement>(null);
-  const isFollowing = useRef(true);
-  const lastTop = useRef(0);
+function createFollowEnd() {
+  let scroller: HTMLElement | null = null;
+  let list: HTMLOListElement | null = null;
+  let isFollowing = true;
+  let lastTop = 0;
+  let observer: ResizeObserver | null = null;
 
-  useLayoutEffect(() => {
-    isFollowing.current = true;
-  }, [itemCount]);
-
-  useLayoutEffect(() => {
-    const scroller = scrollerRef.current;
-    const list = listRef.current;
-    if (!scroller || !list) return;
-    const observer = new ResizeObserver(() => {
-      if (isFollowing.current) scroller.scrollTop = scroller.scrollHeight;
-    });
-    observer.observe(list);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [scrollerRef]);
-
-  const handleScroll = () => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const { scrollTop, scrollHeight, clientHeight } = scroller;
-    if (scrollHeight - scrollTop - clientHeight < END_DISTANCE) isFollowing.current = true;
-    else if (scrollTop < lastTop.current) isFollowing.current = false;
-    lastTop.current = scrollTop;
+  const disconnect = () => {
+    observer?.disconnect();
+    observer = null;
   };
 
-  return { listRef, handleScroll };
+  const connect = () => {
+    disconnect();
+    if (!scroller || !list) return;
+    const target = scroller;
+    observer = new ResizeObserver(() => {
+      if (isFollowing) target.scrollTop = target.scrollHeight;
+    });
+    observer.observe(list);
+    observer.observe(target);
+  };
+
+  return {
+    scrollerRef: (node: HTMLElement | null) => {
+      if (!node) return;
+      scroller = node;
+      connect();
+      return () => {
+        if (scroller === node) scroller = null;
+        disconnect();
+      };
+    },
+    listRef: (node: HTMLOListElement | null) => {
+      if (!node) return;
+      list = node;
+      connect();
+      return () => {
+        if (list === node) list = null;
+        disconnect();
+      };
+    },
+    follow: () => {
+      isFollowing = true;
+    },
+    handleScroll: () => {
+      if (!scroller) return;
+      const { scrollTop, scrollHeight, clientHeight } = scroller;
+      if (scrollHeight - scrollTop - clientHeight < END_DISTANCE) isFollowing = true;
+      else if (scrollTop < lastTop) isFollowing = false;
+      lastTop = scrollTop;
+    },
+  };
+}
+
+export function useFollowEnd(itemCount: number) {
+  const [controller] = useState(createFollowEnd);
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      void onChange;
+      if (itemCount >= 0) controller.follow();
+      return () => {};
+    },
+    [controller, itemCount],
+  );
+  useSyncExternalStore(subscribe, getNull, getNull);
+
+  return {
+    scrollerRef: controller.scrollerRef,
+    listRef: controller.listRef,
+    handleScroll: controller.handleScroll,
+  };
 }
 
 export type OwnModelList =
@@ -132,23 +188,53 @@ export type OwnModelList =
   | { status: 'failed'; message: string }
   | { status: 'ready'; models: OwnModelsResponse['models'] };
 
+const LOADING_MODELS: OwnModelList = { status: 'loading' };
+
+function createOwnModelsStore() {
+  let list: OwnModelList = LOADING_MODELS;
+  let controller: AbortController | null = null;
+  const listeners = new Set<() => void>();
+
+  const notify = () => {
+    listeners.forEach((listener) => listener());
+  };
+
+  return {
+    getSnapshot: () => list,
+    subscribe: (provider: ProviderId, key: OwnKey | null) => (listener: () => void) => {
+      listeners.add(listener);
+      controller?.abort();
+      const next = new AbortController();
+      controller = next;
+      list = LOADING_MODELS;
+      const { signal } = next;
+      fetchOwnModels(provider, key, signal).then(
+        (models) => {
+          if (signal.aborted) return;
+          list = { status: 'ready', models };
+          notify();
+        },
+        (error: unknown) => {
+          if (signal.aborted) return;
+          list = { status: 'failed', message: toFailure(error).message };
+          notify();
+        },
+      );
+      return () => {
+        listeners.delete(listener);
+        next.abort();
+        if (controller === next) controller = null;
+      };
+    },
+  };
+}
+
 export function useOwnModels(provider: ProviderId): OwnModelList {
   const key = useConnectionStore(({ tabKeys }) => tabKeys[provider] ?? null);
-  const [list, setList] = useState<OwnModelList>({ status: 'loading' });
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    fetchOwnModels(provider, key, signal).then(
-      (models) => {
-        if (!signal.aborted) setList({ status: 'ready', models });
-      },
-      (error: unknown) => {
-        if (!signal.aborted) setList({ status: 'failed', message: toFailure(error).message });
-      },
-    );
-    return () => controller.abort();
-  }, [provider, key]);
-
-  return list;
+  const [store] = useState(createOwnModelsStore);
+  const subscribe = useCallback(
+    (onChange: () => void) => store.subscribe(provider, key)(onChange),
+    [store, provider, key],
+  );
+  return useSyncExternalStore(subscribe, store.getSnapshot);
 }

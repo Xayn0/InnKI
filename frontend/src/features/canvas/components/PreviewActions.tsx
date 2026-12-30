@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { shallow } from 'zustand/shallow';
+import { mergeRefs } from '@/shared/lib/mergeRefs';
 import type { PreviewItem } from '../api';
 import { useCanvas } from '../hooks/canvasContext';
 import { useFollowView } from '../hooks/useFollowView';
@@ -26,20 +27,20 @@ export function PreviewActions({ render }: PreviewActionsProps) {
   const placed = useRef<Partial<Pick<ViewState, 'camera' | 'viewport'> & { preview: unknown }>>({});
   const restTimer = useRef(0);
 
-  const place = () => {
+  const place = useCallback(() => {
     const { camera, viewport } = view.getState();
-    const { scene } = store.getState();
-    placed.current = { camera, viewport, preview };
+    const { scene, preview: currentPreview } = store.getState();
+    placed.current = { camera, viewport, preview: currentPreview };
     const visible = visibleWorldRect(camera, viewport);
     const toScreen = (area: Rect) => worldRectToScreen(camera, area);
-    const covered = [...sceneElements(scene), ...preview.flatMap((item) => item.elements)]
+    const covered = [...sceneElements(scene), ...currentPreview.flatMap((item) => item.elements)]
 
       .filter((element) => element.type !== 'pdf-page')
       .flatMap(occupiedAreas)
       .filter((area) => rectsIntersect(area, visible))
       .map(toScreen);
 
-    preview.forEach((item, index) => {
+    currentPreview.forEach((item, index) => {
       const node = listRef.current?.children[index];
       if (!(node instanceof HTMLElement)) return;
       const actions = { width: node.offsetWidth, height: node.offsetHeight };
@@ -58,30 +59,43 @@ export function PreviewActions({ render }: PreviewActionsProps) {
       node.style.transform = `translate(${position.x}px, ${position.y}px)`;
       covered.push({ ...position, ...actions });
     });
-  };
+  }, [store, view]);
 
-  const placeAtRest = () => {
-    clearTimeout(restTimer.current);
-    restTimer.current = window.setTimeout(() => {
-      if (view.getState().interaction.kind === 'idle') place();
-      else placeAtRest();
-    }, REST_MS);
-  };
+  const placeAtRest = useCallback(() => {
+    const schedule = () => {
+      clearTimeout(restTimer.current);
+      restTimer.current = window.setTimeout(() => {
+        if (view.getState().interaction.kind === 'idle') place();
+        else schedule();
+      }, REST_MS);
+    };
+    schedule();
+  }, [view, place]);
 
-  useFollowView(() => {
-    if (preview.length === 0) return;
+  const follow = useCallback(() => {
+    const currentPreview = store.getState().preview;
+    if (currentPreview.length === 0) return;
     const { camera, viewport } = view.getState();
-    const isWhereItWas = shallow(placed.current, { camera, viewport, preview });
+    const isWhereItWas = shallow(placed.current, { camera, viewport, preview: currentPreview });
 
     if (isWhereItWas) placeAtRest();
     else place();
-  });
-  useEffect(() => () => clearTimeout(restTimer.current), []);
+  }, [store, view, place, placeAtRest]);
+
+  const clearRest = useCallback(() => clearTimeout(restTimer.current), []);
+  const followRef = useFollowView<HTMLDivElement>(follow, clearRest);
+  const mergedListRef = useMemo(() => mergeRefs(listRef, followRef), [followRef]);
+  const itemMountRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (node) place();
+    },
+    [place],
+  );
 
   return (
-    <div ref={listRef}>
+    <div ref={mergedListRef}>
       {preview.map(({ proposalId }) => (
-        <div key={proposalId} className="invisible absolute top-0 left-0 w-max">
+        <div key={proposalId} ref={itemMountRef} className="invisible absolute top-0 left-0 w-max">
           {render(proposalId)}
         </div>
       ))}

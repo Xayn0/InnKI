@@ -1,4 +1,4 @@
-import { useCallback, useEffect, type MouseEvent } from 'react';
+import { useCallback, type MouseEvent, type RefCallback } from 'react';
 import {
   addToSelection,
   followOpenDocument,
@@ -13,7 +13,14 @@ import { openInEditor } from '../../state/navigation';
 import { usePanelStore } from '../../state/panelStore';
 
 export function useRowActions(rows: ExplorerRow[]) {
-  useSelectionOfOpenDocument();
+  const followRef = useCallback<RefCallback<HTMLElement>>((node) => {
+    if (!node) return;
+    return useEditorStore.subscribe((state, previous) => {
+      const { selection, select } = useExplorerStore.getState();
+      const previousId = selectFocusedDocumentId(previous);
+      select(followOpenDocument(selection, previousId, selectFocusedDocumentId(state)));
+    });
+  }, []);
 
   const activate = useCallback(({ item, expanded }: ExplorerRow) => {
     useExplorerStore.getState().select(selectOnly(item.id));
@@ -39,17 +46,5 @@ export function useRowActions(rows: ExplorerRow[]) {
     [rows, activate],
   );
 
-  return { activate, click };
-}
-
-function useSelectionOfOpenDocument(): void {
-  useEffect(
-    () =>
-      useEditorStore.subscribe((state, previous) => {
-        const { selection, select } = useExplorerStore.getState();
-        const previousId = selectFocusedDocumentId(previous);
-        select(followOpenDocument(selection, previousId, selectFocusedDocumentId(state)));
-      }),
-    [],
-  );
+  return { activate, click, followRef };
 }

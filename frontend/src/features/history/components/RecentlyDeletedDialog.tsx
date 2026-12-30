@@ -1,5 +1,4 @@
-import { useEffect } from 'react';
-import { refreshTrash, useTrashStore } from '../state/trashStore';
+import { refreshTrash, useFreshTrash } from '../state/trashStore';
 import { Loaded } from './Loaded';
 import { RecentlyDeletedList } from './RecentlyDeletedList';
 import { TallDialog } from './TallDialog';
@@ -16,8 +15,7 @@ export function RecentlyDeletedDialog({
   onRestored,
   onClose,
 }: RecentlyDeletedDialogProps) {
-  const trash = useTrashStore((s) => s.trash);
-  useEffect(() => void refreshTrash(), []);
+  const trash = useFreshTrash();
 
   return (
     <TallDialog

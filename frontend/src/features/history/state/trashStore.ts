@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { getRepositories } from '@/services/persistence';
 import { toEntries, type DeletedEntry } from '../model/deletedEntries';
@@ -22,4 +23,16 @@ export async function refreshTrash(): Promise<void> {
 export function clearTrash(): void {
   latestRequest += 1;
   useTrashStore.setState({ trash: LOADING });
+}
+
+function subscribeTrash(onChange: () => void): () => void {
+  const unsubscribe = useTrashStore.subscribe(onChange);
+  void refreshTrash();
+  return unsubscribe;
+}
+
+const selectTrash = () => useTrashStore.getState().trash;
+
+export function useFreshTrash(): LoadState<DeletedEntry[]> {
+  return useSyncExternalStore(subscribeTrash, selectTrash, selectTrash);
 }

@@ -1,9 +1,5 @@
-import { useEffect } from 'react';
-import { useAuth } from '@/features/auth';
 import { StudyDialogs } from '@/features/study';
 import { useWorkspaceShortcuts } from '../actions/useWorkspaceShortcuts';
-import { startWorkspace } from '../lifecycle/startWorkspace';
-import { useReturnToSettings } from '../lifecycle/useReturnToSettings';
 import { useLibraryStore } from '../state/libraryStore';
 import { usePlaceStore } from '../state/placeStore';
 import { WorkspaceDialogs } from './dialogs/WorkspaceDialogs';
@@ -13,20 +9,18 @@ import { NotebookView } from './NotebookView';
 import { WorkspaceFailure } from './WorkspaceFailure';
 
 export function Workspace() {
-  const isAuthKnown = useAuth().status !== 'loading';
-  useEffect(() => {
-    if (isAuthKnown) startWorkspace();
-  }, [isAuthKnown]);
-  useWorkspaceShortcuts();
+  const shortcutsRef = useWorkspaceShortcuts();
 
   const status = useLibraryStore((s) => s.status);
-  useReturnToSettings(status === 'ready');
-  const isFileDropOver = useWindowFileDrop(status === 'ready');
+  const isFileDropOver = useWindowFileDrop();
   const isHome = usePlaceStore((s) => s.notebookId === null);
 
   if (status === 'failed') return <WorkspaceFailure />;
   return (
-    <div className="fixed inset-x-0 top-(--visible-top) h-(--visible-height) overflow-clip bg-surface">
+    <div
+      ref={shortcutsRef}
+      className="fixed inset-x-0 top-(--visible-top) h-(--visible-height) overflow-clip bg-surface"
+    >
       {isHome ? <Home /> : <NotebookView />}
       {isFileDropOver && (
         <div

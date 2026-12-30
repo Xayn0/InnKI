@@ -40,6 +40,7 @@ export function Tab({ document, tab, index, isActive, isGroupFocused, marksFocus
   return (
     <TabContextMenu tab={tab}>
       <div
+        ref={isActive ? scrollTabIntoView : undefined}
         role="presentation"
         data-tab-group={tab.groupId}
         data-tab-index={index}
@@ -107,4 +108,8 @@ export function Tab({ document, tab, index, isActive, isGroupFocused, marksFocus
       </div>
     </TabContextMenu>
   );
+}
+
+function scrollTabIntoView(element: HTMLDivElement | null): void {
+  element?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }

@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { env } from '@/config/env';
 
@@ -19,6 +20,18 @@ export async function loadSignInMethods(): Promise<void> {
   } catch {
     useSignInMethodsStore.setState({ google: false });
   }
+}
+
+function subscribeSignInMethods(onChange: () => void): () => void {
+  const unsubscribe = useSignInMethodsStore.subscribe(onChange);
+  void loadSignInMethods();
+  return unsubscribe;
+}
+
+const selectGoogle = () => useSignInMethodsStore.getState().google;
+
+export function useGoogleSignInEnabled(): boolean | null {
+  return useSyncExternalStore(subscribeSignInMethods, selectGoogle, selectGoogle);
 }
 
 async function askForGoogle(): Promise<boolean> {

@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { useMemo } from 'react';
+import { mergeRefs } from '@/shared/lib/mergeRefs';
 import { useAnswerView, useFollowEnd } from '../../hooks/assistantHooks';
 import { firstSubstituteId } from '../../lib/substitute';
 import { isDocument } from '../../proposals/PendingProposal';
@@ -18,14 +19,19 @@ interface ThreadProps {
 export function Thread({ documentId, documentTitle, isPdf }: ThreadProps) {
   const thread = useSession(documentId, (session) => session.thread);
   const proposedDocuments = useSession(documentId, ({ pending }) => pending).filter(isDocument);
-  const ref = useRef<HTMLDivElement>(null);
-  useAnswerView(documentId, ref);
-  const { listRef, handleScroll } = useFollowEnd(ref, thread.length + proposedDocuments.length);
+  const answerViewRef = useAnswerView(documentId);
+  const { scrollerRef, listRef, handleScroll } = useFollowEnd(
+    thread.length + proposedDocuments.length,
+  );
+  const rootRef = useMemo(
+    () => mergeRefs(answerViewRef, scrollerRef),
+    [answerViewRef, scrollerRef],
+  );
   const substituteId = firstSubstituteId(thread);
 
   return (
     <div
-      ref={ref}
+      ref={rootRef}
       role="log"
       aria-label="Conversation"
       onScroll={handleScroll}

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { useCanvas } from '../hooks/canvasContext';
 import { useFollowView } from '../hooks/useFollowView';
 import { worldToScreen } from '../model/camera';
@@ -9,7 +9,7 @@ export function SelectionOverlay() {
   const lassoRef = useRef<SVGPolygonElement>(null);
   const boxRef = useRef<SVGRectElement>(null);
 
-  useFollowView(() => {
+  const follow = useCallback(() => {
     const { interaction, camera } = view.getState();
     const path = interaction.kind === 'lassoing' ? interaction.path : [];
     const points = path.map((point) => worldToScreen(camera, point));
@@ -24,10 +24,11 @@ export function SelectionOverlay() {
     box.setAttribute('y', String(rect.y));
     box.setAttribute('width', String(rect.width));
     box.setAttribute('height', String(rect.height));
-  });
+  }, [store, view]);
+  const svgRef = useFollowView<SVGSVGElement>(follow);
 
   return (
-    <svg aria-hidden className="pointer-events-none absolute inset-0 size-full">
+    <svg ref={svgRef} aria-hidden className="pointer-events-none absolute inset-0 size-full">
       <polygon
         ref={lassoRef}
         className="fill-accent-soft stroke-accent"

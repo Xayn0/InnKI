@@ -1,5 +1,6 @@
 import { useMemo, type RefObject } from 'react';
 import { cn } from '@/shared/lib/cn';
+import { mergeRefs } from '@/shared/lib/mergeRefs';
 import type { ExplorerRow } from '../../model/library';
 import { subtreeSpan } from '../../model/rowGeometry';
 import { selectFocusedDocumentId, useEditorStore } from '../../state/editorStore';
@@ -27,9 +28,9 @@ export function ExplorerTree({ ref, scrollerRef, rows }: ExplorerTreeProps) {
   const setFolderExpanded = usePanelStore((s) => s.setFolderExpanded);
   const draggedIds = useDraggedIds(rows);
   const cannotDrop = useExplorerDragStore((s) => s.drag && selectDropFolderId(s) === undefined);
-  const { lastFocusedId, focusHandlers } = useRowFocus(ref, rows);
+  const { lastFocusedId, focusRef, focusHandlers } = useRowFocus(rows);
 
-  const { activate, click } = useRowActions(rows);
+  const { activate, click, followRef } = useRowActions(rows);
   const handleKeyDown = useTreeKeyboard({
     rows,
     onActivate: activate,
@@ -43,9 +44,14 @@ export function ExplorerTree({ ref, scrollerRef, rows }: ExplorerTreeProps) {
 
   const hidesSelection = !isChoosing && selectedIds.size === 1;
 
+  const mergedTreeRef = useMemo(
+    () => mergeRefs(ref, followRef, focusRef),
+    [ref, followRef, focusRef],
+  );
+
   return (
     <div
-      ref={ref}
+      ref={mergedTreeRef}
       role="tree"
       aria-label="Documents"
       aria-multiselectable

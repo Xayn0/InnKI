@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -68,25 +68,30 @@ const COMPONENTS: Components = {
 };
 
 export function MarkdownRenderer({ children, minScale = 0.8, className }: MarkdownProps) {
-  const ref = useRef<HTMLDivElement>(null);
+  const source = healDisplayMath(children);
+  const fitRef = useCallback(
+    (root: HTMLDivElement | null) => {
+      if (!root) return;
+      if (!source) {
+        root.dataset.scale = '1.00';
+        return;
+      }
+      const fit = () => {
+        root.dataset.scale = fitToWidth(root, minScale).toFixed(2);
+      };
+      fit();
 
-  useLayoutEffect(() => {
-    const root = ref.current;
-    if (!root) return;
-    const fit = () => {
-      root.dataset.scale = fitToWidth(root, minScale).toFixed(2);
-    };
-    fit();
-
-    document.fonts?.addEventListener('loadingdone', fit);
-    return () => document.fonts?.removeEventListener('loadingdone', fit);
-  }, [children, minScale]);
+      document.fonts?.addEventListener('loadingdone', fit);
+      return () => document.fonts?.removeEventListener('loadingdone', fit);
+    },
+    [source, minScale],
+  );
 
   return (
-    <div ref={ref} className={cn('markdown', className)}>
+    <div ref={fitRef} className={cn('markdown', className)}>
       <MarkdownErrorBoundary source={children}>
         <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
-          {healDisplayMath(children)}
+          {source}
         </ReactMarkdown>
       </MarkdownErrorBoundary>
     </div>

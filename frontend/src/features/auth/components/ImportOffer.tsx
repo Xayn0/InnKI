@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   listDocumentsOnDevice,
   loadDocumentOnDevice,
@@ -24,38 +24,71 @@ export function ImportOffer(props: ImportOfferProps) {
   return user && !isBusy && <ImportOfferDialog key={user.id} userId={user.id} {...props} />;
 }
 
+function createImportScanner() {
+  let documentIds: string[] | null = null;
+  let generation = 0;
+  const listeners = new Set<() => void>();
+
+  const notify = () => {
+    listeners.forEach((listener) => listener());
+  };
+
+  return {
+    getSnapshot: () => documentIds,
+    subscribe: (userId: string, isWorthMoving: ImportOfferProps['isWorthMoving']) => {
+      return (listener: () => void) => {
+        listeners.add(listener);
+        generation += 1;
+        const current = generation;
+        const findDocuments = async () => {
+          const declined = getDeclinedImports(userId);
+          const found: string[] = [];
+          for (const { id } of await listDocumentsOnDevice()) {
+            if (!declined.has(id) && isWorthMoving(await loadDocumentOnDevice(id))) found.push(id);
+          }
+          if (current === generation) {
+            documentIds = found;
+            notify();
+          }
+        };
+        findDocuments().catch(() => {
+          if (current === generation) {
+            documentIds = [];
+            notify();
+          }
+        });
+        return () => {
+          listeners.delete(listener);
+          generation += 1;
+        };
+      };
+    },
+    clear: () => {
+      generation += 1;
+      documentIds = [];
+      notify();
+    },
+  };
+}
+
 function ImportOfferDialog({ userId, isWorthMoving, next }: ImportOfferProps & { userId: string }) {
-  const [documentIds, setDocumentIds] = useState<string[] | null>(null);
-
-  useEffect(() => {
-    let isCurrent = true;
-    const findDocuments = async () => {
-      const declined = getDeclinedImports(userId);
-      const found: string[] = [];
-      for (const { id } of await listDocumentsOnDevice()) {
-        if (!declined.has(id) && isWorthMoving(await loadDocumentOnDevice(id))) found.push(id);
-      }
-      if (isCurrent) setDocumentIds(found);
-    };
-
-    findDocuments().catch(() => {
-      if (isCurrent) setDocumentIds([]);
-    });
-    return () => {
-      isCurrent = false;
-    };
-  }, [userId, isWorthMoving]);
+  const [scanner] = useState(createImportScanner);
+  const subscribe = useCallback(
+    (onChange: () => void) => scanner.subscribe(userId, isWorthMoving)(onChange),
+    [scanner, userId, isWorthMoving],
+  );
+  const documentIds = useSyncExternalStore(subscribe, scanner.getSnapshot);
 
   if (documentIds === null) return null;
   if (documentIds.length === 0) return next;
 
   const accept = () => {
-    setDocumentIds([]);
+    scanner.clear();
     void runImport(documentIds);
   };
   const decline = () => {
     declineImports(userId, documentIds);
-    setDocumentIds([]);
+    scanner.clear();
   };
 
   return (

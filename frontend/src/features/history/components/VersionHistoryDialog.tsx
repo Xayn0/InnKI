@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { SceneData } from '@/features/canvas/model/types';
 import {
   getRepositories,
@@ -41,11 +41,12 @@ export function VersionHistoryDialog({
   const { state, reload } = useLoaded(listVersions);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const [currentHash, setCurrentHash] = useState<string | null>(null);
-  useEffect(() => {
+  const computeCurrentHash = useCallback(async () => {
     const scene = getCurrentScene();
-    if (scene) void sceneHash(scene).then(setCurrentHash);
+    return scene ? sceneHash(scene) : null;
   }, [getCurrentScene]);
+  const { state: hashState } = useLoaded(computeCurrentHash);
+  const currentHash = hashState.status === 'ready' ? hashState.value : null;
 
   const renderVersions = (versions: DocumentVersionMeta[]) => {
     const selected = versions.find(({ id }) => id === selectedId) ?? versions[0];

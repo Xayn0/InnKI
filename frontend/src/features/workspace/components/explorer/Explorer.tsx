@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
+import { mergeRefs } from '@/shared/lib/mergeRefs';
 import { Button, EmptyState } from '@/shared/ui';
 import { createDraft, uploadPdfs } from '../../actions/libraryActions';
 import { pickPdfFiles } from '../../lib/workspaceUtils';
@@ -20,10 +21,15 @@ export function Explorer() {
     treeRef.current ? rowAt({ tree: treeRef.current, getRows: () => rows }, y) : null,
   );
 
+  const mergedScrollerRef = useMemo(
+    () => mergeRefs(scrollerRef, fileDrop.dropRef),
+    [fileDrop.dropRef],
+  );
+
   return (
     <div
-      ref={scrollerRef}
-      {...(isLoaded && fileDrop)}
+      ref={mergedScrollerRef}
+      {...(isLoaded && fileDrop.handlers)}
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
     >
       {isLoaded &&

@@ -1,20 +1,16 @@
-import { useEffect, useRef, type PointerEvent, type RefObject } from 'react';
+import { type PointerEvent, type RefObject } from 'react';
 import { isOneOfSeveral } from '../../model/explorerSelection';
 import type { ExplorerRow } from '../../model/library';
 import { useExplorerStore } from '../../state/explorerStore';
 import type { ExplorerSurface } from './explorerSurface';
 import { startItemDrag } from './startItemDrag';
 import { startRectangleSelection } from './startRectangleSelection';
+import { getExplorerRows } from './useExplorerRows';
 
 export function useExplorerPointer(
   scrollerRef: RefObject<HTMLElement | null>,
   rows: ExplorerRow[],
 ) {
-  const rowsRef = useRef(rows);
-  useEffect(() => {
-    rowsRef.current = rows;
-  }, [rows]);
-
   const setPenScrolls = (event: PointerEvent, canScroll: boolean) => {
     if (event.pointerType !== 'pen' || !scrollerRef.current) return;
     scrollerRef.current.style.touchAction = canScroll ? '' : 'none';
@@ -30,7 +26,7 @@ export function useExplorerPointer(
       if (!scroller || !(target instanceof Element) || !tree.contains(target)) return;
       if (press.button !== 0 || !press.isPrimary) return;
 
-      const surface: ExplorerSurface = { scroller, tree, getRows: () => rowsRef.current };
+      const surface: ExplorerSurface = { scroller, tree, getRows: getExplorerRows };
       const isTouch = press.pointerType === 'touch';
       const itemId = target.closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
       const item = rows.find((row) => row.item.id === itemId)?.item;

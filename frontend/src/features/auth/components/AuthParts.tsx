@@ -1,10 +1,10 @@
 import { Eye, EyeOff } from 'lucide-react';
-import { type ComponentProps, type ReactNode, useEffect, useId, useState } from 'react';
+import { type ComponentProps, type ReactNode, useCallback, useId, useState } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { IconButton, Input, Spinner } from '@/shared/ui';
 import googleLogo from '../assets/google.png';
 import { authStore } from '../state/authStore';
-import { loadSignInMethods, useSignInMethodsStore } from '../state/signInMethodsStore';
+import { useGoogleSignInEnabled } from '../state/signInMethodsStore';
 import { useAuthAction } from './authHooks';
 
 export function FormMessage({ tone, children }: { tone: 'info' | 'error'; children: ReactNode }) {
@@ -107,7 +107,8 @@ export function GoogleButton({ purpose, beforeLeaving, onBeforeSubmit }: GoogleB
   const [isLeaving, setIsLeaving] = useState(false);
   const isBusy = isPending || isLeaving;
 
-  useEffect(() => {
+  const pageShowRef = useCallback((node: HTMLButtonElement | null) => {
+    if (!node) return;
     const stay = () => setIsLeaving(false);
     window.addEventListener('pageshow', stay);
     return () => window.removeEventListener('pageshow', stay);
@@ -125,6 +126,7 @@ export function GoogleButton({ purpose, beforeLeaving, onBeforeSubmit }: GoogleB
   return (
     <div className="flex flex-col gap-3">
       <button
+        ref={pageShowRef}
         type="button"
         disabled={isBusy}
         aria-busy={isBusy || undefined}
@@ -142,8 +144,7 @@ export function GoogleButton({ purpose, beforeLeaving, onBeforeSubmit }: GoogleB
 }
 
 export function GoogleSection(props: GoogleButtonProps) {
-  const isEnabled = useSignInMethodsStore((s) => s.google);
-  useEffect(() => void loadSignInMethods(), []);
+  const isEnabled = useGoogleSignInEnabled();
   if (isEnabled === false) return null;
   return (
     <div className="mb-4 flex flex-col gap-4">

@@ -1,4 +1,4 @@
-import { memo, useRef } from 'react';
+import { memo, useCallback } from 'react';
 import { useStore } from 'zustand';
 import { cn } from '@/shared/lib/cn';
 import { useCanvas } from '../hooks/canvasContext';
@@ -19,7 +19,6 @@ export const ContentItem = memo(function ContentItem({
   ghost = false,
 }: ContentItemProps) {
   const { store, view } = useCanvas();
-  const ref = useRef<HTMLDivElement>(null);
   const { id } = element;
 
   const isReplaced = useStore(store, (state) =>
@@ -31,14 +30,17 @@ export const ContentItem = memo(function ContentItem({
   );
   const isEditing = useStore(view, (state) => state.editing?.element.id === id);
 
-  useFollowView(() => {
-    if (!ref.current) return;
-    const { interaction } = view.getState();
-    const isDragged =
-      interaction.kind === 'moving' && !ghost && store.getState().selection.includes(id);
-    const { x, y } = isDragged ? interaction.offset : { x: 0, y: 0 };
-    ref.current.style.translate = `${x}px ${y}px`;
-  });
+  const follow = useCallback(
+    (node: HTMLDivElement) => {
+      const { interaction } = view.getState();
+      const isDragged =
+        interaction.kind === 'moving' && !ghost && store.getState().selection.includes(id);
+      const { x, y } = isDragged ? interaction.offset : { x: 0, y: 0 };
+      node.style.translate = `${x}px ${y}px`;
+    },
+    [store, view, ghost, id],
+  );
+  const ref = useFollowView<HTMLDivElement>(follow);
 
   return (
     <div

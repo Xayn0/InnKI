@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/shared/lib/cn';
 import { Button, IconButton } from './controls';
@@ -34,10 +34,11 @@ export function ToastItem({ toast }: { toast: Toast }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const close = useCallback(() => toastApi.dismiss(id), [id]);
-  useCountdown(duration, hovered || focused || closing, close);
+  const countdownRef = useCountdownRef(duration, hovered || focused || closing, close);
 
   return (
     <div
+      ref={countdownRef}
       role={tone === 'error' ? 'alert' : undefined}
       onPointerEnter={(event) => setHovered(event.pointerType === 'mouse')}
       onPointerLeave={() => setHovered(false)}
@@ -73,15 +74,18 @@ export function ToastItem({ toast }: { toast: Toast }) {
   );
 }
 
-function useCountdown(duration: number, paused: boolean, onDone: () => void) {
+function useCountdownRef(duration: number, paused: boolean, onDone: () => void) {
   const remaining = useRef(duration);
-  useEffect(() => {
-    if (paused || remaining.current === Infinity) return;
-    const startedAt = Date.now();
-    const timer = setTimeout(onDone, remaining.current);
-    return () => {
-      clearTimeout(timer);
-      remaining.current -= Date.now() - startedAt;
-    };
-  }, [paused, onDone]);
+  return useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || paused || remaining.current === Infinity) return;
+      const startedAt = Date.now();
+      const timer = setTimeout(onDone, remaining.current);
+      return () => {
+        clearTimeout(timer);
+        remaining.current -= Date.now() - startedAt;
+      };
+    },
+    [paused, onDone],
+  );
 }

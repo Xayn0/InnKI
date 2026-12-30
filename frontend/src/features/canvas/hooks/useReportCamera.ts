@@ -1,20 +1,17 @@
-import { useEffect } from 'react';
+import type { RefObject } from 'react';
 import { pdfPages } from '../engine/displayList';
-import type { Camera } from '../model/types';
 import type { CanvasViewProps } from '../components/CanvasView';
 import type { CanvasContextValue } from './canvasContext';
 
-export function useReportCamera(
+export function attachReportCamera(
   { store, view }: CanvasContextValue,
-  initialCamera: Camera | null,
-  onCameraChange: CanvasViewProps['onCameraChange'],
-): void {
-  useEffect(() => {
-    const isDraft = pdfPages(store.getState().scene).length === 0;
-    if (initialCamera === null && isDraft) onCameraChange?.(view.getState().camera);
+  hasSavedCamera: boolean,
+  onCameraChangeRef: RefObject<CanvasViewProps['onCameraChange']>,
+): () => void {
+  const isDraft = pdfPages(store.getState().scene).length === 0;
+  if (!hasSavedCamera && isDraft) onCameraChangeRef.current?.(view.getState().camera);
 
-    return view.subscribe((state, previous) => {
-      if (state.camera !== previous.camera) onCameraChange?.(state.camera);
-    });
-  }, [store, view, initialCamera, onCameraChange]);
+  return view.subscribe((state, previous) => {
+    if (state.camera !== previous.camera) onCameraChangeRef.current?.(state.camera);
+  });
 }

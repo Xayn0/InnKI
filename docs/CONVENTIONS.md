@@ -32,6 +32,10 @@ understand any file without a tour. No clever tricks, no dead code.
 - **Touch**: every interactive control is at least 40×40 px on coarse pointers
   (`pointer-coarse:` variant) and has an `aria-label` if it is icon-only.
 - **Imports**: use the `@/` alias for cross-folder imports, relative for same-folder.
+- **Effects**: NO `useEffect` or `useLayoutEffect` anywhere in `frontend/src/`. Use render-time
+  derivation, event handlers, store/module subscriptions, `useSyncExternalStore`, or React 19 ref
+  callbacks with cleanup functions. Enforced by `.oxlintrc.json` and
+  `src/shared/lib/noUseEffect.test.ts`.
 - **Comments**: NO comments written by AI anywhere in the codebase (no line comments, block
   comments, JSDoc, Python docstrings, or pragmas). Only the user may write comments. Refactor code
   instead of adding comments or suppression pragmas.

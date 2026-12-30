@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import type { RefObject } from 'react';
 import { toast } from '@/shared/ui';
 import { PointerRouter } from '../engine/input/PointerRouter';
 import { Renderer } from '../engine/Renderer';
@@ -8,41 +8,33 @@ import { createTools } from '../tools/createTools';
 import type { CanvasContextValue } from './canvasContext';
 
 export interface CanvasNodes {
-  root: RefObject<HTMLDivElement | null>;
-  surface: RefObject<HTMLDivElement | null>;
-  backdrop: RefObject<HTMLCanvasElement | null>;
-  ink: RefObject<HTMLCanvasElement | null>;
-  live: RefObject<HTMLCanvasElement | null>;
+  root: HTMLDivElement;
+  surface: HTMLDivElement | null;
+  backdrop: HTMLCanvasElement | null;
+  ink: HTMLCanvasElement | null;
+  live: HTMLCanvasElement | null;
 }
 
-export function useCanvasEngine(
+export function attachCanvasEngine(
   { root, surface, backdrop, ink, live }: CanvasNodes,
   { store, view, camera }: CanvasContextValue,
-): RefObject<PointerRouter | null> {
-  const routerRef = useRef<PointerRouter | null>(null);
-
-  useLayoutEffect(() => {
-    if (!backdrop.current || !ink.current || !live.current) return;
-    const layers = { backdrop: backdrop.current, ink: ink.current, live: live.current };
-    const renderer = new Renderer(layers, store, view);
-    return () => renderer.dispose();
-  }, [backdrop, ink, live, store, view]);
-
-  useEffect(() => {
-    const rootNode = root.current;
-    const surfaceNode = surface.current;
-    if (!rootNode || !surfaceNode) return;
+  routerRef: RefObject<PointerRouter | null>,
+): () => void {
+  const renderer =
+    backdrop && ink && live ? new Renderer({ backdrop, ink, live }, store, view) : null;
+  let router: PointerRouter | null = null;
+  if (surface) {
     const settings = useToolStore;
-    const router = new PointerRouter({
-      surface: surfaceNode,
+    router = new PointerRouter({
+      surface,
       store,
       view,
       camera,
       settings,
       tools: createTools({ store, view, camera, settings }),
       onPress: () => {
-        claimKeyboard(rootNode);
-        surfaceNode.focus({ preventScroll: true });
+        claimKeyboard(root);
+        surface.focus({ preventScroll: true });
       },
       onUndoTap: () => {
         const redo = () => store.getState().redo();
@@ -50,14 +42,15 @@ export function useCanvasEngine(
       },
     });
     routerRef.current = router;
-    claimKeyboard(rootNode);
-    return () => {
+    claimKeyboard(root);
+  }
+  return () => {
+    if (router) {
       router.dispose();
       camera.stop();
-      releaseKeyboard(rootNode);
+      releaseKeyboard(root);
       routerRef.current = null;
-    };
-  }, [root, surface, store, view, camera]);
-
-  return routerRef;
+    }
+    renderer?.dispose();
+  };
 }

@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useStore } from 'zustand';
 import { useRichText } from '@/features/blocks';
+import { mergeRefs } from '@/shared/lib/mergeRefs';
 import { isOnPage, pdfPages } from '../engine/displayList';
 import { inkCssColor } from '../engine/palette';
 import { useCanvas } from '../hooks/canvasContext';
@@ -19,38 +20,45 @@ interface TextEditorFieldProps {
 export function TextEditorField({ initial, surface }: TextEditorFieldProps) {
   const { store, view, camera } = useCanvas();
   const frameRef = useRef<HTMLDivElement>(null);
-  const fieldRef = useRef<HTMLTextAreaElement>(null);
   const inScene = useStore(store, ({ scene }) => scene.elements[initial.id]);
   const element = inScene?.type === 'text' ? inScene : { ...initial, text: '' };
   const [input, setInput] = useState(initial.text);
 
   const text = input.trimEnd() === element.text ? input : element.text;
   const viewport = useStore(view, (state) => state.viewport);
-  const openedIn = useRef(viewport);
+  const lastRevealed = useRef({ text: initial.text, viewport: view.getState().viewport });
 
   useRichText();
 
-  const { x, y } = element;
-  useFollowView(() => {
-    const { camera: current } = view.getState();
-    const position = worldToScreen(current, { x, y });
-    if (frameRef.current) {
-      frameRef.current.style.transform = `translate(${position.x}px, ${position.y}px) scale(${current.zoom})`;
-    }
-  });
+  const follow = useCallback(
+    (frame: HTMLDivElement) => {
+      const stored = store.getState().scene.elements[initial.id];
+      const { x, y } = stored?.type === 'text' ? stored : initial;
+      const { camera: current } = view.getState();
+      const position = worldToScreen(current, { x, y });
+      frame.style.transform = `translate(${position.x}px, ${position.y}px) scale(${current.zoom})`;
+    },
+    [store, view, initial],
+  );
+  const followRef = useFollowView<HTMLDivElement>(follow);
 
-  useLayoutEffect(() => {
-    const field = fieldRef.current;
-    field?.focus({ preventScroll: true });
-    field?.setSelectionRange(field.value.length, field.value.length);
+  const fieldRef = useCallback((field: HTMLTextAreaElement | null) => {
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(field.value.length, field.value.length);
   }, []);
 
-  useLayoutEffect(() => {
-    const frame = frameRef.current;
-    const isUnchanged = text === initial.text && viewport === openedIn.current;
-    if (!frame || isUnchanged) return;
+  const mergedFrameRef = useMemo(() => mergeRefs(frameRef, followRef), [followRef]);
+
+  const sizerRef = (sizer: HTMLDivElement | null) => {
+    if (!sizer) return;
+    if (text === lastRevealed.current.text && viewport === lastRevealed.current.viewport) return;
+    lastRevealed.current = { text, viewport };
+    const frame = sizer.parentElement ?? sizer;
+    const stored = store.getState().scene.elements[initial.id];
+    const { x, y } = stored?.type === 'text' ? stored : initial;
     camera.reveal({ x, y, width: frame.offsetWidth, height: frame.offsetHeight });
-  }, [text, viewport, initial, x, y, camera]);
+  };
 
   const type = (value: string) => {
     setInput(value);
@@ -71,11 +79,11 @@ export function TextEditorField({ initial, surface }: TextEditorFieldProps) {
   const cell = 'col-start-1 row-start-1';
   return (
     <div
-      ref={frameRef}
+      ref={mergedFrameRef}
       className="absolute top-0 left-0 grid origin-top-left"
       style={{ ...textStyle(element.fontSize), color: inkCssColor(element.color, onPage) }}
     >
-      <div aria-hidden className={`invisible min-w-4 ${cell}`}>{`${text} `}</div>
+      <div ref={sizerRef} aria-hidden className={`invisible min-w-4 ${cell}`}>{`${text} `}</div>
       <textarea
         ref={fieldRef}
         aria-label="Text"

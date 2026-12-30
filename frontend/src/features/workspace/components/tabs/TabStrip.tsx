@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, type KeyboardEvent } from 'react';
+import { Fragment, useCallback, type KeyboardEvent, type RefCallback } from 'react';
 import type { EditorGroup, TabRef } from '../../model/editorLayout';
 import { useEditorStore } from '../../state/editorStore';
 import { useLibraryStore } from '../../state/libraryStore';
@@ -19,18 +19,15 @@ export function TabStrip({ group, tabs }: TabStripProps) {
   const isSplitVisible = !useIsCompactScreen() && groups.length > 1;
   const dropTarget = useTabDragStore((s) => s.drag?.target);
 
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const strip = ref.current;
+  const stripRef = useCallback<RefCallback<HTMLDivElement>>((strip) => {
     if (!strip) return;
-
     const observer = new ResizeObserver(() => {
       const activeTab = strip.querySelector('[role=tab][aria-selected=true]')?.parentElement;
       activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
     observer.observe(strip);
     return () => observer.disconnect();
-  }, [group.activeTab]);
+  }, []);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const elements = [...event.currentTarget.querySelectorAll<HTMLElement>('[role=tab]')];
@@ -55,7 +52,7 @@ export function TabStrip({ group, tabs }: TabStripProps) {
 
   return (
     <div
-      ref={ref}
+      ref={stripRef}
       role="tablist"
       data-tab-strip
       aria-label="Open documents"

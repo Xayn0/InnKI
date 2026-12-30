@@ -1,13 +1,7 @@
 import { ChevronDown } from 'lucide-react';
-import {
-  type ComponentProps,
-  type CSSProperties,
-  type RefObject,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-} from 'react';
+import { type ComponentProps, type CSSProperties, useCallback, useMemo } from 'react';
 import { cn } from '@/shared/lib/cn';
+import { mergeRefs } from '@/shared/lib/mergeRefs';
 
 const FIELD_CLASS =
   'block w-full rounded-md border border-border-strong bg-surface-raised px-2.5 text-sm text-fg transition-colors duration-100 placeholder:text-fg-muted hover:border-fg-subtle focus-visible:border-accent focus-visible:outline-1 focus-visible:-outline-offset-1 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-danger aria-invalid:outline-danger pointer-coarse:text-base';
@@ -49,9 +43,24 @@ export function Textarea({
   ref,
   ...props
 }: TextareaProps) {
-  const innerRef = useRef<HTMLTextAreaElement>(null);
-  useImperativeHandle(ref, () => innerRef.current!);
-  useAutosizeFallback(innerRef, props.value);
+  const value = props.value;
+  const autosizeRef = useCallback(
+    (field: HTMLTextAreaElement | null) => {
+      if (!field) return;
+      const isUncontrolled = value === undefined;
+      if (typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content')) return;
+      const resize = () => {
+        field.style.height = 'auto';
+        field.style.height = `${field.scrollHeight + (field.offsetHeight - field.clientHeight)}px`;
+      };
+      resize();
+      if (!isUncontrolled) return;
+      field.addEventListener('input', resize);
+      return () => field.removeEventListener('input', resize);
+    },
+    [value],
+  );
+  const mergedRef = useMemo(() => mergeRefs(ref, autosizeRef), [ref, autosizeRef]);
 
   const sizing: CSSProperties = {
     minHeight: `calc(${minRows}lh + 1rem + 2px)`,
@@ -61,7 +70,7 @@ export function Textarea({
 
   return (
     <textarea
-      ref={innerRef}
+      ref={mergedRef}
       rows={minRows}
       style={sizing}
       className={cn(
@@ -72,18 +81,4 @@ export function Textarea({
       {...props}
     />
   );
-}
-
-function useAutosizeFallback(ref: RefObject<HTMLTextAreaElement | null>, value: unknown) {
-  useLayoutEffect(() => {
-    const field = ref.current;
-    if (!field || (typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content'))) return;
-    const resize = () => {
-      field.style.height = 'auto';
-      field.style.height = `${field.scrollHeight + (field.offsetHeight - field.clientHeight)}px`;
-    };
-    resize();
-    field.addEventListener('input', resize);
-    return () => field.removeEventListener('input', resize);
-  }, [ref, value]);
 }

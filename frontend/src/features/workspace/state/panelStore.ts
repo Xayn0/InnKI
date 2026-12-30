@@ -101,7 +101,7 @@ function isRoomyScreen(): boolean {
   return window.innerWidth >= ROOMY_WIDTH;
 }
 
-function isPhoneScreen(): boolean {
+export function isPhoneScreen(): boolean {
   return window.matchMedia(PHONE_QUERY).matches;
 }
 

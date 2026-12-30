@@ -10,4 +10,5 @@ export { getAccessToken } from './lib/getAccessToken';
 
 export { supabase } from './lib/supabaseClient';
 export { finishFollowUp, useAuthReturnStore } from './state/authReturnStore';
+export { authStore } from './state/authStore';
 export { useAuth } from './useAuth';

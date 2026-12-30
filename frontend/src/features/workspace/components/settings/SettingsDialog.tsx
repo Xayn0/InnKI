@@ -6,7 +6,7 @@ import {
   SunMoon,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, type ComponentType, type KeyboardEvent } from 'react';
+import { type ComponentType, type KeyboardEvent } from 'react';
 import { env } from '@/config/env';
 import { AssistantSettings } from '@/features/ai';
 import { cn } from '@/shared/lib/cn';
@@ -42,12 +42,6 @@ export function SettingsDialog({ section, onClose }: SettingsDialogProps) {
   const select = (id: SettingsSection) => openDialog({ type: 'settings', section: id });
   const current = SECTIONS.find(({ id }) => id === section);
 
-  const tabsRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const tab = tabsRef.current?.querySelector('[aria-selected=true]');
-    tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [section]);
-
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
     if (!step) return;
@@ -69,7 +63,6 @@ export function SettingsDialog({ section, onClose }: SettingsDialogProps) {
         <div className="flex h-full max-sm:flex-col">
           <div className="flex shrink-0 flex-col justify-between sm:w-48">
             <div
-              ref={tabsRef}
               role="tablist"
               aria-label="Settings sections"
               onKeyDown={handleKeyDown}
@@ -78,6 +71,7 @@ export function SettingsDialog({ section, onClose }: SettingsDialogProps) {
               {SECTIONS.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
+                  ref={id === section ? scrollTabIntoView : undefined}
                   type="button"
                   role="tab"
                   id={`settings-tab-${id}`}
@@ -111,4 +105,8 @@ export function SettingsDialog({ section, onClose }: SettingsDialogProps) {
       </DialogContent>
     </Dialog>
   );
+}
+
+function scrollTabIntoView(element: HTMLButtonElement | null): void {
+  element?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }

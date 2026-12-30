@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { supabase, useAuth } from '@/features/auth';
 
@@ -38,10 +38,15 @@ export function createAccountStore<T>(
   return {
     useLoaded: () => {
       const userId = useAuth().user?.id;
-      const loaded = useStore();
-      useEffect(() => {
-        if (userId) void loadFor(userId);
-      }, [userId]);
+      const subscribe = useCallback(
+        (onChange: () => void) => {
+          const unsubscribe = useStore.subscribe(onChange);
+          if (userId) void loadFor(userId);
+          return unsubscribe;
+        },
+        [userId],
+      );
+      const loaded = useSyncExternalStore(subscribe, useStore.getState, useStore.getState);
       return loaded.userId === userId ? loaded.state : LOADING;
     },
     set: (userId, value) => useStore.setState({ userId, state: { status: 'ready', value } }),

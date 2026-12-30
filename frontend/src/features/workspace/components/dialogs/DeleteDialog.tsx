@@ -1,8 +1,6 @@
-import { useEffect } from 'react';
 import { subtreeIds } from '@/services/persistence';
 import { ConfirmDialog } from '@/shared/ui';
-import { deleteForGood, deleteItems, dismissDeleteMessage } from '../../actions/deleteItems';
-import { dismissMoveMessage } from '../../actions/moveItems';
+import { deleteForGood, deleteItems } from '../../actions/deleteItems';
 import type { LibraryItem } from '../../model/library';
 import { describeItems } from '../../model/moving';
 import { useLibraryStore } from '../../state/libraryStore';
@@ -16,10 +14,6 @@ interface DeleteDialogProps {
 
 export function DeleteDialog({ items, whyForGood, onClose }: DeleteDialogProps) {
   const contentCount = useContentCount(items);
-  useEffect(() => {
-    dismissMoveMessage();
-    dismissDeleteMessage();
-  }, []);
 
   const contents = contentCount === 1 ? 'document' : `${contentCount} documents`;
   const alsoDeleted = contentCount > 0 ? `This also deletes the ${contents} inside. ` : '';

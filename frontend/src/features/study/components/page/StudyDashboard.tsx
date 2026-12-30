@@ -1,5 +1,5 @@
 import { ChartNoAxesColumn, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Button, EmptyState, SegmentedControl, Spinner } from '@/shared/ui';
 import { useNow } from '../../hooks/useNow';
 import { formatMinutes } from '../../model/days';
@@ -39,18 +39,21 @@ export function StudyDashboard({
   const { status, sessions, breaks } = useStudyStore();
   const isGeneratingReview = useStudyReportStore((state) => state.generating);
   const reportCount = useStudyReportStore((state) => state.reports.length);
-  const statsRef = useRef<HTMLElement>(null);
+  const lastScrolledRef = useRef(0);
   const days = useMemo(() => summarizeDays(sessions, now.getTime()), [sessions, now]);
   const metrics = useMemo(
     () => summaryMetrics(sessions, breaks, range, now),
     [sessions, breaks, range, now],
   );
 
-  useEffect(() => {
-    if (scrollTrigger > 0) {
-      statsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }, [scrollTrigger]);
+  const statsRef = useCallback(
+    (node: HTMLElement | null) => {
+      if (!node || scrollTrigger <= lastScrolledRef.current) return;
+      lastScrolledRef.current = scrollTrigger;
+      node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    [scrollTrigger],
+  );
 
   if (status === 'failed') {
     return (

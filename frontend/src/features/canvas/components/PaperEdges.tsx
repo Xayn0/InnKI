@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useCallback } from 'react';
 import { useStore } from 'zustand';
 import { useCanvas } from '../hooks/canvasContext';
 import { useFollowView } from '../hooks/useFollowView';
@@ -7,16 +7,19 @@ import { worldToScreen } from '../model/camera';
 export function PaperEdges() {
   const { store, view } = useCanvas();
   const corner = useStore(store, (state) => state.paperCorner);
-  const frameRef = useRef<HTMLDivElement>(null);
 
-  useFollowView(() => {
-    if (!corner || !frameRef.current) return;
-    const { x, y } = worldToScreen(view.getState().camera, corner);
+  const follow = useCallback(
+    (frame: HTMLDivElement) => {
+      if (!corner) return;
+      const { x, y } = worldToScreen(view.getState().camera, corner);
 
-    const place = (value: number) =>
-      Math.round(Math.max(0, value) * devicePixelRatio) / devicePixelRatio - 1;
-    frameRef.current.style.transform = `translate(${place(x)}px, ${place(y)}px)`;
-  });
+      const place = (value: number) =>
+        Math.round(Math.max(0, value) * devicePixelRatio) / devicePixelRatio - 1;
+      frame.style.transform = `translate(${place(x)}px, ${place(y)}px)`;
+    },
+    [view, corner],
+  );
+  const frameRef = useFollowView<HTMLDivElement>(follow);
 
   if (!corner) return null;
   return (

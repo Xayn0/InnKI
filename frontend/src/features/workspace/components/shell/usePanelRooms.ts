@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   DRAWER_WIDTH,
   selectIsPanelOpen,
@@ -32,13 +32,45 @@ export function usePanelRooms(): PanelRooms {
   );
 }
 
+function createArrival(initialOpen: boolean) {
+  let arrived = initialOpen;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const listeners = new Set<() => void>();
+
+  const clearTimer = () => {
+    if (timer === null) return;
+    clearTimeout(timer);
+    timer = null;
+  };
+
+  return {
+    getSnapshot: (isOpen: boolean) => isOpen && arrived,
+    subscribe: (isOpen: boolean, listener: () => void) => {
+      listeners.add(listener);
+      if (!isOpen) {
+        arrived = false;
+        clearTimer();
+      } else if (!arrived && timer === null) {
+        timer = setTimeout(() => {
+          timer = null;
+          arrived = true;
+          for (const notify of listeners) notify();
+        }, PANEL_SLIDE_MS);
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) clearTimer();
+      };
+    },
+  };
+}
+
 function useHasArrived(isOpen: boolean): boolean {
-  const [hasArrived, setHasArrived] = useState(isOpen);
-  if (hasArrived && !isOpen) setHasArrived(false);
-  useEffect(() => {
-    if (!isOpen) return;
-    const timer = setTimeout(() => setHasArrived(true), PANEL_SLIDE_MS);
-    return () => clearTimeout(timer);
-  }, [isOpen]);
-  return isOpen && hasArrived;
+  const [arrival] = useState(() => createArrival(isOpen));
+  const subscribe = useCallback(
+    (listener: () => void) => arrival.subscribe(isOpen, listener),
+    [arrival, isOpen],
+  );
+  const getSnapshot = useCallback(() => arrival.getSnapshot(isOpen), [arrival, isOpen]);
+  return useSyncExternalStore(subscribe, getSnapshot, () => isOpen);
 }

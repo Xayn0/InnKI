@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties } from 'react';
+import { type CSSProperties } from 'react';
 import type { EditorGroup, TabRef } from '../../model/editorLayout';
 import { centerShift, roomInGroup } from '../../model/panelRoom';
 import { useEditorStore } from '../../state/editorStore';
@@ -30,8 +30,7 @@ export function EditorGroupView({ group, tabs, isLeftmost, isRightmost }: Editor
   const { target, settled } = usePanelRoomContext();
   const targetRoom = roomInGroup(target, { isLeftmost, isRightmost });
   const settledRoom = roomInGroup(settled, { isLeftmost, isRightmost });
-  const paneRef = useRef<HTMLDivElement>(null);
-  useSteadyCanvas(paneRef, settledRoom, isPdf);
+  const paneRef = useSteadyCanvas(settledRoom, isPdf);
   const paneStyle = {
     marginLeft: settledRoom.left,
     marginRight: settledRoom.right,

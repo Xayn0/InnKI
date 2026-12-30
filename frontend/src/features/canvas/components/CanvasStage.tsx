@@ -1,13 +1,14 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { CameraController } from '../engine/CameraController';
+import type { PointerRouter } from '../engine/input/PointerRouter';
 import { CanvasContext } from '../hooks/canvasContext';
-import { useCanvasEngine } from '../hooks/useCanvasEngine';
-import { useCanvasHandle } from '../hooks/useCanvasHandle';
-import { useCanvasKeyboard } from '../hooks/useCanvasKeyboard';
-import { useClipboard } from '../hooks/useClipboard';
-import { useDeselectOnToolChange } from '../hooks/useDeselectOnToolChange';
-import { useReportCamera } from '../hooks/useReportCamera';
-import { useViewport } from '../hooks/useViewport';
+import { attachCanvasEngine } from '../hooks/useCanvasEngine';
+import { attachCanvasHandle } from '../hooks/useCanvasHandle';
+import { attachCanvasKeyboard } from '../hooks/useCanvasKeyboard';
+import { attachCanvasClipboard } from '../hooks/useClipboard';
+import { attachDeselectOnToolChange } from '../hooks/useDeselectOnToolChange';
+import { attachReportCamera } from '../hooks/useReportCamera';
+import { attachViewport } from '../hooks/useViewport';
 import { ORIGIN_CAMERA } from '../model/homeCamera';
 import { createViewStore } from '../state/viewStore';
 import { BackToContent } from './BackToContent';
@@ -36,25 +37,59 @@ export function CanvasStage({
   const [camera] = useState(() => new CameraController(store, view));
   const context = useMemo(() => ({ store, view, camera }), [store, view, camera]);
 
-  const root = useRef<HTMLDivElement>(null);
-  const surface = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement | null>(null);
   const backdrop = useRef<HTMLCanvasElement>(null);
   const ink = useRef<HTMLCanvasElement>(null);
   const live = useRef<HTMLCanvasElement>(null);
+  const routerRef = useRef<PointerRouter | null>(null);
+  const onCameraChangeRef = useRef(onCameraChange);
+  const hasSavedCamera = initialCamera !== null;
 
-  useViewport(root, context, initialCamera !== null);
-  const router = useCanvasEngine({ root, surface, backdrop, ink, live }, context);
-  useCanvasKeyboard(root, router, context);
-  useClipboard(root, context);
-  useCanvasHandle(documentId, root, context);
-  useDeselectOnToolChange(store);
+  const surfaceRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      surface.current = node;
+      onCameraChangeRef.current = onCameraChange;
+    },
+    [onCameraChange],
+  );
 
-  useReportCamera(context, initialCamera, onCameraChange);
+  const stageRef = useCallback(
+    (root: HTMLDivElement | null) => {
+      if (!root) return;
+      const detachViewport = attachViewport(root, context, hasSavedCamera);
+      const detachEngine = attachCanvasEngine(
+        {
+          root,
+          surface: surface.current,
+          backdrop: backdrop.current,
+          ink: ink.current,
+          live: live.current,
+        },
+        context,
+        routerRef,
+      );
+      const detachKeyboard = attachCanvasKeyboard(root, routerRef, context);
+      const detachClipboard = attachCanvasClipboard(root, context);
+      const detachHandle = attachCanvasHandle(documentId, root, context);
+      const detachDeselect = attachDeselectOnToolChange(context.store);
+      const detachReportCamera = attachReportCamera(context, hasSavedCamera, onCameraChangeRef);
+      return () => {
+        detachReportCamera();
+        detachDeselect();
+        detachHandle();
+        detachClipboard();
+        detachKeyboard();
+        detachEngine();
+        detachViewport();
+      };
+    },
+    [documentId, context, hasSavedCamera],
+  );
 
   return (
     <CanvasContext value={context}>
       <div
-        ref={root}
+        ref={stageRef}
 
         className="@container relative isolate size-full overflow-clip bg-paper select-none [-webkit-touch-callout:none]"
       >
@@ -65,7 +100,7 @@ export function CanvasStage({
         <PaperEdges />
         <SelectionOverlay />
         <div
-          ref={surface}
+          ref={surfaceRef}
           role="application"
           aria-label="Canvas"
           tabIndex={0}

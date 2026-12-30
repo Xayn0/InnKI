@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/shallow';
 import { cn } from '@/shared/lib/cn';
@@ -15,7 +15,6 @@ const SETTLE_MS = 150;
 
 export function ContentLayer() {
   const { store, view } = useCanvas();
-  const layerRef = useRef<HTMLDivElement>(null);
   const shownCamera = useRef<Camera | null>(null);
   const settleTimer = useRef(0);
 
@@ -32,20 +31,24 @@ export function ContentLayer() {
     useShallow((state) => pdfPages(state.scene)),
   );
 
-  useFollowView(() => {
-    const layer = layerRef.current;
-    const { camera } = view.getState();
-    if (!layer || camera === shownCamera.current) return;
-    shownCamera.current = camera;
-    const { x, y, zoom } = camera;
-    layer.style.transform = `translate(${-x * zoom}px, ${-y * zoom}px) scale(${zoom})`;
+  const follow = useCallback(
+    (layer: HTMLDivElement) => {
+      const { camera } = view.getState();
+      if (camera === shownCamera.current) return;
+      shownCamera.current = camera;
+      const { x, y, zoom } = camera;
+      layer.style.transform = `translate(${-x * zoom}px, ${-y * zoom}px) scale(${zoom})`;
 
-    layer.style.willChange = 'transform';
-    clearTimeout(settleTimer.current);
-    settleTimer.current = window.setTimeout(() => {
-      layer.style.willChange = '';
-    }, SETTLE_MS);
-  });
+      layer.style.willChange = 'transform';
+      clearTimeout(settleTimer.current);
+      settleTimer.current = window.setTimeout(() => {
+        layer.style.willChange = '';
+      }, SETTLE_MS);
+    },
+    [view],
+  );
+  const clearSettle = useCallback(() => clearTimeout(settleTimer.current), []);
+  const layerRef = useFollowView<HTMLDivElement>(follow, clearSettle);
 
   return (
     <div

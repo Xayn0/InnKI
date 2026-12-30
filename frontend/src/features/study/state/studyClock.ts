@@ -12,7 +12,7 @@ import {
   storeNotedTime,
 } from '../lib/countedTime';
 import { formatQuoteLine, nextQuote } from '../lib/nextQuote';
-import { formatMinutes } from '../model/days';
+import { formatClock, formatMinutes } from '../model/days';
 import { breakSeconds as planBreakSeconds, getPlan } from '../model/plans';
 import {
   currentSession,
@@ -21,7 +21,7 @@ import {
   isMostlyStudied,
   type BookedSession,
 } from '../model/sessions';
-import { advance, DEFAULT_BREAK_SECONDS } from '../model/timer';
+import { advance, DEFAULT_BREAK_SECONDS, isBreakWaiting, shownSeconds } from '../model/timer';
 import { useNotebookStore } from './notebookStore';
 import { SESSION_TOAST, startSession } from './startTimers';
 import { openStudyDialog } from './studyDialogStore';
@@ -33,6 +33,7 @@ import {
   requestTimerPopoverOpen,
   setTimer,
   TIMER_KEY,
+  useTimerStore,
 } from './timerStore';
 
 const TICK_MS = 1000;
@@ -47,6 +48,24 @@ let ticks = 0;
 
 let attended: BookedSession | null = null;
 
+function syncWindowTitle(now = Date.now()): void {
+  const timer = getTimer();
+  if (!timer) {
+    if (document.title !== 'InnKI') document.title = 'InnKI';
+    return;
+  }
+  const shown = advance(timer, now).timer;
+  const waiting = isBreakWaiting(shown);
+  const isBreak = shown.phase === 'break';
+  const clock = formatClock(shownSeconds(shown));
+  const next = waiting
+    ? 'Break ready · InnKI'
+    : isBreak
+      ? `Break ${clock} · InnKI`
+      : `${clock} · InnKI`;
+  if (document.title !== next) document.title = next;
+}
+
 export function startStudyClock(): () => void {
   const count = () => {
     isCounting = true;
@@ -54,11 +73,19 @@ export function startStudyClock(): () => void {
   };
   if (navigator.locks) navigator.locks.request('innki.study', count).catch(() => {});
   else void count();
+  syncWindowTitle();
+  const unsubscribeTitle = useTimerStore.subscribe(() => syncWindowTitle());
   const interval = setInterval(tick, TICK_MS);
-  window.addEventListener('storage', ({ key }) => {
+  const onStorage = ({ key }: StorageEvent) => {
     if (key === TIMER_KEY) adoptStoredTimer();
-  });
-  return () => clearInterval(interval);
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    clearInterval(interval);
+    unsubscribeTitle();
+    window.removeEventListener('storage', onStorage);
+    document.title = 'InnKI';
+  };
 }
 
 export async function loadStudy(): Promise<void> {
@@ -112,6 +139,7 @@ const unnotedBreaks = new Set<string>();
 
 export function tick(): void {
   const now = Date.now();
+  syncWindowTitle(now);
   if (useStudyStore.getState().status !== 'ready') return;
   announceSessions(now);
   if (!isCounting) {

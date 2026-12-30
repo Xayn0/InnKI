@@ -1,9 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useCallback, useMemo } from 'react';
 import { AuthDialog } from '@/features/auth';
 import { RecentlyDeletedDialog, VersionHistoryDialog } from '@/features/history';
 import { loadOneNoteImportDialog } from '@/features/onenote';
 import { assertNever } from '@/shared/lib/assert';
-import { dismissDeleteMessage } from '../../actions/deleteItems';
 import { openVersionAsNewDraft, restoreDocumentVersion } from '../../actions/libraryActions';
 import { finishOneNoteImport } from '../../actions/shareActions';
 import { flushSessions, getReadySession } from '../../sessions/sessionStore';
@@ -108,7 +107,6 @@ function DocumentVersionHistory({
 }
 
 function WorkspaceRecentlyDeleted({ onClose }: { onClose: () => void }) {
-  useEffect(dismissDeleteMessage, []);
   const folders = useLibraryStore((s) => s.folders);
   const folderNames = useMemo(
     () => new Map(folders.map((folder) => [folder.id, folder.name])),

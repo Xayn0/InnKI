@@ -1,9 +1,9 @@
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Button, DialogFooter } from '@/shared/ui';
 import { passwordProblem } from '../lib/validateFields';
 import type { AuthUser } from '../model/types';
 import { authStore } from '../state/authStore';
-import { loadSignInMethods, useSignInMethodsStore } from '../state/signInMethodsStore';
+import { useGoogleSignInEnabled } from '../state/signInMethodsStore';
 import { FormMessage, GoogleButton, PasswordField, UsernameField } from './AuthParts';
 import { useAuthAction } from './authHooks';
 
@@ -16,8 +16,7 @@ interface SignInAgainProps {
 }
 
 export function SignInAgain({ user, beforeLeaving, onConfirmed }: SignInAgainProps) {
-  const isGoogleEnabled = useSignInMethodsStore((s) => s.google);
-  useEffect(() => void loadSignInMethods(), []);
+  const isGoogleEnabled = useGoogleSignInEnabled();
   const [problem, setProblem] = useState<string | null>(null);
   const { isPending, error, run } = useAuthAction();
 

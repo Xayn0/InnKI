@@ -20,11 +20,15 @@ export function AssistantPanel({
   isPdf,
   onShowCanvas,
 }: AssistantPanelProps) {
-  useAssistantShortcuts(documentId);
+  const shortcutsRef = useAssistantShortcuts(documentId);
   useLoadAssistantAccount();
 
   return (
-    <section aria-label="Assistant" className="flex h-full min-h-0 flex-col bg-surface text-fg">
+    <section
+      ref={shortcutsRef}
+      aria-label="Assistant"
+      className="flex h-full min-h-0 flex-col bg-surface text-fg"
+    >
       <PanelHeader documentId={documentId} />
       {documentId === null ? (
         <p className="m-auto max-w-64 p-6 text-center text-sm text-pretty text-fg-muted">

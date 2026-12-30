@@ -1,8 +1,9 @@
-import { useRef, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { Copy, MessageCircle, Trash2 } from 'lucide-react';
 import { useStore } from 'zustand';
 import { Button, IconButton } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
+import { mergeRefs } from '@/shared/lib/mergeRefs';
 import { useCanvas } from '../hooks/canvasContext';
 import { useFollowView } from '../hooks/useFollowView';
 import { placeSelectionToolbar } from '../layout/chromePlacement';
@@ -22,15 +23,19 @@ export function SelectionToolbar({ onAsk, actions }: SelectionToolbarProps) {
 
   const isShown = useStore(view, (state) => hasSelection && state.interaction.kind === 'idle');
 
-  useFollowView(() => {
-    const node = ref.current;
-    const rect = selectionScreenRect(store, view);
-    if (!node || !rect) return;
-    const size = { width: node.offsetWidth, height: node.offsetHeight };
-    const position = placeSelectionToolbar(rect, size, view.getState().viewport);
-    node.style.visibility = position ? '' : 'hidden';
-    if (position) node.style.transform = `translate(${position.x}px, ${position.y}px)`;
-  });
+  const follow = useCallback(
+    (node: HTMLDivElement) => {
+      const rect = selectionScreenRect(store, view);
+      if (!rect) return;
+      const size = { width: node.offsetWidth, height: node.offsetHeight };
+      const position = placeSelectionToolbar(rect, size, view.getState().viewport);
+      node.style.visibility = position ? '' : 'hidden';
+      if (position) node.style.transform = `translate(${position.x}px, ${position.y}px)`;
+    },
+    [store, view],
+  );
+  const followRef = useFollowView<HTMLDivElement>(follow);
+  const mergedRef = useMemo(() => mergeRefs(ref, followRef), [followRef]);
 
   const ask = () => {
     const rect = selectionScreenRect(store, view);
@@ -41,7 +46,7 @@ export function SelectionToolbar({ onAsk, actions }: SelectionToolbarProps) {
 
   return (
     <div
-      ref={ref}
+      ref={mergedRef}
       role="toolbar"
       aria-label="Selection"
       className={cn(
