@@ -24,7 +24,7 @@ export async function loadSignInMethods(): Promise<void> {
 
 function subscribeSignInMethods(onChange: () => void): () => void {
   const unsubscribe = useSignInMethodsStore.subscribe(onChange);
-  void loadSignInMethods();
+  if (useSignInMethodsStore.getState().google === null) void loadSignInMethods();
   return unsubscribe;
 }
 
