@@ -54,7 +54,13 @@ class RegionTarget(BaseModel):
         ),
     )
 
-    def resolve(self, regions: RegionIndex, *, allow_free_box: bool = False) -> Anchor:
+    def resolve(
+        self,
+        regions: RegionIndex,
+        *,
+        allow_free_box: bool = False,
+        allow_erased_user: bool = False,
+    ) -> Anchor:
         if self.region:
             region = require_region(regions, self.region)
         elif allow_free_box and self.box is not None:
@@ -68,7 +74,9 @@ class RegionTarget(BaseModel):
             if len(candidates) > 1:
                 raise ToolInputError(f"`region` is missing. {regions.describe_ids()}")
             [region] = candidates
-        if regions.is_gone(region):
+        if regions.is_gone(region) and not (
+            allow_erased_user and not region.pending and region in regions.erased_user()
+        ):
             raise ToolInputError(
                 f"You erased or replaced '{region.id}'. Name the user's own work instead."
             )

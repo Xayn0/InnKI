@@ -68,14 +68,16 @@ export function readPage(
   const regions: CanvasRegion[] = [];
   const sections: PageSection[] = [];
   let inkCount = 0;
+  let aiCount = 0;
   let frameCount = 0;
   for (const { items, area: enclosure } of divideByLines<CanvasElement | PageFrame>(
     { items: [...frames, ...content], area: EVERYWHERE },
     dividers,
   )) {
     const written = items.filter((item): item is CanvasElement => !isFrame(item));
-    const writing = findRegions(written, selection, maxHeight, inkCount + 1);
-    inkCount += writing.filter(({ kind }) => kind === 'ink').length;
+    const writing = findRegions(written, selection, maxHeight, inkCount + 1, aiCount + 1);
+    inkCount += writing.filter(({ id }) => id.startsWith('ink-')).length;
+    aiCount += writing.filter(({ id }) => id.startsWith('ai-')).length;
     const framesHere = items
       .filter(isFrame)
       .map((frame, index) => describeFrame(frame, frameCount + 1 + index, selection));
@@ -150,6 +152,7 @@ function describeFrame(
     elementIds,
     bounds: { x, y, width, height },
     selected: elementIds.some((id) => selection.includes(id)),
+    author: 'user',
     content: isEmpty
       ? 'A frame that the user has drawn. It is still empty.'
       : 'A frame that the user has drawn around what is in it.',
@@ -167,6 +170,7 @@ function describeDivider(
     elementIds,
     bounds,
     selected: elementIds.some((id) => selection.includes(id)),
+    author: 'user',
     content: 'A line that divides the page',
   };
 }

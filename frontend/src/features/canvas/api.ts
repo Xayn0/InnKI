@@ -14,7 +14,7 @@ export interface PreviewItem {
 export interface SnapshotRegionTag {
   id: string;
   bounds: Rect;
-  kind: 'ink' | 'frame';
+  kind: 'ink' | 'ai' | 'frame';
 }
 
 export interface SnapshotOptions {

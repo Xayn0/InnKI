@@ -320,6 +320,7 @@ class MoveRegions(Tool[MoveInput]):
             anchor = RegionTarget(region=args.to_region, box=args.box).resolve(
                 context.regions,
                 allow_free_box=args.to_region is None and args.box is not None,
+                allow_erased_user=True,
             )
             placement = args.side
         proposal = MoveProposal(

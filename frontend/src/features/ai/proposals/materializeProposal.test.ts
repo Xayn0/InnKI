@@ -1064,4 +1064,77 @@ describe('sketches', () => {
     const [el] = result.proposal.elements;
     expect(el && rectContainsRect(frame, el)).toBe(true);
   });
+
+  it('stores sourceText only on the first stroke of an AI sketch', async () => {
+    const proposal: CanvasProposal = {
+      id: 'sk-src',
+      kind: 'sketch',
+      style: 'typed',
+      anchor: {},
+      placement: 'auto',
+      sketch: {
+        width: 200,
+        height: 200,
+        items: [{ kind: 'grid', rows: 3, cols: 3 }],
+      },
+    };
+    const result = await materializeProposal(
+      proposal,
+      contextWith([]),
+      () => ({ scene: sceneOf(), viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (result?.proposal?.kind !== 'add') throw new Error('Expected add');
+    const strokes = result.proposal.elements.filter((el) => el.type === 'stroke');
+    expect(strokes.length).toBeGreaterThan(1);
+    expect(strokes[0]?.sourceText).toBe('3x3 grid');
+    expect(strokes.slice(1).every((el) => el.sourceText === undefined)).toBe(true);
+  });
+});
+
+describe('move scale outside walled containers', () => {
+  it('keeps scale 1 when moving inside a non-walled free box or open region', async () => {
+    const aiStroke = {
+      ...stroke('ai-sol', rect(600, 400, 220, 120)),
+      author: 'ai' as const,
+      groupId: 'ai-g',
+    };
+    const userNote = stroke('user-note', rect(100, 100, 80, 40));
+    const scene = sceneOf(aiStroke, userNote);
+    const ctx = contextWith([
+      { id: 'ink-1', bounds: rect(100, 100, 80, 40), elementIds: ['user-note'], author: 'user' },
+      { id: 'ai-1', bounds: rect(600, 400, 220, 120), elementIds: ['ai-sol'], author: 'ai' },
+    ]);
+    const freeBox = await materializeProposal(
+      {
+        id: 'm-free',
+        kind: 'move',
+        regionIds: ['ai-1'],
+        anchor: { rect: rect(200, 200, 90, 50) },
+        placement: 'inside',
+      },
+      ctx,
+      () => ({ scene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (freeBox?.proposal?.kind !== 'move') throw new Error('Expected move');
+    expect(freeBox.proposal.elements[0]?.width).toBe(220);
+    expect(freeBox.proposal.elements[0]?.height).toBe(120);
+
+    const openRegion = await materializeProposal(
+      {
+        id: 'm-open',
+        kind: 'move',
+        regionIds: ['ai-1'],
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+      },
+      ctx,
+      () => ({ scene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (openRegion?.proposal?.kind !== 'move') throw new Error('Expected move');
+    expect(openRegion.proposal.elements[0]?.width).toBe(220);
+    expect(openRegion.proposal.elements[0]?.height).toBe(120);
+  });
 });

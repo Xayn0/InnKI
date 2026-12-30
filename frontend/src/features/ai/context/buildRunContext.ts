@@ -61,6 +61,9 @@ export async function buildRunContext(
     if (region.id.startsWith('frame-')) {
       return [{ id: region.id, bounds: region.bounds, kind: 'frame' }];
     }
+    if (region.id.startsWith('ai-')) {
+      return [{ id: region.id, bounds: region.bounds, kind: 'ai' }];
+    }
     if (region.id.startsWith('ink-')) {
       return [{ id: region.id, bounds: region.bounds, kind: 'ink' }];
     }
@@ -110,6 +113,7 @@ export async function buildRunContext(
         pending: region.proposalId === undefined ? undefined : true,
         content: region.content,
         colors: region.colors,
+        author: region.author,
       })),
       sections: sections.map(({ section }) => section),
       pdfText,

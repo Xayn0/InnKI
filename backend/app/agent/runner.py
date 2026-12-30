@@ -54,7 +54,9 @@ AgentEvents = AsyncGenerator[AgentEvent, None]
 OWN_KEY_ACTIVITY = "own-key"
 RunStatus = Literal["completed", "failed", "cancelled"]
 _ERASE_TOOL = "erase"
-_WRITE_LIKE_TOOLS = frozenset({"write_on_canvas", "draw_graph", "draw_sketch", "plot_function"})
+_FOLLOW_ERASE_TOOLS = frozenset(
+    {"write_on_canvas", "draw_graph", "draw_sketch", "plot_function", "move_regions"}
+)
 
 
 @dataclass(frozen=True)
@@ -402,8 +404,8 @@ async def _until_deadline(events: AgentEvents, seconds: float) -> AgentEvents:
 def _execution_order(calls: Sequence[ToolCall]) -> list[tuple[int, ToolCall]]:
     indexed = list(enumerate(calls))
     has_erase = any(call.name == _ERASE_TOOL for _, call in indexed)
-    has_write = any(call.name in _WRITE_LIKE_TOOLS for _, call in indexed)
-    if not (has_erase and has_write):
+    has_follow = any(call.name in _FOLLOW_ERASE_TOOLS for _, call in indexed)
+    if not (has_erase and has_follow):
         return indexed
     return [
         *(item for item in indexed if item[1].name == OpenNotes.name),

@@ -10,6 +10,7 @@ import {
 } from '@/features/canvas';
 import { clamp } from '@/shared/lib/clamp';
 import { measureByHand, writeByHand, type HandwritingStyle } from '@/features/handwriting';
+import { describeBlock } from '../context/describeElement';
 import type { AnswerStyle, SizeHint, WidthHint } from '../protocol';
 import { letterAt, type Surroundings } from './blockPlacement';
 import {
@@ -277,17 +278,19 @@ async function write(
 
   const { strokes, size, letterHeight } = written;
   const groupId = nanoid();
+  const sourceText = describeBlock(data).trim();
   return {
     size,
     placeAt: ({ x, y }) => ({
       data,
       letterHeight,
-      elements: strokes.map((stroke) => ({
+      elements: strokes.map((stroke, index) => ({
         ...stroke,
         x: stroke.x + x,
         y: stroke.y + y,
         author: 'ai',
         groupId,
+        ...(index === 0 && sourceText ? { sourceText } : {}),
       })),
     }),
   };

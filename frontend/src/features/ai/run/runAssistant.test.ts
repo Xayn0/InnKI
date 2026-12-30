@@ -961,3 +961,51 @@ describe('results outside the view', () => {
     expect(canvas.revealed).toHaveLength(0);
   });
 });
+
+describe('erase followed by move_regions', () => {
+  it('keeps the pending erase and moves AI writing into the erased user area at full size', async () => {
+    canvas.close();
+    const userWork = stroke('user-sol', rect(120, 140, 140, 80));
+    const aiWork = {
+      ...stroke('ai-sol', rect(500, 420, 240, 120)),
+      author: 'ai' as const,
+      groupId: 'ai-g',
+      sourceText: '$x = -t$',
+    };
+    canvas = openScene(DOC, sceneOf(userWork, aiWork), rect(0, 0, 1000, 800));
+    const run = runAssistant({
+      ...question,
+      instruction: 'Delete mine and move yours in its place',
+    });
+    await requestArrives();
+    const sentRegions = requests[0]?.canvas.regions ?? [];
+    const userRegion = sentRegions.find((r) => r.author === 'user');
+    const aiRegion = sentRegions.find((r) => r.author === 'ai');
+    expect(userRegion?.id).toBe('ink-1');
+    expect(aiRegion?.id).toBe('ai-1');
+    expect(aiRegion?.content).toBe('$x = -t$');
+
+    send({ type: 'proposal', proposal: { id: 'e1', kind: 'erase', regionIds: ['ink-1'] } });
+    send({
+      type: 'proposal',
+      proposal: {
+        id: 'm1',
+        kind: 'move',
+        regionIds: ['ai-1'],
+        anchor: { regionId: 'ink-1' },
+        placement: 'inside',
+      },
+    });
+    send({ type: 'run.completed' });
+    await run;
+
+    const pending = getSession(DOC).pending;
+    expect(pending.map((p) => ({ id: p.id, kind: p.kind }))).toEqual([
+      { id: 'e1', kind: 'erase' },
+      { id: 'm1', kind: 'move' },
+    ]);
+    const move = pending.find((p) => p.kind === 'move');
+    if (move?.kind !== 'move') throw new Error('Expected move proposal');
+    expect(move.elements[0]).toMatchObject({ x: 120, y: 140, width: 240, height: 120 });
+  });
+});

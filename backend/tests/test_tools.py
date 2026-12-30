@@ -735,6 +735,40 @@ async def test_move_regions_can_resize_in_place_without_destination():
     assert accepted.placement == "auto"
 
 
+async def test_move_regions_allows_erased_user_region_but_rejects_erased_pending_region():
+    canvas = {
+        "regions": [
+            region("ink-1", image=0, x=20),
+            {**region("ai-1", image=0, x=400), "author": "ai"},
+            {**region("ai-2", image=0, x=550), "author": "ai"},
+            {**region("p-1", image=0, x=700), "pending": True},
+        ]
+    }
+    context = context_of(canvas=canvas)
+    await TOOLS.execute(ToolCall("1", "erase", json.dumps({"regions": ["ink-1"]})), context)
+    await TOOLS.execute(ToolCall("2", "erase", json.dumps({"regions": ["p-1"]})), context)
+
+    moved = await TOOLS.execute(
+        ToolCall(
+            "3",
+            "move_regions",
+            json.dumps({"regions": ["ai-1"], "to_region": "ink-1", "side": "inside"}),
+        ),
+        context,
+    )
+    assert moved.proposal.anchor.region_id == "ink-1"
+
+    with pytest.raises(ToolInputError, match="erased or replaced 'p-1'"):
+        await TOOLS.execute(
+            ToolCall(
+                "4",
+                "move_regions",
+                json.dumps({"regions": ["ai-2"], "to_region": "p-1", "side": "inside"}),
+            ),
+            context,
+        )
+
+
 def test_schemas_are_self_contained_and_keep_the_title_field():
     schemas = {spec.name: spec.input_schema for spec in TOOLS.specs}
 

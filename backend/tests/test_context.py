@@ -219,6 +219,39 @@ def test_frame_containment_is_explicit_in_context():
     assert "inside frame-1" not in described.split("ink-3")[1]
 
 
+def test_author_labels_and_ai_source_text_are_rendered():
+    canvas = {
+        "regions": [
+            {
+                "id": "frame-1",
+                "kind": "ink",
+                "author": "user",
+                "rect": {"x": 0, "y": 0, "width": 400, "height": 300},
+                "content": "A frame that the user has drawn around what is in it.",
+            },
+            {
+                "id": "ink-1",
+                "kind": "ink",
+                "author": "user",
+                "rect": {"x": 20, "y": 20, "width": 120, "height": 40},
+            },
+            {
+                "id": "ai-1",
+                "kind": "ink",
+                "author": "ai",
+                "rect": {"x": 20, "y": 120, "width": 140, "height": 60},
+                "content": "$x_1 = -t$",
+            },
+        ]
+    }
+    [described, _] = texts(version=5, canvas=canvas)
+    assert "(ink-N, ai-N, frame-N)" in described
+    assert "- frame-1 (drawn box): x 0 to 400, y 0 to 300, contains: ink-1, ai-1" in described
+    assert "- ink-1 (ink, written by user): x 20 to 140, y 20 to 60, inside frame-1" in described
+    assert "- ai-1 (ink, written by AI): x 20 to 160, y 120 to 180, inside frame-1" in described
+    assert '<region_text id="ai-1">\n$x_1 = -t$\n</region_text>' in described
+
+
 def test_every_image_is_numbered_and_its_regions_are_listed_under_it():
     request = run_request(version=2, canvas=document_canvas())
 

@@ -447,13 +447,15 @@ function materializeSketch(
   }
 
   const groupId = nanoid();
-  const strokes = rendered.strokes.map((stroke) => ({
+  const sourceText = describeSketch(proposal.title, spec);
+  const strokes = rendered.strokes.map((stroke, index) => ({
     ...stroke,
     id: nanoid(),
     x: stroke.x + position.x,
     y: stroke.y + position.y,
     author: 'ai' as const,
     groupId,
+    ...(index === 0 && sourceText ? { sourceText } : {}),
   }));
   const content = {
     data: { kind: 'markdown' as const, markdown: '', title: proposal.title },
@@ -523,4 +525,14 @@ function sketchTargetSize(
   height *= factor;
   const clampScale = Math.min(1, maxW / width, maxH / height);
   return { width: width * clampScale, height: height * clampScale };
+}
+
+function describeSketch(title: string | undefined, spec: ProposalOf<'sketch'>['sketch']): string {
+  const trimmed = title?.trim();
+  if (trimmed) return trimmed;
+  const [onlyItem] = spec.items;
+  if (spec.items.length === 1 && onlyItem?.kind === 'grid') {
+    return `${onlyItem.rows}x${onlyItem.cols} grid`;
+  }
+  return 'sketch';
 }

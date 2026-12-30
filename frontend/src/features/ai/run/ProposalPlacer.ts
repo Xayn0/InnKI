@@ -68,8 +68,21 @@ export class ProposalPlacer {
   async place(proposal: CanvasProposal, signal: AbortSignal): Promise<ProposalEffect | null> {
     if (proposal.kind === 'erase') return this.placeErase(proposal, signal);
 
-    const erased = isWriteLike(proposal) ? this.findErased(proposal) : undefined;
-    const result = await this.materialize(proposal, erased);
+    const erased = isWriteLike(proposal)
+      ? this.findErased(proposal)
+      : proposal.kind === 'move'
+        ? this.findErasedForMove(proposal)
+        : undefined;
+    const replacing =
+      proposal.kind === 'move' && erased
+        ? {
+            ...erased,
+            target: [],
+            takesBack: [],
+            exceptIds: erased.exceptIds ?? erased.target.map(({ id }) => id),
+          }
+        : erased;
+    const result = await this.materialize(proposal, replacing);
     if (!result || signal.aborted) return null;
 
     const { proposal: pending, takesBack } = result;
@@ -83,6 +96,12 @@ export class ProposalPlacer {
 
       if (autoAccept) void acceptPending(this.documentId, pending.id, { isAutomatic: true });
       return 'document';
+    }
+
+    if (proposal.kind === 'move') {
+      if (erased) this.advanceErased(erased, pending);
+      this.addChange(proposal, pending, takesBack, false);
+      return 'canvas';
     }
 
     const isReplacingUserWork = Boolean(
@@ -301,6 +320,23 @@ export class ProposalPlacer {
         ? this.matchesClaimed(write, erased)
         : this.takesPlaceOf(write, erased, unclaimedCount === 1),
     );
+  }
+
+  private findErasedForMove(
+    move: Extract<CanvasProposal, { kind: 'move' }>,
+  ): ErasedInRun | undefined {
+    const active = this.erased.filter((erased) =>
+      erased.ownerId
+        ? this.arePending([erased.ownerId])
+        : erased.target.length === 0 || this.arePending(erased.takesBack),
+    );
+    return active.find((erased) => {
+      if (this.anchorMatchesErased(move.anchor, erased)) return true;
+      if (!erased.area || !move.anchor.rect) return false;
+      const { scene } = this.lookAround();
+      const target = resolveAnchor(move.anchor, this.context, scene)?.rect;
+      return Boolean(target && rectsIntersect(target, erased.area));
+    });
   }
 
   private findWritten(erased: ErasedInRun): WriteLike[] {

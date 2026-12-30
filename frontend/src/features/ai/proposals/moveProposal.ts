@@ -1,6 +1,7 @@
 import {
   capitalHeight,
   moveElement,
+  rectCenter,
   rectUnion,
   type CanvasElement,
   type ElementId,
@@ -21,7 +22,8 @@ import {
 import { composeResult, type Writers } from './composeResult';
 import { MAX_DEFAULT_FILL_RATIO, SIZE_STEP } from './fitResult';
 import { surroundingWritingHeight, USUAL_LETTER } from './handwritingNear';
-import { enclosingInterior } from './innerBox';
+import { enclosingInterior, hasWalledInterior, innerBoxAround } from './innerBox';
+import type { ReplaceHint } from './materializeProposal';
 import { findOriginal, targetOf, type Original } from './originals';
 import { strokesOf } from './pagePlace';
 import {
@@ -30,6 +32,7 @@ import {
   type Result,
   type TargetElement,
 } from './PendingProposal';
+import { resolveContainer } from './resolveAnchor';
 
 type MoveProposal = Extract<CanvasProposal, { kind: 'move' }>;
 
@@ -37,6 +40,7 @@ export interface MoveWorkplace {
   context: RunContext;
   lookAround: () => Surroundings;
   writers: Writers;
+  replacing?: ReplaceHint;
 }
 
 export interface MovedResult {
@@ -70,7 +74,7 @@ export function letterOf({ elements, pending }: Original): number | undefined {
 
 export async function materializeMove(
   { id, regionIds, anchor, placement, size, scale }: MoveProposal,
-  { context, lookAround, writers }: MoveWorkplace,
+  { context, lookAround, writers, replacing }: MoveWorkplace,
 ): Promise<MovedResult | null> {
   const before = lookAround();
   const { elements, pending: earlier } = findOriginal(regionIds, context, before);
@@ -80,22 +84,24 @@ export async function materializeMove(
   );
   const takesBack = [...earlier, ...superseded].map((other) => other.id);
   const isInPlace = anchor.regionId === undefined && anchor.rect === undefined;
+  const moveOptions: MoveOptions = {
+    anchor,
+    placement,
+    size,
+    scale,
+    isInPlace,
+    context,
+    before,
+    lookAround,
+    takesBack,
+    elementIds,
+    replacing,
+    writers,
+  };
 
   const [onlyPending] = earlier;
   if (earlier.length === 1 && onlyPending?.kind === 'add' && elements.length === 0) {
-    const moved = await movePendingResult(onlyPending, {
-      anchor,
-      placement,
-      size,
-      scale,
-      isInPlace,
-      context,
-      before,
-      lookAround,
-      takesBack,
-      elementIds: [],
-      writers,
-    });
+    const moved = await movePendingResult(onlyPending, { ...moveOptions, elementIds: [] });
     return moved ? { proposal: { id, kind: 'add', ...moved }, takesBack } : null;
   }
 
@@ -104,19 +110,7 @@ export async function materializeMove(
     onlyPending?.kind === 'replace' &&
     elementIds.every((elementId) => onlyPending.target.some((target) => target.id === elementId))
   ) {
-    const moved = await movePendingResult(onlyPending, {
-      anchor,
-      placement,
-      size,
-      scale,
-      isInPlace,
-      context,
-      before,
-      lookAround,
-      takesBack,
-      elementIds,
-      writers,
-    });
+    const moved = await movePendingResult(onlyPending, moveOptions);
     return moved
       ? {
           proposal: {
@@ -132,19 +126,7 @@ export async function materializeMove(
   }
 
   if (earlier.length === 1 && onlyPending?.kind === 'edit') {
-    return movePendingEdit(id, onlyPending, {
-      anchor,
-      placement,
-      size,
-      scale,
-      isInPlace,
-      context,
-      before,
-      lookAround,
-      takesBack,
-      elementIds,
-      writers,
-    });
+    return movePendingEdit(id, onlyPending, moveOptions);
   }
 
   const previousMove = earlier.length === 1 && onlyPending?.kind === 'move' ? onlyPending : null;
@@ -152,19 +134,7 @@ export async function materializeMove(
   const target: TargetElement[] = previousMove ? previousMove.target : targetOf(elements);
   if (currentElements.length === 0) return null;
 
-  return moveAcceptedElements(id, currentElements, target, {
-    anchor,
-    placement,
-    size,
-    scale,
-    isInPlace,
-    context,
-    before,
-    lookAround,
-    takesBack,
-    elementIds,
-    writers,
-  });
+  return moveAcceptedElements(id, currentElements, target, moveOptions);
 }
 
 interface MoveOptions {
@@ -178,42 +148,82 @@ interface MoveOptions {
   lookAround: () => Surroundings;
   takesBack: string[];
   elementIds: ElementId[];
+  replacing?: ReplaceHint;
   writers: Writers;
 }
 
 interface TargetRoom {
   fitInside?: Rect;
+  destinationArea?: Rect;
   surroundingLetter: number | null;
+  allExceptIds: ElementId[];
 }
 
 function resolveTargetRoom(
   currentArea: Rect,
-  { anchor, placement, size, isInPlace, context, before, elementIds }: MoveOptions,
+  { anchor, placement, size, isInPlace, context, before, elementIds, replacing }: MoveOptions,
 ): TargetRoom {
-  const frameInside =
-    placement === 'inside' && !isInPlace
-      ? (insideArea(anchor, context, before.scene, elementIds) ?? undefined)
-      : isInPlace
-        ? (enclosingInterior(currentArea, elementIds, before.scene) ?? undefined)
+  const allExceptIds = [...elementIds, ...(replacing?.exceptIds ?? [])];
+  let frameInside: Rect | undefined;
+  let destinationArea: Rect | undefined;
+  if (placement === 'inside' && !isInPlace) {
+    const container = resolveContainer(anchor, context, before.scene);
+    const isWalled = Boolean(
+      container &&
+      (container.isFrame ||
+        hasWalledInterior(container.rect, before.scene, allExceptIds) ||
+        (container.whole &&
+          innerBoxAround(
+            container.whole,
+            rectCenter(container.rect),
+            before.scene,
+            allExceptIds,
+          ) !== null)),
+    );
+    if (isWalled) {
+      frameInside = insideArea(anchor, context, before.scene, allExceptIds) ?? undefined;
+    } else {
+      const replacingEnclosing = replacing?.area
+        ? (enclosingInterior(replacing.area, allExceptIds, before.scene) ?? undefined)
         : undefined;
+      if (replacingEnclosing) {
+        frameInside = replacingEnclosing;
+      } else {
+        destinationArea = replacing?.area ?? container?.rect;
+      }
+    }
+  } else if (isInPlace) {
+    frameInside = enclosingInterior(currentArea, allExceptIds, before.scene) ?? undefined;
+  } else if (replacing?.area) {
+    const replacingEnclosing =
+      enclosingInterior(replacing.area, allExceptIds, before.scene) ?? undefined;
+    if (replacingEnclosing) frameInside = replacingEnclosing;
+    else destinationArea = replacing.area;
+  }
   const fillFree =
-    !frameInside && size === 'fill' ? freeRoomFor(anchor, context, before, elementIds) : undefined;
+    !frameInside && size === 'fill'
+      ? freeRoomFor(anchor, context, before, allExceptIds)
+      : undefined;
   const surroundingLetter = frameInside
     ? surroundingWritingHeight(frameInside, before.scene, before.zoom)
     : null;
-  return { fitInside: frameInside ?? fillFree, surroundingLetter };
+  return { fitInside: frameInside ?? fillFree, destinationArea, surroundingLetter, allExceptIds };
 }
 
 function placeMoved(
   size: { width: number; height: number },
   currentArea: Rect,
-  fitInside: Rect | undefined,
+  targetRoom: TargetRoom,
   options: MoveOptions,
 ): Point {
+  const { fitInside, destinationArea, allExceptIds } = targetRoom;
   const surroundings = without(options.lookAround(), options.takesBack);
   if (fitInside) return placeInside(size, fitInside, surroundings.pending, surroundings.scene);
+  if (destinationArea) {
+    return findRoomInPlaceOf(destinationArea, allExceptIds, size, surroundings);
+  }
   if (options.isInPlace) {
-    return findRoomInPlaceOf(currentArea, options.elementIds, size, surroundings);
+    return findRoomInPlaceOf(currentArea, allExceptIds, size, surroundings);
   }
   return findPosition(
     size,
@@ -221,14 +231,15 @@ function placeMoved(
     options.placement,
     options.context,
     surroundings,
-    options.elementIds,
+    allExceptIds,
   );
 }
 
 async function movePendingResult(pending: Result, options: MoveOptions): Promise<Result | null> {
   const currentArea = rectUnion(pending.elements);
   if (!currentArea) return null;
-  const { fitInside, surroundingLetter } = resolveTargetRoom(currentArea, options);
+  const targetRoom = resolveTargetRoom(currentArea, options);
+  const { fitInside, surroundingLetter } = targetRoom;
   const shouldRecompose =
     fitInside !== undefined || options.size !== undefined || options.scale !== undefined;
 
@@ -255,14 +266,14 @@ async function movePendingResult(pending: Result, options: MoveOptions): Promise
       },
       options.writers,
     );
-    const position = placeMoved(result.size, currentArea, fitInside, options);
+    const position = placeMoved(result.size, currentArea, targetRoom, options);
     return result.placeAt(position);
   }
 
   const position = placeMoved(
     { width: currentArea.width, height: currentArea.height },
     currentArea,
-    undefined,
+    targetRoom,
     options,
   );
   const offset = { x: position.x - currentArea.x, y: position.y - currentArea.y };
@@ -284,7 +295,8 @@ async function movePendingEdit(
     width: edit.size.width,
     height: edit.size.height,
   };
-  const { fitInside, surroundingLetter } = resolveTargetRoom(currentArea, options);
+  const targetRoom = resolveTargetRoom(currentArea, options);
+  const { fitInside, surroundingLetter } = targetRoom;
   let nextData = edit.data;
   let nextSize = edit.size;
   let nextScale = edit.scale;
@@ -316,7 +328,7 @@ async function movePendingEdit(
     }
   }
 
-  const position = placeMoved(nextSize, currentArea, fitInside, options);
+  const position = placeMoved(nextSize, currentArea, targetRoom, options);
   const original = options.lookAround().scene.elements[edit.blockId];
   const offset = original
     ? { x: position.x - original.x, y: position.y - original.y }
@@ -352,7 +364,8 @@ async function moveAcceptedElements(
 ): Promise<MovedResult | null> {
   const currentArea = rectUnion(currentElements);
   if (!currentArea) return null;
-  const { fitInside, surroundingLetter } = resolveTargetRoom(currentArea, options);
+  const targetRoom = resolveTargetRoom(currentArea, options);
+  const { fitInside, surroundingLetter } = targetRoom;
 
   const [single] = currentElements;
   if (
@@ -378,7 +391,7 @@ async function moveAcceptedElements(
       },
       options.writers,
     );
-    const position = placeMoved(composed.size, currentArea, fitInside, options);
+    const position = placeMoved(composed.size, currentArea, targetRoom, options);
     const placed = composed.placeAt(position).elements[0];
     const updated: CanvasElement =
       placed?.type === 'block'
@@ -407,7 +420,7 @@ async function moveAcceptedElements(
     options.scale,
   );
   const movedSize = { width: currentArea.width * scale, height: currentArea.height * scale };
-  const position = placeMoved(movedSize, currentArea, fitInside, options);
+  const position = placeMoved(movedSize, currentArea, targetRoom, options);
   const movedElements =
     Math.abs(scale - 1) < 1e-3
       ? currentElements.map((element) =>

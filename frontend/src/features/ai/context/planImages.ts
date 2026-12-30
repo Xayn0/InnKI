@@ -52,6 +52,8 @@ export function legibleSide(scene: SceneData): number {
   return (IMAGE_SIDE / MIN_LETTER_PX) * letterHeight;
 }
 
+const MIN_VISIBLE_SHARE = 0.35;
+
 export function planImages(
   regions: readonly CanvasRegion[],
   viewport: Rect,
@@ -59,10 +61,11 @@ export function planImages(
   scope: CanvasContext['scope'],
   maxMore: number = LIMITS.moreSnapshots,
 ): ImagePlan {
-  const subject = chooseSubject(regions, viewport);
-  const main = chooseMainImage(subject, regions, viewport, maxSide);
+  const subject = chooseSubject(regions, viewport, scope);
+  const main = chooseMainImage(subject, regions, viewport, maxSide, scope);
   const isInMain = ({ bounds }: CanvasRegion) => rectContainsRect(main, bounds);
-  const missing = (scope === 'document' ? regions : subject).filter((region) => !isInMain(region));
+  const considered = scope === 'document' ? regions : subject;
+  const missing = considered.filter((region) => !isInMain(region));
   const sheets = coverWithSheets(
     scope === 'document' ? missing : missing.filter((region) => !isPaper(region)),
     main,
@@ -75,7 +78,7 @@ export function planImages(
   others.forEach((sheet, index) => {
     for (const region of sheet.regions) imageOf.set(region, index + 1);
   });
-  for (const region of regions) {
+  for (const region of considered) {
     const isVisible = rectsIntersect(region.bounds, main);
 
     const belongsToMain = isPaper(region) || !imageOf.has(region);
@@ -92,11 +95,31 @@ export function planImages(
   };
 }
 
-function chooseSubject(regions: readonly CanvasRegion[], viewport: Rect): readonly CanvasRegion[] {
-  const selected = regions.filter((region) => region.selected);
-  const visible = regions.filter(({ bounds }) => rectsIntersect(bounds, viewport));
+function isMeaningfullyVisible(region: CanvasRegion, viewport: Rect): boolean {
+  if (isPaper(region)) return rectsIntersect(region.bounds, viewport);
+  const overlap = intersection(region.bounds, viewport);
+  if (!overlap) return false;
+  const overlapArea = rectArea(overlap);
+  const regionArea = Math.max(1, rectArea(region.bounds));
+  const viewArea = Math.max(1, rectArea(viewport));
+  return (
+    overlapArea / regionArea >= MIN_VISIBLE_SHARE || overlapArea / viewArea >= MIN_VISIBLE_SHARE
+  );
+}
 
-  return [selected, visible, regions].find((candidates) => candidates.length > 0) ?? [];
+function chooseSubject(
+  regions: readonly CanvasRegion[],
+  viewport: Rect,
+  scope: CanvasContext['scope'],
+): readonly CanvasRegion[] {
+  const selected = regions.filter((region) => region.selected);
+  if (selected.length > 0) return selected;
+  const visible = regions.filter(({ bounds }) => rectsIntersect(bounds, viewport));
+  if (scope === 'visible') {
+    const meaningful = visible.filter((region) => isMeaningfullyVisible(region, viewport));
+    if (meaningful.length > 0) return meaningful;
+  }
+  return visible.length > 0 ? visible : regions;
 }
 
 function chooseMainImage(
@@ -104,6 +127,7 @@ function chooseMainImage(
   regions: readonly CanvasRegion[],
   viewport: Rect,
   maxSide: number,
+  scope: CanvasContext['scope'],
 ): Rect {
   const content = boundsOf(subject);
   if (!content) return viewport;
@@ -115,7 +139,8 @@ function chooseMainImage(
     : intersection(viewport, around(CONTENT_MARGIN));
 
   const limit = Math.max(maxSide * SCREEN_IN_ONE, IMAGE_SIDE);
-  if (area && longestSide(area) <= limit) return completeWriting(area, regions, limit);
+  const pool = scope === 'visible' ? subject : regions;
+  if (area && longestSide(area) <= limit) return completeWriting(area, pool, limit);
 
   const [nearest] = coverWithSheets(subject, middleOf(viewport), maxSide);
   return nearest ? inflateRect(nearest.bounds, EDGE_MARGIN) : viewport;

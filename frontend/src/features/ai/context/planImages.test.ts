@@ -257,4 +257,31 @@ describe('visible scope', () => {
     expect(images).toHaveLength(1);
     expect(isComplete).toBe(true);
   });
+
+  it('excludes a grazing off-screen region from visible scope snapshots and imageOf', () => {
+    const main = writing({ x: 80, y: 300 });
+    const grazing = [stroke('off-1', rect(-390, 100, 400, 120))];
+    const { regions, images, imageOf, isComplete } = plan([...grazing, ...main], {
+      scope: 'visible',
+    });
+    const offRegion = regions.find((r) => r.elementIds.includes('off-1'));
+    const mainRegion = regions.find((r) => r.elementIds.includes('0-0'));
+    expect(images).toHaveLength(1);
+    expect(imageOf.has(mainRegion!)).toBe(true);
+    expect(imageOf.has(offRegion!)).toBe(false);
+    expect(isComplete).toBe(false);
+  });
+
+  it('keeps a large region covering most of the viewport even when it extends off screen', () => {
+    const huge = [stroke('huge-1', rect(-200, 100, 1200, 500))];
+    const { regions, images, imageOf } = plan(huge, { scope: 'visible' });
+    expect(images.length).toBeGreaterThanOrEqual(1);
+    expect(imageOf.has(regions[0]!)).toBe(true);
+  });
+
+  it('falls back to intersecting regions when only grazing edges touch the viewport', () => {
+    const grazing = [stroke('edge-1', rect(-380, 200, 400, 300))];
+    const { regions, imageOf } = plan(grazing, { scope: 'visible' });
+    expect(imageOf.has(regions[0]!)).toBe(true);
+  });
 });

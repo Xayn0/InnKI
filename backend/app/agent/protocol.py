@@ -62,6 +62,7 @@ class ContextRegion(WireModel):
     pending: bool = False
     content: str | None = Field(default=None, max_length=20_000)
     colors: list[str] | None = Field(default=None, max_length=10)
+    author: Literal["user", "ai"] | None = None
 
 
 class ContextSection(WireModel):

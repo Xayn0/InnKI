@@ -133,7 +133,12 @@ export function paintRegionTags(
 
   for (const { tag, box, labelBox } of positioned) {
     const isFrame = tag.kind === 'frame';
-    context.strokeStyle = isFrame ? 'rgba(14, 165, 233, 0.38)' : 'rgba(99, 102, 241, 0.28)';
+    const isAi = tag.kind === 'ai';
+    context.strokeStyle = isFrame
+      ? 'rgba(14, 165, 233, 0.38)'
+      : isAi
+        ? 'rgba(16, 185, 129, 0.34)'
+        : 'rgba(99, 102, 241, 0.28)';
     context.lineWidth = 1;
     context.setLineDash([4, 4]);
     context.strokeRect(
@@ -146,14 +151,18 @@ export function paintRegionTags(
 
     context.fillStyle = 'rgba(255, 255, 255, 0.88)';
     context.fillRect(labelBox.x, labelBox.y, labelBox.width, labelBox.height);
-    context.strokeStyle = isFrame ? 'rgba(14, 165, 233, 0.65)' : 'rgba(99, 102, 241, 0.55)';
+    context.strokeStyle = isFrame
+      ? 'rgba(14, 165, 233, 0.65)'
+      : isAi
+        ? 'rgba(16, 185, 129, 0.65)'
+        : 'rgba(99, 102, 241, 0.55)';
     context.strokeRect(
       labelBox.x + 0.5,
       labelBox.y + 0.5,
       Math.max(1, labelBox.width - 1),
       Math.max(1, labelBox.height - 1),
     );
-    context.fillStyle = isFrame ? '#0369a1' : '#4338ca';
+    context.fillStyle = isFrame ? '#0369a1' : isAi ? '#047857' : '#4338ca';
     context.fillText(tag.id, labelBox.x + TAG_PAD_X, labelBox.y + labelBox.height / 2 + 0.5);
   }
 

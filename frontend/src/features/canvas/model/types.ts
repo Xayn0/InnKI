@@ -39,6 +39,8 @@ export interface StrokeElement extends ElementBase {
   points: number[];
 
   simulatePressure: boolean;
+
+  sourceText?: string;
 }
 
 export interface TextElement extends ElementBase {

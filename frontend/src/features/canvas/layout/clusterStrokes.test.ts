@@ -129,4 +129,25 @@ describe('clusterStrokes', () => {
     ];
     expect(clusterStrokes(strokes)[0]?.bounds).toEqual({ x: 10, y: 5, width: 45, height: 35 });
   });
+
+  it('keeps a note line below wide cursive writing separate from the writing above', () => {
+    const vectorLine = [
+      strokeInRect('v-word1', { x: 100, y: 100, width: 150, height: 28 }),
+      strokeInRect('v-word2', { x: 265, y: 100, width: 140, height: 30 }),
+      strokeInRect('v-word3', { x: 420, y: 102, width: 130, height: 26 }),
+      strokeInRect('v-eq', { x: 565, y: 112, width: 20, height: 8 }),
+      strokeInRect('v-res', { x: 600, y: 100, width: 22, height: 30 }),
+      strokeInRect('v-tail', { x: 635, y: 100, width: 20, height: 30 }),
+      strokeInRect('v-dot', { x: 668, y: 124, width: 4, height: 4 }),
+    ];
+    const noteLine = [
+      strokeInRect('n-1', { x: 100, y: 154, width: 120, height: 26 }),
+      strokeInRect('n-2', { x: 235, y: 154, width: 130, height: 26 }),
+      strokeInRect('n-3', { x: 380, y: 154, width: 110, height: 28 }),
+    ];
+    const clusters = clusterStrokes([...vectorLine, ...noteLine]);
+    expect(clusters).toHaveLength(2);
+    expect(clusters[0]?.elementIds).toEqual(vectorLine.map((s) => s.id));
+    expect(clusters[1]?.elementIds).toEqual(noteLine.map((s) => s.id));
+  });
 });

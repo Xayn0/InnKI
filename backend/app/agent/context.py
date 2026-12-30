@@ -195,7 +195,7 @@ def _describe_canvas(canvas: CanvasContext, extent: str, region_text_chars: int)
         _quoted("document_title", canvas.document_title),
         f"Image 1 shows {shown}.",
         "Image 1 has pixel coordinate ticks along all four edges "
-        "and faint region labels (ink-N, frame-N) beside items.",
+        "and faint region labels (ink-N, ai-N, frame-N) beside items.",
     ]
     image_count = 1 + len(canvas.more_snapshots)
     if image_count > 1:
@@ -285,7 +285,14 @@ def _describe_region(
     inside_of: dict[str, str],
 ) -> str:
     is_frame = region.id.startswith("frame-")
-    kind = "drawn box" if is_frame else region.kind
+    if is_frame:
+        kind = "drawn box"
+    elif region.author == "ai":
+        kind = f"{region.kind}, written by AI"
+    elif region.author == "user" and region.kind in ("ink", "text"):
+        kind = f"{region.kind}, written by user"
+    else:
+        kind = region.kind
     line = f"- {region.id} ({kind}): {_describe_place(region.rect)}"
     if is_frame and contains.get(region.id):
         line += f", contains: {', '.join(contains[region.id])}"

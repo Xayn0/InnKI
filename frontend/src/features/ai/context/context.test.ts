@@ -41,6 +41,7 @@ describe('the regions of a page', () => {
         elementIds: ['b'],
         bounds: rect(10, 10, 100, 50),
         selected: false,
+        author: 'user',
         content: '$x = 1$',
       },
     ]);
@@ -202,6 +203,7 @@ describe('pendingRegions', () => {
         elementIds: ['part-0', 'part-1'],
         bounds: rect(400, 100, 50, 30),
         selected: false,
+        author: 'user',
         content: '$x$',
         proposalId: 'p',
       },
@@ -272,5 +274,18 @@ describe('region colors and block descriptions', () => {
     expect(regions.find((r) => r.id === 'b2')?.content).toContain('y from 0 to 16');
     expect(regions.find((r) => r.id === 'b2')?.content).toContain('x-axis: time');
     expect(regions.find((r) => r.id === 'b2')?.content).toContain('y-axis: height');
+  });
+
+  it('assigns distinct ai-N ids with sourceText and keeps AI strokes separate from user ink', () => {
+    const user = stroke('u1', rect(100, 100, 80, 30));
+    const ai = [
+      { ...stroke('a1', rect(100, 140, 80, 30)), author: 'ai' as const, sourceText: '$x = 2$' },
+      { ...stroke('a2', rect(190, 140, 80, 30)), author: 'ai' as const },
+    ];
+    const { regions } = readPage(sceneOf(user, ...ai), [], 1000);
+    expect(regions.map(({ id, author, content }) => ({ id, author, content }))).toEqual([
+      { id: 'ink-1', author: 'user', content: undefined },
+      { id: 'ai-1', author: 'ai', content: '$x = 2$' },
+    ]);
   });
 });

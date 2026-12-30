@@ -33,6 +33,7 @@ function describe(proposal: PendingProposal, scene: SceneData): CanvasRegion | n
     elementIds: elements.map(({ id }) => id),
     bounds,
     selected: false,
+    author: first.author,
     content: 'data' in proposal ? describeBlock(proposal.data) : describeElement(first),
     proposalId: proposal.id,
   };

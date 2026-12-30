@@ -8,22 +8,37 @@ export interface InkCluster {
 
 const HORIZONTAL_REACH = 1.6;
 
-const VERTICAL_REACH = 0.6;
+const VERTICAL_REACH = 0.55;
 
 const NEIGHBORHOOD = 7;
 
+interface WritingMetrics {
+  horizontal: number;
+  vertical: number;
+}
+
 export function clusterStrokes(strokes: StrokeElement[]): InkCluster[] {
   const rows = new RowIndex(strokes);
-  const symbolSizes = strokes.map((stroke) => writingSizeAround(stroke, rows));
+  const metrics = strokes.map((stroke) => writingMetricsAround(stroke, rows));
   const groups = connectedGroups(strokes.length, (i, visit) => {
     const stroke = strokes[i]!;
-    const size = symbolSizes[i]!;
-    const reach = VERTICAL_REACH * size;
+    const size = metrics[i]!;
+    const reach = VERTICAL_REACH * size.vertical;
     rows.visitAround(
       stroke,
       () => reach,
       (other, j) => {
-        if (areConnected(stroke, other, Math.min(size, symbolSizes[j]!))) visit(j);
+        const otherSize = metrics[j]!;
+        if (
+          areConnected(
+            stroke,
+            other,
+            Math.min(size.horizontal, otherSize.horizontal),
+            Math.min(size.vertical, otherSize.vertical),
+          )
+        ) {
+          visit(j);
+        }
       },
     );
   });
@@ -37,25 +52,37 @@ export function clusterStrokes(strokes: StrokeElement[]): InkCluster[] {
   );
 }
 
-function areConnected(a: Rect, b: Rect, symbolSize: number): boolean {
+function areConnected(a: Rect, b: Rect, horizontalSize: number, verticalSize: number): boolean {
   const dx = Math.max(0, b.x - rectRight(a), a.x - rectRight(b));
   const dy = Math.max(0, b.y - rectBottom(a), a.y - rectBottom(b));
-  return Math.hypot(dx / HORIZONTAL_REACH, dy / VERTICAL_REACH) <= symbolSize;
+  const rx = HORIZONTAL_REACH * horizontalSize;
+  const ry = VERTICAL_REACH * verticalSize;
+  if (rx <= 0 || ry <= 0) return dx === 0 && dy === 0;
+  return Math.hypot(dx / rx, dy / ry) <= 1;
 }
 
-function writingSizeAround(stroke: StrokeElement, rows: RowIndex): number {
-  const nearest: Array<{ distance: number; size: number }> = [];
+function writingMetricsAround(stroke: StrokeElement, rows: RowIndex): WritingMetrics {
+  const nearest: Array<{ distance: number; horizontal: number; vertical: number }> = [];
   const farthest = () => nearest[NEIGHBORHOOD - 1]?.distance ?? Infinity;
   rows.visitAround(stroke, farthest, (other) => {
     const distance = other === stroke ? -1 : rectDistance(stroke, other);
     if (distance >= farthest()) return;
     const position = nearest.findIndex((entry) => distance < entry.distance);
-    const entry = { distance, size: Math.max(other.width, other.height) };
+    const entry = {
+      distance,
+      horizontal: Math.max(other.width, other.height),
+      vertical: other.height,
+    };
     nearest.splice(position === -1 ? nearest.length : position, 0, entry);
     nearest.length = Math.min(nearest.length, NEIGHBORHOOD);
   });
-  const sizes = nearest.map((entry) => entry.size).toSorted((a, b) => a - b);
-  return sizes[Math.floor(sizes.length / 2)] ?? 0;
+  const horizontals = nearest.map((entry) => entry.horizontal).toSorted((a, b) => a - b);
+  const verticals = nearest.map((entry) => entry.vertical).toSorted((a, b) => a - b);
+  const middle = Math.floor(nearest.length / 2);
+  return {
+    horizontal: horizontals[middle] ?? 0,
+    vertical: verticals[middle] ?? 0,
+  };
 }
 
 class RowIndex {

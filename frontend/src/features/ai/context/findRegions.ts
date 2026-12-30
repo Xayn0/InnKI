@@ -4,12 +4,14 @@ import {
   inReadingOrder,
   rectBottom,
   rectUnion,
+  type Author,
   type CanvasElement,
   type ElementId,
   type Rect,
   type StrokeElement,
 } from '@/features/canvas';
-import type { ContextRegionKind } from '../protocol';
+import { truncate } from '@/shared/lib/truncate';
+import { LIMITS, type ContextRegionKind } from '../protocol';
 import { describeElement } from './describeElement';
 
 export interface CanvasRegion {
@@ -22,6 +24,8 @@ export interface CanvasRegion {
   content?: string;
 
   colors?: string[];
+
+  author?: Author;
 
   proposalId?: string;
 }
@@ -51,6 +55,7 @@ export function findRegions(
   selection: readonly ElementId[],
   maxHeight: number,
   firstNumber = 1,
+  firstAiNumber = 1,
 ): CanvasRegion[] {
   const selectedIds = new Set(selection);
   const isSelected = (element: CanvasElement) => selectedIds.has(element.id);
@@ -61,15 +66,23 @@ export function findRegions(
     strokes.filter((stroke) => !isSelected(stroke)),
   ].flatMap((group) => findWriting(group, maxHeight));
   const strokeById = new Map(strokes.map((stroke) => [stroke.id, stroke]));
-  const inkRegions = writing.map(({ elementIds, bounds }, index): CanvasRegion => {
+  let userIndex = 0;
+  let aiIndex = 0;
+  const inkRegions = writing.map(({ elementIds, bounds, author }): CanvasRegion => {
     const members = elementIds.flatMap((id) => strokeById.get(id) ?? []);
     const colors = inkColorsOf(members);
+    const isAi = author === 'ai';
+    const id = isAi ? `ai-${firstAiNumber + aiIndex++}` : `ink-${firstNumber + userIndex++}`;
+    const rawSource = isAi ? members.find((stroke) => stroke.sourceText)?.sourceText : undefined;
+    const content = rawSource ? truncate(rawSource, LIMITS.regionText) : undefined;
     return {
-      id: `ink-${firstNumber + index}`,
+      id,
       kind: 'ink',
       elementIds,
       bounds,
-      selected: elementIds.some((id) => selectedIds.has(id)),
+      selected: elementIds.some((elementId) => selectedIds.has(elementId)),
+      author,
+      ...(content ? { content } : {}),
       ...(colors ? { colors } : {}),
     };
   });
@@ -83,6 +96,7 @@ export function findRegions(
         elementIds: [element.id],
         bounds: boundsOf(element),
         selected: isSelected(element),
+        author: element.author,
         content: describeElement(element),
       },
     ];
@@ -91,15 +105,17 @@ export function findRegions(
   return [...inkRegions, ...otherRegions];
 }
 
-type Writing = Pick<CanvasRegion, 'elementIds' | 'bounds'>;
+type Writing = Pick<CanvasRegion, 'elementIds' | 'bounds'> & { author: Author };
 
 function findWriting(strokes: StrokeElement[], maxHeight: number): Writing[] {
   const byId = new Map(strokes.map((stroke) => [stroke.id, stroke]));
   const grouped = new Map<string, StrokeElement[]>();
-  const ungrouped: StrokeElement[] = [];
+  const ungroupedUser: StrokeElement[] = [];
+  const ungroupedAi: StrokeElement[] = [];
   for (const stroke of strokes) {
     if (stroke.groupId === undefined) {
-      ungrouped.push(stroke);
+      if (stroke.author === 'ai') ungroupedAi.push(stroke);
+      else ungroupedUser.push(stroke);
       continue;
     }
     const members = grouped.get(stroke.groupId);
@@ -107,24 +123,40 @@ function findWriting(strokes: StrokeElement[], maxHeight: number): Writing[] {
     else grouped.set(stroke.groupId, [stroke]);
   }
 
-  const groupWritings = [...grouped.values()].flatMap((members) => {
+  const groupWritings = [...grouped.values()].flatMap((members): Writing[] => {
     const bounds = rectUnion(members);
     if (!bounds) return [];
-    return bounds.height <= maxHeight
-      ? [{ elementIds: members.map(({ id }) => id), bounds }]
-      : splitBetweenLines(members, maxHeight);
+    const author: Author = members.every((stroke) => stroke.author === 'ai') ? 'ai' : 'user';
+    const pieces =
+      bounds.height <= maxHeight
+        ? [{ elementIds: members.map(({ id }) => id), bounds }]
+        : splitBetweenLines(members, maxHeight);
+    return pieces.map((piece) => ({ ...piece, author }));
   });
 
-  const clusteredWritings = clusterStrokes(ungrouped).flatMap((cluster) => {
-    if (cluster.bounds.height <= maxHeight) return [cluster];
-    const members = cluster.elementIds.flatMap((id) => byId.get(id) ?? []);
-    return splitBetweenLines(members, maxHeight);
-  });
+  const clusterFor = (group: StrokeElement[], author: Author): Writing[] =>
+    clusterStrokes(group).flatMap((cluster) => {
+      const pieces =
+        cluster.bounds.height <= maxHeight
+          ? [cluster]
+          : splitBetweenLines(
+              cluster.elementIds.flatMap((id) => byId.get(id) ?? []),
+              maxHeight,
+            );
+      return pieces.map((piece) => ({ ...piece, author }));
+    });
 
-  return inReadingOrder([...groupWritings, ...clusteredWritings]);
+  return inReadingOrder([
+    ...groupWritings,
+    ...clusterFor(ungroupedUser, 'user'),
+    ...clusterFor(ungroupedAi, 'ai'),
+  ]);
 }
 
-function splitBetweenLines(strokes: StrokeElement[], maxHeight: number): Writing[] {
+function splitBetweenLines(
+  strokes: StrokeElement[],
+  maxHeight: number,
+): Array<Pick<CanvasRegion, 'elementIds' | 'bounds'>> {
   const pieces: StrokeElement[][] = [];
   let top = -Infinity;
   for (const line of groupIntoRows(strokes, (stroke) => stroke)) {

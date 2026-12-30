@@ -1,5 +1,6 @@
 import type {
   AnnotationStyle,
+  Author,
   GraphSpec,
   PlotSpec,
   SketchSpec,
@@ -69,6 +70,8 @@ export interface ContextRegion {
   content?: string;
 
   colors?: string[];
+
+  author?: Author;
 }
 
 export interface ContextSection {

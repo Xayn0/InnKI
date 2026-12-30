@@ -461,6 +461,36 @@ async def test_agent_mode_exposes_rework_and_move_tools():
     assert {"draw_sketch", "replace_regions", "create_canvas", "move_regions"} <= names
 
 
+async def test_erase_runs_before_move_regions_in_the_same_turn():
+    canvas = {
+        "regions": [
+            {
+                "id": "ink-1",
+                "kind": "ink",
+                "author": "user",
+                "image": 0,
+                "rect": {"x": 20, "y": 20, "width": 120, "height": 60},
+            },
+            {
+                "id": "ai-1",
+                "kind": "ink",
+                "author": "ai",
+                "image": 0,
+                "rect": {"x": 300, "y": 200, "width": 120, "height": 60},
+            },
+        ]
+    }
+    calls = [
+        ("move_regions", {"regions": ["ai-1"], "to_region": "ink-1", "side": "inside"}),
+        ("erase", {"regions": ["ink-1"]}),
+    ]
+    provider = ScriptedProvider(turn(calls=calls), turn("Done."))
+    events = await collect(chain_of(provider), run_request(version=5, canvas=canvas))
+    kinds = [event.proposal.kind for event in events if isinstance(event, ProposalEvent)]
+    assert kinds == ["erase", "move"]
+    assert all(not is_error for _, is_error in tool_results(provider, step=1))
+
+
 async def test_closing_the_stream_closes_the_model_call():
     provider = ScriptedProvider(turn("A long answer"))
     runner = AgentRunner(create_registries(FakeMathEngine()), RunLimits())
