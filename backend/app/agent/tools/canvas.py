@@ -2,7 +2,7 @@ import re
 import uuid
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.agent.protocol import (
     MAX_REGIONS,
@@ -12,7 +12,6 @@ from app.agent.protocol import (
     AnnotationStyle,
     AnswerStyle,
     CanvasProposal,
-    EditProposal,
     EraseProposal,
     GraphEdge,
     GraphNode,
@@ -21,15 +20,25 @@ from app.agent.protocol import (
     PixelRect,
     Placement,
     SizeHint,
+    SketchArcItem,
+    SketchArrowItem,
     SketchCircleItem,
+    SketchCoordinateSpace,
+    SketchGridCell,
     SketchGridItem,
     SketchItem,
+    SketchLineItem,
+    SketchPolygonItem,
     SketchProposal,
+    SketchRectItem,
     SketchSpec,
+    SketchTextAlign,
     SketchTextItem,
+    SketchTool,
     WidthHint,
     WriteProposal,
 )
+from app.agent.regions import RegionIndex, is_frame_region, is_structural_region
 from app.agent.tools.base import (
     RegionTarget,
     Tool,
@@ -38,15 +47,17 @@ from app.agent.tools.base import (
     ToolOutcome,
     require_region,
 )
-from app.agent.tools.markdown import clean_markdown, is_table_delimiter, split_table_cells
+from app.agent.tools.markdown import clean_markdown
 
 _ASCII_GRID_LINE = re.compile(r"^[|+\-_=:\s]*(?:[XxOo](?![A-Za-z0-9])[|+\-_=:\s]*)*$")
-_EMPTY_CELL = re.compile(r"^(?:&nbsp;|\\ |\\quad|\s|_|·|•|☐|\u00a0)*$", re.IGNORECASE)
-_GAME_CELL = re.compile(r"^[XxOo]$")
 _GRID_REJECT_MESSAGE = (
     "Do not draw grids or boards with pipes/dashes in write_on_canvas. "
-    'Call draw_sketch with items=[{"kind": "grid", "rows": 3, "cols": 3, "outer_border": false}] '
-    "instead."
+    'Call draw_sketch with a "grid" item instead.'
+)
+_LOCAL_BOUNDS_MESSAGE = (
+    "Sketch item coordinates must stay inside local (0..width, 0..height). "
+    "For drawing directly onto Image N pixels, set space='image' (and image=N); "
+    "for text inside an existing cell, call write_on_canvas with box and side='inside'."
 )
 
 
@@ -54,9 +65,7 @@ def new_proposal_id() -> str:
     return f"p-{uuid.uuid4().hex[:12]}"
 
 
-Done = Annotated[
-    bool, Field(description="True if nothing is left to do for the request after this.")
-]
+Done = Annotated[bool, Field(description="True if this completes the request.")]
 
 
 def proposed(
@@ -80,9 +89,7 @@ def proposed(
 class StyledInput(BaseModel):
     style: AnswerStyle | None = Field(
         default=None,
-        description=(
-            "Omit by default. Set only when asked for the other style ('typed' or 'handwriting')."
-        ),
+        description="Omit by default; set only to override ('typed' or 'handwriting').",
     )
 
     def style_in(self, context: ToolContext) -> AnswerStyle:
@@ -102,37 +109,27 @@ class SizedInput(BaseModel):
         BeforeValidator(lambda v: v if v in get_args(SizeHint) else None),
     ] = Field(
         default=None,
-        description=(
-            "Omit by default (especially when keeping the current size). "
-            "Set ONLY when explicitly asked to resize: 'fill' to fill a box or page, "
-            "'larger' or 'smaller'."
-        ),
+        description="Omit unless asked to resize ('fill', 'larger', 'smaller').",
     )
 
 
 class PlacedInput(SizedInput):
     region: str | None = Field(
         default=None,
-        description="Id of the region or section this belongs to, as listed, or 'new-section'.",
+        description="Region id, section id, or 'new-section'.",
     )
     box: PixelRect | None = Field(
         default=None,
-        description=(
-            "Target part of `region` (or blank spot/grid cell when `region` is omitted), "
-            "in pixels of its image."
-        ),
+        description="Target sub-box or free area in image pixels.",
     )
     side: Annotated[
         Placement,
         BeforeValidator(lambda v: v if v in get_args(Placement) else "auto"),
     ] = Field(
         default="auto",
-        description=(
-            "'inside' for a drawn box, grid cell, or blank space; "
-            "otherwise 'right', 'below', 'left', 'above', or 'auto'."
-        ),
+        description="'inside', 'right', 'below', 'left', 'above', or 'auto'.",
     )
-    title: Title = Field(default=None, description="Plain text, no LaTeX.")
+    title: Title = Field(default=None, description="Plain text title, no LaTeX.")
 
     def resolve_anchor(self, context: ToolContext) -> Anchor:
         regions = context.regions
@@ -180,7 +177,7 @@ class PlacedInput(SizedInput):
 class WriteInput(StyledInput, PlacedInput):
     markdown: str = Field(
         max_length=20_000,
-        description="The result only. Markdown with tables and $...$ or $$...$$ LaTeX.",
+        description="Result only: Markdown with $...$ or $$...$$ LaTeX.",
     )
     width: Annotated[
         WidthHint, BeforeValidator(lambda v: v if v in get_args(WidthHint) else "medium")
@@ -191,15 +188,15 @@ class WriteInput(StyledInput, PlacedInput):
 class WriteOnCanvas(Tool[WriteInput]):
     name = "write_on_canvas"
     description = (
-        "Put a result on the canvas: a list, table, matrix, value or next lines of a derivation. "
-        "Only for canvas results the user asked for; never for greetings, small talk, or chat."
+        "Put a result on the canvas (list, table, matrix, value, derivation). "
+        "Never for greetings, chat, or ASCII grids."
     )
     input_type = WriteInput
     running_label = "Writing on the canvas"
 
     async def run(self, args: WriteInput, context: ToolContext) -> ToolOutcome:
         style = args.style_in(context)
-        if _looks_like_ascii_grid_or_board(args.markdown, style):
+        if _looks_like_ascii_grid(args.markdown):
             raise ToolInputError(_GRID_REJECT_MESSAGE)
         anchor = args.resolve_anchor(context)
         placement: Placement = (
@@ -220,86 +217,357 @@ class WriteOnCanvas(Tool[WriteInput]):
         return proposed(proposal, done=args.done, label="Wrote the result", detail=args.title)
 
 
+class GridCellInput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    row: int
+    col: int
+    text: str
+    color: str | None = None
+
+
+class FlatSketchItem(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    kind: Literal["grid", "line", "arrow", "rect", "circle", "arc", "polygon", "text"]
+    rows: int | None = None
+    cols: int | None = None
+    outer_border: bool | None = Field(default=None, alias="outerBorder")
+    cells: list[GridCellInput] | None = None
+    x: float | None = None
+    y: float | None = None
+    width: float | None = None
+    height: float | None = None
+    x1: float | None = None
+    y1: float | None = None
+    x2: float | None = None
+    y2: float | None = None
+    cx: float | None = None
+    cy: float | None = None
+    rx: float | None = None
+    ry: float | None = None
+    r: float | None = None
+    start_deg: float | None = Field(default=None, alias="startDeg")
+    end_deg: float | None = Field(default=None, alias="endDeg")
+    points: list[list[float]] | None = None
+    closed: bool | None = None
+    text: str | None = None
+    font_size: float | None = Field(default=None, alias="fontSize")
+    align: SketchTextAlign | None = None
+    label: str | None = None
+    color: str | None = None
+    dashed: bool | None = None
+    stroke_width: float | None = Field(default=None, alias="strokeWidth")
+    opacity: float | None = None
+    tool: SketchTool | None = None
+
+
 class SketchInput(StyledInput, PlacedInput):
-    width: float = Field(default=100, gt=0, le=2000)
-    height: float = Field(default=100, gt=0, le=2000)
-    items: list[SketchItem] = Field(
-        min_length=1,
-        max_length=80,
+    space: SketchCoordinateSpace = Field(
+        default="local",
         description=(
-            "Shapes in local 0..width x 0..height coordinates: "
-            "grid (rows, cols, outer_border=false for tic-tac-toe, optional cells), "
-            "line, arrow, rect, circle, polygon, text."
+            "'local' (0..width x 0..height) for new drawings; 'image' to overlay on Image N pixels."
         ),
     )
+    image: int = Field(default=1, ge=1, description="1-indexed image number when space='image'.")
+    width: float = Field(default=100, gt=0, le=4096)
+    height: float = Field(default=100, gt=0, le=4096)
+    items: list[FlatSketchItem] = Field(
+        min_length=1,
+        max_length=80,
+        description="Shapes: grid, line, arrow, rect, circle, arc, polygon, text.",
+    )
     done: Done = False
-
-
-_SKETCH_BOUNDS_MESSAGE = (
-    "Sketch item coordinates must stay inside local (0..width, 0..height). "
-    "To place an X, O, or mark inside an existing grid cell or spot on the canvas, "
-    "call write_on_canvas with box (pixel coordinates from the ruler) and side='inside' "
-    "instead of draw_sketch."
-)
 
 
 class DrawSketch(Tool[SketchInput]):
     name = "draw_sketch"
     description = (
-        "Draw NEW grids, tic-tac-toe boards (kind='grid', outer_border=false, optional cells), "
-        "lines, arrows, rectangles, circles, polygons, and text labels using local "
-        "(0..width, 0..height) coordinates. For placing X, O, or marks inside an existing grid "
-        "or spot, call write_on_canvas with box and side='inside' instead."
+        "Draw grids, lines, arrows, rects, circles, arcs, polygons, or text labels. "
+        "Use space='local' for new diagrams, or space='image' (with image=N) to draw directly "
+        "onto Image N ruler coordinates (strike-throughs, altitudes, vectors, angle markers)."
     )
     input_type = SketchInput
     running_label = "Drawing on the canvas"
 
     async def run(self, args: SketchInput, context: ToolContext) -> ToolOutcome:
-        for item in args.items:
-            if isinstance(item, SketchGridItem):
-                if item.width is not None and item.width <= 0:
-                    raise ToolInputError("Grid `width` must be positive.")
-                if item.height is not None and item.height <= 0:
-                    raise ToolInputError("Grid `height` must be positive.")
-                for cell in item.cells:
-                    if not (0 <= cell.row < item.rows and 0 <= cell.col < item.cols):
-                        raise ToolInputError(
-                            f"Grid cell ({cell.row}, {cell.col}) is outside "
-                            f"{item.rows}x{item.cols} bounds."
-                        )
-            elif (
-                isinstance(item, SketchCircleItem)
-                and not (0 <= item.cx <= args.width and 0 <= item.cy <= args.height)
-            ) or (
-                isinstance(item, SketchTextItem)
-                and not (0 <= item.x <= args.width and 0 <= item.y <= args.height)
-            ):
-                raise ToolInputError(_SKETCH_BOUNDS_MESSAGE)
+        if args.space == "image":
+            snapshot = context.regions.snapshot(args.image - 1)
+            if snapshot is None:
+                raise ToolInputError(
+                    f"There is no Image {args.image}. "
+                    f"Available: 1 to {context.regions.image_count()}."
+                )
+            max_x, max_y = float(snapshot.width_px), float(snapshot.height_px)
+            tolerance = float(RegionIndex.EDGE_TOLERANCE_PX)
+            bounds_message = (
+                f"Sketch item coordinates must stay inside Image {args.image} "
+                f"(0..{snapshot.width_px} x 0..{snapshot.height_px} px)."
+            )
+        else:
+            snapshot = None
+            max_x, max_y = args.width, args.height
+            tolerance = 0.0
+            bounds_message = _LOCAL_BOUNDS_MESSAGE
+
+        typed_items = [
+            _validate_sketch_item(item, index, max_x, max_y, tolerance, bounds_message)
+            for index, item in enumerate(args.items, 1)
+        ]
         style = args.style_in(context)
-        anchor = args.resolve_anchor(context)
-        placement: Placement = (
-            "inside"
-            if anchor.region_id is None and anchor.rect is not None and args.side == "auto"
-            else args.side
-        )
+        if args.space == "image" and snapshot is not None:
+            anchor = args.resolve_anchor(context) if (args.region or args.box) else Anchor()
+            placement: Placement = "overlay"
+            spec = SketchSpec(
+                width=float(snapshot.width_px),
+                height=float(snapshot.height_px),
+                coordinate_space="image",
+                image=args.image - 1,
+                items=typed_items,
+            )
+        else:
+            anchor = args.resolve_anchor(context)
+            placement = (
+                "inside"
+                if anchor.region_id is None and anchor.rect is not None and args.side == "auto"
+                else args.side
+            )
+            spec = SketchSpec(width=args.width, height=args.height, items=typed_items)
         proposal = SketchProposal(
             id=new_proposal_id(),
             style=style,
-            sketch=SketchSpec(width=args.width, height=args.height, items=args.items),
+            sketch=spec,
             title=shown_title(args.title, style),
             anchor=anchor,
             placement=placement,
             size=args.size,
         )
-        if len(args.items) == 1 and isinstance(args.items[0], SketchGridItem):
-            grid = args.items[0]
+        if len(typed_items) == 1 and isinstance(typed_items[0], SketchGridItem):
+            grid = typed_items[0]
             label = f"Drew a {grid.rows}x{grid.cols} grid"
         else:
             label = "Drew a sketch"
         return proposed(proposal, done=args.done, label=label, detail=args.title)
 
 
-def _looks_like_ascii_grid_or_board(source: str, style: AnswerStyle) -> bool:
+def _in_bounds(x: float, y: float, max_x: float, max_y: float, tolerance: float) -> bool:
+    return -tolerance <= x <= max_x + tolerance and -tolerance <= y <= max_y + tolerance
+
+
+def _require_fields(item: FlatSketchItem, index: int, *names: str) -> None:
+    missing = [name for name in names if getattr(item, name) is None]
+    if missing:
+        raise ToolInputError(
+            f"Item {index} (kind='{item.kind}') is missing required fields: {', '.join(missing)}."
+        )
+
+
+def _validate_stroke_style(item: FlatSketchItem, index: int) -> dict[str, Any]:
+    if item.stroke_width is not None and item.stroke_width <= 0:
+        raise ToolInputError(f"Item {index}: `stroke_width` must be positive.")
+    if item.opacity is not None and not (0.0 <= item.opacity <= 1.0):
+        raise ToolInputError(f"Item {index}: `opacity` must be between 0 and 1.")
+    return {
+        "color": item.color,
+        "dashed": item.dashed,
+        "stroke_width": item.stroke_width,
+        "opacity": item.opacity,
+        "tool": item.tool,
+    }
+
+
+def _validate_sketch_item(
+    item: FlatSketchItem,
+    index: int,
+    max_x: float,
+    max_y: float,
+    tolerance: float,
+    bounds_message: str,
+) -> SketchItem:
+    if item.kind == "grid":
+        _require_fields(item, index, "rows", "cols")
+        assert item.rows is not None and item.cols is not None
+        if not (1 <= item.rows <= 12 and 1 <= item.cols <= 12):
+            raise ToolInputError(f"Item {index}: grid `rows` and `cols` must be between 1 and 12.")
+        if item.width is not None and item.width <= 0:
+            raise ToolInputError("Grid `width` must be positive.")
+        if item.height is not None and item.height <= 0:
+            raise ToolInputError("Grid `height` must be positive.")
+        if (
+            item.x is not None
+            or item.y is not None
+            or item.width is not None
+            or item.height is not None
+        ):
+            gx = item.x if item.x is not None else 0.0
+            gy = item.y if item.y is not None else 0.0
+            gw = item.width if item.width is not None else 0.0
+            gh = item.height if item.height is not None else 0.0
+            if not (
+                _in_bounds(gx, gy, max_x, max_y, tolerance)
+                and _in_bounds(gx + gw, gy + gh, max_x, max_y, tolerance)
+            ):
+                raise ToolInputError(bounds_message)
+        cells: list[SketchGridCell] = []
+        for cell in item.cells or []:
+            if not (0 <= cell.row < item.rows and 0 <= cell.col < item.cols):
+                raise ToolInputError(
+                    f"Grid cell ({cell.row}, {cell.col}) is outside {item.rows}x{item.cols} bounds."
+                )
+            text = cell.text.strip()[:24]
+            if not text:
+                raise ToolInputError(
+                    f"Grid cell ({cell.row}, {cell.col}) `text` must not be empty."
+                )
+            cells.append(SketchGridCell(row=cell.row, col=cell.col, text=text, color=cell.color))
+        return SketchGridItem(
+            rows=item.rows,
+            cols=item.cols,
+            outer_border=bool(item.outer_border) if item.outer_border is not None else False,
+            cells=cells,
+            x=item.x,
+            y=item.y,
+            width=item.width,
+            height=item.height,
+            color=item.color,
+        )
+
+    if item.kind == "line":
+        _require_fields(item, index, "x1", "y1", "x2", "y2")
+        assert item.x1 is not None and item.y1 is not None
+        assert item.x2 is not None and item.y2 is not None
+        if not (
+            _in_bounds(item.x1, item.y1, max_x, max_y, tolerance)
+            and _in_bounds(item.x2, item.y2, max_x, max_y, tolerance)
+        ):
+            raise ToolInputError(bounds_message)
+        return SketchLineItem(
+            x1=item.x1,
+            y1=item.y1,
+            x2=item.x2,
+            y2=item.y2,
+            **_validate_stroke_style(item, index),
+        )
+
+    if item.kind == "arrow":
+        _require_fields(item, index, "x1", "y1", "x2", "y2")
+        assert item.x1 is not None and item.y1 is not None
+        assert item.x2 is not None and item.y2 is not None
+        if not (
+            _in_bounds(item.x1, item.y1, max_x, max_y, tolerance)
+            and _in_bounds(item.x2, item.y2, max_x, max_y, tolerance)
+        ):
+            raise ToolInputError(bounds_message)
+        return SketchArrowItem(
+            x1=item.x1,
+            y1=item.y1,
+            x2=item.x2,
+            y2=item.y2,
+            label=item.label,
+            **_validate_stroke_style(item, index),
+        )
+
+    if item.kind == "rect":
+        _require_fields(item, index, "x", "y", "width", "height")
+        assert item.x is not None and item.y is not None
+        assert item.width is not None and item.height is not None
+        if item.width <= 0 or item.height <= 0:
+            raise ToolInputError(f"Item {index} (rect): `width` and `height` must be positive.")
+        if not (
+            _in_bounds(item.x, item.y, max_x, max_y, tolerance)
+            and _in_bounds(item.x + item.width, item.y + item.height, max_x, max_y, tolerance)
+        ):
+            raise ToolInputError(bounds_message)
+        return SketchRectItem(
+            x=item.x,
+            y=item.y,
+            width=item.width,
+            height=item.height,
+            label=item.label,
+            **_validate_stroke_style(item, index),
+        )
+
+    if item.kind == "circle":
+        rx = item.rx if item.rx is not None else item.r
+        if item.cx is None or item.cy is None or rx is None:
+            raise ToolInputError(
+                f"Item {index} (kind='circle') requires `cx`, `cy`, and `rx` (or `r`)."
+            )
+        if rx <= 0 or (item.ry is not None and item.ry <= 0):
+            raise ToolInputError(f"Item {index} (circle): radii must be positive.")
+        if not _in_bounds(item.cx, item.cy, max_x, max_y, tolerance):
+            raise ToolInputError(bounds_message)
+        return SketchCircleItem(
+            cx=item.cx,
+            cy=item.cy,
+            rx=rx,
+            ry=item.ry,
+            label=item.label,
+            **_validate_stroke_style(item, index),
+        )
+
+    if item.kind == "arc":
+        radius = item.r if item.r is not None else item.rx
+        if item.cx is None or item.cy is None or radius is None:
+            raise ToolInputError(
+                f"Item {index} (kind='arc') requires `cx`, `cy`, `r`, `start_deg`, and `end_deg`."
+            )
+        _require_fields(item, index, "start_deg", "end_deg")
+        assert item.start_deg is not None and item.end_deg is not None
+        if radius <= 0:
+            raise ToolInputError(f"Item {index} (arc): `r` must be positive.")
+        if not _in_bounds(item.cx, item.cy, max_x, max_y, tolerance):
+            raise ToolInputError(bounds_message)
+        return SketchArcItem(
+            cx=item.cx,
+            cy=item.cy,
+            r=radius,
+            start_deg=item.start_deg,
+            end_deg=item.end_deg,
+            label=item.label,
+            **_validate_stroke_style(item, index),
+        )
+
+    if item.kind == "polygon":
+        if not item.points or not (2 <= len(item.points) <= 40):
+            raise ToolInputError(
+                f"Item {index} (kind='polygon') requires `points` with 2 to 40 [x, y] pairs."
+            )
+        pairs: list[tuple[float, float]] = []
+        for point in item.points:
+            if len(point) != 2:
+                raise ToolInputError(f"Item {index} (polygon): each point must be [x, y].")
+            px, py = float(point[0]), float(point[1])
+            if not _in_bounds(px, py, max_x, max_y, tolerance):
+                raise ToolInputError(bounds_message)
+            pairs.append((px, py))
+        return SketchPolygonItem(
+            points=pairs,
+            closed=True if item.closed is None else item.closed,
+            label=item.label,
+            **_validate_stroke_style(item, index),
+        )
+
+    _require_fields(item, index, "x", "y", "text")
+    assert item.x is not None and item.y is not None and item.text is not None
+    text = item.text.strip()[:80]
+    if not text:
+        raise ToolInputError(f"Item {index} (text): `text` must not be empty.")
+    if item.font_size is not None and item.font_size <= 0:
+        raise ToolInputError(f"Item {index} (text): `font_size` must be positive.")
+    if not _in_bounds(item.x, item.y, max_x, max_y, tolerance):
+        raise ToolInputError(bounds_message)
+    return SketchTextItem(
+        x=item.x,
+        y=item.y,
+        text=text,
+        color=item.color,
+        font_size=item.font_size,
+        align=item.align,
+    )
+
+
+def _looks_like_ascii_grid(source: str) -> bool:
     text = source.replace("\r\n", "\n").strip()
     if not text:
         return False
@@ -310,8 +578,6 @@ def _looks_like_ascii_grid_or_board(source: str, style: AnswerStyle) -> bool:
         and raw_lines[-1].strip() == "```"
     ):
         raw_lines = raw_lines[1:-1]
-    if _has_board_table(raw_lines, style):
-        return True
     blocks: list[list[str]] = []
     current: list[str] = []
     for line in raw_lines:
@@ -343,47 +609,17 @@ def _is_ascii_grid_block(lines: list[str]) -> bool:
     return has_pipe and has_bar
 
 
-def _has_board_table(lines: list[str], style: AnswerStyle) -> bool:
-    i = 0
-    while i + 1 < len(lines):
-        header = lines[i]
-        delim = lines[i + 1]
-        if (
-            header.strip()
-            and "|" in header
-            and is_table_delimiter(delim)
-            and len(split_table_cells(header)) == len(split_table_cells(delim))
-        ):
-            data_rows = [split_table_cells(header)]
-            cols = len(data_rows[0])
-            i += 2
-            while i < len(lines) and lines[i].strip() and "|" in lines[i]:
-                data_rows.append(split_table_cells(lines[i]))
-                i += 1
-            if 2 <= len(data_rows) <= 5 and 2 <= cols <= 5:
-                cells = [cell for row in data_rows for cell in row]
-                if all(_is_blank_or_game_cell(cell, style) for cell in cells):
-                    return True
-            continue
-        i += 1
-    return False
-
-
-def _is_blank_or_game_cell(cell: str, style: AnswerStyle) -> bool:
-    if _EMPTY_CELL.match(cell):
-        return True
-    return style == "handwriting" and bool(_GAME_CELL.match(cell))
-
-
 class NodeInput(BaseModel):
     id: str
-    label: str | None = Field(default=None, description="Shown instead of the id.")
+    label: str | None = Field(default=None, description="Shown instead of id.")
 
 
 class EdgeInput(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
     from_: str = Field(alias="from")
     to: str
-    label: str | None = Field(default=None, description="E.g. a weight.")
+    label: str | None = Field(default=None, description="Optional edge label/weight.")
 
 
 class GraphInput(StyledInput, PlacedInput):
@@ -392,7 +628,7 @@ class GraphInput(StyledInput, PlacedInput):
     directed: bool
     layout: Literal["circle", "layered", "grid", "force"] = Field(
         default="circle",
-        description="'layered' for trees and DAGs, 'force' for more than 12 nodes.",
+        description="'layered' for trees/DAGs, 'force' for >12 nodes.",
     )
     done: Done = False
 
@@ -443,24 +679,24 @@ ANNOTATION_LABELS: dict[AnnotationStyle, str] = {
 
 class AnnotateInput(RegionTarget):
     style: AnnotationStyle = Field(
-        description=(
-            "'circle' or 'cross' for a mistake, 'check' for correct, others to point something out."
-        )
+        description="'circle'/'cross' for mistake, 'check' for correct, others to call out."
     )
     note: str | None = Field(
         default=None,
         max_length=200,
-        description="Short note next to the mark, e.g. 'Sign: (-3)(-2) = +6'.",
+        description="Short note next to the mark.",
+    )
+    color: str | None = Field(
+        default=None,
+        max_length=32,
+        description="Optional color ('red', 'green', 'blue', 'orange', or #hex).",
     )
     done: Done = False
 
 
 class Annotate(Tool[AnnotateInput]):
     name = "annotate"
-    description = (
-        "Mark user writing with a short note (circle a mistake, tick a right step). "
-        "Pass `box` when targeting one line."
-    )
+    description = "Mark user work with a shape and short note. Pass `box` to target one line."
     input_type = AnnotateInput
     running_label = "Marking up your work"
 
@@ -470,42 +706,11 @@ class Annotate(Tool[AnnotateInput]):
             target=args.resolve(context.regions),
             style=args.style,
             note=args.note,
+            color=args.color,
         )
         return proposed(
             proposal, done=args.done, label=ANNOTATION_LABELS[args.style], detail=args.note
         )
-
-
-class EditInput(BaseModel):
-    region: str = Field(description="Id of a region of kind 'block'.")
-    title: Title = Field(default=None, description="New title, plain text. Omit to keep current.")
-    markdown: str = Field(max_length=20_000, description="The complete new content.")
-    done: Done = False
-
-
-class EditBlock(Tool[EditInput]):
-    name = "edit_block"
-    description = "Replace the content of an existing block instead of adding a second version."
-    input_type = EditInput
-    running_label = "Updating a block"
-
-    async def run(self, args: EditInput, context: ToolContext) -> ToolOutcome:
-        region = require_region(context.regions, args.region)
-        if region.pending:
-            raise ToolInputError(
-                f"'{region.id}' is PENDING. Use redo_results or erase and write it anew."
-            )
-        if region.kind != "block":
-            raise ToolInputError(
-                f"'{region.id}' is {region.kind}, not a block. Use write_on_canvas to add text."
-            )
-        proposal = EditProposal(
-            id=new_proposal_id(),
-            block_id=region.id,
-            markdown=clean_markdown(args.markdown),
-            title=args.title,
-        )
-        return proposed(proposal, done=args.done, label="Updated a block", detail=args.title)
 
 
 class EraseInput(BaseModel):
@@ -513,8 +718,12 @@ class EraseInput(BaseModel):
         min_length=1,
         max_length=MAX_REGIONS,
         description=(
-            "Ids to remove. Never pass a `frame-` id when asked to delete content inside the box."
+            "Region or section ids to remove. Do not pass a frame id to delete content inside it."
         ),
+    )
+    erase_frame: bool = Field(
+        default=False,
+        description="Set true ONLY if explicitly asked to delete a drawn box frame itself.",
     )
     done: Done = False
 
@@ -522,8 +731,7 @@ class EraseInput(BaseModel):
 class Erase(Tool[EraseInput]):
     name = "erase"
     description = (
-        "Remove regions the user wants gone, or PENDING results being replaced. "
-        "Never pass a `frame-` id unless explicitly asked to delete the box itself."
+        "Remove regions or PENDING results. Never pass a frame id unless deleting the box itself."
     )
     input_type = EraseInput
     running_label = "Choosing what to erase"
@@ -537,9 +745,8 @@ class Erase(Tool[EraseInput]):
                     region
                     for region in section_items
                     if not region.pending
-                    and not region.id.startswith("frame-")
+                    and not is_structural_region(region)
                     and region.kind not in ("pdf-page", "image")
-                    and not (region.content or "").startswith("A line that divides")
                 ]
                 if not erasable:
                     raise ToolInputError(f"Section '{id_}' has no erasable content.")
@@ -550,6 +757,17 @@ class Erase(Tool[EraseInput]):
                 found[region.id] = region
         if gone := [id_ for id_, region in found.items() if context.regions.is_gone(region)]:
             raise ToolInputError(f"You already erased or replaced {', '.join(gone)}. Leave it out.")
+        if not args.erase_frame:
+            for region in found.values():
+                if is_frame_region(region):
+                    children = context.regions.frame_children(region)
+                    if children and not any(child.id in found for child in children):
+                        child_ids = ", ".join(child.id for child in children)
+                        raise ToolInputError(
+                            f"'{region.id}' is a drawn box frame containing {child_ids}. "
+                            "Pass those child region ids instead, or set erase_frame=true to "
+                            "delete the frame itself."
+                        )
         context.regions.mark_erased(found.values())
         proposal = EraseProposal(id=new_proposal_id(), region_ids=list(found))
         count = len(found)

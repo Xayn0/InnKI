@@ -171,10 +171,12 @@ async def test_claude_caches_the_fixed_part_and_the_conversation_so_far():
     message = (await collect(chain, [QUESTION]))[-1].message
     await collect(chain, [QUESTION, message, ToolResultsMessage((ToolResult("toolu_1", "2"),))])
 
-    for body in (upstream.body(0), upstream.body(1)):
-        assert "cache_control" in body["system"][-1]
-        blocks = [block for message in body["messages"] for block in message["content"]]
-        assert ["cache_control" in block for block in blocks].index(True) == len(blocks) - 1
+    first, second = upstream.body(0), upstream.body(1)
+    assert "cache_control" in first["system"][-1]
+    assert "cache_control" in second["system"][-1]
+    assert "cache_control" in first["messages"][-1]["content"][-1]
+    assert "cache_control" in second["messages"][0]["content"][-1]
+    assert "cache_control" in second["messages"][-1]["content"][-1]
 
 
 async def test_several_images_are_cached_together_for_the_next_step():
@@ -191,8 +193,8 @@ async def test_several_images_are_cached_together_for_the_next_step():
     assert [block["type"] for block in first[0]["content"]].count("image") == 3
     marked = [i for i, block in enumerate(first[0]["content"]) if "cache_control" in block]
     assert marked == [len(first[0]["content"]) - 1]
-    first[0]["content"][-1].pop("cache_control")
     assert second[0] == first[0]
+    assert "cache_control" in second[-1]["content"][-1]
 
 
 async def test_a_whole_run_on_claude():
@@ -367,7 +369,54 @@ async def test_broken_arguments_are_not_replayed_to_the_server():
 
     [_, _, assistant, tool] = upstream.body(1)["messages"]
     assert assistant["tool_calls"][0]["function"]["arguments"] == "{}"
-    assert tool == {"role": "tool", "tool_call_id": "a", "content": "Invalid JSON"}
+    assert tool == {"role": "tool", "tool_call_id": "a", "content": "Error: Invalid JSON"}
+
+
+async def test_repaired_tool_arguments_are_preserved_in_history():
+    latex_call = chat_stream(
+        tool_fragment(0, r'{"markdown": "$\pi$"}', id="a", name="write_on_canvas"),
+        choice({}, finish_reason="tool_calls"),
+    )
+    upstream = Upstream(latex_call, chat_stream(choice({"content": "Ok"}, "stop")))
+    chain = upstream.chain("own:groq:qwen", "groq")
+    message = (await collect(chain, [QUESTION]))[-1].message
+
+    results = ToolResultsMessage((ToolResult("a", "Proposed."),))
+    await collect(chain, [QUESTION, message, results])
+
+    [_, _, assistant, _] = upstream.body(1)["messages"]
+    assert json.loads(assistant["tool_calls"][0]["function"]["arguments"]) == {"markdown": r"$\pi$"}
+
+
+async def test_json_mode_sets_response_format_and_retries_without_it_on_400():
+    rejected = httpx2.Response(400, json={"error": {"message": "response_format unsupported"}})
+    ok = chat_stream(choice({"content": '{"ok": true}'}, finish_reason="stop"))
+    upstream = Upstream(rejected, ok)
+    chain = upstream.chain("own:groq:qwen", "groq")
+    route = chain.routes[0]
+    request = ModelRequest(
+        route.spec.model, 100, None, "JSON only.", (QUESTION,), (), json_mode=True
+    )
+
+    events = [event async for event in route.provider.stream(request)]
+
+    assert upstream.body(0)["response_format"] == {"type": "json_object"}
+    assert "response_format" not in upstream.body(1)
+    assert any(isinstance(event, TextDelta) and event.text == '{"ok": true}' for event in events)
+
+
+def test_visible_text_strips_think_tags_anywhere_in_stream():
+    from app.llm.visible_text import VisibleText
+
+    visible = VisibleText()
+    chunks = ["Hello ", "<thi", "nk>secret", " thought</thi", "nk>world", " <think>again</think>!"]
+    emitted = [visible.add(chunk) for chunk in chunks]
+    emitted.append(visible.finish())
+    assert "".join(emitted) == "Hello world !"
+
+    unclosed = VisibleText()
+    out = unclosed.add("Keep<think>drop me") + unclosed.finish()
+    assert out == "Keep"
 
 
 async def test_too_many_tool_calls_in_one_turn_fails():

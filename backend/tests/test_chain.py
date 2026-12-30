@@ -403,3 +403,27 @@ async def test_paid_model_on_server_key_respects_budget_but_user_key_does_not(mo
 def test_an_unknown_model_is_an_invalid_request():
     with pytest.raises(InvalidRequest):
         gateway_with().open_chain("gpt-2", {})
+
+
+async def test_pinned_free_route_fails_over_on_step_gt_zero_before_output():
+    from app.llm.catalog import FREE, GOOGLE_FLASH_LITE_35, REQUESTY_GEMMA
+    from app.llm.chain import Route
+
+    first_provider = ScriptedProvider(turn("step 1"), [LLMError("rate_limited", 429)])
+    second_provider = ScriptedProvider(turn("step 2 from backup"))
+    routes = [
+        Route(FREE, GOOGLE_FLASH_LITE_35.routes[0], first_provider, uses_own_key=False),
+        Route(FREE, REQUESTY_GEMMA.routes[0], second_provider, uses_own_key=False),
+    ]
+    chain = FallbackChain(routes)
+
+    assert await answer(chain) == "step 1"
+    assert chain.pinned.spec.model == GOOGLE_FLASH_LITE_35.routes[0].model
+    assert await answer(chain) == "step 2 from backup"
+    assert chain.pinned.spec.model == REQUESTY_GEMMA.routes[0].model
+
+
+def test_chain_timeout_constants_match_v15_tuning():
+    assert FallbackChain.FIRST_SIGN_S == 20.0
+    assert FallbackChain.SILENCE_S == 45.0
+    assert FallbackChain.TURN_CAP_S == 120.0

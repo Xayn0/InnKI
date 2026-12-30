@@ -63,6 +63,7 @@ class Prompt:
     system: str
     tools: tuple[ToolSpec, ...]
     messages: tuple[Message, ...]
+    json_mode: bool = False
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,7 @@ class ModelRequest:
     system: str
     messages: tuple[Message, ...]
     tools: tuple[ToolSpec, ...]
+    json_mode: bool = False
 
 
 @dataclass(frozen=True)

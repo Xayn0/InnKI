@@ -91,7 +91,7 @@ def validate_analytics(value: dict[str, Any]) -> dict[str, Any]:
 
 
 class PreviousReportSummary(StudyWireModel):
-    id: str = Field(min_length=1, max_length=200)
+    id: str = Field(default="", max_length=200)
     created_at: str = Field(min_length=1, max_length=80)
     range_label: str = Field(min_length=1, max_length=160)
     from_date: str | None = Field(default=None, max_length=40)

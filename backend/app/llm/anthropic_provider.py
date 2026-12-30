@@ -146,9 +146,17 @@ def _to_tool(tool: ToolSpec) -> ToolParam:
 
 def _to_messages(messages: Iterable[Message]) -> list[MessageParam]:
     params = [_to_message(message) for message in messages]
-    last_content: Any = params[-1]["content"]
-    last_content[-1]["cache_control"] = CACHE_BREAKPOINT
+    if len(params) > 1:
+        _mark_cacheable(params[0])
+    if params:
+        _mark_cacheable(params[-1])
     return params
+
+
+def _mark_cacheable(param: MessageParam) -> None:
+    content: Any = param["content"]
+    if isinstance(content, list) and content and isinstance(content[-1], dict):
+        content[-1]["cache_control"] = CACHE_BREAKPOINT
 
 
 def _to_message(message: Message) -> MessageParam:

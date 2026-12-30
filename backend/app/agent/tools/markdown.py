@@ -12,7 +12,6 @@ _LOST_NEWLINE_LONG = re.compile(
     r"|Leftrightarrow|leftrightarrow|leq|less|mid|ormalsize|otin|ot|parallel|Rightarrow|rightarrow"
     r"|sim|subseteq|supseteq|vdash|vDash)(?![A-Za-z]))"
 )
-_LOST_NEWLINE_SHORT = re.compile(r"(?<!\\)(?<!\$\$)(?<!\n)\n(?=[uie](?![A-Za-z])(?!\s*&=))")
 _ALL_MATH = re.compile(r"\$\$.*?\$\$|(?<!\\)\$[^$]+\$", re.DOTALL)
 
 _DISPLAY_MATH = re.compile(r"(?<!\\)\\\[((?:(?!(?<!\\)\\\[).)+?)\\\]", re.DOTALL)
@@ -39,19 +38,273 @@ _INDENTED_CODE = re.compile(r"^(?:[ ]{4}|\t)")
 _STANDALONE_DOLLARS = re.compile(r"^([ \t]*)\$\$[ \t]*$")
 _OPEN_DISPLAY = re.compile(r"^(?P<prefix>[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?)\$\$(?P<rest>.+)$")
 _CLOSE_DISPLAY = re.compile(r"^(?P<body>.*?)(?<!\\)\$\$(?P<punct>[.,;]?)[ \t]*$")
+_CODE_HEADER = re.compile(r"(?m)^(?:def|class|for|while|if)\s+\S.*:\s*$")
+_CODE_SYNTAX_TOKENS = ("def ", "function ", "return ", "{", ";", ":=", "=>")
+
+_MATH_ENV_NAMES = (
+    "matrix",
+    "pmatrix",
+    "bmatrix",
+    "vmatrix",
+    "Bmatrix",
+    "Vmatrix",
+    "smallmatrix",
+    "align",
+    "aligned",
+    "cases",
+    "dcases",
+    "array",
+    "gather",
+    "gathered",
+    "split",
+)
+_MATH_ENV_PATTERN = re.compile(
+    r"\\begin\{(?P<env>(?:" + "|".join(_MATH_ENV_NAMES) + r")\*?)\}(?P<body>.*?)\\end\{(?P=env)\}",
+    re.DOTALL,
+)
+_SINGLE_SLASH_ROW_BREAK = re.compile(r"(?<!\\)\\(?=[ \t]*(?:\n|$)|[ \t]+\S)")
+
+_MATH_COMMANDS = frozenset(
+    {
+        "checkmark",
+        "times",
+        "neq",
+        "ne",
+        "implies",
+        "iff",
+        "impliedby",
+        "leq",
+        "le",
+        "geq",
+        "ge",
+        "pm",
+        "mp",
+        "cdot",
+        "cdots",
+        "ldots",
+        "dots",
+        "approx",
+        "equiv",
+        "sim",
+        "simeq",
+        "cong",
+        "propto",
+        "to",
+        "rightarrow",
+        "Rightarrow",
+        "leftarrow",
+        "Leftarrow",
+        "leftrightarrow",
+        "Leftrightarrow",
+        "mapsto",
+        "xrightarrow",
+        "in",
+        "notin",
+        "subset",
+        "subseteq",
+        "supset",
+        "supseteq",
+        "cup",
+        "cap",
+        "emptyset",
+        "varnothing",
+        "forall",
+        "exists",
+        "neg",
+        "land",
+        "lor",
+        "infty",
+        "partial",
+        "nabla",
+        "circ",
+        "bullet",
+        "star",
+        "oplus",
+        "otimes",
+        "perp",
+        "parallel",
+        "angle",
+        "triangle",
+        "quad",
+        "qquad",
+        "alpha",
+        "beta",
+        "gamma",
+        "delta",
+        "epsilon",
+        "varepsilon",
+        "zeta",
+        "eta",
+        "theta",
+        "vartheta",
+        "iota",
+        "kappa",
+        "lambda",
+        "mu",
+        "nu",
+        "xi",
+        "pi",
+        "varpi",
+        "rho",
+        "varrho",
+        "sigma",
+        "varsigma",
+        "tau",
+        "upsilon",
+        "phi",
+        "varphi",
+        "chi",
+        "psi",
+        "omega",
+        "Gamma",
+        "Delta",
+        "Theta",
+        "Lambda",
+        "Xi",
+        "Pi",
+        "Sigma",
+        "Upsilon",
+        "Phi",
+        "Psi",
+        "Omega",
+        "frac",
+        "dfrac",
+        "tfrac",
+        "sqrt",
+        "underline",
+        "overline",
+        "bar",
+        "hat",
+        "tilde",
+        "vec",
+        "dot",
+        "ddot",
+        "mathbb",
+        "mathbf",
+        "mathcal",
+        "mathrm",
+        "mathsf",
+        "mathtt",
+        "operatorname",
+        "ker",
+        "dim",
+        "det",
+        "rank",
+        "span",
+        "tr",
+        "im",
+        "Re",
+        "Im",
+        "sin",
+        "cos",
+        "tan",
+        "cot",
+        "sec",
+        "csc",
+        "arcsin",
+        "arccos",
+        "arctan",
+        "sinh",
+        "cosh",
+        "tanh",
+        "log",
+        "ln",
+        "exp",
+        "lim",
+        "sup",
+        "inf",
+        "max",
+        "min",
+        "arg",
+        "deg",
+        "gcd",
+        "lcm",
+        "mod",
+        "pmod",
+        "sum",
+        "prod",
+        "int",
+        "iint",
+        "iiint",
+        "oint",
+        "binom",
+        "choose",
+        "left",
+        "right",
+        "big",
+        "Big",
+        "bigg",
+        "Bigg",
+    }
+)
+_TEXT_COMMANDS = frozenset({"text", "textbf", "textit", "textrm"})
+_TWO_ARG_COMMANDS = frozenset({"frac", "dfrac", "tfrac", "binom"})
+_ONE_ARG_COMMANDS = frozenset(
+    {
+        "sqrt",
+        "underline",
+        "overline",
+        "bar",
+        "hat",
+        "tilde",
+        "vec",
+        "dot",
+        "ddot",
+        "mathbb",
+        "mathbf",
+        "mathcal",
+        "mathrm",
+        "mathsf",
+        "mathtt",
+        "operatorname",
+        "xrightarrow",
+        "pmod",
+        "text",
+        "textbf",
+        "textit",
+        "textrm",
+    }
+)
+_MATH_OP_WORDS = frozenset(
+    {
+        "det",
+        "ker",
+        "dim",
+        "rank",
+        "span",
+        "tr",
+        "im",
+        "sin",
+        "cos",
+        "tan",
+        "ln",
+        "log",
+        "exp",
+        "mod",
+    }
+)
+_COMMAND_NAME = re.compile(r"\\([A-Za-z]+)")
+_SUBSCRIPT_VAR = re.compile(
+    r"(?<![A-Za-z0-9_\\])[A-Za-z]_(?:\d+|[A-Za-z]|\{[^{}]+\})(?![A-Za-z0-9_])"
+)
+_BRACED_SUBSCRIPT_VAR = re.compile(r"(?<![A-Za-z0-9_\\])[A-Za-z]_\{[^{}]+\}")
+_SHORT_MATH_EXPR = re.compile(r"[=<>+\-*/^_\\()]")
+_BARE_DOUBLE_SLASH = re.compile(r"(?<!\\)\\\\(?=[ \t])")
+_PROSE_WORD = re.compile(r"^[A-Za-z]{3,}$")
 
 
 def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
     text = source.replace("\r\n", "\n")
     for control_character, command in _LOST_COMMANDS.items():
         text = text.replace(control_character, command)
-    text = _LOST_TAB.sub(lambda _: r"\t", text)
-    text = _LOST_RETURN.sub(lambda _: r"\r", text)
+    text = _map_outside(_CODE, text, _restore_lost_tabs_and_returns)
     text = _DISPLAY_MATH.sub(lambda match: f"$${match[1]}$$", text)
     text = _INLINE_MATH.sub(lambda match: f"${match[1].strip()}$", text)
     text = _map_outside(_CODE, text, _restore_lost_newline_commands)
-    text = _map_outside(_CODE_BLOCK, text, _own_line_display_math)
     text = _map_outside(_CODE, text, _normalize_html_color)
+    text = _map_outside(_CODE_OR_MATH, text, _heal_bare_latex)
+    text = _map_outside(_CODE, text, _repair_matrix_row_breaks)
+    text = _map_outside(_CODE_BLOCK, text, _own_line_display_math)
     text = _map_outside(_CODE_OR_MATH, text, _strip_color_space_escape)
     text = _TABLE_ROW.sub(_protect_pipes, text).strip()
 
@@ -65,12 +318,487 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
     return text
 
 
-def _restore_lost_newline_commands(text: str) -> str:
-    def fix_span(match: re.Match[str]) -> str:
-        span = _LOST_NEWLINE_LONG.sub(r"\\n", match[0])
-        return _LOST_NEWLINE_SHORT.sub(r"\\n", span)
+def _restore_lost_tabs_and_returns(text: str) -> str:
+    text = _LOST_TAB.sub(lambda _: r"\t", text)
+    return _LOST_RETURN.sub(lambda _: r"\r", text)
 
-    return _ALL_MATH.sub(fix_span, text)
+
+def _restore_lost_newline_commands(text: str) -> str:
+    return _ALL_MATH.sub(lambda match: _LOST_NEWLINE_LONG.sub(r"\\n", match[0]), text)
+
+
+def _repair_matrix_row_breaks(text: str) -> str:
+    def fix_env(match: re.Match[str]) -> str:
+        env = match.group("env")
+        body = _SINGLE_SLASH_ROW_BREAK.sub(r"\\\\", match.group("body"))
+        return f"\\begin{{{env}}}{body}\\end{{{env}}}"
+
+    return _MATH_ENV_PATTERN.sub(fix_env, text)
+
+
+def _heal_bare_latex(text: str) -> str:
+    if "\\" not in text and "_" not in text:
+        return text
+    text = _wrap_bare_math_envs(text)
+    return _map_outside(_ALL_MATH, text, _heal_textcolor_and_inline_math)
+
+
+def _wrap_bare_math_envs(text: str) -> str:
+    out: list[str] = []
+    cursor = 0
+    for match in _MATH_ENV_PATTERN.finditer(text):
+        start, end = match.start(), match.end()
+        if start > 0 and text[start - 1] == "$":
+            continue
+        out.append(text[cursor:start])
+        block = match.group(0)
+        if "\n" in block:
+            out.append(f"\n$$\n{block}\n$$\n")
+        else:
+            out.append(f"$${block}$$")
+        cursor = end
+    if cursor == 0:
+        return text
+    out.append(text[cursor:])
+    return "".join(out)
+
+
+def _find_matching_brace(text: str, open_index: int) -> int:
+    if open_index >= len(text) or text[open_index] != "{":
+        return -1
+    depth = 0
+    index = open_index
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char == "\\" and index + 1 < length:
+            index += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return -1
+
+
+def _has_math_command(text: str) -> bool:
+    return any(match.group(1) in _MATH_COMMANDS for match in _COMMAND_NAME.finditer(text))
+
+
+def _has_bare_subscript_equation(text: str) -> bool:
+    if _BRACED_SUBSCRIPT_VAR.search(text):
+        return True
+    return len(_SUBSCRIPT_VAR.findall(text)) >= 2
+
+
+def _heal_textcolor_and_inline_math(text: str) -> str:
+    out: list[str] = []
+    cursor = 0
+    index = 0
+    length = len(text)
+    marker = r"\textcolor"
+    while index < length:
+        pos = text.find(marker, index)
+        if pos == -1:
+            break
+        after_cmd = pos + len(marker)
+        while after_cmd < length and text[after_cmd] in " \t":
+            after_cmd += 1
+        color_end = _find_matching_brace(text, after_cmd)
+        if color_end == -1:
+            index = after_cmd
+            continue
+        body_start = color_end + 1
+        while body_start < length and text[body_start] in " \t":
+            body_start += 1
+        body_end = _find_matching_brace(text, body_start)
+        if body_end == -1:
+            index = color_end + 1
+            continue
+        out.append(_heal_plain_segment(text[cursor:pos]))
+        color = text[after_cmd + 1 : color_end]
+        body = text[body_start + 1 : body_end]
+        healed_body = _heal_textcolor_body(body)
+        out.append(f"\\textcolor{{{color}}}{{{healed_body}}}")
+        cursor = body_end + 1
+        index = cursor
+    out.append(_heal_plain_segment(text[cursor:]))
+    return "".join(out)
+
+
+def _heal_textcolor_body(body: str) -> str:
+    if "$" in body:
+        return body
+    stripped = body.strip()
+    if not stripped:
+        return body
+    if stripped.startswith(r"\text{"):
+        text_end = _find_matching_brace(stripped, 5)
+        if text_end != -1:
+            inner = stripped[6:text_end]
+            rest = stripped[text_end + 1 :]
+            if not rest.strip():
+                if not _has_math_command(inner) and not _has_bare_subscript_equation(inner):
+                    return inner
+                return f"${stripped}$"
+            rest_clean = rest.strip()
+            has_gap = inner.endswith((" ", "\t")) or rest.startswith((" ", "\t"))
+            is_operator = inner.strip().lower() in _MATH_OP_WORDS
+            if has_gap and not is_operator and _SHORT_MATH_EXPR.search(rest_clean):
+                return f"{inner.rstrip()} ${rest_clean}$"
+            return f"${stripped}$"
+    if _has_math_command(stripped) or _has_bare_subscript_equation(stripped):
+        return _heal_plain_line(body)
+    return body
+
+
+def _heal_plain_segment(text: str) -> str:
+    if "\\" not in text and "_" not in text:
+        return text
+    lines = text.split("\n")
+    healed: list[str] = []
+    for line in lines:
+        if _FENCE_LINE.match(line) or is_table_delimiter(line):
+            healed.append(line)
+            continue
+        if "|" in line and _TABLE_ROW.match(line):
+            healed.append(_heal_table_row(line))
+            continue
+        healed.append(_heal_plain_line(line))
+    return "\n".join(healed)
+
+
+def _heal_table_row(line: str) -> str:
+    parts = re.split(r"((?<!\\)\|)", line)
+    return "".join(part if part == "|" else _heal_plain_line(part) for part in parts)
+
+
+def _heal_plain_line(line: str) -> str:
+    if len(_DOLLAR.findall(line)) % 2 == 1:
+        return line
+    if not (_has_math_command(line) or _has_bare_subscript_equation(line) or r"\text{" in line):
+        return line
+    if _BARE_DOUBLE_SLASH.search(line):
+        clauses = _BARE_DOUBLE_SLASH.split(line)
+        if len(clauses) > 1 and any(
+            _has_math_command(c) or _has_bare_subscript_equation(c) for c in clauses
+        ):
+            return "\n".join(
+                _heal_single_clause(clause.strip()) for clause in clauses if clause.strip()
+            )
+    return _heal_single_clause(line)
+
+
+def _heal_single_clause(line: str) -> str:
+    if not (_has_math_command(line) or _has_bare_subscript_equation(line) or r"\text{" in line):
+        return line
+    tokens = _tokenize_line(line)
+    if not tokens:
+        return line
+    has_trigger = any(tok[0] in ("math_cmd", "sub_var") for tok in tokens)
+    if not has_trigger:
+        return _unwrap_standalone_text_commands(line)
+    sub_count = sum(1 for tok in tokens if tok[0] == "sub_var")
+    has_math_cmd = any(tok[0] == "math_cmd" for tok in tokens)
+    has_braced_sub = any(tok[0] == "sub_var" and "{" in tok[1] for tok in tokens)
+    if not has_math_cmd and not has_braced_sub and sub_count < 2:
+        return line
+
+    kind_flags = [_token_role(tok) for tok in tokens]
+    spans: list[tuple[int, int]] = []
+    i = 0
+    n = len(tokens)
+    while i < n:
+        if kind_flags[i] == "trigger":
+            start = i
+            end = i
+            while start > 0 and _can_attach_left(tokens, kind_flags, start - 1):
+                start -= 1
+            while end + 1 < n and _can_attach_right(tokens, kind_flags, end + 1):
+                end += 1
+            if spans and start <= spans[-1][1] + 1:
+                prev_start, _ = spans[-1]
+                spans[-1] = (prev_start, end)
+            else:
+                spans.append((start, end))
+            i = end + 1
+        else:
+            i += 1
+
+    if not spans:
+        return line
+
+    merged: list[tuple[int, int]] = []
+    for start, end in spans:
+        while start <= end and tokens[start][0] == "space":
+            start += 1
+        while end >= start and tokens[end][0] == "space":
+            end -= 1
+        while end > start and tokens[end][0] == "punct" and tokens[end][1] in ".,;:!?":
+            end -= 1
+        if start <= end:
+            if merged and _only_math_connectors(tokens[merged[-1][1] + 1 : start]):
+                merged[-1] = (merged[-1][0], end)
+            else:
+                merged.append((start, end))
+
+    out: list[str] = []
+    pos = 0
+    for start, end in merged:
+        if pos < start:
+            out.append("".join(tok[1] for tok in tokens[pos:start]))
+        chunk = "".join(tok[1] for tok in tokens[start : end + 1]).strip()
+        out.append(f"${chunk}$")
+        pos = end + 1
+    if pos < n:
+        out.append("".join(tok[1] for tok in tokens[pos:]))
+    return "".join(out)
+
+
+def _unwrap_standalone_text_commands(line: str) -> str:
+    out: list[str] = []
+    cursor = 0
+    index = 0
+    while index < len(line):
+        pos = line.find(r"\text{", index)
+        if pos == -1:
+            break
+        end = _find_matching_brace(line, pos + 5)
+        if end == -1:
+            break
+        out.append(line[cursor:pos])
+        out.append(line[pos + 6 : end])
+        cursor = end + 1
+        index = cursor
+    if cursor == 0:
+        return line
+    out.append(line[cursor:])
+    return "".join(out)
+
+
+def _tokenize_line(line: str) -> list[tuple[str, str]]:
+    tokens: list[tuple[str, str]] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if ch in " \t":
+            j = i + 1
+            while j < n and line[j] in " \t":
+                j += 1
+            tokens.append(("space", line[i:j]))
+            i = j
+            continue
+        if ch == "\\" and i + 1 < n:
+            if line[i + 1] in "{}|[]() ,;!":
+                tokens.append(("math_sym", line[i : i + 2]))
+                i += 2
+                continue
+            cmd_match = _COMMAND_NAME.match(line, i)
+            if cmd_match:
+                name = cmd_match.group(1)
+                j = cmd_match.end()
+                if name == "sqrt" and j < n and line[j] == "[":
+                    close_b = line.find("]", j)
+                    if close_b != -1:
+                        j = close_b + 1
+                args_needed = (
+                    2 if name in _TWO_ARG_COMMANDS else (1 if name in _ONE_ARG_COMMANDS else 0)
+                )
+                for _ in range(args_needed):
+                    while j < n and line[j] in " \t":
+                        j += 1
+                    brace_end = _find_matching_brace(line, j)
+                    if brace_end == -1:
+                        break
+                    j = brace_end + 1
+                kind = (
+                    "text_cmd"
+                    if name in _TEXT_COMMANDS
+                    else ("math_cmd" if name in _MATH_COMMANDS else "other_cmd")
+                )
+                tokens.append((kind, line[i:j]))
+                i = j
+                continue
+            tokens.append(("punct", line[i : i + 2]))
+            i += 2
+            continue
+        if ch in "({[":
+            close_map = {"(": ")", "{": "}", "[": "]"}
+            end_idx = _find_balanced_group(line, i, ch, close_map[ch])
+            if end_idx != -1:
+                tokens.append(("group", line[i : end_idx + 1]))
+                i = end_idx + 1
+                continue
+        sub_match = _SUBSCRIPT_VAR.match(line, i)
+        if sub_match:
+            tokens.append(("sub_var", sub_match.group(0)))
+            i = sub_match.end()
+            continue
+        if ch.isalpha():
+            j = i + 1
+            while j < n and (line[j].isalnum() or line[j] == "_"):
+                j += 1
+            word = line[i:j]
+            while j < n and line[j] in "^_":
+                if j + 1 < n and line[j + 1] == "{":
+                    b_end = _find_matching_brace(line, j + 1)
+                    if b_end == -1:
+                        break
+                    j = b_end + 1
+                elif j + 1 < n and (line[j + 1].isalnum() or line[j + 1] in "+-"):
+                    j += 2
+                else:
+                    break
+            raw = line[i:j]
+            if len(raw) > len(word):
+                tokens.append(("sub_var", raw))
+            elif word.lower() in _MATH_OP_WORDS or len(word) <= 2:
+                tokens.append(("short_ident", word))
+            else:
+                tokens.append(("word", word))
+            i = j
+            continue
+        if ch.isdigit():
+            j = i + 1
+            while j < n and (
+                line[j].isdigit() or (line[j] == "." and j + 1 < n and line[j + 1].isdigit())
+            ):
+                j += 1
+            if j < n and line[j].isalpha() and (j + 1 == n or not line[j + 1].isalpha()):
+                j += 1
+            tokens.append(("number", line[i:j]))
+            i = j
+            continue
+        if ch in "=+-*/^<>|":
+            tokens.append(("op", ch))
+            i += 1
+            continue
+        tokens.append(("punct", ch))
+        i += 1
+    return tokens
+
+
+def _find_balanced_group(text: str, start: int, opener: str, closer: str) -> int:
+    depth = 0
+    i = start
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == opener:
+            depth += 1
+        elif ch == closer:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _token_role(tok: tuple[str, str]) -> str:
+    kind, _ = tok
+    if kind in ("math_cmd", "sub_var"):
+        return "trigger"
+    if kind in ("text_cmd", "math_sym", "op", "number", "short_ident", "group"):
+        return "math"
+    if kind == "space":
+        return "space"
+    return "prose"
+
+
+def _can_attach_left(tokens: list[tuple[str, str]], roles: list[str], idx: int) -> bool:
+    kind, val = tokens[idx]
+    role = roles[idx]
+    if role in ("trigger", "math"):
+        if kind == "short_ident" and val.lower() in (
+            "is",
+            "in",
+            "to",
+            "of",
+            "at",
+            "by",
+            "on",
+            "or",
+            "if",
+            "so",
+            "as",
+            "be",
+            "we",
+            "an",
+            "do",
+            "no",
+            "it",
+        ):
+            return False
+        if kind == "group":
+            return _looks_like_math_group(val)
+        return True
+    if kind == "space" and idx > 0:
+        return _can_attach_left(tokens, roles, idx - 1)
+    if kind == "punct" and val == "," and idx > 0:
+        return _can_attach_left(tokens, roles, idx - 1)
+    return False
+
+
+def _can_attach_right(tokens: list[tuple[str, str]], roles: list[str], idx: int) -> bool:
+    kind, val = tokens[idx]
+    role = roles[idx]
+    if role in ("trigger", "math"):
+        if kind == "short_ident" and val.lower() in (
+            "is",
+            "in",
+            "to",
+            "of",
+            "at",
+            "by",
+            "on",
+            "or",
+            "if",
+            "so",
+            "as",
+            "be",
+            "we",
+            "an",
+            "do",
+            "no",
+            "it",
+        ):
+            return False
+        if kind == "group":
+            return _looks_like_math_group(val)
+        return True
+    if kind == "space" and idx + 1 < len(tokens):
+        return _can_attach_right(tokens, roles, idx + 1)
+    if kind == "punct" and val == "," and idx + 1 < len(tokens):
+        return _can_attach_right(tokens, roles, idx + 1)
+    return False
+
+
+def _looks_like_math_group(val: str) -> bool:
+    inner = val[1:-1].strip()
+    if not inner or _PROSE_WORD.match(inner):
+        return False
+    words = [
+        w
+        for w in re.findall(r"[A-Za-z]+", inner)
+        if len(w) >= 3 and w.lower() not in _MATH_OP_WORDS
+    ]
+    return not (len(words) >= 2 and not _SHORT_MATH_EXPR.search(inner))
+
+
+def _only_math_connectors(tokens: list[tuple[str, str]]) -> bool:
+    if not tokens:
+        return True
+    return all(
+        kind in ("space", "op", "math_sym") or (kind == "punct" and val == ",")
+        for kind, val in tokens
+    )
 
 
 def _own_line_display_math(text: str) -> str:
@@ -208,8 +936,12 @@ def _fence_programs(text: str) -> str:
 def _is_program(paragraph: str) -> bool:
     lines = paragraph.split("\n")
     is_indented = any(line.startswith("  ") for line in lines[1:])
+    has_code_syntax = any(token in paragraph for token in _CODE_SYNTAX_TOKENS) or bool(
+        _CODE_HEADER.search(paragraph)
+    )
     return (
         is_indented
+        and has_code_syntax
         and "$" not in paragraph
         and not _gfm_table_lines(lines)
         and all(map(_is_paragraph, lines))

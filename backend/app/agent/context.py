@@ -1,6 +1,7 @@
 import base64
 import binascii
-from collections.abc import Iterable, Sequence
+import json
+from collections.abc import Sequence
 
 from app.agent.profiles import can_open_notes
 from app.agent.protocol import (
@@ -11,11 +12,13 @@ from app.agent.protocol import (
     ChatTurn,
     ContextRegion,
     ContextSection,
+    GridDimensions,
     ListedNote,
     PastChange,
     PixelRect,
     Snapshot,
 )
+from app.agent.regions import is_divider_region, is_frame_region, is_structural_region
 from app.core.errors import InvalidRequest
 from app.llm.types import (
     AssistantMessage,
@@ -33,9 +36,11 @@ IMAGE_SIGNATURES = {
 }
 
 MAX_REGION_TEXT_CHARS = 60_000
+MAX_INLINE_TEXT_CHARS = 120
 MAX_HISTORY_CHARS = 60_000
 MAX_PAST_CHANGES = 20
 MAX_QUOTED_REQUEST_CHARS = 100
+MAX_GRID_ANNOTATE_DIM = 5
 
 BLIND = (
     "You CANNOT see the images here, so you know nothing about `ink` regions but their place. "
@@ -65,17 +70,12 @@ LIBRARY = (
     "these, or clearly needs one, call it first, without any text. Otherwise do not mention them."
 )
 PAST_CHANGES = (
-    "What you did on the canvas in this conversation, oldest first, and what became of it. Go by "
-    "this list and not by your memory: never claim you moved, fixed, or deleted something unless "
-    "this list or a tool call in this turn actually did it. You have no memory of your reasons, "
-    "so never invent one."
+    "Canvas actions in this conversation (oldest first). Rely on this list, not memory; "
+    "never claim an action unless listed here or called in this turn."
 )
-CHANGE_STATES: dict[str, str] = {
-    "pending": "It is on the canvas, visible to the user, who has not accepted it yet.",
-    "accepted": "The user accepted it, so it is a part of the page.",
-    "rejected": "The user rejected it, so it is gone.",
-    "replaced": "It is no longer there, because you moved, replaced or erased it afterwards.",
-}
+CHANGE_LEGEND = (
+    "States: pending=visible awaiting user, accepted=on page, rejected=gone, replaced=superseded."
+)
 ANSWER_STYLES: dict[AnswerStyle, str] = {
     "handwriting": (
         "Answer style: handwriting. What you put on the canvas is written by hand, in pen strokes."
@@ -137,8 +137,17 @@ def _history(turns: Sequence[ChatTurn], max_chars: int) -> list[Message]:
         if turn.role == "user" and text:
             messages.append(UserMessage((TextPart(text),)))
         elif turn.role == "assistant" and messages:
-            messages.append(AssistantMessage(text or "(I answered on the canvas.)"))
+            messages.append(AssistantMessage(text or _summarize_assistant_changes(turn.changes)))
     return messages
+
+
+def _summarize_assistant_changes(changes: Sequence[PastChange]) -> str:
+    if not changes:
+        return "[Canvas update proposed.]"
+    summary = "; ".join(f"{change.what} ({change.state})" for change in changes[:4])
+    if len(changes) > 4:
+        summary += f"; +{len(changes) - 4} more"
+    return f"[Canvas: {summary}]"
 
 
 def _list_changes(turns: Sequence[ChatTurn], max_count: int) -> str | None:
@@ -150,11 +159,14 @@ def _list_changes(turns: Sequence[ChatTurn], max_count: int) -> str | None:
         made += [(asked, change) for change in turn.changes]
     if not made:
         return None
-    entries = "\n".join(
-        f'- Asked "{request}", you {change.what}. {CHANGE_STATES[change.state]}'
-        for request, change in made[-max_count:]
-    )
-    return f"{PAST_CHANGES}\n{_quoted('your_changes', entries)}"
+    lines = [
+        CHANGE_LEGEND,
+        *(
+            f'- [{change.state}] "{request}" -> {change.what}'
+            for request, change in made[-max_count:]
+        ),
+    ]
+    return f"{PAST_CHANGES}\n{_quoted('your_changes', '\n'.join(lines))}"
 
 
 def _latest(turns: Sequence[ChatTurn], budget: int) -> Sequence[ChatTurn]:
@@ -207,23 +219,45 @@ def _describe_canvas(canvas: CanvasContext, extent: str, region_text_chars: int)
     lines.append(extent)
     if canvas.sections:
         lines.append(SECTIONS)
+
+    inline_texts, ref_texts = _budget_region_texts(canvas.regions, region_text_chars)
+    scene_lines: list[str] = []
     for image in range(image_count):
-        lines += _list_regions(image, canvas)
-    lines += _region_texts(canvas.regions, region_text_chars)
+        scene_lines += _list_regions(image, canvas, inline_texts, set(ref_texts))
+    lines.append(_quoted("scene", "\n".join(scene_lines)))
+    for region_id, text in ref_texts.items():
+        lines.append(_quoted("region_text", text, f' id="{region_id}"'))
     return "\n".join(lines)
+
+
+def _budget_region_texts(
+    regions: Sequence[ContextRegion], budget: int
+) -> tuple[dict[str, str], dict[str, str]]:
+    inline: dict[str, str] = {}
+    referenced: dict[str, str] = {}
+    for region in sorted(regions, key=lambda r: (not r.selected, r.image)):
+        if not region.content:
+            continue
+        clipped = _cut(region.content, budget)
+        budget = max(0, budget - len(region.content))
+        if len(clipped) <= MAX_INLINE_TEXT_CHARS and "\n" not in clipped:
+            inline[region.id] = clipped
+        else:
+            referenced[region.id] = clipped
+    return inline, referenced
 
 
 def _frame_containment(
     regions: Sequence[ContextRegion],
 ) -> tuple[dict[str, list[str]], dict[str, str]]:
     frames = sorted(
-        (r for r in regions if r.id.startswith("frame-")),
+        (r for r in regions if is_frame_region(r)),
         key=lambda r: r.rect.width * r.rect.height,
     )
     contains: dict[str, list[str]] = {frame.id: [] for frame in frames}
     inside_of: dict[str, str] = {}
     for region in regions:
-        if region.id.startswith("frame-"):
+        if is_structural_region(region):
             continue
         cx = region.rect.x + region.rect.width / 2
         cy = region.rect.y + region.rect.height / 2
@@ -236,75 +270,98 @@ def _frame_containment(
     return contains, inside_of
 
 
-def _list_regions(image: int, canvas: CanvasContext) -> list[str]:
+def _list_regions(
+    image: int,
+    canvas: CanvasContext,
+    inline_texts: dict[str, str],
+    ref_ids: set[str],
+) -> list[str]:
     image_regions = [region for region in canvas.regions if region.image == image]
     if not image_regions:
-        return [f"Image {image + 1} has no regions."]
+        return [f"Image {image + 1}: empty"]
     contains, inside_of = _frame_containment(image_regions)
     in_image = {region.id: region for region in image_regions}
 
     def describe(region: ContextRegion) -> str:
-        return _describe_region(region, contains, inside_of)
+        return _describe_region(region, contains, inside_of, inline_texts, ref_ids)
 
-    lines = [f"Regions of image {image + 1}, positions in its pixels:"]
+    lines = [f"Image {image + 1}:"]
     for section in canvas.sections:
         has_here = any(id_ in in_image for id_ in section.region_ids)
         if section.image != image and not has_here:
             continue
         lines.append(
-            _describe_section(section) if section.image == image else f"{section.id} (continued):"
+            _describe_section(section) if section.image == image else f"{section.id} (cont):"
         )
         inside = [in_image.pop(id_) for id_ in section.region_ids if id_ in in_image]
         lines += map(describe, inside)
     if in_image and canvas.sections:
-        lines.append("In no section:")
+        lines.append("Unsectioned:")
     return [*lines, *map(describe, in_image.values())]
 
 
 def _describe_section(section: ContextSection) -> str:
     return (
-        f"{section.id}: {_describe_place(section.rect)}, "
-        f"free to the right: {_describe_room(section.free_right)}, "
-        f"below: {_describe_room(section.free_below)}"
+        f"{section.id} {_describe_place(section.rect)} "
+        f"free_right={_describe_room(section.free_right)} "
+        f"free_below={_describe_room(section.free_below)}"
     )
 
 
 def _describe_room(pixels: float | None) -> str:
-    return "endless" if pixels is None else f"{pixels:.0f} px"
+    return "endless" if pixels is None else f"{pixels:.0f}px"
 
 
 def _describe_place(rect: PixelRect) -> str:
-    return (
-        f"x {rect.x:.0f} to {rect.x + rect.width:.0f}, y {rect.y:.0f} to {rect.y + rect.height:.0f}"
-    )
+    return f"[{rect.x:.0f},{rect.y:.0f}..{rect.x + rect.width:.0f},{rect.y + rect.height:.0f}]"
+
+
+def _describe_grid(rect: PixelRect, grid: GridDimensions) -> str | None:
+    if not (1 <= grid.rows <= MAX_GRID_ANNOTATE_DIM and 1 <= grid.cols <= MAX_GRID_ANNOTATE_DIM):
+        return None
+    xs = [round(rect.x + rect.width * i / grid.cols) for i in range(grid.cols + 1)]
+    ys = [round(rect.y + rect.height * j / grid.rows) for j in range(grid.rows + 1)]
+    cols = ", ".join(f"{xs[i]}..{xs[i + 1]}" for i in range(grid.cols))
+    rows = ", ".join(f"{ys[j]}..{ys[j + 1]}" for j in range(grid.rows))
+    return f"grid={grid.rows}x{grid.cols} cols=[{cols}] rows=[{rows}]"
 
 
 def _describe_region(
     region: ContextRegion,
     contains: dict[str, list[str]],
     inside_of: dict[str, str],
+    inline_texts: dict[str, str],
+    ref_ids: set[str],
 ) -> str:
-    is_frame = region.id.startswith("frame-")
-    if is_frame:
-        kind = "drawn box"
-    elif region.author == "ai":
-        kind = f"{region.kind}, written by AI"
+    frame = is_frame_region(region)
+    if frame:
+        kind = "frame"
+    elif is_divider_region(region):
+        kind = "divider"
+    elif region.kind == "ai" or region.author == "ai":
+        kind = "ai" if region.kind in ("ink", "ai") else f"{region.kind}, ai"
     elif region.author == "user" and region.kind in ("ink", "text"):
-        kind = f"{region.kind}, written by user"
+        kind = f"{region.kind}, user"
     else:
         kind = region.kind
-    line = f"- {region.id} ({kind}): {_describe_place(region.rect)}"
-    if is_frame and contains.get(region.id):
-        line += f", contains: {', '.join(contains[region.id])}"
+    parts = [f"- {region.id} ({kind}) {_describe_place(region.rect)}"]
+    if frame and contains.get(region.id):
+        parts.append(f"contains={','.join(contains[region.id])}")
     if parent := inside_of.get(region.id):
-        line += f", inside {parent}"
+        parts.append(f"in={parent}")
+    if region.grid is not None and (grid_info := _describe_grid(region.rect, region.grid)):
+        parts.append(grid_info)
     if region.colors and any(color != "default" for color in region.colors):
-        line += f", colors: {', '.join(region.colors)}"
+        parts.append(f"colors={','.join(region.colors)}")
     if region.selected:
-        line += ", SELECTED"
+        parts.append("SELECTED")
     if region.pending:
-        line += ", PENDING"
-    return line
+        parts.append("PENDING")
+    if region.id in inline_texts:
+        parts.append(f"text={json.dumps(inline_texts[region.id], ensure_ascii=False)}")
+    elif region.id in ref_ids:
+        parts.append(f"text_ref={region.id}")
+    return " ".join(parts)
 
 
 def _describe_notes(
@@ -341,16 +398,6 @@ def _list_library(library: Sequence[ListedNote]) -> str:
 def _describe_entry(note: ListedNote) -> str:
     path = f"{note.folder} / {note.title}" if note.folder else note.title
     return " ".join(path.split())
-
-
-def _region_texts(regions: Iterable[ContextRegion], budget: int) -> list[str]:
-    texts: list[str] = []
-    for region in sorted(regions, key=lambda r: (not r.selected, r.image)):
-        if not region.content:
-            continue
-        texts.append(_quoted("region_text", _cut(region.content, budget), f' id="{region.id}"'))
-        budget = max(0, budget - len(region.content))
-    return texts
 
 
 def _cut(text: str, max_chars: int) -> str:

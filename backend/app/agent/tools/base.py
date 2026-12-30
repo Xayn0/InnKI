@@ -43,16 +43,8 @@ class Tool[InputT: BaseModel](ABC):
 
 
 class RegionTarget(BaseModel):
-    region: str | None = Field(
-        default=None,
-        description="Id of the region this belongs to, as listed. Omit if image 1 has none.",
-    )
-    box: PixelRect | None = Field(
-        default=None,
-        description=(
-            "The part of it that is meant, in pixels of its image. Omit for the whole region."
-        ),
-    )
+    region: str | None = Field(default=None, description="Target region id.")
+    box: PixelRect | None = Field(default=None, description="Sub-box in image pixels.")
 
     def resolve(
         self,
@@ -103,6 +95,9 @@ _UNSENT_LIMITS = {
     "maxItems",
     "minItems",
     "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
     "additionalProperties",
     "discriminator",
 }
