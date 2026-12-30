@@ -69,7 +69,7 @@ others), and then empty the table `public.pro_waitlist`.
 
 | Plan | AI runs per month | Files |
 |---|---|---|
-| Free | 100 | 100 MB |
+| Free | Unlimited | 100 MB |
 | Pro | 1000 | 1000 MB |
 
 - **Put someone on another plan:** copy their `user_id` from `admin.users_overview`. Open
