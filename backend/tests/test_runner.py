@@ -176,6 +176,17 @@ async def test_repeating_a_proposal_does_not_show_it_twice():
     assert len([event for event in events if isinstance(event, ProposalEvent)]) == 1
 
 
+async def test_repeating_a_proposal_without_done_stops_instead_of_hitting_step_limit():
+    not_done = (WRITE[0], {**WRITE[1], "done": False})
+    provider = ScriptedProvider(*[turn(calls=[not_done]) for _ in range(5)])
+
+    events = await collect(chain_of(provider), steps=4)
+
+    assert len(provider.requests) == 2
+    assert len([event for event in events if isinstance(event, ProposalEvent)]) == 1
+    assert isinstance(events[-1], RunCompleted)
+
+
 async def test_activity_ids_stay_unique_when_a_provider_reuses_call_ids():
     provider = ScriptedProvider(turn(calls=[COMPUTE]), turn(calls=[COMPUTE]), turn("4"))
 

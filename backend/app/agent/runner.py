@@ -228,6 +228,8 @@ class _Run:
             self._is_marked_done |= any(run.completes_request for run in tool_runs)
             if self._is_marked_done and all(run.is_proposal for run in tool_runs):
                 return
+            if tool_runs and all(run.is_duplicate for run in tool_runs):
+                return
             self._steps += [turn.message, ToolResultsMessage(tuple(r.result for r in tool_runs))]
         raise _Stopped(failures.STEP_LIMIT)
 
@@ -343,15 +345,22 @@ class _Run:
         done = Activity(id=activity_id, status="done", label=outcome.label, detail=outcome.detail)
         if outcome.proposal is None:
             return _ToolRun(result, (done,))
-        events: list[AgentEvent] = [ProposalEvent(proposal=outcome.proposal), done]
         content = outcome.proposal.model_dump_json(exclude={"id"})
-        if content in self._proposed:
-            events = [done]
-        elif outcome.remark:
-            events.insert(0, self._say(outcome.remark))
-        self._proposed.add(content)
+        is_duplicate = content in self._proposed
+        if is_duplicate:
+            result = ToolResult(call.id, "Already proposed. Do not call this again; finish now.")
+            events: list[AgentEvent] = [done]
+        else:
+            events = [ProposalEvent(proposal=outcome.proposal), done]
+            if outcome.remark:
+                events.insert(0, self._say(outcome.remark))
+            self._proposed.add(content)
         return _ToolRun(
-            result, tuple(events), is_proposal=True, completes_request=outcome.completes_request
+            result,
+            tuple(events),
+            is_proposal=True,
+            completes_request=outcome.completes_request,
+            is_duplicate=is_duplicate,
         )
 
     def _say(self, sentence: str) -> MessageDelta:
@@ -379,6 +388,7 @@ class _ToolRun:
     events: tuple[AgentEvent, ...]
     is_proposal: bool = False
     completes_request: bool = False
+    is_duplicate: bool = False
     requested_notes: tuple[str, ...] = ()
 
 
