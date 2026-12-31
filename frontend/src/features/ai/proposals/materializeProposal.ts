@@ -51,6 +51,7 @@ import {
 } from './composeResult';
 import { occupiedAreas } from './footprint';
 import { handNear, scaleFor, surroundingWritingHeight, writingStrokesOf } from './handwritingNear';
+import { enclosingInterior } from './innerBox';
 import { letterOf, materializeMove } from './moveProposal';
 import { findOriginal, pendingAmong, removableElements, targetOf } from './originals';
 import { findPagePlace, strokesOf } from './pagePlace';
@@ -160,7 +161,9 @@ async function addNew(
   const frameInside =
     placement === 'inside'
       ? (insideArea(anchor, context, before.scene, exceptIds) ?? undefined)
-      : undefined;
+      : placement === 'auto' && replacing?.area
+        ? (enclosingInterior(replacing.area, exceptIds, before.scene) ?? undefined)
+        : undefined;
   const fillFree =
     !frameInside && size === 'fill' ? freeRoomFor(anchor, context, before, exceptIds) : undefined;
   const fitInside = frameInside ?? fillFree;
@@ -308,11 +311,15 @@ async function replace(
     return addNew({ id, style, anchor, placement: 'auto', size }, data, workplace);
   }
   const beforeIds = beforeOriginal.elements.map((element) => element.id);
+  const beforeEnclosing = enclosingInterior(area, beforeIds, before.scene);
   const fillFree =
-    size === 'fill'
+    !beforeEnclosing && size === 'fill'
       ? freeRoomFor({ regionId: regionIds[0] }, context, before, beforeIds)
       : undefined;
-  const fitInside = fillFree;
+  const fitInside = beforeEnclosing ?? fillFree;
+  const surroundingLetter = beforeEnclosing
+    ? surroundingWritingHeight(beforeEnclosing, before.scene, before.zoom)
+    : null;
   const options = {
     style,
     size,
@@ -324,7 +331,7 @@ async function replace(
     },
     originalWidth: fitInside || size ? undefined : area.width,
     fitInside,
-    surroundingLetter: null,
+    surroundingLetter,
     hasExplicitColors: data.kind === 'markdown' && /\\textcolor\b/i.test(data.markdown),
   };
   const result = await composeResult(data, { ...options, surroundings: before }, writers);
@@ -333,10 +340,12 @@ async function replace(
   const { elements, pending, area: currentArea } = findOriginal(regionIds, context, surroundings);
   const takesBack = pending.map((earlier) => earlier.id);
   const elementIds = elements.map((element) => element.id);
-  const position = fillFree
+  const enclosing = enclosingInterior(currentArea ?? area, elementIds, surroundings.scene);
+  const targetBox = enclosing ?? fillFree;
+  const position = targetBox
     ? placeInside(
         result.size,
-        fillFree,
+        targetBox,
         without(surroundings, takesBack).pending.filter(
           (proposal) => !changesAnyOf(proposal, elementIds),
         ),

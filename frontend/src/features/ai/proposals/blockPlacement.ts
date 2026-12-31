@@ -81,8 +81,7 @@ export function insideArea(
   const container = resolveContainer(anchor, context, scene);
   if (!container) return null;
   if (container.isExplicitBox) return insetSubBox(container.rect);
-  if (container.isFrame) return innerBoxOf(container.rect, scene, exceptIds);
-  return insetSubBox(container.rect);
+  return innerBoxOf(container.rect, scene, exceptIds);
 }
 
 export function freeRoomFor(

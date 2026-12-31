@@ -1,7 +1,18 @@
 import {
+  clusterStrokes,
+  distance,
+  inflateRect,
   rectArea,
+  rectBottom,
+  rectCenter,
+  rectContainsRect,
+  rectDistance,
+  rectFromPoints,
+  rectRight,
   rectsIntersect,
+  segmentDistance,
   type ElementId,
+  type Point,
   type Rect,
   type SceneData,
   type StrokeElement,
@@ -15,6 +26,8 @@ const MARGIN_SHARE = 0.06;
 const MIN_INTERIOR_AREA_SHARE = 0.04;
 const MIN_INTERIOR_WIDTH_SHARE = 0.15;
 const MIN_INTERIOR_HEIGHT_SHARE = 0.12;
+
+const MAX_EDGE_SHARE = 0.15;
 
 interface GridAnalysis {
   best4: Rect | null;
@@ -34,6 +47,32 @@ export function innerBoxOf(
   const analysis = analyzeGrid(container, strokes);
   const raw = pickInterior(container, analysis);
   return raw ? insetRect(raw) : insetRect(container);
+}
+
+export function innerBoxAround(
+  container: Rect,
+  point: Point,
+  scene: SceneData,
+  exceptIds: readonly ElementId[] = [],
+): Rect | null {
+  if (container.width <= 0 || container.height <= 0) return null;
+  const strokes = strokesIn(container, scene, exceptIds);
+  if (strokes.length === 0) return null;
+
+  const analysis = analyzeGrid(container, strokes, point);
+  const raw = pickWalled(container, analysis);
+  return raw ? insetRect(raw) : null;
+}
+
+export function hasWalledInterior(
+  container: Rect,
+  scene: SceneData,
+  exceptIds: readonly ElementId[] = [],
+): boolean {
+  if (container.width <= 0 || container.height <= 0) return false;
+  const strokes = strokesIn(container, scene, exceptIds);
+  if (strokes.length === 0) return false;
+  return pickWalled(container, analyzeGrid(container, strokes)) !== null;
 }
 
 function strokesIn(
@@ -86,7 +125,11 @@ function pickInterior(container: Rect, analysis: GridAnalysis): Rect | null {
   );
 }
 
-function analyzeGrid(container: Rect, strokes: readonly StrokeElement[]): GridAnalysis {
+function analyzeGrid(
+  container: Rect,
+  strokes: readonly StrokeElement[],
+  around?: Point,
+): GridAnalysis {
   const cellW = container.width / GRID;
   const cellH = container.height / GRID;
   const occupied = rasterizeStrokes(container, strokes, cellW, cellH);
@@ -129,6 +172,7 @@ function analyzeGrid(container: Rect, strokes: readonly StrokeElement[]): GridAn
       width: (c1 - c0 + 1) * cellW,
       height: (r1 - r0 + 1) * cellH,
     };
+    if (around && !isInOrBeside(candidate, around, strokes)) return;
     const area = rectArea(candidate);
     if (!bestAny || area > rectArea(bestAny)) bestAny = candidate;
     const walls =
@@ -163,6 +207,25 @@ function analyzeGrid(container: Rect, strokes: readonly StrokeElement[]): GridAn
   }
 
   return { best4, best3, bestAny };
+}
+
+function isInOrBeside(box: Rect, point: Point, strokes: readonly StrokeElement[]): boolean {
+  const nearest: Point = {
+    x: clamp(point.x, box.x, rectRight(box)),
+    y: clamp(point.y, box.y, rectBottom(box)),
+  };
+  const reach = distance(point, nearest);
+  if (reach === 0) return true;
+  if (reach > Math.min(box.width, box.height) * MAX_EDGE_SHARE) return false;
+  const way = rectFromPoints(point, nearest);
+  let isInkBetween = false;
+  for (const stroke of strokes) {
+    if (rectDistance(stroke, way) > 0) continue;
+    visitSegments(stroke, (x0, y0, x1, y1) => {
+      isInkBetween ||= segmentDistance(point, nearest, { x: x0, y: y0 }, { x: x1, y: y1 }) === 0;
+    });
+  }
+  return !isInkBetween;
 }
 
 function rasterizeStrokes(
@@ -249,4 +312,61 @@ function visitSegments(
     if (ax === undefined || ay === undefined || bx === undefined || by === undefined) continue;
     visit(x + ax, y + ay, x + bx, y + by);
   }
+}
+
+export function enclosingInterior(
+  area: Rect,
+  exceptIds: readonly ElementId[],
+  scene: SceneData,
+): Rect | null {
+  const excluded = new Set(exceptIds);
+  const innerLimit = inflateRect(area, 4);
+  const outerStrokes = Object.values(scene.elements).filter(
+    (element): element is StrokeElement =>
+      element.type === 'stroke' &&
+      !excluded.has(element.id) &&
+      !rectContainsRect(innerLimit, element),
+  );
+  if (outerStrokes.length === 0) return null;
+
+  const strictlySurrounds = (bounds: Rect) =>
+    bounds.x < area.x &&
+    rectRight(bounds) > rectRight(area) &&
+    bounds.y < area.y &&
+    rectBottom(bounds) > rectBottom(area);
+
+  const candidates: Rect[] = [];
+  for (const stroke of outerStrokes) {
+    if (strictlySurrounds(stroke)) candidates.push(stroke);
+  }
+  const byId = new Map(outerStrokes.map((stroke) => [stroke.id, stroke]));
+  for (const cluster of clusterStrokes(outerStrokes)) {
+    if (!strictlySurrounds(cluster.bounds)) continue;
+    const members = cluster.elementIds.flatMap((id) => byId.get(id) ?? []);
+    if (surroundsAllSides(area, cluster.bounds, members)) candidates.push(cluster.bounds);
+  }
+  const [container] = candidates.toSorted((a, b) => rectArea(a) - rectArea(b));
+  if (!container) return null;
+
+  return innerBoxAround(container, rectCenter(area), scene, exceptIds);
+}
+
+function surroundsAllSides(area: Rect, bounds: Rect, members: readonly StrokeElement[]): boolean {
+  const strips: Rect[] = [
+    { x: area.x, y: bounds.y, width: area.width, height: Math.max(1, area.y - bounds.y) },
+    {
+      x: area.x,
+      y: rectBottom(area),
+      width: area.width,
+      height: Math.max(1, rectBottom(bounds) - rectBottom(area)),
+    },
+    { x: bounds.x, y: area.y, width: Math.max(1, area.x - bounds.x), height: area.height },
+    {
+      x: rectRight(area),
+      y: area.y,
+      width: Math.max(1, rectRight(bounds) - rectRight(area)),
+      height: area.height,
+    },
+  ];
+  return strips.every((strip) => members.some((stroke) => rectsIntersect(stroke, strip)));
 }

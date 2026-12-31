@@ -24,6 +24,7 @@ import {
 import { composeResult, type Writers } from './composeResult';
 import { MAX_DEFAULT_FILL_RATIO, SIZE_STEP } from './fitResult';
 import { surroundingWritingHeight, USUAL_LETTER } from './handwritingNear';
+import { enclosingInterior, hasWalledInterior } from './innerBox';
 import type { ReplaceHint } from './materializeProposal';
 import { findOriginal, targetOf, type Original } from './originals';
 import { strokesOf } from './pagePlace';
@@ -158,28 +159,30 @@ interface TargetRoom {
   allExceptIds: ElementId[];
 }
 
-function resolveTargetRoom({
-  anchor,
-  placement,
-  size,
-  isInPlace,
-  context,
-  before,
-  elementIds,
-  replacing,
-}: MoveOptions): TargetRoom {
+function resolveTargetRoom(
+  currentArea: Rect,
+  { anchor, placement, size, isInPlace, context, before, elementIds, replacing }: MoveOptions,
+): TargetRoom {
   const allExceptIds = [...elementIds, ...(replacing?.exceptIds ?? [])];
   let frameInside: Rect | undefined;
   let destinationArea: Rect | undefined;
   if (placement === 'inside' && !isInPlace) {
     const container = resolveContainer(anchor, context, before.scene);
-    if (container?.isFrame) {
+    const isWalled =
+      container !== null &&
+      (container.isFrame ||
+        (!container.isExplicitBox &&
+          hasWalledInterior(container.rect, before.scene, allExceptIds)));
+    if (isWalled) {
       frameInside = insideArea(anchor, context, before.scene, allExceptIds) ?? undefined;
     } else {
       destinationArea = replacing?.area ?? container?.rect;
     }
-  } else if (replacing?.area) {
-    destinationArea = replacing.area;
+  } else {
+    destinationArea = replacing?.area ?? undefined;
+    if (isInPlace) {
+      frameInside = enclosingInterior(currentArea, allExceptIds, before.scene) ?? undefined;
+    }
   }
   const fillFree =
     !frameInside && size === 'fill'
@@ -248,7 +251,7 @@ function recomposeElements(
 async function movePendingResult(pending: Result, options: MoveOptions): Promise<Result | null> {
   const currentArea = rectUnion(pending.elements);
   if (!currentArea) return null;
-  const targetRoom = resolveTargetRoom(options);
+  const targetRoom = resolveTargetRoom(currentArea, options);
   const { fitInside } = targetRoom;
   const shouldRecompose =
     fitInside !== undefined || options.size !== undefined || options.scale !== undefined;
@@ -295,7 +298,7 @@ async function movePendingEdit(
     width: edit.size.width,
     height: edit.size.height,
   };
-  const targetRoom = resolveTargetRoom(options);
+  const targetRoom = resolveTargetRoom(currentArea, options);
   const { fitInside } = targetRoom;
   let nextData = edit.data;
   let nextSize = edit.size;
@@ -354,7 +357,7 @@ async function moveAcceptedElements(
 ): Promise<MovedResult | null> {
   const currentArea = rectUnion(currentElements);
   if (!currentArea) return null;
-  const targetRoom = resolveTargetRoom(options);
+  const targetRoom = resolveTargetRoom(currentArea, options);
   const { fitInside, surroundingLetter } = targetRoom;
 
   const [single] = currentElements;

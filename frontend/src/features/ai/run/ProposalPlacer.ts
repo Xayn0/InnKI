@@ -14,6 +14,7 @@ import { resolveRegionOrSection } from '../context/resolveId';
 import { proposalArea } from '../proposals/footprint';
 import { insideArea, type Surroundings } from '../proposals/blockPlacement';
 import { USUAL_LETTER } from '../proposals/handwritingNear';
+import { enclosingInterior } from '../proposals/innerBox';
 import { materializeProposal, type ReplaceHint } from '../proposals/materializeProposal';
 import { letterOf } from '../proposals/moveProposal';
 import { findOriginal, targetOf } from '../proposals/originals';
@@ -416,7 +417,9 @@ export class ProposalPlacer {
       if (container && rectsIntersect(container, area)) return true;
       if (interior && rectsIntersect(interior, area)) return true;
     }
-    return false;
+    const frame = enclosingInterior(area, exceptIds, scene);
+    const neighbor = resolveNeighbor(anchor, this.context, scene)?.rect;
+    return Boolean(frame && neighbor && rectsIntersect(frame, neighbor));
   }
 
   private takesPlaceOf(write: WriteLike, erased: ErasedInRun, isOnly: boolean): boolean {
@@ -436,7 +439,9 @@ export class ProposalPlacer {
       if (container && rectsIntersect(container, area)) return true;
       if (interior && rectsIntersect(interior, area)) return true;
     }
-    return false;
+    const frame = enclosingInterior(area, exceptIds, scene);
+    const neighbor = resolveNeighbor(anchor, this.context, scene)?.rect;
+    return Boolean(frame && neighbor && rectsIntersect(frame, neighbor));
   }
 
   private areaOfChange(change: PendingChange): Rect | null {

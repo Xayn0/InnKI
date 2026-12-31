@@ -37,7 +37,7 @@ export function assignAliases(regions: readonly CanvasRegion[]): AliasedRegions 
   }
 
   return {
-    regions: ordered.map((region) => ({
+    regions: regions.map((region) => ({
       ...region,
       id: aliasOf.get(region) ?? region.id,
     })),
