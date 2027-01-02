@@ -186,9 +186,11 @@ export class ProposalPlacer {
     if (!result || signal.aborted) return null;
 
     const { proposal: pending, takesBack } = result;
+    const removedElements =
+      pending?.kind === 'erase' ? pickElements(this.lookAround().scene, pending.elementIds) : [];
     const erased: ErasedInRun = {
       regionIds,
-      target: targetOf(original.elements),
+      target: targetOf(removedElements.length > 0 ? removedElements : original.elements),
       takesBack: pending ? [pending.id] : [],
       area: original.area,
       letterHeight: letterOf(original),

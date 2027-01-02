@@ -288,4 +288,29 @@ describe('region colors and block descriptions', () => {
       { id: 'ai-1', author: 'ai', content: '$x = 2$' },
     ]);
   });
+
+  it('transfers selected state from superseded originals to pending replacements', () => {
+    const original = {
+      id: 'ink-1',
+      kind: 'ink' as const,
+      elementIds: ['s1'],
+      bounds: rect(10, 10, 100, 40),
+      selected: true,
+      author: 'user' as const,
+    };
+    const replacement = {
+      id: 'ai-1',
+      kind: 'ai' as const,
+      elementIds: ['a1'],
+      bounds: rect(10, 10, 100, 40),
+      selected: false,
+      author: 'ai' as const,
+      proposalId: 'p1',
+      replacesElementIds: ['s1'],
+    };
+    const merged = withPending([original], [replacement]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.id).toBe('ai-1');
+    expect(merged[0]?.selected).toBe(true);
+  });
 });

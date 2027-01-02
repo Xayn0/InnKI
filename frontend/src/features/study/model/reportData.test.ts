@@ -497,4 +497,29 @@ describe('buildStudyAnalyticsDigest', () => {
       ['DSA', 0, 1],
     ]);
   });
+
+  it('keeps distinct same-name notebooks separate in subject matrices and marks truncated trends', () => {
+    const digest = buildStudyAnalyticsDigest({
+      sessions: [
+        booked(daysAgo(1, 9), 40, { notebookId: 'nb-a', plannedMinutes: 40 }),
+        booked(daysAgo(2, 9), 40, { notebookId: 'nb-b', plannedMinutes: 40 }),
+        booked(daysAgo(120 * 7, 10), 40, { notebookId: 'nb-c', plannedMinutes: 40 }),
+      ],
+      breaks: [],
+      notebooks: [
+        { id: 'nb-a', name: 'Math' },
+        { id: 'nb-b', name: 'Math' },
+        { id: 'nb-c', name: 'Physics' },
+      ],
+      fromDate: null,
+      toDate: null,
+      now: NOON,
+    });
+
+    expect(digest.subjects.filter((s) => s.name === 'Math')).toHaveLength(2);
+    expect(digest.subjectTimeMatrix).toEqual([]);
+    expect(digest.subjectPlanMatrix).toEqual([]);
+    expect(digest.trendSeries.truncated).toBe(true);
+    expect(digest.trendSeries.points).toHaveLength(104);
+  });
 });

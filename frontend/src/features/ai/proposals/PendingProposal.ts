@@ -19,6 +19,7 @@ export interface Result {
   elements: Array<BlockElement | StrokeElement>;
 
   letterHeight?: number;
+  isDrawing?: boolean;
 }
 
 export type PendingChange =

@@ -172,11 +172,24 @@ describe('writeByHand', () => {
 
   it('preserves word spacing between adjacent colored spans', async () => {
     const strokes = await strokesOf(markdown('\\textcolor{red}{Alpha}\\textcolor{blue}{Beta}'));
-    const redRight = Math.max(
-      ...strokes.filter((s) => s.color === 'ink.red').map((s) => s.x + s.width),
-    );
-    const blueLeft = Math.min(...strokes.filter((s) => s.color === 'ink.blue').map((s) => s.x));
+    const redStrokes = strokes.filter((s) => s.color === 'ink.red');
+    const blueStrokes = strokes.filter((s) => s.color === 'ink.blue');
+    expect(redStrokes.length).toBeGreaterThan(0);
+    expect(blueStrokes.length).toBeGreaterThan(0);
+    const redRight = Math.max(...redStrokes.map((s) => s.x + s.width));
+    const blueLeft = Math.min(...blueStrokes.map((s) => s.x));
     expect(blueLeft - redRight).toBeGreaterThan(5);
+  });
+
+  it('keeps mid-word color changes joined without a word space', async () => {
+    const strokes = await strokesOf(markdown('\\textcolor{red}{un}\\textcolor{blue}{known}'));
+    const redStrokes = strokes.filter((s) => s.color === 'ink.red');
+    const blueStrokes = strokes.filter((s) => s.color === 'ink.blue');
+    expect(redStrokes.length).toBeGreaterThan(0);
+    expect(blueStrokes.length).toBeGreaterThan(0);
+    const redRight = Math.max(...redStrokes.map((s) => s.x + s.width));
+    const blueLeft = Math.min(...blueStrokes.map((s) => s.x));
+    expect(blueLeft - redRight).toBeLessThan(6);
   });
 
   it('expands wrapped multi-line table headers so the row-1 horizontal rule never slices header text', async () => {

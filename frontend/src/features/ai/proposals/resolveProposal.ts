@@ -63,6 +63,21 @@ export function toPreviewItem(proposal: PendingProposal, scene: SceneData): Prev
   }
 }
 
+export function toPreviewItems(
+  proposals: readonly PendingProposal[],
+  scene: SceneData,
+): PreviewItem[] {
+  const items: PreviewItem[] = [];
+  let current = scene;
+  for (const proposal of proposals) {
+    const item = toPreviewItem(proposal, current);
+    if (item) items.push(item);
+    const command = toCommand(resolve(proposal, current), current);
+    if (command) current = command.apply(current);
+  }
+  return items;
+}
+
 export function toAcceptCommand(
   proposals: readonly PendingProposal[],
   scene: SceneData,

@@ -55,7 +55,10 @@ export async function buildRunContext(
 
   const scope = selection.length > 0 ? 'visible' : chosenScope;
   const selectedBounds = selection.length > 0 ? rectUnion(pickElements(scene, selection)) : null;
-  const maxSide = legibleSide(scene, selectedBounds ?? viewport);
+  const maxSide = legibleSide(
+    scene,
+    scope === 'document' ? undefined : (selectedBounds ?? viewport),
+  );
   const waiting = pendingRegions(pending, scene);
   const page = readPage(
     scene,

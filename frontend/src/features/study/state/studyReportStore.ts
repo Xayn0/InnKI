@@ -53,7 +53,7 @@ interface StudyReportState {
   generateReport(options: GenerateReportOptions): Promise<StoredStudyReport | null>;
   cancelGeneration(): void;
   sendChatMessage(reportId: string, model: string, text: string): Promise<void>;
-  cancelChat(reportId: string): void;
+  cancelChat(reportId: string, options?: { discardPending?: boolean }): void;
   dismissChatError(reportId: string): void;
   deleteReport(reportId: string): Promise<void>;
 }
@@ -250,7 +250,15 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
   async sendChatMessage(reportId, model, text) {
     const trimmed = text.trim();
     if (!trimmed) return;
-    if (get().chatStreams[reportId]?.isStreaming) return;
+    const existingStream = get().chatStreams[reportId];
+    if (existingStream?.isStreaming) return;
+    if (
+      existingStream?.error &&
+      existingStream.pendingUserText &&
+      existingStream.pendingUserText !== trimmed
+    ) {
+      return;
+    }
 
     const target = get().reports.find((item) => item.id === reportId);
     if (!target) return;
@@ -419,6 +427,8 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
     } catch (error) {
       if (controller.signal.aborted) {
         set((state) => {
+          const current = state.chatStreams[reportId];
+          if (!current || !current.isStreaming) return state;
           const nextStreams = { ...state.chatStreams };
           delete nextStreams[reportId];
           return { chatStreams: nextStreams };
@@ -444,11 +454,25 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
     }
   },
 
-  cancelChat(reportId) {
+  cancelChat(reportId, options) {
     const controller = chatControllers.get(reportId);
     controller?.abort();
     chatControllers.delete(reportId);
     set((state) => {
+      const current = state.chatStreams[reportId];
+      if (!options?.discardPending && current?.pendingUserText) {
+        return {
+          chatStreams: {
+            ...state.chatStreams,
+            [reportId]: {
+              isStreaming: false,
+              streamingText: '',
+              pendingUserText: current.pendingUserText,
+              error: 'Reply stopped. Retry or dismiss to continue.',
+            },
+          },
+        };
+      }
       const nextStreams = { ...state.chatStreams };
       delete nextStreams[reportId];
       return { chatStreams: nextStreams };
@@ -466,7 +490,7 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
   },
 
   async deleteReport(reportId) {
-    get().cancelChat(reportId);
+    get().cancelChat(reportId, { discardPending: true });
     set((state) => ({
       reports: state.reports.filter((item) => item.id !== reportId),
     }));

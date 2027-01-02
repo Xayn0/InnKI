@@ -18,7 +18,10 @@ export function describeSections(
   aliasOf?: ReadonlyMap<CanvasRegion, string>,
 ): DescribedSection[] {
   return sections.flatMap(({ id, regions, bounds: whole, area }) => {
-    const visible = regions.flatMap((region) => shown.get(aliasOf?.get(region) ?? region.id) ?? []);
+    const visible = regions.flatMap((region) => {
+      const id = aliasOf ? aliasOf.get(region) : region.id;
+      return id ? (shown.get(id) ?? []) : [];
+    });
 
     const image = Math.max(...visible.map((region) => region.image));
     const mapping = images[image];

@@ -3,6 +3,7 @@ import { useStore } from 'zustand';
 import { cn } from '@/shared/lib/cn';
 import { useCanvas } from '../hooks/canvasContext';
 import { useFollowView } from '../hooks/useFollowView';
+import { previewScaleFor } from '../model/scale';
 import { ElementContent, type ContentElement } from './ElementContent';
 
 interface ContentItemProps {
@@ -35,7 +36,7 @@ export const ContentItem = memo(function ContentItem({
       const { interaction } = view.getState();
       const isSelected = !ghost && store.getState().selection.includes(id);
       if (interaction.kind === 'resizing' && isSelected) {
-        const s = interaction.scale;
+        const s = previewScaleFor(element, interaction.scale);
         const dx = interaction.anchor.x + (element.x - interaction.anchor.x) * s - element.x;
         const dy = interaction.anchor.y + (element.y - interaction.anchor.y) * s - element.y;
         node.style.transformOrigin = 'top left';
@@ -49,7 +50,7 @@ export const ContentItem = memo(function ContentItem({
       node.style.scale = '';
       node.style.translate = `${x}px ${y}px`;
     },
-    [store, view, ghost, id, element.x, element.y],
+    [store, view, ghost, id, element],
   );
   const ref = useFollowView<HTMLDivElement>(follow);
 

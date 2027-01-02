@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AnnotationElement, ImageElement } from '@/features/canvas';
 import { rect, sceneOf, stroke } from '../testing/fixtures';
 import type { PendingProposal } from './PendingProposal';
-import { toAcceptCommand, toPreviewItem } from './resolveProposal';
+import { toAcceptCommand, toPreviewItem, toPreviewItems } from './resolveProposal';
 
 const image: ImageElement = {
   id: 'img-1',
@@ -109,5 +109,34 @@ describe('resolveProposal move scaling', () => {
     const command = toAcceptCommand([proposal], draggedScene);
     const after = command!.apply(draggedScene);
     expect(after.elements['ov-1']).toMatchObject({ x: 170, y: 170 });
+  });
+
+  it('projects pending move before subsequent overlay add in toPreviewItems', () => {
+    const movedImage: ImageElement = { ...image, x: image.x + 50, y: image.y + 30 };
+    const moveProposal: PendingProposal = {
+      id: 'move-img',
+      kind: 'move',
+      elements: [movedImage],
+      target: [{ id: image.id, x: image.x, y: image.y }],
+    };
+    const overlayStroke = stroke('ov-2', rect(120, 140, 40, 40));
+    const overlayProposal: PendingProposal = {
+      id: 'add-overlay',
+      kind: 'add',
+      data: { kind: 'markdown', markdown: '' },
+      elements: [overlayStroke],
+      target: [{ id: image.id, x: image.x, y: image.y }],
+    };
+    const scene = sceneOf(image);
+
+    const previews = toPreviewItems([moveProposal, overlayProposal], scene);
+    expect(previews).toHaveLength(2);
+    expect(previews[0]?.elements[0]).toMatchObject({ x: 150, y: 150 });
+    expect(previews[1]?.elements[0]).toMatchObject({ x: 170, y: 170 });
+
+    const command = toAcceptCommand([moveProposal, overlayProposal], scene);
+    const after = command!.apply(scene);
+    expect(after.elements[image.id]).toMatchObject({ x: 150, y: 150 });
+    expect(after.elements['ov-2']).toMatchObject({ x: 170, y: 170 });
   });
 });

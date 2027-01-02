@@ -271,6 +271,7 @@ export function activitySeriesInRange(
   endDay: Date,
   now: Date,
   maxDailyDays = 24,
+  maxWeeklyBuckets = MAX_WEEKLY_BUCKETS,
 ): ActivitySeries {
   const normalizedStart = startOfDay(startDay);
   const normalizedEnd = startOfDay(endDay);
@@ -281,7 +282,14 @@ export function activitySeriesInRange(
   if (spanDays <= maxDailyDays) {
     return buildDailyActivitySeries(sessions, breaks, spanDays, now, normalizedEnd);
   }
-  return buildWeeklyActivitySeries(sessions, breaks, normalizedStart, now, normalizedEnd);
+  return buildWeeklyActivitySeries(
+    sessions,
+    breaks,
+    normalizedStart,
+    now,
+    normalizedEnd,
+    maxWeeklyBuckets,
+  );
 }
 
 function findEarliestActivityDay(
@@ -414,12 +422,13 @@ function buildWeeklyActivitySeries(
   earliestDay: Date,
   now: Date,
   endDay: Date = startOfDay(now),
+  maxWeeklyBuckets = MAX_WEEKLY_BUCKETS,
 ): ActivitySeries {
   const endMonday = startOfWeek(endDay);
   const currentMondayKey = dayKey(startOfWeek(now));
   const earliestMonday = startOfWeek(earliestDay);
   const weeksSpan = Math.floor(daysBetween(earliestMonday, endMonday) / 7) + 1;
-  const weeksCount = Math.min(MAX_WEEKLY_BUCKETS, Math.max(1, weeksSpan));
+  const weeksCount = Math.min(maxWeeklyBuckets, Math.max(1, weeksSpan));
   const buckets = aggregateActivityBuckets(
     sessions,
     breaks,

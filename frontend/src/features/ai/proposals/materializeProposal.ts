@@ -209,17 +209,20 @@ async function addNew(
     ...(replacing?.takesBack ?? []),
   ];
   const cleared = without(surroundings, takesBack);
-  const position = fitInside
-    ? placeInside(result.size, fitInside, cleared.pending, surroundings.scene)
-    : replacing?.area
-      ? findRoomInPlaceOf(
-          replacing.area,
-          exceptIds,
-          result.size,
-          cleared,
-          replacing.target.length > 0,
-        )
-      : findPosition(result.size, anchor, placement, context, cleared, exceptIds);
+  const position =
+    fitInside && result.fitsInside !== false
+      ? placeInside(result.size, fitInside, cleared.pending, surroundings.scene)
+      : fitInside
+        ? findPosition(result.size, anchor, 'below', context, cleared, exceptIds)
+        : replacing?.area
+          ? findRoomInPlaceOf(
+              replacing.area,
+              exceptIds,
+              result.size,
+              cleared,
+              replacing.target.length > 0,
+            )
+          : findPosition(result.size, anchor, placement, context, cleared, exceptIds);
 
   const content = result.placeAt(position);
   if (replacing && replacing.target.length > 0) {
@@ -405,6 +408,7 @@ function regionBoxesOf(
   for (const regionId of regionIds) {
     const region = resolveRegion(regionId, context);
     if (!region || (region.proposalId && pendingIds.has(region.proposalId))) continue;
+    if (region.kind === 'frame' || region.kind === 'divider') continue;
     const regionElements = pickElements(scene, region.elementIds).filter(
       (element) => !element.locked && element.type !== 'annotation',
     );
@@ -475,18 +479,26 @@ function materializeSketch(
 
     const groupId = nanoid();
     const sourceText = describeSketch(proposal.title, spec);
+    const region = anchor.regionId ? resolveRegion(anchor.regionId, context) : undefined;
+    const targetIds = anchor.regionId
+      ? resolveElementIds(anchor.regionId, context, before.scene)
+      : [];
+    const anchorElements = targetIds.length > 0 ? pickElements(before.scene, targetIds) : [];
+    const currentBounds = rectUnion(anchorElements);
+    const rebase =
+      region && currentBounds
+        ? { x: currentBounds.x - region.bounds.x, y: currentBounds.y - region.bounds.y }
+        : { x: 0, y: 0 };
     const strokes = rendered.strokes.map((stroke, index) => ({
       ...stroke,
       id: nanoid(),
+      x: stroke.x + rebase.x,
+      y: stroke.y + rebase.y,
       author: 'ai' as const,
       groupId,
       ...(index === 0 && sourceText ? { sourceText } : {}),
     }));
-    const targetIds = anchor.regionId
-      ? resolveElementIds(anchor.regionId, context, before.scene)
-      : [];
-    const target =
-      targetIds.length > 0 ? targetOf(pickElements(before.scene, targetIds)) : undefined;
+    const target = anchorElements.length > 0 ? targetOf(anchorElements) : undefined;
     return {
       proposal: {
         id: proposal.id,
@@ -494,6 +506,7 @@ function materializeSketch(
         data: { kind: 'markdown' as const, markdown: '', title: proposal.title },
         elements: strokes,
         letterHeight: letter,
+        isDrawing: true,
         ...(target && target.length > 0 ? { target } : {}),
       },
       takesBack: [],
@@ -582,6 +595,7 @@ function materializeSketch(
     data: { kind: 'markdown' as const, markdown: '', title: proposal.title },
     elements: strokes,
     letterHeight: letter,
+    isDrawing: true,
   };
   if (replacing && replacing.target.length > 0) {
     return {

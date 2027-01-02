@@ -72,7 +72,7 @@ export function clampScaleToPaper(
   paperCorner: Point | null,
 ): number {
   const largestSide = Math.max(1, origin.width, origin.height);
-  const minScale = Math.max(MIN_RESIZE_SCALE, MIN_RESIZE_DIMENSION / largestSide);
+  const minScale = Math.min(1, Math.max(MIN_RESIZE_SCALE, MIN_RESIZE_DIMENSION / largestSide));
   let maxScale = MAX_RESIZE_SCALE;
   if (paperCorner) {
     if (origin.x < anchor.x) {
@@ -83,6 +83,22 @@ export function clampScaleToPaper(
     }
   }
   return clamp(scale, minScale, Math.max(minScale, maxScale));
+}
+
+export function previewScaleFor(element: CanvasElement, scale: number): number {
+  if (element.type === 'text') {
+    const fontSize = clamp(
+      Math.round(element.fontSize * scale),
+      MIN_TEXT_FONT_SIZE,
+      MAX_TEXT_FONT_SIZE,
+    );
+    return fontSize / Math.max(element.fontSize, 1);
+  }
+  if (element.type === 'block') {
+    const prev = element.scale ?? 1;
+    return clamp(prev * scale, MIN_BLOCK_SCALE, MAX_BLOCK_SCALE) / Math.max(prev, 1e-6);
+  }
+  return scale;
 }
 
 export function computeCornerScale(
@@ -136,32 +152,46 @@ export function scaleElement(
         MIN_TEXT_FONT_SIZE,
         MAX_TEXT_FONT_SIZE,
       );
+      const effective = fontSize / Math.max(element.fontSize, 1);
       return {
         ...element,
         x,
         y,
-        width: Math.max(24, element.width * scale),
-        height: Math.max(Math.ceil(fontSize * 1.5), element.height * scale),
+        width: Math.max(24, element.width * effective),
+        height: Math.max(Math.ceil(fontSize * 1.5), element.height * effective),
         fontSize,
       };
     }
-    case 'block':
+    case 'block': {
+      const prevScale = element.scale ?? 1;
+      const nextScale = clamp(prevScale * scale, MIN_BLOCK_SCALE, MAX_BLOCK_SCALE);
+      const effective = nextScale / Math.max(prevScale, 1e-6);
+      return {
+        ...element,
+        x: destination.x + (element.x - origin.x) * effective,
+        y: destination.y + (element.y - origin.y) * effective,
+        width: element.width * effective,
+        height: element.height * effective,
+        scale: nextScale,
+      };
+    }
+    case 'image': {
+      const minFactor = Math.min(
+        1,
+        Math.max(
+          MIN_RESIZE_DIMENSION / Math.max(element.width, 1),
+          MIN_RESIZE_DIMENSION / Math.max(element.height, 1),
+        ),
+      );
+      const factor = Math.max(scale, minFactor);
       return {
         ...element,
         x,
         y,
-        width: Math.max(24, element.width * scale),
-        height: Math.max(24, element.height * scale),
-        scale: clamp((element.scale ?? 1) * scale, MIN_BLOCK_SCALE, MAX_BLOCK_SCALE),
+        width: element.width * factor,
+        height: element.height * factor,
       };
-    case 'image':
-      return {
-        ...element,
-        x,
-        y,
-        width: Math.max(MIN_RESIZE_DIMENSION, element.width * scale),
-        height: Math.max(MIN_RESIZE_DIMENSION, element.height * scale),
-      };
+    }
     case 'annotation':
       return {
         ...element,

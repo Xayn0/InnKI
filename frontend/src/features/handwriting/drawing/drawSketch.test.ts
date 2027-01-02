@@ -260,6 +260,38 @@ describe('drawOverlaySketch', () => {
       expect(stroke.color).toBe('ink.blue');
       expect(stroke.x).toBeGreaterThan(centerX);
     }
+
+    const negSpec: SketchSpec = {
+      width: 400,
+      height: 300,
+      coordinateSpace: 'image',
+      items: [{ kind: 'arc', cx: 200, cy: 150, r: 50, startDeg: -90, endDeg: 0, color: 'blue' }],
+    };
+    const posSpec: SketchSpec = {
+      width: 400,
+      height: 300,
+      coordinateSpace: 'image',
+      items: [{ kind: 'arc', cx: 200, cy: 150, r: 50, startDeg: 270, endDeg: 0, color: 'blue' }],
+    };
+    expect(drawOverlaySketch(negSpec, mapping, STYLE).strokes.map((s) => s.points)).toEqual(
+      drawOverlaySketch(posSpec, mapping, STYLE).strokes.map((s) => s.points),
+    );
+  });
+
+  it('preserves opacity zero and bounds huge dashed circles and multi-turn arcs', () => {
+    const spec: SketchSpec = {
+      width: 400,
+      height: 300,
+      coordinateSpace: 'image',
+      items: [
+        { kind: 'line', x1: 10, y1: 10, x2: 90, y2: 10, opacity: 0, color: 'red' },
+        { kind: 'arc', cx: 200, cy: 150, r: 50, startDeg: 0, endDeg: 36000, color: 'blue' },
+        { kind: 'circle', cx: 200, cy: 150, rx: 5000, ry: 5000, dashed: true, color: 'green' },
+      ],
+    };
+    const result = drawOverlaySketch(spec, mapping, STYLE);
+    expect(result.strokes.some((s) => s.opacity === 0)).toBe(true);
+    expect(result.strokes.filter((s) => s.color === 'ink.green').length).toBeLessThanOrEqual(505);
   });
 
   it('clamps overlay text to a readable floor relative to surrounding letter height', () => {

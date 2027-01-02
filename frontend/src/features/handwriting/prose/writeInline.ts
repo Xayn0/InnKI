@@ -29,8 +29,9 @@ export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
   const pieces: Piece[] = [];
   let before: Before = 'nothing';
   let prevWasColorSpan = false;
+  let prevEndedLower = false;
 
-  const add = (added: readonly Piece[], { size, hand }: Writing) => {
+  const add = (added: readonly Piece[], { size, hand }: Writing, textHint = '') => {
     const [first, ...rest] = added;
     if (!first) return;
     const gap = before === 'nothing' ? TOUCHING : WORD_SPACE * (1 + hand.vary(0.3));
@@ -38,12 +39,13 @@ export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
     pieces.push({ ...first, gap: gap * size, breakable, startsLine: before === 'line' }, ...rest);
     before = 'nothing';
     prevWasColorSpan = false;
+    prevEndedLower = /[a-z]$/.test(textHint);
   };
 
   const visit = (node: Node, current: Writing) => {
     if (node.nodeType === Node.TEXT_NODE) {
       for (const part of (node.textContent ?? '').split(/(\s+)/)) {
-        if (part.trim() !== '') add(writeWord(part, current), current);
+        if (part.trim() !== '') add(writeWord(part, current), current, part);
         else if (part !== '' && before === 'nothing') before = 'space';
       }
       return;
@@ -64,11 +66,14 @@ export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
     }
     const inkColor = node.getAttribute('data-ink-color');
     if (inkColor) {
+      const nextText = node.textContent ?? '';
+      const continuesWord = prevEndedLower && /^[a-z]/.test(nextText);
       if (
         prevWasColorSpan &&
         before === 'nothing' &&
         pieces.length > 0 &&
-        !startsWithClosingPunct(node)
+        !startsWithClosingPunct(node) &&
+        !continuesWord
       ) {
         before = 'space';
       }
@@ -83,6 +88,7 @@ export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
       case 'br':
         before = 'line';
         prevWasColorSpan = false;
+        prevEndedLower = false;
         return;
       case 'strong':
       case 'b':

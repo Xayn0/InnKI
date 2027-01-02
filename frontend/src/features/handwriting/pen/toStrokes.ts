@@ -55,7 +55,7 @@ export function toStrokes(
       ? uniformPressure(samples, box, ink.pressure)
       : withPressure(samples, box, ink.pressure + (line.firm ? FIRMNESS : 0), hand);
     const opacity =
-      line.opacity !== undefined && Number.isFinite(line.opacity) && line.opacity > 0
+      line.opacity !== undefined && Number.isFinite(line.opacity) && line.opacity >= 0
         ? Math.min(1, line.opacity)
         : undefined;
     return {

@@ -9,6 +9,7 @@ interface MdNode {
 
 const SKIP_TYPES = new Set(['code', 'inlineCode', 'math', 'inlineMath']);
 const COLOR_HEADER = /\\textcolor(?:\s*(\[html\]))?\s*\{([^{}]+)\}\s*\{/gi;
+const MAX_COLOR_NESTING = 32;
 
 export function remarkColorSpans() {
   return (tree: MdNode) => transformNode(tree);
@@ -20,7 +21,8 @@ function transformNode(node: MdNode): void {
   node.children = transformChildren(node.children);
 }
 
-function transformChildren(children: readonly MdNode[]): MdNode[] {
+function transformChildren(children: readonly MdNode[], depth = 0): MdNode[] {
+  if (depth >= MAX_COLOR_NESTING) return [...children];
   const result: MdNode[] = [];
   let nodeIdx = 0;
   let charIdx = 0;
@@ -67,7 +69,7 @@ function transformChildren(children: readonly MdNode[]): MdNode[] {
       closing.nodeIdx,
       closing.charIdx,
     );
-    const inner = transformChildren(rawInner);
+    const inner = transformChildren(rawInner, depth + 1);
     const inkColor = resolveColor(Boolean(match[1]), match[2] ?? '');
     if (inkColor) result.push(colorSpan(inkColor, inner));
     else result.push(...inner);
@@ -98,13 +100,6 @@ function findMatchingBrace(
     const begin = i === startNodeIdx ? startCharIdx : 0;
     for (let j = begin; j < value.length; j += 1) {
       const ch = value[j];
-      if (ch === '\\' && j + 1 < value.length) {
-        const next = value[j + 1];
-        if (next === '{' || next === '}' || next === '\\') {
-          j += 1;
-          continue;
-        }
-      }
       if (ch === '{') {
         depth += 1;
       } else if (ch === '}') {

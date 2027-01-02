@@ -108,4 +108,19 @@ describe('remarkColorSpans', () => {
       },
     ]);
   });
+
+  it('closes spans after a literal trailing backslash and caps deep nesting without overflowing', () => {
+    const withSlash = run([{ type: 'text', value: '\\textcolor{red}{path\\} after' }]);
+    expect(withSlash.children).toEqual([
+      {
+        type: 'colorSpan',
+        data: { hName: 'span', hProperties: { 'data-ink-color': 'ink.red' } },
+        children: [{ type: 'text', value: 'path\\' }],
+      },
+      { type: 'text', value: ' after' },
+    ]);
+
+    const deep = '\\textcolor{red}{'.repeat(80) + 'ok' + '}'.repeat(80);
+    expect(() => run([{ type: 'text', value: deep }])).not.toThrow();
+  });
 });

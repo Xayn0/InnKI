@@ -172,6 +172,8 @@ export class PointerRouter {
     } else if (
       !this.active &&
       event.pointerType !== 'touch' &&
+      !this.panKeyHeld &&
+      isStyledTool(this.options.settings.getState().tool) &&
       this.options.store.getState().selection.length > 0
     ) {
       this.bounds = this.options.surface.getBoundingClientRect();

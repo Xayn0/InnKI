@@ -47,6 +47,27 @@ describe('layoutRegionTags', () => {
       }
     }
   });
+
+  it('separates colliding right-edge pending tags without looping back onto an occupied slot', () => {
+    const tags = Array.from({ length: 3 }, (_, i) => ({
+      id: `pending-${i + 1}`,
+      bounds: { x: 360, y: 370, width: 140, height: 30 },
+      kind: 'pending' as const,
+    }));
+    const laidOut = layoutRegionTags(
+      tags,
+      { originX: 0, originY: 0, scale: 1 },
+      { width: 600, height: 400 },
+      (text) => text.length * 8,
+    );
+
+    expect(laidOut).toHaveLength(3);
+    for (let i = 0; i < laidOut.length; i += 1) {
+      for (let j = i + 1; j < laidOut.length; j += 1) {
+        expect(rectsIntersect(laidOut[i]!.labelBox, laidOut[j]!.labelBox)).toBe(false);
+      }
+    }
+  });
 });
 
 describe('paintRuler', () => {

@@ -62,16 +62,6 @@ const NARROWEST = 10;
 
 const INSIDE_GAP = 8;
 
-function insetSubBox(box: Rect): Rect {
-  const pad = Math.min(Math.min(box.width, box.height) * 0.06, box.width * 0.2, box.height * 0.2);
-  return {
-    x: box.x + pad,
-    y: box.y + pad,
-    width: Math.max(1, box.width - 2 * pad),
-    height: Math.max(1, box.height - 2 * pad),
-  };
-}
-
 export function insideArea(
   anchor: Anchor,
   context: RunContext,
@@ -80,7 +70,6 @@ export function insideArea(
 ): Rect | null {
   const container = resolveContainer(anchor, context, scene);
   if (!container) return null;
-  if (container.isExplicitBox) return insetSubBox(container.rect);
   return innerBoxOf(container.rect, scene, exceptIds);
 }
 

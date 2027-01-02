@@ -4,6 +4,7 @@ import {
   distance,
   inflateRect,
   rectBottom,
+  rectContainsPoint,
   rectRight,
   rectUnion,
   translateRect,
@@ -43,9 +44,12 @@ export function resizeHandleAt(
   rect: Rect,
   hitRadius: number,
 ): ResizeCorner | null {
+  const effectiveRadius = rectContainsPoint(rect, screenPoint)
+    ? Math.min(hitRadius, Math.min(rect.width, rect.height) * 0.25)
+    : hitRadius;
   const corners = resizeCornerPositions(rect);
   let best: ResizeCorner | null = null;
-  let bestDistance = hitRadius;
+  let bestDistance = effectiveRadius;
   for (const corner of ['nw', 'ne', 'sw', 'se'] as const) {
     const dist = distance(screenPoint, corners[corner]);
     if (dist <= bestDistance) {

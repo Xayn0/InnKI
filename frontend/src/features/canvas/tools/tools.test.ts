@@ -229,6 +229,33 @@ describe('lasso', () => {
     drag('lasso', [[top.x + top.width + 10, top.y + top.height + 10]]);
     expect(store.getState().selection).toEqual(['top']);
   });
+
+  it('aborts an active resize if the selection or target element changes mid-gesture', () => {
+    const big = {
+      ...strokeOf('big', [
+        { x: 100, y: 100 },
+        { x: 300, y: 200 },
+      ]),
+      x: 100,
+      y: 100,
+      width: 200,
+      height: 100,
+    };
+    store = createSceneStore(sceneOf(big));
+    store.getState().setSelection(['big']);
+    const lasso = press('lasso', [
+      [310, 210],
+      [510, 310],
+    ]);
+    store.getState().setSelection([]);
+    lasso.onPointerUp({
+      current: { world: { x: 510, y: 310 }, screen: { x: 510, y: 310 }, time: 100, pressure: 0.5 },
+      samples: [],
+      pointerType: 'mouse',
+    });
+    expect(store.getState().scene.elements.big).toBe(big);
+    expect(store.getState().canUndo).toBe(false);
+  });
 });
 
 describe('hand', () => {

@@ -1307,11 +1307,11 @@ describe('orphaned annotation cleanup', () => {
       localCtx,
       () => ({ scene: localScene, viewport, zoom: 1, pending: [] }),
     );
-    if (erasedBoth?.proposal?.kind === 'erase') {
-      expect(erasedBoth.proposal.elementIds).toContain('cross-1');
-      expect(erasedBoth.proposal.elementIds).toContain('check-2');
-      expect(erasedBoth.proposal.elementIds).not.toContain('span');
-    }
+    expect(erasedBoth?.proposal?.kind).toBe('erase');
+    if (erasedBoth?.proposal?.kind !== 'erase') throw new Error('Expected erase');
+    expect(erasedBoth.proposal.elementIds).toContain('cross-1');
+    expect(erasedBoth.proposal.elementIds).toContain('check-2');
+    expect(erasedBoth.proposal.elementIds).not.toContain('span');
 
     const replaced = await materializeProposal(
       {

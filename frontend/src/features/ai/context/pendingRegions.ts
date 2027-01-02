@@ -20,20 +20,31 @@ export function withPending(
   const superseded = new Set<ElementId>(
     pending.flatMap((region) => region.replacesElementIds ?? []),
   );
-  return [
-    ...regions.filter((region) => {
-      if (ids.has(region.id)) return false;
-      if (
-        superseded.size > 0 &&
-        region.elementIds.length > 0 &&
-        region.elementIds.every((elementId) => superseded.has(elementId))
-      ) {
-        return false;
+  const selectedIds = new Set<string>();
+  const selectedElementIds = new Set<ElementId>();
+  const kept = regions.filter((region) => {
+    const replacedById = ids.has(region.id);
+    const replacedByElements =
+      superseded.size > 0 &&
+      region.elementIds.length > 0 &&
+      region.elementIds.every((elementId) => superseded.has(elementId));
+    if (replacedById || replacedByElements) {
+      if (region.selected) {
+        selectedIds.add(region.id);
+        for (const elementId of region.elementIds) selectedElementIds.add(elementId);
       }
-      return true;
-    }),
-    ...pending,
-  ];
+      return false;
+    }
+    return true;
+  });
+  const transferred = pending.map((region) => {
+    if (region.selected) return region;
+    const inherits =
+      selectedIds.has(region.id) ||
+      (region.replacesElementIds?.some((elementId) => selectedElementIds.has(elementId)) ?? false);
+    return inherits ? { ...region, selected: true } : region;
+  });
+  return [...kept, ...transferred];
 }
 
 function describe(proposal: PendingProposal, scene: SceneData): CanvasRegion | null {

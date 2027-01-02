@@ -421,14 +421,23 @@ function drawArc(item: SketchArcItem, ctx: SketchCanvas): Placed[] {
   const center = mapPoint(item.cx, item.cy, ctx);
   const rx = item.r * ctx.scaleX;
   const ry = item.r * ctx.scaleY;
-  let endDeg = item.endDeg;
-  if (endDeg < item.startDeg && endDeg >= 0 && item.startDeg - endDeg > 180) endDeg += 360;
-  const startRad = (item.startDeg * Math.PI) / 180;
+  const startDeg = ((item.startDeg % 360) + 360) % 360;
+  let endDeg: number;
+  if (Math.abs(item.endDeg - item.startDeg) >= 360 - 1e-6) {
+    endDeg = startDeg + 360;
+  } else {
+    endDeg = ((item.endDeg % 360) + 360) % 360;
+    if (endDeg < startDeg && startDeg - endDeg > 180) endDeg += 360;
+  }
+  const startRad = (startDeg * Math.PI) / 180;
   const endRad = (endDeg * Math.PI) / 180;
   const sweep = Math.abs(endRad - startRad);
   if (sweep < 1e-6) return [];
 
-  const steps = Math.max(8, Math.ceil((sweep / (Math.PI * 2)) * ELLIPSE_STEPS));
+  const steps = Math.min(
+    ELLIPSE_STEPS,
+    Math.max(8, Math.ceil((sweep / (Math.PI * 2)) * ELLIPSE_STEPS)),
+  );
   const points = ellipsePoints(center, rx, ry, startRad, endRad, steps);
   const parts: Placed[] = [lineArt(styledLines({ points }, item, ctx))];
 
@@ -533,7 +542,7 @@ function applyLineStyle(line: PenLine, props: StrokeStyleProps, ctx: SketchCanva
       ? props.strokeWidth * ctx.worldPerPx
       : undefined;
   const opacity =
-    props.opacity !== undefined && isPositiveFinite(props.opacity)
+    props.opacity !== undefined && Number.isFinite(props.opacity) && props.opacity >= 0
       ? Math.min(1, props.opacity)
       : undefined;
   return {
@@ -545,11 +554,25 @@ function applyLineStyle(line: PenLine, props: StrokeStyleProps, ctx: SketchCanva
   };
 }
 
+const MAX_DASHES = 500;
+
 function splitDashed(points: readonly PenPoint[], dash: number, gap: number): PenPoint[][] {
   if (points.length < 2 || dash <= 0) return points.length >= 2 ? [[...points]] : [];
+  let totalLen = 0;
+  for (let i = 0; i + 1 < points.length; i += 1) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    totalLen += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  if (totalLen <= 1e-6) return [];
+  const period = dash + Math.max(0, gap);
+  const scale = totalLen / period > MAX_DASHES ? totalLen / (period * MAX_DASHES) : 1;
+  const stepDash = dash * scale;
+  const stepGap = gap * scale;
+
   const dashes: PenPoint[][] = [];
   let drawing = true;
-  let remaining = dash;
+  let remaining = stepDash;
   let current: PenPoint[] = [{ ...points[0]! }];
 
   for (let i = 0; i + 1 < points.length; i += 1) {
@@ -566,7 +589,12 @@ function splitDashed(points: readonly PenPoint[], dash: number, gap: number): Pe
       consumed += step;
       remaining -= step;
       const t = consumed / segLen;
-      const pt: PenPoint = { x: a.x + dx * t, y: a.y + dy * t };
+      const atEnd = consumed >= segLen - 1e-6;
+      const pt: PenPoint = {
+        x: a.x + dx * t,
+        y: a.y + dy * t,
+        ...(atEnd && b.corner ? { corner: true } : {}),
+      };
       if (drawing) {
         current.push(pt);
       }
@@ -575,10 +603,10 @@ function splitDashed(points: readonly PenPoint[], dash: number, gap: number): Pe
           if (current.length >= 2) dashes.push(current);
           current = [];
           drawing = false;
-          remaining = gap;
+          remaining = stepGap;
         } else {
           drawing = true;
-          remaining = dash;
+          remaining = stepDash;
           current = [pt];
         }
       }

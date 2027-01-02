@@ -363,4 +363,48 @@ describe('useStudyReportStore', () => {
     expect(useStudyReportStore.getState().generating).toBe(false);
     expect(useToastStore.getState().toasts).toEqual([]);
   });
+
+  it('preserves pending user question when Stop is clicked and protects unsent errors from overwrite', async () => {
+    postAiJson.mockResolvedValueOnce({
+      resolvedModel: { id: 'auto', label: 'Auto', isFree: true },
+      report: makePayload('Stop safety review'),
+    });
+    streamAiSse.mockImplementationOnce(
+      (_path: string, _body: unknown, { signal }: { signal: AbortSignal }) =>
+        (async function* () {
+          yield { type: 'run.started', model: { id: 'auto', label: 'Auto', isFree: true } };
+          await new Promise<void>((_resolve, reject) => {
+            signal.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError')),
+            );
+          });
+        })(),
+    );
+
+    await useStudyReportStore.getState().load(null);
+    const created = await useStudyReportStore.getState().generateReport({
+      fromDate: null,
+      toDate: null,
+      model: 'auto',
+      now: NOON,
+    });
+    const sendPromise = useStudyReportStore
+      .getState()
+      .sendChatMessage(created!.id, 'auto', 'Keep this question?');
+    useStudyReportStore.getState().cancelChat(created!.id);
+    await sendPromise;
+
+    expect(useStudyReportStore.getState().chatStreams[created!.id]).toEqual({
+      isStreaming: false,
+      streamingText: '',
+      pendingUserText: 'Keep this question?',
+      error: 'Reply stopped. Retry or dismiss to continue.',
+    });
+
+    await useStudyReportStore.getState().sendChatMessage(created!.id, 'auto', 'Different question');
+    expect(useStudyReportStore.getState().chatStreams[created!.id]?.pendingUserText).toBe(
+      'Keep this question?',
+    );
+    expect(streamAiSse).toHaveBeenCalledTimes(1);
+  });
 });

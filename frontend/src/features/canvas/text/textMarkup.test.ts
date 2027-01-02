@@ -61,5 +61,7 @@ describe('renderTextHtml', () => {
   it('leaves empty or whitespace-only display math literal', () => {
     expect(renderTextHtml('$$$$', richText)).toBe('$$$$');
     expect(renderTextHtml('$$   $$', richText)).toBe('$$   $$');
+    const mixedEmpty = renderTextHtml('$$$$ and $$x$$', richText);
+    expect(mixedEmpty).toContain('$$$$ and <span class="katex-display">');
   });
 });

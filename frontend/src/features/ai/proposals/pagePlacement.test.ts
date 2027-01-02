@@ -122,7 +122,8 @@ describe.each([22, 150])('next to letters %s high', (letter) => {
       markdown: PROOF,
       screen: tightScreen,
     });
-    expect(kept.bounds.y).toBeLessThan(rectBottom(tightScreen));
+    expect(kept.bounds.y).toBeGreaterThanOrEqual(tightScreen.y);
+    expect(rectBottom(kept.bounds)).toBeLessThanOrEqual(rectBottom(tightScreen));
     expectClear(kept.bounds, page);
   });
 

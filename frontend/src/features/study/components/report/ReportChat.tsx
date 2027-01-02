@@ -42,9 +42,10 @@ export function ReportChat({ report, model, onModelChange }: ReportChatProps) {
     [messageCount, streamingText, pendingUserText],
   );
 
+  const hasUnsentError = Boolean(stream?.error && pendingUserText);
   const submit = (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed || isStreaming) return;
+    if (!trimmed || isStreaming || hasUnsentError) return;
     if (trimmed.length <= MAX_CHAT_USER_CHARS) setDraft('');
     void sendChatMessage(report.id, model, trimmed);
   };
@@ -168,10 +169,14 @@ export function ReportChat({ report, model, onModelChange }: ReportChatProps) {
             maxRows={5}
             maxLength={MAX_CHAT_USER_CHARS}
             aria-label="Ask about your performance review"
-            placeholder="Ask a follow-up question about your study habits…"
+            placeholder={
+              hasUnsentError
+                ? 'Retry or dismiss the unsent question first…'
+                : 'Ask a follow-up question about your study habits…'
+            }
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={handleKeyDown}
-            disabled={isStreaming}
+            disabled={isStreaming || hasUnsentError}
           />
           {draft.length >= CHAT_COUNTER_THRESHOLD && (
             <p
@@ -194,7 +199,7 @@ export function ReportChat({ report, model, onModelChange }: ReportChatProps) {
               <Button
                 variant="primary"
                 size="sm"
-                disabled={!draft.trim()}
+                disabled={!draft.trim() || hasUnsentError}
                 onClick={() => submit(draft)}
               >
                 <Send aria-hidden className="size-3.5" />

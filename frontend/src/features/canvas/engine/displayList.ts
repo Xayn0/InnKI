@@ -53,14 +53,17 @@ export function buildDisplayList(
         x: anchor.x + (element.x - anchor.x) * scale,
         y: anchor.y + (element.y - anchor.y) * scale,
       };
-      const bounds = scaledRect(paintedBounds(element), anchor, scale);
-      if (!rectsIntersect(bounds, visible)) return [];
       const box = {
         x: at.x,
         y: at.y,
         width: element.width * scale,
         height: element.height * scale,
       };
+      const bounds =
+        element.type === 'stroke'
+          ? inflateRect(box, (element.size * scale) / 2 + MARK_MARGIN)
+          : scaledRect(paintedBounds(element), anchor, scale);
+      if (!rectsIntersect(bounds, visible)) return [];
       const onPage = isOnPage(pages, rectCenter(box));
       return [{ element, opacity, at, bounds, scale, onPage, selected: true }];
     }

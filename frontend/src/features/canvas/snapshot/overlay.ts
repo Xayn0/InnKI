@@ -2,7 +2,7 @@ import { clamp } from '@/shared/lib/clamp';
 import type { SnapshotRegionTag } from '../api';
 import type { Projection } from '../engine/projection';
 import { rectBottom, rectRight, rectsIntersect } from '../model/geometry';
-import type { Rect, Size } from '../model/types';
+import type { Point, Rect, Size } from '../model/types';
 
 export interface PositionedTag {
   tag: SnapshotRegionTag;
@@ -125,26 +125,43 @@ export function layoutRegionTags(
     if (freeCorner) {
       candidate = freeCorner;
     } else {
+      const visited = new Set<string>();
       let x = leftX;
       let y = topY;
       candidate = { x, y, width: labelWidth, height: TAG_HEIGHT };
-      for (let step = 0; step < placed.length + 4; step += 1) {
+      visited.add(`${Math.round(x)},${Math.round(y)}`);
+      for (let step = 0; step < placed.length * 4 + 8; step += 1) {
         const hit = placed.find((other) => rectsIntersect(candidate, other));
         if (!hit) break;
-        const nextBelow = rectBottom(hit) + TAG_GAP;
-        if (nextBelow <= maxY) {
-          y = nextBelow;
-        } else {
-          const nextRight = rectRight(hit) + TAG_GAP;
-          if (nextRight <= maxX) {
-            x = nextRight;
-            y = topY;
-          } else {
-            x = clamp(hit.x - labelWidth - TAG_GAP, RULER_MARGIN, maxX);
-            y = clamp(topY, RULER_MARGIN, maxY);
+        const moves: Point[] = [
+          { x, y: rectBottom(hit) + TAG_GAP },
+          { x: rectRight(hit) + TAG_GAP, y: topY },
+          { x: hit.x - labelWidth - TAG_GAP, y: topY },
+          { x, y: hit.y - TAG_HEIGHT - TAG_GAP },
+        ].filter(
+          (pos) => pos.x >= RULER_MARGIN && pos.x <= maxX && pos.y >= RULER_MARGIN && pos.y <= maxY,
+        );
+        const next = moves.find((pos) => !visited.has(`${Math.round(pos.x)},${Math.round(pos.y)}`));
+        if (!next) break;
+        x = next.x;
+        y = next.y;
+        visited.add(`${Math.round(x)},${Math.round(y)}`);
+        candidate = { x, y, width: labelWidth, height: TAG_HEIGHT };
+      }
+      if (placed.some((other) => rectsIntersect(candidate, other))) {
+        const stepX = Math.max(8, Math.round(labelWidth / 2));
+        const stepY = TAG_HEIGHT + TAG_GAP;
+        let found: Rect | null = null;
+        for (let rowY = maxY; rowY >= RULER_MARGIN && !found; rowY -= stepY) {
+          for (let colX = RULER_MARGIN; colX <= maxX; colX += stepX) {
+            const probe: Rect = { x: colX, y: rowY, width: labelWidth, height: TAG_HEIGHT };
+            if (!placed.some((other) => rectsIntersect(probe, other))) {
+              found = probe;
+              break;
+            }
           }
         }
-        candidate = { x, y, width: labelWidth, height: TAG_HEIGHT };
+        if (found) candidate = found;
       }
     }
 

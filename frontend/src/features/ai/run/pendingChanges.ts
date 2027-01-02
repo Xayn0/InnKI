@@ -7,7 +7,7 @@ import {
   type PendingDocument,
   type PendingProposal,
 } from '../proposals/PendingProposal';
-import { isObsolete, toAcceptCommand, toPreviewItem } from '../proposals/resolveProposal';
+import { isObsolete, toAcceptCommand, toPreviewItems } from '../proposals/resolveProposal';
 import { getSession, updateSession, type AssistantSession } from '../state/assistantStore';
 import { createDocument, followCanvas } from './runBridge';
 
@@ -187,7 +187,7 @@ function showGhosts(documentId: string): void {
   const { pending } = getSession(documentId);
   const current = pending.filter((proposal) => !isObsolete(proposal, scene));
   if (current.length < pending.length) updateSession(documentId, { pending: current });
-  canvas.setPreview(current.flatMap((proposal) => toPreviewItem(proposal, scene) ?? []));
+  canvas.setPreview(toPreviewItems(current, scene));
 }
 
 const updaters = new Map<string, () => void>();

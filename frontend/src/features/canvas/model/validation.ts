@@ -145,7 +145,7 @@ function isScale(value: unknown): boolean {
 }
 
 function isOpacity(value: unknown): boolean {
-  return isNumber(value) && value > 0 && value <= 1;
+  return isNumber(value) && value >= 0 && value <= 1;
 }
 
 function isPoint(value: unknown): boolean {

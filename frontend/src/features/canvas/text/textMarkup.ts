@@ -3,11 +3,11 @@ import { getRichText, type RichText } from '@/features/blocks';
 import { escapeHtml } from '@/shared/lib/escapeHtml';
 import type { Size } from '../model/types';
 
-const MAX_TEXT_WIDTH = 640;
+export const MAX_TEXT_WIDTH = 640;
 export const TEXT_LINE_HEIGHT = 1.4;
 
 const MATH_TOKEN =
-  /(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$|(?<!\\)\$(?!\s|\$)([^$\n]+?)(?<!\s)(?<!\\)\$(?!\d|\$)/g;
+  /(?<!\\)\$\$([\s\S]*?)(?<!\\)\$\$|(?<!\\)\$(?!\s|\$)([^$\n]+?)(?<!\s)(?<!\\)\$(?!\d|\$)/g;
 
 export const TEXT_CONTENT_CLASS = '[&_.katex-display]:my-1';
 

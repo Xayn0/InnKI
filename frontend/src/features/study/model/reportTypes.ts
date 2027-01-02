@@ -132,6 +132,7 @@ export interface TrendSeriesPoint {
 export interface TrendSeriesDigest {
   unit: ActivityBucketKind;
   points: TrendSeriesPoint[];
+  truncated?: boolean;
 }
 
 export interface SubjectDigest {

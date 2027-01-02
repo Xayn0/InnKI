@@ -95,6 +95,9 @@ describe('geometry helpers', () => {
 
     const tiny = { x: 100, y: 100, width: 20, height: 10 };
     expect(clampScaleToPaper(tiny, { x: 100, y: 100 }, 0.1, null)).toBe(MIN_RESIZE_DIMENSION / 20);
+
+    const ultraTiny = { x: 100, y: 100, width: 10, height: 8 };
+    expect(clampScaleToPaper(ultraTiny, { x: 100, y: 100 }, 0.5, null)).toBe(1);
   });
 });
 

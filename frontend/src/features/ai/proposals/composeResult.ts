@@ -43,6 +43,7 @@ export const WRITERS: Writers = {
 
 export interface Composed {
   size: Size;
+  fitsInside?: boolean;
   placeAt: (position: Point) => Result;
 }
 
@@ -184,6 +185,7 @@ async function typesetInside(
   const size: Size = { width: width * scale, height: height * scale };
   return {
     size,
+    fitsInside: choice.fits,
     placeAt: (position) => ({ data, elements: [newBlock(data, size, scale, position)] }),
   };
 }

@@ -1,7 +1,7 @@
 import { useRichText } from '@/features/blocks';
 import { inkCssColor } from '../engine/palette';
 import type { TextElement } from '../model/types';
-import { renderTextHtml, TEXT_CONTENT_CLASS, textStyle } from '../text/textMarkup';
+import { MAX_TEXT_WIDTH, renderTextHtml, TEXT_CONTENT_CLASS, textStyle } from '../text/textMarkup';
 
 interface TextViewProps {
   element: TextElement;
@@ -14,7 +14,11 @@ export function TextView({ element, onPage }: TextViewProps) {
   return (
     <div
       className={TEXT_CONTENT_CLASS}
-      style={{ ...textStyle(element.fontSize), color: inkCssColor(element.color, onPage) }}
+      style={{
+        ...textStyle(element.fontSize),
+        maxWidth: `${Math.max(MAX_TEXT_WIDTH, Math.ceil(element.width))}px`,
+        color: inkCssColor(element.color, onPage),
+      }}
       dangerouslySetInnerHTML={{ __html: renderTextHtml(element.text, richText) }}
     />
   );

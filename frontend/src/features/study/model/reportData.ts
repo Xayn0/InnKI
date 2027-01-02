@@ -138,10 +138,9 @@ export function buildStudyAnalyticsDigest({
 
   const totals = computeTotals(inRangeSessions, sessions, endedBooked, inRangeBreaks, toDate, now);
   const trendSeries = computeTrendSeries(inRangeSessions, inRangeBreaks, bounds, now);
-  const subjects = computeSubjects(inRangeSessions, notebookNames, nowMs);
-  const topSubjectKeys = new Set(
-    subjects.slice(0, MAX_MATRIX_SUBJECTS).map((subject) => subject.name.toLowerCase()),
-  );
+  const subjectRows = computeSubjectRows(inRangeSessions, notebookNames, nowMs);
+  const subjects = subjectRows.map(({ digest }) => digest);
+  const topSubjectKeys = new Set(subjectRows.slice(0, MAX_MATRIX_SUBJECTS).map(({ key }) => key));
   const subjectTimeMatrix = computeSubjectTimeMatrix(
     inRangeSessions,
     notebookNames,
@@ -243,6 +242,8 @@ function resolveRangeBounds(
   return { startDay: earliestDay, endDay };
 }
 
+const MAX_TREND_WEEKLY_BUCKETS = 104;
+
 function computeTrendSeries(
   sessions: readonly StudySession[],
   breaks: readonly StudyBreak[],
@@ -252,9 +253,21 @@ function computeTrendSeries(
   if (bounds === null || (sessions.length === 0 && breaks.length === 0)) {
     return { unit: 'day', points: [] };
   }
-  const series = activitySeriesInRange(sessions, breaks, bounds.startDay, bounds.endDay, now);
+  const spanDays = daysBetween(bounds.startDay, bounds.endDay) + 1;
+  const series = activitySeriesInRange(
+    sessions,
+    breaks,
+    bounds.startDay,
+    bounds.endDay,
+    now,
+    24,
+    MAX_TREND_WEEKLY_BUCKETS,
+  );
+  const totalWeeks = Math.ceil(spanDays / 7);
+  const truncated = series.unit === 'week' && totalWeeks > MAX_TREND_WEEKLY_BUCKETS;
   return {
     unit: series.unit,
+    ...(truncated ? { truncated: true } : {}),
     points: series.points.map((point) => {
       const parsed = parseDayStart(point.key);
       return {
@@ -407,11 +420,16 @@ function computeStreaks(
   return { activeDays: activeInRange.size, currentStreak, longestStreak };
 }
 
-function computeSubjects(
+function subjectKey(session: StudySession, notebookNames: ReadonlyMap<string, string>): string {
+  const name = subjectName(session, notebookNames);
+  return session.notebookId ?? `title:${name.toLowerCase()}`;
+}
+
+function computeSubjectRows(
   sessions: readonly StudySession[],
   notebookNames: ReadonlyMap<string, string>,
   nowMs: number,
-): SubjectDigest[] {
+): Array<{ key: string; digest: SubjectDigest }> {
   interface Accumulator {
     name: string;
     sessionCount: number;
@@ -468,28 +486,35 @@ function computeSubjects(
     map.set(key, entry);
   }
 
-  return [...map.values()]
-    .map((entry) => ({
-      name: entry.name,
-      sessionCount: entry.sessionCount,
-      booked: entry.booked,
-      kept: entry.kept,
-      partly: entry.partly,
-      missed: entry.missed,
-      followThroughPct: entry.booked > 0 ? Math.round((entry.kept / entry.booked) * 100) : null,
-      focusMinutes: round1(entry.focusSeconds / 60),
-      avgCompletionPct:
-        entry.completionCount > 0 ? Math.round(entry.completionSum / entry.completionCount) : null,
-      completionSampleCount: entry.completionCount,
-      goalReachPct:
-        entry.goalsAnswered > 0
-          ? Math.round((entry.goalsReached / entry.goalsAnswered) * 100)
-          : null,
-      goalsAnswered: entry.goalsAnswered,
+  return [...map.entries()]
+    .map(([key, entry]) => ({
+      key,
+      digest: {
+        name: entry.name,
+        sessionCount: entry.sessionCount,
+        booked: entry.booked,
+        kept: entry.kept,
+        partly: entry.partly,
+        missed: entry.missed,
+        followThroughPct: entry.booked > 0 ? Math.round((entry.kept / entry.booked) * 100) : null,
+        focusMinutes: round1(entry.focusSeconds / 60),
+        avgCompletionPct:
+          entry.completionCount > 0
+            ? Math.round(entry.completionSum / entry.completionCount)
+            : null,
+        completionSampleCount: entry.completionCount,
+        goalReachPct:
+          entry.goalsAnswered > 0
+            ? Math.round((entry.goalsReached / entry.goalsAnswered) * 100)
+            : null,
+        goalsAnswered: entry.goalsAnswered,
+      },
     }))
     .sort(
       (a, b) =>
-        b.focusMinutes - a.focusMinutes || b.booked - a.booked || a.name.localeCompare(b.name),
+        b.digest.focusMinutes - a.digest.focusMinutes ||
+        b.digest.booked - a.digest.booked ||
+        a.digest.name.localeCompare(b.digest.name),
     )
     .slice(0, MAX_SUBJECTS);
 }
@@ -513,9 +538,10 @@ function computeSubjectTimeMatrix(
   const map = new Map<string, Cell>();
   for (const session of sessions) {
     const subject = subjectName(session, notebookNames);
-    if (!topSubjects.has(subject.toLowerCase())) continue;
+    const subjKey = subjectKey(session, notebookNames);
+    if (!topSubjects.has(subjKey)) continue;
     const part = partOfHour(new Date(session.startsAt).getHours());
-    const key = `${subject.toLowerCase()}::${part}`;
+    const key = `${subjKey}::${part}`;
     const cell = map.get(key) ?? {
       subject,
       part,
@@ -580,9 +606,10 @@ function computeSubjectPlanMatrix(
   const map = new Map<string, Cell>();
   for (const session of sessions) {
     const subject = subjectName(session, notebookNames);
-    if (!topSubjects.has(subject.toLowerCase())) continue;
+    const subjKey = subjectKey(session, notebookNames);
+    if (!topSubjects.has(subjKey)) continue;
     const plan = session.plan;
-    const key = `${subject.toLowerCase()}::${plan}`;
+    const key = `${subjKey}::${plan}`;
     const cell = map.get(key) ?? {
       subject,
       plan,
