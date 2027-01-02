@@ -423,7 +423,7 @@ async def test_pinned_free_route_fails_over_on_step_gt_zero_before_output():
     assert chain.pinned.spec.model == REQUESTY_GEMMA.routes[0].model
 
 
-def test_chain_timeout_constants_match_v15_tuning():
+def test_chain_timeout_constants_match_v148_tuning():
     assert FallbackChain.FIRST_SIGN_S == 20.0
     assert FallbackChain.SILENCE_S == 45.0
     assert FallbackChain.TURN_CAP_S == 120.0
