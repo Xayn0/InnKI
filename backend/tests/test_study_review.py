@@ -8,6 +8,7 @@ from app.agent.protocol import USER_API_KEY_HEADER, USER_PROVIDER_HEADER
 from app.llm.base import LLMError
 from app.llm.catalog import CatalogModel, RouteSpec
 from app.llm.chain import FallbackChain, Route
+from app.llm.types import TextDelta
 from app.study.prompts import REVIEW_SYSTEM_PROMPT
 from app.study.schemas import StudyReviewRequest, StudyReviewResponse, validate_analytics
 from tests.conftest import ClientFactory, FakeGateway, FakeSupabase
@@ -539,6 +540,17 @@ async def test_chat_empty_and_provider_error_emit_run_failed(
     broken_events = parse_sse(broken.text)
     assert broken_events[-1][0] == "run.failed"
     assert broken_events[-1][1]["error"]["code"] == "model_unavailable"
+
+    gateway.provider = ScriptedProvider([TextDelta("partial"), LLMError("unavailable", "cut off")])
+    interrupted = await client.post(
+        "/api/study/chat",
+        json=payload,
+        headers={"Authorization": f"Bearer {supabase.token()}"},
+    )
+    interrupted_events = parse_sse(interrupted.text)
+    assert interrupted_events[-1][0] == "run.failed"
+    assert interrupted_events[-1][1]["error"]["code"] == "interrupted"
+    assert "What it already did is kept." not in interrupted_events[-1][1]["error"]["message"]
 
 
 async def test_chat_enforces_body_limit_and_rate_limit(

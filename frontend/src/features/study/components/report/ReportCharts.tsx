@@ -1,6 +1,6 @@
 import { assertNever } from '@/shared/lib/assert';
 import { cn } from '@/shared/lib/cn';
-import { formatChartUnitValue } from '../../model/reportFormat';
+import { formatChartUnitValue, isPercentUnit } from '../../model/reportFormat';
 import type {
   BarChart,
   ChartTone,
@@ -66,7 +66,9 @@ function renderChartBody(chart: ReportChart) {
 }
 
 function BarChartView({ chart }: { chart: BarChart }) {
-  const max = Math.max(1, ...chart.items.map((item) => item.value));
+  const max = isPercentUnit(chart.unit)
+    ? Math.max(100, ...chart.items.map((item) => item.value))
+    : Math.max(1, ...chart.items.map((item) => item.value));
 
   return (
     <ul className="space-y-2.5">
@@ -158,7 +160,9 @@ function TrendChartView({ chart }: { chart: TrendChart }) {
   const padBottom = 26;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
-  const max = Math.max(1, ...chart.points.map((point) => point.value));
+  const max = isPercentUnit(chart.unit)
+    ? Math.max(100, ...chart.points.map((point) => point.value))
+    : Math.max(1, ...chart.points.map((point) => point.value));
 
   const coords = chart.points.map((point, index) => {
     const x =

@@ -1,7 +1,7 @@
 import { assertNever } from '@/shared/lib/assert';
 import { escapeHtml } from '@/shared/lib/escapeHtml';
 import { dayKey, formatMinutes, formatMonthDay, formatTime } from './days';
-import { formatChartUnitValue } from './reportFormat';
+import { formatChartUnitValue, isPercentUnit } from './reportFormat';
 import type {
   BarChart,
   ChartTone,
@@ -317,7 +317,9 @@ function renderChartHtml(chart: ReportChart): string {
 }
 
 function renderBarSvg(chart: BarChart): string {
-  const max = Math.max(1, ...chart.items.map((item) => item.value));
+  const max = isPercentUnit(chart.unit)
+    ? Math.max(100, ...chart.items.map((item) => item.value))
+    : Math.max(1, ...chart.items.map((item) => item.value));
   const labelWidth = 120;
   const barWidth = 220;
   const valueX = labelWidth + barWidth + 10;
@@ -402,7 +404,9 @@ function renderTrendSvg(chart: TrendChart): string {
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
   const midY = Math.round((padTop + plotH / 2) * 10) / 10;
-  const max = Math.max(1, ...chart.points.map((point) => point.value));
+  const max = isPercentUnit(chart.unit)
+    ? Math.max(100, ...chart.points.map((point) => point.value))
+    : Math.max(1, ...chart.points.map((point) => point.value));
   const coords = chart.points.map((point, index) => {
     const x =
       chart.points.length === 1

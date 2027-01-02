@@ -78,9 +78,10 @@ CHANGE_LEGEND = (
 )
 ANSWER_STYLES: dict[AnswerStyle, str] = {
     "handwriting": (
-        "Answer style: handwriting. What you put on the canvas is written by hand, in pen strokes."
+        "Answer style: handwriting (used only when editing the canvas, written by hand "
+        "in pen strokes)."
     ),
-    "typed": "Answer style: typed. What you put on the canvas is typeset in a block.",
+    "typed": "Answer style: typed (used only when editing the canvas, typeset in a block).",
 }
 
 
@@ -270,6 +271,34 @@ def _frame_containment(
     return contains, inside_of
 
 
+def _grid_membership(regions: Sequence[ContextRegion]) -> dict[str, str]:
+    grids = [
+        region
+        for region in regions
+        if region.grid is not None
+        and 1 <= region.grid.rows <= MAX_GRID_ANNOTATE_DIM
+        and 1 <= region.grid.cols <= MAX_GRID_ANNOTATE_DIM
+        and region.rect.width > 0
+        and region.rect.height > 0
+    ]
+    membership: dict[str, str] = {}
+    for region in regions:
+        if is_structural_region(region) or region.grid is not None:
+            continue
+        cx = region.rect.x + region.rect.width / 2
+        cy = region.rect.y + region.rect.height / 2
+        for board in grids:
+            if board.id == region.id or board.grid is None:
+                continue
+            r = board.rect
+            if r.x <= cx <= r.x + r.width and r.y <= cy <= r.y + r.height:
+                col = min(board.grid.cols - 1, max(0, int((cx - r.x) / r.width * board.grid.cols)))
+                row = min(board.grid.rows - 1, max(0, int((cy - r.y) / r.height * board.grid.rows)))
+                membership[region.id] = f"cell=({row},{col}) of {board.id}"
+                break
+    return membership
+
+
 def _list_regions(
     image: int,
     canvas: CanvasContext,
@@ -280,10 +309,11 @@ def _list_regions(
     if not image_regions:
         return [f"Image {image + 1}: empty"]
     contains, inside_of = _frame_containment(image_regions)
+    grid_cells = _grid_membership(image_regions)
     in_image = {region.id: region for region in image_regions}
 
     def describe(region: ContextRegion) -> str:
-        return _describe_region(region, contains, inside_of, inline_texts, ref_ids)
+        return _describe_region(region, contains, inside_of, grid_cells, inline_texts, ref_ids)
 
     lines = [f"Image {image + 1}:"]
     for section in canvas.sections:
@@ -313,7 +343,7 @@ def _describe_room(pixels: float | None) -> str:
 
 
 def _describe_place(rect: PixelRect) -> str:
-    return f"[{rect.x:.0f},{rect.y:.0f}..{rect.x + rect.width:.0f},{rect.y + rect.height:.0f}]"
+    return f"x={rect.x:.0f}..{rect.x + rect.width:.0f} y={rect.y:.0f}..{rect.y + rect.height:.0f}"
 
 
 def _describe_grid(rect: PixelRect, grid: GridDimensions) -> str | None:
@@ -330,6 +360,7 @@ def _describe_region(
     region: ContextRegion,
     contains: dict[str, list[str]],
     inside_of: dict[str, str],
+    grid_cells: dict[str, str],
     inline_texts: dict[str, str],
     ref_ids: set[str],
 ) -> str:
@@ -349,6 +380,8 @@ def _describe_region(
         parts.append(f"contains={','.join(contains[region.id])}")
     if parent := inside_of.get(region.id):
         parts.append(f"in={parent}")
+    if cell := grid_cells.get(region.id):
+        parts.append(cell)
     if region.grid is not None and (grid_info := _describe_grid(region.rect, region.grid)):
         parts.append(grid_info)
     if region.colors and any(color != "default" for color in region.colors):

@@ -171,4 +171,23 @@ describe('reportHtml', () => {
       `Generated: ${formatMonthDay(localDate)}, ${localDate.getFullYear()} at ${formatTime(localDate)}`,
     );
   });
+
+  it('scales percentage bar charts against 100 rather than the largest item', () => {
+    const entry = sampleReport();
+    entry.report.charts = [
+      {
+        kind: 'bar',
+        title: 'Follow-Through by Subject',
+        unit: '%',
+        items: [
+          { label: 'Linear Algebra', value: 90, detail: '9 kept of 10 booked', tone: 'studied' },
+          { label: 'Algorithms', value: 30, detail: '3 kept of 10 booked', tone: 'danger' },
+        ],
+      },
+    ];
+
+    const html = buildReportHtml(entry);
+    expect(html).toContain('width="198" height="14" rx="4" fill="var(--studied)"');
+    expect(html).toContain('width="66" height="14" rx="4" fill="var(--danger)"');
+  });
 });

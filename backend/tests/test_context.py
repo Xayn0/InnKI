@@ -46,8 +46,8 @@ def test_regions_are_listed_with_compact_coords_selection_and_inline_or_ref_text
         }
     )
 
-    assert '<scene>\nImage 1:\n- b1 (block) [0,0..10,10] SELECTED text="$x=2$"' in canvas
-    assert "- b2 (block) [0,0..10,10] text_ref=b2" in canvas
+    assert '<scene>\nImage 1:\n- b1 (block) x=0..10 y=0..10 SELECTED text="$x=2$"' in canvas
+    assert "- b2 (block) x=0..10 y=0..10 text_ref=b2" in canvas
     assert f'<region_text id="b2">\n{long_text}\n</region_text>' in canvas
 
 
@@ -57,15 +57,15 @@ def test_non_default_region_colors_are_listed_and_default_only_are_omitted():
     [canvas, _] = texts(version=6, canvas={"regions": [colored, plain]})
 
     lines = canvas.splitlines()
-    assert "- ink-c (ink) [0,0..10,10] colors=default,blue,red" in lines
-    assert "- ink-p (ink) [0,0..10,10]" in lines
+    assert "- ink-c (ink) x=0..10 y=0..10 colors=default,blue,red" in lines
+    assert "- ink-p (ink) x=0..10 y=0..10" in lines
     assert "pixel coordinate ticks" in canvas
 
 
 def test_results_that_wait_for_the_user_are_marked():
     [canvas, _] = texts(version=6, canvas={"regions": [{**region("b1"), "pending": True}]})
 
-    assert "- b1 (block) [0,0..10,10] PENDING" in canvas
+    assert "- b1 (block) x=0..10 y=0..10 PENDING" in canvas
 
 
 def test_grid_dimensions_emit_exact_pixel_cell_boundaries():
@@ -84,10 +84,32 @@ def test_grid_dimensions_emit_exact_pixel_cell_boundaries():
     [canvas, _] = texts(version=6, canvas={"regions": [grid_region, huge_grid]})
 
     assert (
-        "- ink-grid (ink) [100,200..400,500] "
+        "- ink-grid (ink) x=100..400 y=200..500 "
         "grid=3x3 cols=[100..200, 200..300, 300..400] rows=[200..300, 300..400, 400..500]"
     ) in canvas
     assert "grid=6x6" not in canvas
+
+
+def test_grid_membership_reports_row_and_column_for_marks_inside_grid():
+    board = {
+        "id": "ai-board",
+        "kind": "ai",
+        "author": "ai",
+        "rect": {"x": 100, "y": 100, "width": 300, "height": 300},
+        "grid": {"rows": 3, "cols": 3},
+    }
+    marks = [
+        {"id": "ink-1", "kind": "ink", "rect": {"x": 120, "y": 120, "width": 60, "height": 60}},
+        {"id": "ink-2", "kind": "ink", "rect": {"x": 220, "y": 220, "width": 60, "height": 60}},
+        {"id": "ink-3", "kind": "ink", "rect": {"x": 320, "y": 320, "width": 60, "height": 60}},
+        {"id": "ink-out", "kind": "ink", "rect": {"x": 500, "y": 120, "width": 60, "height": 60}},
+    ]
+    [canvas, _] = texts(version=6, canvas={"regions": [board, *marks]})
+
+    assert "- ink-1 (ink) x=120..180 y=120..180 cell=(0,0) of ai-board" in canvas
+    assert "- ink-2 (ink) x=220..280 y=220..280 cell=(1,1) of ai-board" in canvas
+    assert "- ink-3 (ink) x=320..380 y=320..380 cell=(2,2) of ai-board" in canvas
+    assert "cell=" not in canvas.split("ink-out")[1]
 
 
 @pytest.mark.parametrize(
@@ -261,9 +283,9 @@ def test_frame_containment_is_explicit_in_context():
         ]
     }
     [described, _] = texts(version=6, canvas=canvas)
-    assert "- frame-1 (frame) [50,50..450,350] contains=ink-2" in described
-    assert "- ink-2 (ink) [100,100..220,180] in=frame-1" in described
-    assert "- div-1 (divider) [50,200..350,204]" in described
+    assert "- frame-1 (frame) x=50..450 y=50..350 contains=ink-2" in described
+    assert "- ink-2 (ink) x=100..220 y=100..180 in=frame-1" in described
+    assert "- div-1 (divider) x=50..350 y=200..204" in described
     assert "in=frame-1" not in described.split("ink-3")[1]
 
 
@@ -293,9 +315,9 @@ def test_author_labels_and_ai_source_text_are_rendered():
     }
     [described, _] = texts(version=6, canvas=canvas)
     assert "(ink-N, ai-N, frame-N)" in described
-    assert "- frame-1 (frame) [0,0..400,300] contains=ink-1,ai-1" in described
-    assert "- ink-1 (ink, user) [20,20..140,60] in=frame-1" in described
-    assert '- ai-1 (ai) [20,120..160,180] in=frame-1 text="$x_1 = -t$"' in described
+    assert "- frame-1 (frame) x=0..400 y=0..300 contains=ink-1,ai-1" in described
+    assert "- ink-1 (ink, user) x=20..140 y=20..60 in=frame-1" in described
+    assert '- ai-1 (ai) x=20..160 y=120..180 in=frame-1 text="$x_1 = -t$"' in described
 
 
 def test_every_image_is_numbered_and_its_regions_are_listed_under_it():
@@ -314,10 +336,10 @@ def test_every_image_is_numbered_and_its_regions_are_listed_under_it():
         """There is nothing else in the document.
 <scene>
 Image 1:
-- ink-1 (ink) [100,100..300,150]
+- ink-1 (ink) x=100..300 y=100..150
 Image 2:
-- block-2 (block) [500,100..700,150] text="$y = 1$"
-- ink-3 (ink) [20,100..220,150]
+- block-2 (block) x=500..700 y=100..150 text="$y = 1$"
+- ink-3 (ink) x=20..220 y=100..150
 Image 3: empty
 </scene>"""
     )
@@ -379,7 +401,7 @@ def test_section_spanning_multiple_images_keeps_continued_regions_under_section(
     *_, described, _ = texts(version=6, canvas=canvas)
     assert "Unsectioned:" not in described
     assert "section-1 (cont):\n- ink-1 (ink)" in described
-    assert "section-1 [100,100..300,250]" in described
+    assert "section-1 x=100..300 y=100..250" in described
 
 
 def test_what_is_in_view_outlives_the_rest_when_text_is_cut(monkeypatch):

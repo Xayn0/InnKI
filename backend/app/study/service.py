@@ -133,7 +133,7 @@ async def run_review(
         error_code = info.code
         raise _review_failure(info, _retry_after(error)) from error
     except LLMError as error:
-        info = explain_interruption(error, chain.pinned)
+        info = explain_interruption(error, chain.pinned, keep_note=False)
         error_code = info.code
         raise _review_failure(info, error.retry_after_s) from error
     except TimeoutError as error:
@@ -207,7 +207,7 @@ async def stream_chat(
         status, error_code = "failed", info.code
         yield StudyChatRunFailed(error=StudyChatFailure(code=info.code, message=info.message))
     except LLMError as error:
-        info = explain_interruption(error, chain.pinned)
+        info = explain_interruption(error, chain.pinned, keep_note=False)
         status, error_code = "failed", info.code
         yield StudyChatRunFailed(error=StudyChatFailure(code=info.code, message=info.message))
     except asyncio.CancelledError:

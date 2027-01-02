@@ -96,7 +96,11 @@ class ReplaceInput(StyledInput, SizedInput):
     )
     markdown: str = Field(
         max_length=20_000,
-        description="Complete replacement content with $...$/$$...$$ LaTeX.",
+        description=(
+            "Complete replacement content with $...$/$$...$$ LaTeX. Preserve non-default colors "
+            "from <scene> colors=... inline via \\textcolor{color}{...} (works around text and "
+            "math, e.g. \\textcolor{red}{Title $Av=\\lambda v$})."
+        ),
     )
     mistakes: list[str] = Field(
         default_factory=list,

@@ -1,3 +1,13 @@
+export function isPercentUnit(unit?: string): boolean {
+  const normalized = unit?.trim().toLowerCase();
+  return (
+    normalized === '%' ||
+    normalized === 'percent' ||
+    normalized === 'percentage' ||
+    normalized === 'pct'
+  );
+}
+
 export function formatChartUnitValue(value: number, unit?: string): string {
   const rounded = Number.isInteger(value) ? value : Math.round(value * 10) / 10;
   const formatted = String(rounded);
@@ -5,12 +15,7 @@ export function formatChartUnitValue(value: number, unit?: string): string {
   if (!rawUnit) return formatted;
 
   const normalized = rawUnit.toLowerCase();
-  if (
-    normalized === '%' ||
-    normalized === 'percent' ||
-    normalized === 'percentage' ||
-    normalized === 'pct'
-  ) {
+  if (isPercentUnit(rawUnit)) {
     return `${formatted}%`;
   }
   if (normalized === 'count' || normalized === 'session' || normalized === 'sessions') {

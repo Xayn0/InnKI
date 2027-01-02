@@ -41,6 +41,54 @@ const DASH_PX = 8;
 const GAP_PX = 6;
 const ELLIPSE_STEPS = 64;
 
+const SKETCH_LATEX_SYMBOLS: Record<string, string> = {
+  alpha: 'α',
+  beta: 'β',
+  gamma: 'γ',
+  delta: 'δ',
+  Delta: 'Δ',
+  epsilon: 'ε',
+  theta: 'θ',
+  Theta: 'Θ',
+  lambda: 'λ',
+  mu: 'μ',
+  pi: 'π',
+  Pi: 'Π',
+  rho: 'ρ',
+  sigma: 'σ',
+  Sigma: 'Σ',
+  tau: 'τ',
+  phi: 'φ',
+  Phi: 'Φ',
+  omega: 'ω',
+  Omega: 'Ω',
+  infty: '∞',
+  times: '×',
+  cdot: '·',
+  neq: '≠',
+  ne: '≠',
+  leq: '≤',
+  le: '≤',
+  geq: '≥',
+  ge: '≥',
+  approx: '≈',
+  pm: '±',
+  to: '→',
+  rightarrow: '→',
+  leftarrow: '←',
+  Rightarrow: '⇒',
+  implies: '⇒',
+  iff: '⇔',
+  circ: '°',
+  deg: '°',
+  sin: 'sin',
+  cos: 'cos',
+  tan: 'tan',
+  log: 'log',
+  ln: 'ln',
+  sqrt: '√',
+};
+
 interface StrokeStyleProps {
   color?: string;
   dashed?: boolean;
@@ -238,7 +286,7 @@ function drawGrid(item: SketchGridItem, ctx: SketchCanvas): Placed[] {
     ) {
       continue;
     }
-    const text = cell.text.trim();
+    const text = normalizeSketchText(cell.text);
     if (!text) continue;
     const cellColor = resolveColor(cell.color, color);
     const box = fitInsideBox(
@@ -282,7 +330,7 @@ function drawArrow(item: SketchArrowItem, ctx: SketchCanvas): Placed[] {
   }
 
   const parts: Placed[] = [lineArt(lines)];
-  const label = item.label?.trim();
+  const label = item.label ? normalizeSketchText(item.label) : '';
   if (label) {
     const labelSize = Math.max(MIN_TEXT_SIZE, ctx.letterHeight * 0.85);
     const box = writeText(label, { size: labelSize, color }, ctx.hand);
@@ -322,7 +370,7 @@ function drawRect(item: SketchRectItem, ctx: SketchCanvas): Placed[] {
   ];
   const parts: Placed[] = [lineArt(styledPolyline(corners, item, ctx))];
 
-  const label = item.label?.trim();
+  const label = item.label ? normalizeSketchText(item.label) : '';
   if (label) {
     const box = fitInsideBox(
       writeText(label, { size: ctx.letterHeight, color }, ctx.hand),
@@ -349,7 +397,7 @@ function drawCircle(item: SketchCircleItem, ctx: SketchCanvas): Placed[] {
       : loop(center, { width: 2 * rx, height: 2 * ry }, ctx.wobbleSize, ctx.hand);
   const parts: Placed[] = [lineArt(styledLines(baseLine, item, ctx))];
 
-  const label = item.label?.trim();
+  const label = item.label ? normalizeSketchText(item.label) : '';
   if (label) {
     const box = fitInsideBox(
       writeText(label, { size: ctx.letterHeight, color }, ctx.hand),
@@ -373,8 +421,10 @@ function drawArc(item: SketchArcItem, ctx: SketchCanvas): Placed[] {
   const center = mapPoint(item.cx, item.cy, ctx);
   const rx = item.r * ctx.scaleX;
   const ry = item.r * ctx.scaleY;
+  let endDeg = item.endDeg;
+  if (endDeg < item.startDeg && endDeg >= 0 && item.startDeg - endDeg > 180) endDeg += 360;
   const startRad = (item.startDeg * Math.PI) / 180;
-  const endRad = (item.endDeg * Math.PI) / 180;
+  const endRad = (endDeg * Math.PI) / 180;
   const sweep = Math.abs(endRad - startRad);
   if (sweep < 1e-6) return [];
 
@@ -382,7 +432,7 @@ function drawArc(item: SketchArcItem, ctx: SketchCanvas): Placed[] {
   const points = ellipsePoints(center, rx, ry, startRad, endRad, steps);
   const parts: Placed[] = [lineArt(styledLines({ points }, item, ctx))];
 
-  const label = item.label?.trim();
+  const label = item.label ? normalizeSketchText(item.label) : '';
   if (label) {
     const color = resolveColor(item.color, ctx.defaultColor);
     const labelSize = Math.max(MIN_TEXT_SIZE, ctx.letterHeight * 0.85);
@@ -408,7 +458,7 @@ function drawPolygon(item: SketchPolygonItem, ctx: SketchCanvas): Placed[] {
 
   const parts: Placed[] = [lineArt(styledPolyline(corners, item, ctx))];
 
-  const label = item.label?.trim();
+  const label = item.label ? normalizeSketchText(item.label) : '';
   if (label) {
     const sum = mapped.reduce((acc, point) => ({ x: acc.x + point.x, y: acc.y + point.y }), {
       x: 0,
@@ -423,14 +473,17 @@ function drawPolygon(item: SketchPolygonItem, ctx: SketchCanvas): Placed[] {
 }
 
 function drawText(item: SketchTextItem, ctx: SketchCanvas): Placed[] {
-  const text = item.text.trim();
+  const text = normalizeSketchText(item.text);
   if (!text) return [];
   const point = mapPoint(item.x, item.y, ctx);
   const color = resolveColor(item.color, ctx.defaultColor);
-  const fontSize =
+  const rawSize =
     item.fontSize !== undefined && isPositiveFinite(item.fontSize)
       ? item.fontSize * ctx.worldPerPx
       : ctx.letterHeight;
+  const fontSize = ctx.exact
+    ? Math.max(ctx.letterHeight * 0.72, rawSize)
+    : Math.max(MIN_TEXT_SIZE, rawSize);
   const box = writeText(text, { size: fontSize, color }, ctx.hand);
   const offsetX =
     item.align === 'center' ? -box.width / 2 : item.align === 'right' ? -box.width : 0;
@@ -559,6 +612,23 @@ function exactArrowhead(tip: Point, angle: number, size: number): PenLine {
     return { x: tip.x + Math.cos(direction) * length, y: tip.y + Math.sin(direction) * length };
   };
   return { points: [wing(0.45), { ...tip, corner: true }, wing(-0.45)] };
+}
+
+function normalizeSketchText(raw: string): string {
+  const trimmed = raw.trim();
+  const unwrapped =
+    trimmed.length >= 2 &&
+    trimmed.startsWith('$') &&
+    trimmed.endsWith('$') &&
+    trimmed.indexOf('$', 1) === trimmed.length - 1
+      ? trimmed.slice(1, -1).trim()
+      : trimmed;
+  return unwrapped
+    .replaceAll('^{\\circ}', '°')
+    .replaceAll('^\\circ', '°')
+    .replace(/\\([A-Za-z]+)(?![A-Za-z])/g, (match, name: string) =>
+      Object.hasOwn(SKETCH_LATEX_SYMBOLS, name) ? SKETCH_LATEX_SYMBOLS[name]! : match,
+    );
 }
 
 function resolveColor(raw: string | undefined, fallback: InkColor): InkColor {

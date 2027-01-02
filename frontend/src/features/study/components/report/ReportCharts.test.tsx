@@ -58,7 +58,8 @@ describe('ReportCharts', () => {
     expect(screen.getByText('5 sessions')).toBeInTheDocument();
 
     expect(screen.getByRole('img', { name: 'Weekly follow-through' })).toBeInTheDocument();
-    expect(screen.getByText('80%')).toBeInTheDocument();
+    expect(screen.getByText('100%')).toBeInTheDocument();
+    expect(screen.getByText('W2: 80%')).toBeInTheDocument();
 
     expect(screen.getByText('Plan effectiveness')).toBeInTheDocument();
     expect(screen.getByRole('table')).toBeInTheDocument();

@@ -1146,6 +1146,18 @@ async def test_annotate_color_edge_from_and_frame_guards():
     erased_frame = await propose("erase", framed_canvas, regions=["frame-1"], erase_frame=True)
     assert erased_frame.region_ids == ["frame-1"]
 
+    annotated_canvas = {
+        "regions": [
+            {
+                "id": "ann-1",
+                "kind": "annotation",
+                "rect": {"x": 80, "y": 80, "width": 40, "height": 40},
+            }
+        ]
+    }
+    with pytest.raises(ToolInputError, match="existing annotation"):
+        await propose("annotate", annotated_canvas, region="ann-1", style="check", note="ok")
+
 
 @pytest.mark.parametrize(
     ("raw", "expected"),

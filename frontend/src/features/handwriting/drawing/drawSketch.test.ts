@@ -244,4 +244,68 @@ describe('drawOverlaySketch', () => {
     const textBounds = rectUnion(redText)!;
     expect(Math.abs(textBounds.x + textBounds.width / 2 - 500)).toBeLessThan(15);
   });
+
+  it('sweeps short arcs across 0/360 instead of wrapping the long way around', () => {
+    const spec: SketchSpec = {
+      width: 400,
+      height: 300,
+      coordinateSpace: 'image',
+      items: [{ kind: 'arc', cx: 200, cy: 150, r: 50, startDeg: 335, endDeg: 0, color: 'blue' }],
+    };
+
+    const result = drawOverlaySketch(spec, mapping, STYLE);
+    const centerX = mapping.worldRect.x + 200 * (mapping.worldRect.width / mapping.widthPx);
+    expect(result.strokes.length).toBeGreaterThan(0);
+    for (const stroke of result.strokes) {
+      expect(stroke.color).toBe('ink.blue');
+      expect(stroke.x).toBeGreaterThan(centerX);
+    }
+  });
+
+  it('clamps overlay text to a readable floor relative to surrounding letter height', () => {
+    const tightMapping = {
+      worldRect: { x: 0, y: 0, width: 450, height: 360 },
+      widthPx: 1000,
+      heightPx: 800,
+    };
+    const spec: SketchSpec = {
+      width: 1000,
+      height: 800,
+      coordinateSpace: 'image',
+      items: [{ kind: 'text', x: 500, y: 400, text: 'mg', fontSize: 22, color: 'red' }],
+    };
+
+    const result = drawOverlaySketch(spec, tightMapping, { ...STYLE, letterHeight: 24 });
+    const bounds = rectUnion(result.strokes)!;
+    expect(bounds.height).toBeGreaterThanOrEqual(24 * 0.72);
+  });
+
+  it('normalizes LaTeX Greek and math commands in sketch text and labels', () => {
+    const rawSpec: SketchSpec = {
+      width: 400,
+      height: 300,
+      coordinateSpace: 'image',
+      items: [
+        { kind: 'text', x: 100, y: 100, text: 'mg sin(\\theta)', color: 'red' },
+        { kind: 'text', x: 200, y: 180, text: '$\\theta$', color: 'blue' },
+      ],
+    };
+    const unicodeSpec: SketchSpec = {
+      width: 400,
+      height: 300,
+      coordinateSpace: 'image',
+      items: [
+        { kind: 'text', x: 100, y: 100, text: 'mg sin(θ)', color: 'red' },
+        { kind: 'text', x: 200, y: 180, text: 'θ', color: 'blue' },
+      ],
+    };
+
+    const actual = drawOverlaySketch(rawSpec, mapping, STYLE);
+    const expected = drawOverlaySketch(unicodeSpec, mapping, STYLE);
+    expect(actual.strokes).toHaveLength(expected.strokes.length);
+    const actualBounds = rectUnion(actual.strokes)!;
+    const expectedBounds = rectUnion(expected.strokes)!;
+    expect(Math.abs(actualBounds.width - expectedBounds.width)).toBeLessThan(2);
+    expect(Math.abs(actualBounds.height - expectedBounds.height)).toBeLessThan(2);
+  });
 });

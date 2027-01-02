@@ -20,7 +20,7 @@ const MINOR_STEP = 100;
 const MAJOR_STEP = 200;
 const MINOR_TICK = 6;
 const MAJOR_TICK = 10;
-const RULER_MARGIN = 22;
+const RULER_MARGIN = 26;
 const TAG_HEIGHT = 18;
 const TAG_PAD_X = 5;
 const FALLBACK_CHAR_WIDTH = 7.4;
@@ -159,7 +159,7 @@ export function paintRuler(context: CanvasRenderingContext2D, width: number, hei
   context.save();
   context.setTransform(1, 0, 0, 1, 0, 0);
 
-  context.strokeStyle = 'rgba(100, 116, 139, 0.14)';
+  context.strokeStyle = 'rgba(100, 116, 139, 0.18)';
   context.lineWidth = 1;
   context.setLineDash([4, 4]);
   for (let x = MAJOR_STEP; x < width; x += MAJOR_STEP) {
@@ -176,7 +176,7 @@ export function paintRuler(context: CanvasRenderingContext2D, width: number, hei
   }
   context.setLineDash([]);
 
-  context.strokeStyle = 'rgba(100, 116, 139, 0.28)';
+  context.strokeStyle = 'rgba(100, 116, 139, 0.34)';
   for (let x = MAJOR_STEP; x < width; x += MAJOR_STEP) {
     for (let y = MAJOR_STEP; y < height; y += MAJOR_STEP) {
       context.beginPath();
@@ -190,7 +190,7 @@ export function paintRuler(context: CanvasRenderingContext2D, width: number, hei
 
   context.strokeStyle = 'rgba(71, 85, 105, 0.5)';
   context.lineWidth = 1;
-  context.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  context.font = '700 13px ui-monospace, SFMono-Regular, Menlo, monospace';
   context.textBaseline = 'top';
 
   for (let x = MINOR_STEP; x < width; x += MINOR_STEP) {
@@ -202,10 +202,10 @@ export function paintRuler(context: CanvasRenderingContext2D, width: number, hei
     context.moveTo(x + 0.5, height);
     context.lineTo(x + 0.5, height - len);
     context.stroke();
-    if (isMajor && x + 36 < width) {
+    if (isMajor && x + 44 < width) {
       drawHaloText(context, String(x), x + 3, 2, 'left');
       if (height > 60) {
-        drawHaloText(context, String(x), x + 3, height - 14, 'left');
+        drawHaloText(context, String(x), x + 3, height - 17, 'left');
       }
     }
   }
@@ -229,7 +229,7 @@ export function paintRuler(context: CanvasRenderingContext2D, width: number, hei
 
   if (width > 120 && height > 60) {
     drawHaloText(context, '(0,0)', 3, 2, 'left');
-    drawHaloText(context, `(${width},${height})`, width - 4, height - 14, 'right');
+    drawHaloText(context, `(${width},${height})`, width - 4, height - 17, 'right');
   }
 
   context.restore();
@@ -297,7 +297,7 @@ function drawHaloText(
   const width = context.measureText(text).width;
   const boxX = align === 'right' ? x - width : x;
   context.fillStyle = 'rgba(255, 255, 255, 0.88)';
-  context.fillRect(boxX - 1, y - 1, width + 2, 12);
+  context.fillRect(boxX - 1, y - 1, width + 2, 15);
   context.textAlign = align;
   context.fillStyle = 'rgba(71, 85, 105, 0.82)';
   context.fillText(text, x, y);

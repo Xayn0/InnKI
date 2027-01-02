@@ -188,8 +188,9 @@ class WriteInput(StyledInput, PlacedInput):
 class WriteOnCanvas(Tool[WriteInput]):
     name = "write_on_canvas"
     description = (
-        "Put a result on the canvas (list, table, matrix, value, derivation). "
-        "Never for greetings, chat, or ASCII grids."
+        "Put a result on the canvas (list, table, matrix, value, derivation). Never for "
+        "greetings, chat, explanations ('explain'/'why'/'what is'; answer those in chat with "
+        "no canvas tool), or ASCII grids."
     )
     input_type = WriteInput
     running_label = "Writing on the canvas"
@@ -223,7 +224,10 @@ class GridCellInput(BaseModel):
     row: int
     col: int
     text: str
-    color: str | None = None
+    color: str | None = Field(
+        default=None,
+        description="Stroke color ('red', 'blue', 'green', 'orange', or #hex).",
+    )
 
 
 class FlatSketchItem(BaseModel):
@@ -238,24 +242,49 @@ class FlatSketchItem(BaseModel):
     y: float | None = None
     width: float | None = None
     height: float | None = None
-    x1: float | None = None
-    y1: float | None = None
-    x2: float | None = None
-    y2: float | None = None
+    x1: float | None = Field(
+        default=None, description="Start/tail (x1,y1) to end/arrowhead tip (x2,y2)."
+    )
+    y1: float | None = Field(
+        default=None, description="Start/tail (x1,y1) to end/arrowhead tip (x2,y2)."
+    )
+    x2: float | None = Field(
+        default=None, description="Start/tail (x1,y1) to end/arrowhead tip (x2,y2)."
+    )
+    y2: float | None = Field(
+        default=None, description="Start/tail (x1,y1) to end/arrowhead tip (x2,y2)."
+    )
     cx: float | None = None
     cy: float | None = None
     rx: float | None = None
     ry: float | None = None
     r: float | None = None
-    start_deg: float | None = Field(default=None, alias="startDeg")
-    end_deg: float | None = Field(default=None, alias="endDeg")
+    start_deg: float | None = Field(
+        default=None,
+        alias="startDeg",
+        description=(
+            "Degrees clockwise from +x right (0=right, 90=down, 270=-90=up; "
+            "e.g. 335 to 0 for a 25 deg angle above horizontal)."
+        ),
+    )
+    end_deg: float | None = Field(
+        default=None,
+        alias="endDeg",
+        description=(
+            "Degrees clockwise from +x right (0=right, 90=down, 270=-90=up; "
+            "e.g. 335 to 0 for a 25 deg angle above horizontal)."
+        ),
+    )
     points: list[list[float]] | None = None
     closed: bool | None = None
     text: str | None = None
     font_size: float | None = Field(default=None, alias="fontSize")
     align: SketchTextAlign | None = None
     label: str | None = None
-    color: str | None = None
+    color: str | None = Field(
+        default=None,
+        description="Stroke color ('red', 'blue', 'green', 'orange', or #hex).",
+    )
     dashed: bool | None = None
     stroke_width: float | None = Field(default=None, alias="strokeWidth")
     opacity: float | None = None
@@ -696,14 +725,25 @@ class AnnotateInput(RegionTarget):
 
 class Annotate(Tool[AnnotateInput]):
     name = "annotate"
-    description = "Mark user work with a shape and short note. Pass `box` to target one line."
+    description = (
+        "Mark user work with a shape and short note. Omit box to mark the whole region "
+        "(e.g. an image or block); pass box only for one sub-line."
+    )
     input_type = AnnotateInput
     running_label = "Marking up your work"
 
     async def run(self, args: AnnotateInput, context: ToolContext) -> ToolOutcome:
+        target = args.resolve(context.regions)
+        if target.region_id:
+            resolved = context.regions.find(target.region_id)
+            if resolved is not None and resolved.kind == "annotation":
+                raise ToolInputError(
+                    "Cannot annotate an existing annotation; target the work region itself "
+                    "or erase the old annotation."
+                )
         proposal = AnnotateProposal(
             id=new_proposal_id(),
-            target=args.resolve(context.regions),
+            target=target,
             style=args.style,
             note=args.note,
             color=args.color,
