@@ -139,4 +139,22 @@ describe('resolveProposal move scaling', () => {
     expect(after.elements[image.id]).toMatchObject({ x: 150, y: 150 });
     expect(after.elements['ov-2']).toMatchObject({ x: 170, y: 170 });
   });
+
+  it('keeps an independently acceptable mark visible after an erase on the same target', () => {
+    const eraseProposal: PendingProposal = {
+      id: 'erase-img',
+      kind: 'erase',
+      elementIds: [image.id],
+    };
+    const markProposal: PendingProposal = {
+      id: 'mark-img',
+      kind: 'mark',
+      element: annotation,
+      target: [{ id: image.id, x: image.x, y: image.y }],
+    };
+    const scene = sceneOf(image);
+
+    const previews = toPreviewItems([eraseProposal, markProposal], scene);
+    expect(previews.map((item) => item.proposalId)).toEqual(['erase-img', 'mark-img']);
+  });
 });

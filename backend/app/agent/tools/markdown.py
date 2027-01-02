@@ -21,6 +21,10 @@ _INLINE_MATH = re.compile(r"(?<!\\)\\\(((?:(?!(?<!\\)\\\().)+?)\\\)", re.DOTALL)
 _BACKTICK_RUN = re.compile(r"`+")
 _MATH_ONLY = re.compile(r"\$\$.*?\$\$|(?<!\\)\$[^$\n]+\$", re.DOTALL)
 _PARAGRAPH_BREAK = re.compile(r"(\n\n+)")
+_LEADING_MARKER = re.compile(
+    r"^([ \t]*(?:(?:>[ \t]*)+(?:[-*+][ \t]+(?:\[[ xX]\][ \t]+)?)?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?))"
+)
+_URL_SPAN = re.compile(r"https?://[^\s<>\"'`)]+")
 _HTML_COLOR = re.compile(
     r"\\textcolor\s*\[html\]\s*\{#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})\}", re.IGNORECASE
 )
@@ -506,19 +510,30 @@ def _heal_table_row(line: str) -> str:
 
 
 def _heal_plain_line(line: str) -> str:
+    prefix = ""
+    if marker := _LEADING_MARKER.match(line):
+        prefix = marker.group(1)
+        line = line[len(prefix) :]
     if len(_DOLLAR.findall(line)) % 2 == 1:
-        return line
+        return f"{prefix}{line}"
     if not (_has_math_command(line) or _has_bare_subscript_equation(line) or r"\text{" in line):
-        return line
+        return f"{prefix}{line}"
     if _BARE_DOUBLE_SLASH.search(line):
         clauses = _BARE_DOUBLE_SLASH.split(line)
         if len(clauses) > 1 and any(
             _has_math_command(c) or _has_bare_subscript_equation(c) for c in clauses
         ):
-            return "\n".join(
-                _heal_single_clause(clause.strip()) for clause in clauses if clause.strip()
+            healed = "\n".join(
+                _heal_clause_outside_urls(clause.strip()) for clause in clauses if clause.strip()
             )
-    return _heal_single_clause(line)
+            return f"{prefix}{healed}"
+    return f"{prefix}{_heal_clause_outside_urls(line)}"
+
+
+def _heal_clause_outside_urls(clause: str) -> str:
+    if "://" not in clause:
+        return _heal_single_clause(clause)
+    return _map_outside(_URL_SPAN, clause, _heal_single_clause)
 
 
 def _heal_single_clause(line: str) -> str:

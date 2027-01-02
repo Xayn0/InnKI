@@ -1219,6 +1219,19 @@ def test_clean_markdown_handles_many_commas_and_cross_paragraph_display_math():
     assert clean_markdown(cross_para) == cross_para
 
 
+def test_clean_markdown_preserves_list_quote_markers_and_urls_during_math_healing():
+    assert clean_markdown(r"- x = \sqrt{2}") == r"- $x = \sqrt{2}$"
+    assert clean_markdown(r"* \frac{1}{2}") == r"* $\frac{1}{2}$"
+    assert clean_markdown(r"+ x = \sqrt{2}") == r"+ $x = \sqrt{2}$"
+    assert clean_markdown(r"> x = \sqrt{2}") == r"> $x = \sqrt{2}$"
+    assert clean_markdown(r"-x = \sqrt{2}") == r"$-x = \sqrt{2}$"
+
+    url = "Visit https://example.com/x_1/y_2"
+    assert clean_markdown(url) == url
+    mixed = "See https://example.com/x_1/y_2 where x_1 = -x_4"
+    assert clean_markdown(mixed) == "See https://example.com/x_1/y_2 where $x_1 = -x_4$"
+
+
 def test_clean_markdown_preserves_tilde_and_longer_fences_and_control_space():
     tilde = "~~~latex\n\\frac{1}{2}\n~~~"
     assert clean_markdown(tilde) == tilde

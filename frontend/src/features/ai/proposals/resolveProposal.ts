@@ -72,8 +72,10 @@ export function toPreviewItems(
   for (const proposal of proposals) {
     const item = toPreviewItem(proposal, current);
     if (item) items.push(item);
-    const command = toCommand(resolve(proposal, current), current);
-    if (command) current = command.apply(current);
+    if (proposal.kind === 'move' || proposal.kind === 'edit') {
+      const command = toCommand(resolve(proposal, current), current);
+      if (command) current = command.apply(current);
+    }
   }
   return items;
 }
