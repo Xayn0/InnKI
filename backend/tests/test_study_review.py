@@ -579,3 +579,45 @@ async def test_chat_enforces_body_limit_and_rate_limit(
     assert ok.status_code == 200
     limited = await client.post("/api/study/chat", json=payload)
     assert limited.status_code == 429
+
+
+def test_study_parser_and_prompts_handle_null_candidates_session_count_and_activity_keys():
+    from app.study.parser import fallback_charts, parse_report
+    from app.study.prompts import _is_zero_activity_row
+    from app.study.schemas import StudyReviewRequest
+
+    request = StudyReviewRequest(
+        model="auto",
+        rangeLabel="All sessions",
+        analytics={
+            "plans": [
+                {"label": "Pomodoro", "sessionCount": 5, "avgCompletionPct": None, "keptPct": None}
+            ]
+        },
+    )
+    charts = fallback_charts(request.analytics)
+    assert charts == [
+        {
+            "kind": "bar",
+            "title": "Study plans",
+            "unit": "sessions",
+            "items": [{"label": "Pomodoro", "value": 5.0, "tone": "studied"}],
+        }
+    ]
+
+    empty_scored = json.dumps(
+        {
+            "title": None,
+            "profileOverview": None,
+            "highlights": [],
+            "dataSufficiency": None,
+            "charts": [],
+        }
+    )
+    mixed = f"{empty_scored}\n\n{json.dumps(VALID_REPORT)}"
+    parsed = parse_report(mixed, request)
+    assert parsed.title == VALID_REPORT["title"]
+
+    assert _is_zero_activity_row({"focusMinutes": 0, "bookedCount": 2}) is False
+    assert _is_zero_activity_row({"focusMinutes": 0, "targetedBreakCount": 1}) is False
+    assert _is_zero_activity_row({"focusMinutes": 0, "bookedCount": 0}) is True

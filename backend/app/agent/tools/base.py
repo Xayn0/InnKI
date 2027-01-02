@@ -9,7 +9,9 @@ from app.agent.regions import RegionIndex
 
 
 class ToolInputError(Exception):
-    pass
+    def __init__(self, message: str, *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.retryable = retryable
 
 
 @dataclass(frozen=True)

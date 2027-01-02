@@ -59,11 +59,13 @@ async def _collect_text(
     chain: FallbackChain,
     prompts: Mapping[PromptForm, Prompt],
     steps: Sequence[Message] = (),
+    *,
+    turn_cap_s: float | None = None,
 ) -> tuple[str, TokenUsage, StopReason | None]:
     parts: list[str] = []
     usage = TokenUsage()
     stop_reason: StopReason | None = None
-    async with aclosing(chain.stream(prompts, steps)) as events:
+    async with aclosing(chain.stream(prompts, steps, turn_cap_s=turn_cap_s)) as events:
         async for event in events:
             if isinstance(event, TextDelta):
                 parts.append(event.text)
@@ -88,7 +90,9 @@ async def run_review(
     try:
         prompts = review_prompts(request)
         async with asyncio.timeout(REVIEW_TIMEOUT_S):
-            raw_text, first_usage, stop_reason = await _collect_text(chain, prompts)
+            raw_text, first_usage, stop_reason = await _collect_text(
+                chain, prompts, turn_cap_s=REVIEW_TIMEOUT_S
+            )
             usage += first_usage
             try:
                 report = parse_report(raw_text, request)
@@ -112,7 +116,7 @@ async def run_review(
                 )
                 try:
                     repaired_text, repair_usage, repair_stop = await _collect_text(
-                        chain, prompts, repair_steps
+                        chain, prompts, repair_steps, turn_cap_s=REVIEW_TIMEOUT_S
                     )
                 except (LLMError, NoRouteAvailable):
                     raise first_error from None

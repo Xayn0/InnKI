@@ -123,7 +123,7 @@ class OpenAICompatibleProvider:
         use_json_mode = request.json_mode
         while True:
             text: list[str] = []
-            visible = VisibleText()
+            visible = VisibleText(json_mode=use_json_mode)
             collector = _CallCollector()
             reasoning_details: list[Any] = []
             reasoning_details_len = 0

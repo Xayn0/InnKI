@@ -17,9 +17,8 @@ _ALL_MATH = re.compile(r"\$\$.*?\$\$|(?<!\\)\$[^$]+\$", re.DOTALL)
 _DISPLAY_MATH = re.compile(r"(?<!\\)\\\[((?:(?!(?<!\\)\\\[).)+?)\\\]", re.DOTALL)
 _INLINE_MATH = re.compile(r"(?<!\\)\\\(((?:(?!(?<!\\)\\\().)+?)\\\)", re.DOTALL)
 
-_CODE_BLOCK = re.compile(r"```.*?```", re.DOTALL)
-_CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
-_CODE_OR_MATH = re.compile(r"```.*?```|`[^`\n]*`|\$\$.*?\$\$|(?<!\\)\$[^$\n]+\$", re.DOTALL)
+_INLINE_CODE = re.compile(r"`[^`\n]*`")
+_INLINE_CODE_OR_MATH = re.compile(r"`[^`\n]*`|\$\$.*?\$\$|(?<!\\)\$[^$\n]+\$", re.DOTALL)
 _HTML_COLOR = re.compile(
     r"\\textcolor\s*\[html\]\s*\{#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})\}", re.IGNORECASE
 )
@@ -62,7 +61,8 @@ _MATH_ENV_PATTERN = re.compile(
     r"\\begin\{(?P<env>(?:" + "|".join(_MATH_ENV_NAMES) + r")\*?)\}(?P<body>.*?)\\end\{(?P=env)\}",
     re.DOTALL,
 )
-_SINGLE_SLASH_ROW_BREAK = re.compile(r"(?<!\\)\\(?=[ \t]*(?:\n|$)|[ \t]+\S)")
+_EOL_SINGLE_SLASH = re.compile(r"(?<!\\)\\(?=[ \t]*(?:\n|$))")
+_INLINE_SINGLE_SLASH = re.compile(r"(?<!\\)\\(?=[ \t]+\S)")
 
 _MATH_COMMANDS = frozenset(
     {
@@ -297,24 +297,40 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
     text = source.replace("\r\n", "\n")
     for control_character, command in _LOST_COMMANDS.items():
         text = text.replace(control_character, command)
-    text = _map_outside(_CODE, text, _restore_lost_tabs_and_returns)
-    text = _DISPLAY_MATH.sub(lambda match: f"$${match[1]}$$", text)
-    text = _INLINE_MATH.sub(lambda match: f"${match[1].strip()}$", text)
-    text = _map_outside(_CODE, text, _restore_lost_newline_commands)
-    text = _map_outside(_CODE, text, _normalize_html_color)
-    text = _map_outside(_CODE_OR_MATH, text, _heal_bare_latex)
-    text = _map_outside(_CODE, text, _repair_matrix_row_breaks)
-    text = _map_outside(_CODE_BLOCK, text, _own_line_display_math)
-    text = _map_outside(_CODE_OR_MATH, text, _strip_color_space_escape)
+    text = _map_outside_fences(
+        text, lambda part: _map_outside(_INLINE_CODE, part, _restore_lost_tabs_and_returns)
+    )
+    text = _map_outside_fences(
+        text, lambda part: _DISPLAY_MATH.sub(lambda match: f"$${match[1]}$$", part)
+    )
+    text = _map_outside_fences(
+        text, lambda part: _INLINE_MATH.sub(lambda match: f"${match[1].strip()}$", part)
+    )
+    text = _map_outside_fences(
+        text, lambda part: _map_outside(_INLINE_CODE, part, _restore_lost_newline_commands)
+    )
+    text = _map_outside_fences(
+        text, lambda part: _map_outside(_INLINE_CODE, part, _normalize_html_color)
+    )
+    text = _map_outside_fences(
+        text, lambda part: _map_outside(_INLINE_CODE_OR_MATH, part, _heal_bare_latex)
+    )
+    text = _map_outside_fences(
+        text, lambda part: _map_outside(_INLINE_CODE, part, _repair_matrix_row_breaks)
+    )
+    text = _map_outside_fences(text, _own_line_display_math)
+    text = _map_outside_fences(
+        text, lambda part: _map_outside(_INLINE_CODE_OR_MATH, part, _strip_color_space_escape)
+    )
     text = _TABLE_ROW.sub(_protect_pipes, text).strip()
 
     if not text:
         raise ToolInputError("`markdown` is empty.")
     if _has_open_math(text):
-        text = _map_outside(_CODE, text, _close_math)
+        text = _map_outside_fences(text, lambda part: _map_outside(_INLINE_CODE, part, _close_math))
     if style == "handwriting":
-        text = _map_outside(_CODE_BLOCK, text, _fence_programs)
-        text = _map_outside(_CODE_BLOCK, text, _keep_line_breaks)
+        text = _map_outside_fences(text, _fence_programs)
+        text = _map_outside_fences(text, _keep_line_breaks)
     return text
 
 
@@ -330,7 +346,11 @@ def _restore_lost_newline_commands(text: str) -> str:
 def _repair_matrix_row_breaks(text: str) -> str:
     def fix_env(match: re.Match[str]) -> str:
         env = match.group("env")
-        body = _SINGLE_SLASH_ROW_BREAK.sub(r"\\\\", match.group("body"))
+        body = match.group("body")
+        has_row_break = r"\\" in body
+        body = _EOL_SINGLE_SLASH.sub(r"\\\\", body)
+        if not has_row_break:
+            body = _INLINE_SINGLE_SLASH.sub(r"\\\\", body)
         return f"\\begin{{{env}}}{body}\\end{{{env}}}"
 
     return _MATH_ENV_PATTERN.sub(fix_env, text)
@@ -581,6 +601,7 @@ def _unwrap_standalone_text_commands(line: str) -> str:
 
 def _tokenize_line(line: str) -> list[tuple[str, str]]:
     tokens: list[tuple[str, str]] = []
+    matched = _match_groups(line)
     i = 0
     n = len(line)
     while i < n:
@@ -611,7 +632,7 @@ def _tokenize_line(line: str) -> list[tuple[str, str]]:
                 for _ in range(args_needed):
                     while j < n and line[j] in " \t":
                         j += 1
-                    brace_end = _find_matching_brace(line, j)
+                    brace_end = matched.get(j, -1) if j < n and line[j] == "{" else -1
                     if brace_end == -1:
                         break
                     j = brace_end + 1
@@ -627,8 +648,7 @@ def _tokenize_line(line: str) -> list[tuple[str, str]]:
             i += 2
             continue
         if ch in "({[":
-            close_map = {"(": ")", "{": "}", "[": "]"}
-            end_idx = _find_balanced_group(line, i, ch, close_map[ch])
+            end_idx = matched.get(i, -1)
             if end_idx != -1:
                 tokens.append(("group", line[i : end_idx + 1]))
                 i = end_idx + 1
@@ -645,7 +665,7 @@ def _tokenize_line(line: str) -> list[tuple[str, str]]:
             word = line[i:j]
             while j < n and line[j] in "^_":
                 if j + 1 < n and line[j + 1] == "{":
-                    b_end = _find_matching_brace(line, j + 1)
+                    b_end = matched.get(j + 1, -1)
                     if b_end == -1:
                         break
                     j = b_end + 1
@@ -682,23 +702,26 @@ def _tokenize_line(line: str) -> list[tuple[str, str]]:
     return tokens
 
 
-def _find_balanced_group(text: str, start: int, opener: str, closer: str) -> int:
-    depth = 0
-    i = start
+def _match_groups(text: str) -> dict[int, int]:
+    pairs = {"(": ")", "{": "}", "[": "]"}
+    stacks: dict[str, list[int]] = {"(": [], "{": [], "[": []}
+    close_to_open = {")": "(", "}": "{", "]": "["}
+    matched: dict[int, int] = {}
+    i = 0
     n = len(text)
     while i < n:
         ch = text[i]
         if ch == "\\" and i + 1 < n:
             i += 2
             continue
-        if ch == opener:
-            depth += 1
-        elif ch == closer:
-            depth -= 1
-            if depth == 0:
-                return i
+        if ch in pairs:
+            stacks[ch].append(i)
+        elif ch in close_to_open:
+            opener = close_to_open[ch]
+            if stacks[opener]:
+                matched[stacks[opener].pop()] = i
         i += 1
-    return -1
+    return matched
 
 
 def _token_role(tok: tuple[str, str]) -> str:
@@ -871,7 +894,7 @@ def _own_line_display_math(text: str) -> str:
 
 
 def _has_open_math(text: str) -> bool:
-    without_code = _CODE.sub("", text)
+    without_code = _map_outside_fences(text, lambda part: _INLINE_CODE.sub("", part))
     is_open = [len(marks.findall(without_code)) % 2 for marks in (_DOLLAR, _DISPLAY_DOLLARS)]
     return any(is_open)
 
@@ -900,6 +923,42 @@ def _close_in_line(line: str) -> str:
     start = _LINE_START.match(line)
     position = start.end() if start else 0
     return f"{line[:position]}${line[position:]}"
+
+
+def _map_outside_fences(text: str, transform: Callable[[str], str]) -> str:
+    lines = text.splitlines(keepends=True)
+    if not lines:
+        return text
+    parts: list[str] = []
+    chunk: list[str] = []
+    fence_char: str | None = None
+    fence_len = 0
+    for line in lines:
+        if fence_char is None:
+            match = _FENCE_LINE.match(line)
+            if match:
+                if chunk:
+                    parts.append(transform("".join(chunk)))
+                    chunk = []
+                fence_char = match.group(1)[0]
+                fence_len = len(match.group(1))
+                parts.append(line)
+            else:
+                chunk.append(line)
+        else:
+            parts.append(line)
+            match = _FENCE_LINE.match(line)
+            if (
+                match
+                and match.group(1)[0] == fence_char
+                and len(match.group(1)) >= fence_len
+                and line[match.end() :].strip() == ""
+            ):
+                fence_char = None
+                fence_len = 0
+    if chunk:
+        parts.append(transform("".join(chunk)))
+    return "".join(parts)
 
 
 def _map_outside(pattern: re.Pattern[str], text: str, transform: Callable[[str], str]) -> str:

@@ -237,7 +237,7 @@ class FlatSketchItem(BaseModel):
     rows: int | None = None
     cols: int | None = None
     outer_border: bool | None = Field(default=None, alias="outerBorder")
-    cells: list[GridCellInput] | None = None
+    cells: list[GridCellInput] | None = Field(default=None, max_length=144)
     x: float | None = None
     y: float | None = None
     width: float | None = None

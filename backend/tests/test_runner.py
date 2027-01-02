@@ -700,3 +700,55 @@ async def test_the_tool_for_notes_is_there_only_with_notes_to_open(fields, is_of
 
     [request] = provider.requests
     assert ("open_notes" in [tool.name for tool in request.tools]) is is_offered
+
+
+async def test_transient_compute_error_remains_retryable():
+    class FlakyEngine:
+        COMPUTE_REFERENCE = "ref"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def run_compute(self, expression: str, *, timeout_s: float = 5.0):
+            from app.sandbox import ComputeResult
+
+            self.calls += 1
+            if self.calls == 1:
+                return ComputeResult(
+                    ok=False,
+                    text="",
+                    latex=None,
+                    error="The compute engine is busy.",
+                    retryable=True,
+                )
+            return ComputeResult(ok=True, text="42", latex="42", error=None)
+
+        async def sample_functions(self, *args, **kwargs):
+            return []
+
+    engine = FlakyEngine()
+    call = ("compute", {"expression": "6*7", "purpose": "product"})
+    provider = ScriptedProvider(turn(calls=[call]), turn(calls=[call]), turn("42"))
+    runner = AgentRunner(create_registries(engine), RunLimits())
+    events = [event async for event in runner.start(run_request(), chain_of(provider))]
+
+    assert engine.calls == 2
+    assert tool_results(provider, step=2)[0] == ("42\nLaTeX: 42", False)
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_write_dedup_keeps_distinct_targets_and_significant_whitespace():
+    calls = [
+        ("write_on_canvas", {"region": "ink-1", "markdown": "Yes"}),
+        ("write_on_canvas", {"region": "block-7", "markdown": "Yes"}),
+        ("write_on_canvas", {"region": "ink-1", "markdown": "`a  b`"}),
+        ("write_on_canvas", {"region": "ink-1", "markdown": "`a b`"}),
+        ("write_on_canvas", {"region": "ink-1", "markdown": "A  \nB"}),
+        ("write_on_canvas", {"region": "ink-1", "markdown": "A B"}),
+    ]
+    provider = ScriptedProvider(turn(calls=calls), turn("Done."))
+    events = await collect(chain_of(provider))
+
+    proposals = [event.proposal for event in events if isinstance(event, ProposalEvent)]
+    assert len(proposals) == 6
+    assert isinstance(events[-1], RunCompleted)

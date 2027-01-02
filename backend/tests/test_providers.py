@@ -418,6 +418,14 @@ def test_visible_text_strips_think_tags_anywhere_in_stream():
     out = unclosed.add("Keep<think>drop me") + unclosed.finish()
     assert out == "Keep"
 
+    raw_json = '{"summary":"Use <think> tags","pair":"<think>x</think>"}'
+    whole = VisibleText(json_mode=True)
+    assert whole.add(raw_json) + whole.finish() == raw_json
+
+    by_char = VisibleText(json_mode=True)
+    streamed = "".join(by_char.add(ch) for ch in '<think>h "q"</think>' + raw_json)
+    assert streamed + by_char.finish() == raw_json
+
 
 async def test_too_many_tool_calls_in_one_turn_fails():
     fragments = [tool_fragment(i, "{}", id=f"c{i}", name="compute") for i in range(101)]

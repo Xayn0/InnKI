@@ -29,10 +29,12 @@ _ACTIVITY_COUNTER_KEYS = (
     "focusMinutes",
     "breakMinutes",
     "booked",
+    "bookedCount",
     "kept",
     "missed",
     "count",
     "sessionCount",
+    "targetedBreakCount",
 )
 
 REVIEW_SYSTEM_PROMPT = "\n".join(

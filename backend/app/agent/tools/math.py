@@ -55,7 +55,9 @@ class Compute(Tool[ComputeInput]):
     async def run(self, args: ComputeInput, context: ToolContext) -> ToolOutcome:
         result = await self._engine.run_compute(args.expression)
         if not result.ok:
-            raise ToolInputError(f"The engine could not evaluate this: {result.error}")
+            raise ToolInputError(
+                f"The engine could not evaluate this: {result.error}", retryable=result.retryable
+            )
         reply = result.text
         if result.latex and len(result.latex) <= self.MAX_LATEX_CHARS:
             reply += f"\nLaTeX: {result.latex}"
@@ -92,7 +94,9 @@ class PlotFunction(Tool[PlotInput]):
                 [fn.expression for fn in args.functions], args.x_min, args.x_max
             )
         except SandboxError as error:
-            raise ToolInputError(f"The engine could not sample this: {error}") from error
+            raise ToolInputError(
+                f"The engine could not sample this: {error}", retryable=error.retryable
+            ) from error
         series = [
             PlotSeries(label=fn.label or data.label, points=data.points)
             for fn, data in zip(args.functions, sampled, strict=True)

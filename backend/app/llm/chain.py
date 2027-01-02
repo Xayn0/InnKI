@@ -70,7 +70,11 @@ class FallbackChain:
         self.routes = tuple(route for route in self.routes if route.uses_own_key)
 
     async def stream(
-        self, prompts: Mapping[PromptForm, Prompt], steps: Sequence[Message] = ()
+        self,
+        prompts: Mapping[PromptForm, Prompt],
+        steps: Sequence[Message] = (),
+        *,
+        turn_cap_s: float | None = None,
     ) -> ChainEvents:
         loop = asyncio.get_running_loop()
         candidates = (self.pinned,) if self.pinned else self._ready_routes()
@@ -93,7 +97,9 @@ class FallbackChain:
                 if loop.time() > latest_start:
                     break
                 try:
-                    async with aclosing(self._attempt(route, prompts, steps, deadline)) as events:
+                    async with aclosing(
+                        self._attempt(route, prompts, steps, deadline, turn_cap_s=turn_cap_s)
+                    ) as events:
                         async for event in events:
                             has_output = True
                             yield event
@@ -141,11 +147,15 @@ class FallbackChain:
         prompts: Mapping[PromptForm, Prompt],
         steps: Sequence[Message],
         deadline: float,
+        *,
+        turn_cap_s: float | None = None,
     ) -> StreamEvents:
         forms = (route.spec.prompt_form, *route.spec.simpler_forms)
         for form in forms:
             try:
-                async with aclosing(self._ask(route, form, prompts, steps, deadline)) as events:
+                async with aclosing(
+                    self._ask(route, form, prompts, steps, deadline, turn_cap_s=turn_cap_s)
+                ) as events:
                     async for event in events:
                         yield event
                 return
@@ -160,9 +170,12 @@ class FallbackChain:
         prompts: Mapping[PromptForm, Prompt],
         steps: Sequence[Message],
         deadline: float,
+        *,
+        turn_cap_s: float | None = None,
     ) -> StreamEvents:
         loop = asyncio.get_running_loop()
-        turn_cap = loop.time() + self.TURN_CAP_S
+        cap = self.TURN_CAP_S if turn_cap_s is None else turn_cap_s
+        turn_cap = loop.time() + cap
         request = _request(route.spec, prompts[form], steps)
         async with aclosing(route.provider.stream(request)) as events:
             event = await self._first_written(events, route, min(deadline, turn_cap))

@@ -289,10 +289,10 @@ class ReportParseError(Exception):
         self.message = message
 
 
-def extract_json_object(text: str) -> dict[str, Any] | None:
+def _candidate_objects(text: str) -> list[dict[str, Any]]:
     stripped = text.strip()
     if not stripped:
-        return None
+        return []
     candidates: list[dict[str, Any]] = []
     direct = _try_load_object(stripped)
     if direct is not None:
@@ -303,20 +303,15 @@ def extract_json_object(text: str) -> dict[str, Any] | None:
             candidates.append(fenced)
     if not candidates or max(_score_candidate(c) for c in candidates) < 8:
         candidates.extend(_scan_all_objects(stripped))
-    if not candidates:
-        return None
-    return max(candidates, key=lambda item: (_score_candidate(item), len(item)))
+    return sorted(candidates, key=lambda item: (_score_candidate(item), len(item)), reverse=True)
 
 
-def parse_report(text: str, request: StudyReviewRequest) -> StudyReport:
-    if not text.strip():
-        raise ReportParseError(NO_ANSWER.code, NO_ANSWER.message)
-    raw = extract_json_object(text)
-    if raw is None:
-        raise ReportParseError(
-            "invalid_response",
-            "The AI returned an unreadable review format. Please try again.",
-        )
+def extract_json_object(text: str) -> dict[str, Any] | None:
+    candidates = _candidate_objects(text)
+    return candidates[0] if candidates else None
+
+
+def _build_report(raw: dict[str, Any], request: StudyReviewRequest) -> StudyReport:
     source = raw.get("report") if isinstance(raw.get("report"), dict) else raw
     title = _clip(source.get("title"), 160)
     overview = _clip(source.get("profileOverview"), 2500)
@@ -361,6 +356,26 @@ def parse_report(text: str, request: StudyReviewRequest) -> StudyReport:
         ) from error
 
 
+def parse_report(text: str, request: StudyReviewRequest) -> StudyReport:
+    if not text.strip():
+        raise ReportParseError(NO_ANSWER.code, NO_ANSWER.message)
+    candidates = _candidate_objects(text)
+    if not candidates:
+        raise ReportParseError(
+            "invalid_response",
+            "The AI returned an unreadable review format. Please try again.",
+        )
+    first_error: ReportParseError | None = None
+    for candidate in candidates:
+        try:
+            return _build_report(candidate, request)
+        except ReportParseError as error:
+            if first_error is None:
+                first_error = error
+    assert first_error is not None
+    raise first_error
+
+
 def fallback_charts(analytics: dict[str, Any]) -> list[dict[str, Any]]:
     charts: list[dict[str, Any]] = []
     subjects_chart = _subjects_chart(analytics.get("subjects"))
@@ -381,7 +396,21 @@ def fallback_charts(analytics: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _score_candidate(candidate: dict[str, Any]) -> int:
     source = candidate.get("report") if isinstance(candidate.get("report"), dict) else candidate
-    return sum(weight for key, weight in _REPORT_SCORE_KEYS.items() if key in source)
+    score = 0
+    for key, weight in _REPORT_SCORE_KEYS.items():
+        val = source.get(key)
+        if val is not None and val != "" and val != []:
+            score += weight
+    return score
+
+
+def _has_usable_report_fields(candidate: dict[str, Any]) -> bool:
+    source = candidate.get("report") if isinstance(candidate.get("report"), dict) else candidate
+    return bool(
+        _clip(source.get("title"), 160)
+        and _clip(source.get("profileOverview"), 2500)
+        and _sanitize_highlights(source.get("highlights"))
+    )
 
 
 def _strip_trailing_commas(text: str) -> str:
@@ -441,38 +470,30 @@ def _try_load_object(text: str) -> dict[str, Any] | None:
 def _scan_all_objects(text: str) -> list[dict[str, Any]]:
     limit = min(len(text), MAX_SCAN_CHARS)
     found: list[dict[str, Any]] = []
-    start = 0
-    while start < limit:
-        if text[start] != "{":
-            start += 1
+    stack: list[int] = []
+    in_string = False
+    escaped = False
+    for index in range(limit):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
             continue
-        depth = 0
-        in_string = False
-        escaped = False
-        matched_end: int | None = None
-        for index in range(start, limit):
-            char = text[index]
-            if in_string:
-                if escaped:
-                    escaped = False
-                elif char == "\\":
-                    escaped = True
-                elif char == '"':
-                    in_string = False
-                continue
-            if char == '"':
-                in_string = True
-            elif char == "{":
-                depth += 1
-            elif char == "}":
-                depth -= 1
-                if depth == 0:
-                    parsed = _try_load_object(text[start : index + 1])
-                    if parsed is not None:
-                        found.append(parsed)
-                        matched_end = index + 1
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            stack.append(index)
+        elif char == "}" and stack:
+            start = stack.pop()
+            parsed = _try_load_object(text[start : index + 1])
+            if parsed is not None:
+                found.append(parsed)
+                if _has_usable_report_fields(parsed):
                     break
-        start = matched_end if matched_end is not None else start + 1
     return found
 
 
@@ -743,7 +764,12 @@ def _subjects_chart(raw: Any) -> dict[str, Any] | None:
 def _plans_chart(raw: Any) -> dict[str, Any] | None:
     if not isinstance(raw, list):
         return None
-    for field, unit in (("avgCompletionPct", "%"), ("keptPct", "%"), ("count", "sessions")):
+    for field, unit in (
+        ("avgCompletionPct", "%"),
+        ("keptPct", "%"),
+        ("sessionCount", "sessions"),
+        ("count", "sessions"),
+    ):
         items: list[dict[str, Any]] = []
         for entry in raw:
             if not isinstance(entry, dict):

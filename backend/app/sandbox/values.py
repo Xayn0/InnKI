@@ -33,7 +33,9 @@ WORKER_MEMORY_BYTES = 400 * 1024 * 1024
 
 
 class SandboxError(Exception):
-    pass
+    def __init__(self, message: str, *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.retryable = retryable
 
 
 class ExpressionError(SandboxError):

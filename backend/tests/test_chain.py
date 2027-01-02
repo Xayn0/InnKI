@@ -427,3 +427,30 @@ def test_chain_timeout_constants_match_v15_tuning():
     assert FallbackChain.FIRST_SIGN_S == 20.0
     assert FallbackChain.SILENCE_S == 45.0
     assert FallbackChain.TURN_CAP_S == 120.0
+
+
+async def test_chain_accepts_custom_turn_cap_s():
+    from app.llm.types import TextDelta
+
+    class SlowChunks(ScriptedProvider):
+        async def stream(self, request):
+            yield TurnStarted()
+            yield TextDelta("a")
+            await asyncio.sleep(0.06)
+            yield TextDelta("b")
+            yield turn("ab")[-1]
+
+    provider = SlowChunks()
+    from app.llm.catalog import FREE, GOOGLE_FLASH_LITE_35
+    from app.llm.chain import Route
+
+    route = Route(FREE, GOOGLE_FLASH_LITE_35.routes[0], provider, uses_own_key=False)
+    chain_short = FallbackChain([route])
+    with pytest.raises(LLMError) as exc_info:
+        async for _ in chain_short.stream(prompts(), turn_cap_s=0.02):
+            pass
+    assert exc_info.value.reason == "timed_out"
+
+    chain_long = FallbackChain([route])
+    out = [event async for event in chain_long.stream(prompts(), turn_cap_s=1.0)]
+    assert any(isinstance(e, TextDelta) and e.text == "b" for e in out)

@@ -1205,3 +1205,41 @@ def test_fence_programs_requires_actual_code_syntax():
     assert "```" not in clean_markdown(prose, style="handwriting")
     code = "def solve(x):\n    return x + 1"
     assert clean_markdown(code, style="handwriting").startswith("```\n")
+
+
+def test_clean_markdown_preserves_tilde_and_longer_fences_and_control_space():
+    tilde = "~~~latex\n\\frac{1}{2}\n~~~"
+    assert clean_markdown(tilde) == tilde
+
+    nested = "````markdown\n```\n\\frac{1}{2}\n```\n````"
+    assert clean_markdown(nested) == nested
+
+    matrix = r"$\begin{pmatrix}a\ b & c\\ d & e\end{pmatrix}$"
+    assert clean_markdown(matrix) == matrix
+
+
+def test_clean_markdown_handles_many_unmatched_parens_quickly():
+    import time
+
+    raw = r"\alpha " + "(" * 3000
+    started = time.monotonic()
+    clean_markdown(raw)
+    assert time.monotonic() - started < 0.5
+
+
+async def test_draw_sketch_rejects_more_than_144_grid_cells():
+    cells = [{"row": i // 12, "col": i % 12, "text": "x"} for i in range(144)]
+    cells.append({"row": 0, "col": 0, "text": "dup"})
+    call = ToolCall(
+        "1",
+        "draw_sketch",
+        json.dumps(
+            {
+                "width": 1200,
+                "height": 1200,
+                "items": [{"kind": "grid", "rows": 12, "cols": 12, "cells": cells}],
+            }
+        ),
+    )
+    with pytest.raises(ToolInputError):
+        await TOOLS.execute(call, context_of())

@@ -163,7 +163,7 @@ class _Run:
         self._compute_calls = 0
         self._consecutive_error_turns = 0
         self._failed_calls: set[tuple[str, str]] = set()
-        self._written_markdown: set[str] = set()
+        self._written_keys: set[tuple[str, ...]] = set()
         self._usage = TokenUsage()
         self._proposed: set[str] = set()
         self._has_started = False
@@ -445,7 +445,8 @@ class _Run:
         try:
             outcome = await self._tools.execute(call, self._context)
         except ToolInputError as error:
-            self._failed_calls.add(_call_key(call))
+            if not error.retryable:
+                self._failed_calls.add(_call_key(call))
             return self._failed(step, call, str(error), detail="Trying again")
         finally:
             if self._tools.uses_math_engine(call.name):
@@ -458,12 +459,21 @@ class _Run:
         if outcome.proposal is None:
             return _ToolRun(result, (done,))
         content = outcome.proposal.model_dump_json(exclude={"id"})
-        norm_markdown = _proposal_markdown(outcome.proposal)
         is_exact_dup = content in self._proposed
-        is_same_write_dup = (
-            isinstance(outcome.proposal, WriteProposal)
-            and norm_markdown is not None
-            and norm_markdown in self._written_markdown
+        write_key = _write_dedup_key(outcome.proposal)
+        replace_targets = _replace_dedup_keys(outcome.proposal)
+        is_same_write_dup = write_key is not None and (
+            write_key in self._written_keys
+            or (
+                isinstance(outcome.proposal, WriteProposal)
+                and outcome.proposal.anchor.region_id is not None
+                and (
+                    "replace",
+                    outcome.proposal.anchor.region_id,
+                    outcome.proposal.markdown.strip(),
+                )
+                in self._written_keys
+            )
         )
         is_duplicate = is_exact_dup or is_same_write_dup
         if is_duplicate:
@@ -479,8 +489,10 @@ class _Run:
             if outcome.remark:
                 events.insert(0, self._say(outcome.remark))
             self._proposed.add(content)
-            if norm_markdown is not None:
-                self._written_markdown.add(norm_markdown)
+            if write_key is not None:
+                self._written_keys.add(write_key)
+            for key in replace_targets:
+                self._written_keys.add(key)
         return _ToolRun(
             result,
             tuple(events),
@@ -532,10 +544,20 @@ def _call_key(call: ToolCall) -> tuple[str, str]:
     return (call.name, normalized)
 
 
-def _proposal_markdown(proposal: object) -> str | None:
-    if isinstance(proposal, WriteProposal | ReplaceProposal | EditProposal):
-        return " ".join(proposal.markdown.split())
+def _write_dedup_key(proposal: object) -> tuple[str, ...] | None:
+    if isinstance(proposal, WriteProposal):
+        anchor_key = proposal.anchor.model_dump_json(exclude_none=True)
+        return ("write", proposal.style, proposal.placement, anchor_key, proposal.markdown.strip())
     return None
+
+
+def _replace_dedup_keys(proposal: object) -> list[tuple[str, ...]]:
+    if isinstance(proposal, ReplaceProposal):
+        md = proposal.markdown.strip()
+        return [("replace", region_id, md) for region_id in proposal.region_ids]
+    if isinstance(proposal, EditProposal):
+        return [("replace", proposal.block_id, proposal.markdown.strip())]
+    return []
 
 
 async def _until_deadline(events: AgentEvents, seconds: float) -> AgentEvents:
