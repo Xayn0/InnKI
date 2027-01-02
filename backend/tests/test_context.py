@@ -3,6 +3,7 @@ import pytest
 from app.agent import context
 from app.agent.context import build_messages, check_request
 from app.agent.prompts import SYSTEM_PROMPTS
+from app.agent.protocol import GridDimensions
 from app.core.errors import InvalidRequest
 from app.llm.types import AssistantMessage, ImagePart, PromptForm, TextPart, UserMessage
 from tests.fakes import (
@@ -75,22 +76,57 @@ def test_grid_dimensions_emit_exact_pixel_cell_boundaries():
         "rect": {"x": 100, "y": 200, "width": 300, "height": 300},
         "grid": {"rows": 3, "cols": 3},
     }
+    uneven_grid = {
+        "id": "ai-uneven",
+        "kind": "ai",
+        "author": "ai",
+        "rect": {"x": 500, "y": 100, "width": 300, "height": 300},
+        "grid": {
+            "rows": 3,
+            "cols": 3,
+            "colEdges": [500, 580, 710, 800],
+            "rowEdges": [100, 190, 320, 400],
+        },
+    }
     huge_grid = {
         "id": "ink-huge",
         "kind": "ink",
         "rect": {"x": 0, "y": 0, "width": 600, "height": 600},
         "grid": {"rows": 6, "cols": 6},
     }
-    [canvas, _] = texts(version=6, canvas={"regions": [grid_region, huge_grid]})
+    [canvas, _] = texts(version=7, canvas={"regions": [grid_region, uneven_grid, huge_grid]})
 
     assert (
         "- ink-grid (ink) x=100..400 y=200..500 "
-        "grid=3x3 cols=[100..200, 200..300, 300..400] rows=[200..300, 300..400, 400..500]"
+        "grid=3x3 (1-indexed: row 1=top..3=bottom, col 1=left..3=right) "
+        "cols=[100..200, 200..300, 300..400] rows=[200..300, 300..400, 400..500]"
     ) in canvas
+    assert ("cols=[500..580, 580..710, 710..800] rows=[100..190, 190..320, 320..400]") in canvas
+    assert (
+        "Grid ink-grid cells "
+        "(1-indexed: row 1=top..3=bottom, col 1=left..3=right; recommended circle r=33):"
+    ) in canvas
+    assert "  r1c1 center=(150,250): empty" in canvas
+    assert "  r3c2 center=(250,450): empty" in canvas
+    assert (
+        "Grid ai-uneven cells "
+        "(1-indexed: row 1=top..3=bottom, col 1=left..3=right; recommended circle r=26):"
+    ) in canvas
+    assert "  r2c2 center=(645,255): empty" in canvas
     assert "grid=6x6" not in canvas
 
 
-def test_grid_membership_reports_row_and_column_for_marks_inside_grid():
+def test_grid_edges_validation_accepts_v6_and_rejects_bad_edges():
+    assert GridDimensions(rows=3, cols=3).col_edges is None
+    with pytest.raises(ValueError, match="col_edges"):
+        GridDimensions(rows=3, cols=3, col_edges=[0, 100, 200])
+    with pytest.raises(ValueError, match="col_edges"):
+        GridDimensions(rows=3, cols=3, col_edges=[0, 200, 150, 300])
+    with pytest.raises(ValueError, match="row_edges"):
+        GridDimensions(rows=3, cols=3, row_edges=[0, 100, 100, 300])
+
+
+def test_grid_membership_reports_one_indexed_cells_occupants_and_spanning_lines():
     board = {
         "id": "ai-board",
         "kind": "ai",
@@ -99,17 +135,59 @@ def test_grid_membership_reports_row_and_column_for_marks_inside_grid():
         "grid": {"rows": 3, "cols": 3},
     }
     marks = [
-        {"id": "ink-1", "kind": "ink", "rect": {"x": 120, "y": 120, "width": 60, "height": 60}},
-        {"id": "ink-2", "kind": "ink", "rect": {"x": 220, "y": 220, "width": 60, "height": 60}},
-        {"id": "ink-3", "kind": "ink", "rect": {"x": 320, "y": 320, "width": 60, "height": 60}},
+        {
+            "id": "ink-1",
+            "kind": "ink",
+            "author": "user",
+            "rect": {"x": 120, "y": 120, "width": 60, "height": 60},
+        },
+        {
+            "id": "ai-2",
+            "kind": "ai",
+            "author": "ai",
+            "rect": {"x": 220, "y": 120, "width": 60, "height": 60},
+            "content": "circle",
+        },
+        {
+            "id": "ai-3",
+            "kind": "ai",
+            "author": "ai",
+            "rect": {"x": 220, "y": 220, "width": 60, "height": 60},
+            "content": "circle",
+        },
+        {
+            "id": "ai-4",
+            "kind": "ai",
+            "author": "ai",
+            "rect": {"x": 220, "y": 320, "width": 60, "height": 60},
+            "content": "circle",
+            "pending": True,
+        },
+        {
+            "id": "ink-strike",
+            "kind": "ink",
+            "author": "user",
+            "rect": {"x": 248, "y": 105, "width": 4, "height": 290},
+        },
         {"id": "ink-out", "kind": "ink", "rect": {"x": 500, "y": 120, "width": 60, "height": 60}},
     ]
-    [canvas, _] = texts(version=6, canvas={"regions": [board, *marks]})
+    [canvas, _] = texts(version=7, canvas={"regions": [board, *marks]})
 
-    assert "- ink-1 (ink) x=120..180 y=120..180 cell=(0,0) of ai-board" in canvas
-    assert "- ink-2 (ink) x=220..280 y=220..280 cell=(1,1) of ai-board" in canvas
-    assert "- ink-3 (ink) x=320..380 y=320..380 cell=(2,2) of ai-board" in canvas
-    assert "cell=" not in canvas.split("ink-out")[1]
+    assert "- ink-1 (ink, user) x=120..180 y=120..180 cell=(row 1, col 1) of ai-board" in canvas
+    assert (
+        '- ai-2 (ai) x=220..280 y=120..180 cell=(row 1, col 2) of ai-board text="circle"' in canvas
+    )
+    assert (
+        "- ink-strike (ink, user) x=248..252 y=105..395 spans=(rows 1..3, col 2) of ai-board"
+        in canvas
+    )
+    assert "  r1c1 center=(150,150): ink-1 (user)" in canvas
+    assert "  r1c2 center=(250,150): ai-2 (ai: circle)" in canvas
+    assert "  r2c2 center=(250,250): ai-3 (ai: circle)" in canvas
+    assert "  r3c2 center=(250,350): ai-4 (ai: circle, PENDING)" in canvas
+    assert "  r2c1 center=(150,250): empty" in canvas
+    assert "  spanning: ink-strike (user, rows 1..3, col 2)" in canvas
+    assert "cell=" not in canvas.split("ink-out")[1].split("Grid ai-board cells")[0]
 
 
 @pytest.mark.parametrize(

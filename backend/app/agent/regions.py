@@ -82,6 +82,15 @@ class RegionIndex:
         ]
         return min(there, key=lambda region: _distance(region.rect, rect), default=None)
 
+    def active_grids(self, image: int | None = None) -> list[ContextRegion]:
+        return [
+            region
+            for region in self._regions.values()
+            if region.grid is not None
+            and not self.is_gone(region)
+            and (image is None or region.image == image)
+        ]
+
     def candidates(self) -> Sequence[ContextRegion]:
         regions = [region for region in self._regions.values() if not region.pending]
         selected = [region for region in regions if region.selected]

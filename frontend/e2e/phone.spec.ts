@@ -34,7 +34,7 @@ test.describe('with a draft', () => {
     await expect(page.getByRole('complementary', { name: 'Assistant' })).toBeHidden();
     const clean = block(page, 'Clean version');
     await expect(clean).toBeInViewport({ ratio: 1 });
-    expect(requests[0]).toMatchObject({ version: 6, instruction: 'Clean up my notes.' });
+    expect(requests[0]).toMatchObject({ version: 7, instruction: 'Clean up my notes.' });
 
     await page.getByRole('button', { name: 'Replace', exact: true }).tap();
     await expect(page.getByRole('button', { name: 'Replace', exact: true })).toBeHidden();

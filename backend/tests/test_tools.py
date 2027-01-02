@@ -1290,3 +1290,80 @@ async def test_draw_sketch_rejects_more_than_144_grid_cells():
     )
     with pytest.raises(ToolInputError):
         await TOOLS.execute(call, context_of())
+
+
+async def test_draw_sketch_blocks_redundant_grid_and_allows_marks_new_grid_or_replacement():
+    board_canvas = {
+        "regions": [
+            {
+                "id": "ai-1",
+                "kind": "ai",
+                "author": "ai",
+                "rect": {"x": 100, "y": 100, "width": 300, "height": 300},
+                "grid": {"rows": 3, "cols": 3},
+            }
+        ]
+    }
+    with pytest.raises(ToolInputError, match="already exists \\(ai-1\\)"):
+        await propose(
+            "draw_sketch",
+            board_canvas,
+            space="image",
+            image=1,
+            items=[
+                {
+                    "kind": "grid",
+                    "rows": 3,
+                    "cols": 3,
+                    "x": 120,
+                    "y": 120,
+                    "width": 260,
+                    "height": 260,
+                }
+            ],
+        )
+
+    with pytest.raises(ToolInputError, match="already exists \\(ai-1\\)"):
+        await propose(
+            "draw_sketch",
+            board_canvas,
+            space="image",
+            image=1,
+            items=[{"kind": "grid", "rows": 3, "cols": 3}],
+        )
+
+    with pytest.raises(ToolInputError, match="already exists \\(ai-1\\)"):
+        await propose(
+            "draw_sketch",
+            board_canvas,
+            space="local",
+            items=[{"kind": "grid", "rows": 3, "cols": 3}],
+        )
+
+    allowed_new = await propose(
+        "draw_sketch",
+        board_canvas,
+        space="local",
+        new_grid=True,
+        items=[{"kind": "grid", "rows": 3, "cols": 3}],
+    )
+    assert allowed_new.kind == "sketch"
+
+    circle = await propose(
+        "draw_sketch",
+        board_canvas,
+        space="image",
+        image=1,
+        items=[{"kind": "circle", "cx": 250, "cy": 250, "rx": 33}],
+    )
+    assert circle.kind == "sketch"
+
+    ctx = context_of(canvas=board_canvas)
+    await propose("erase", context=ctx, regions=["ai-1"])
+    replacement = await propose(
+        "draw_sketch",
+        context=ctx,
+        space="local",
+        items=[{"kind": "grid", "rows": 3, "cols": 3}],
+    )
+    assert replacement.kind == "sketch"

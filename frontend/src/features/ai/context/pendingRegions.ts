@@ -1,6 +1,14 @@
-import { rectUnion, type ElementId, type SceneData, type StrokeElement } from '@/features/canvas';
+import {
+  rectUnion,
+  type CanvasElement,
+  type ElementId,
+  type SceneData,
+  type StrokeElement,
+} from '@/features/canvas';
+import { truncate } from '@/shared/lib/truncate';
 import type { PendingProposal } from '../proposals/PendingProposal';
 import { toPreviewItem } from '../proposals/resolveProposal';
+import { LIMITS } from '../protocol';
 import { describeBlock, describeElement } from './describeElement';
 import { detectGrid } from './detectGrid';
 import type { CanvasRegion } from './findRegions';
@@ -65,11 +73,22 @@ function describe(proposal: PendingProposal, scene: SceneData): CanvasRegion | n
     bounds,
     selected: false,
     author: first.author,
-    content: 'data' in proposal ? describeBlock(proposal.data) : describeElement(first),
+    content: resolveContent(proposal, strokes, first),
     proposalId: proposal.id,
     ...(grid ? { grid } : {}),
     ...(replacesElementIds ? { replacesElementIds } : {}),
   };
+}
+
+function resolveContent(
+  proposal: PendingProposal,
+  strokes: readonly StrokeElement[],
+  first: CanvasElement,
+): string | undefined {
+  const blockContent = 'data' in proposal ? describeBlock(proposal.data).trim() : '';
+  const strokeSource = strokes.find((stroke) => stroke.sourceText)?.sourceText;
+  const rawContent = blockContent || strokeSource || describeElement(first);
+  return rawContent ? truncate(rawContent, LIMITS.regionText) : undefined;
 }
 
 function proposedElements(proposal: PendingProposal) {

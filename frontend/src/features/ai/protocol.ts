@@ -20,13 +20,15 @@ export type {
   SketchTextItem,
 } from '@/features/canvas/model/types';
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export const SECTIONS_VERSION = 4;
 
 export const NOTES_VERSION = 4;
 
 export const CHANGES_VERSION = 5;
+
+export const GRID_EDGES_VERSION = 7;
 
 export const LIMITS = {
   instruction: 4_000,
@@ -58,6 +60,13 @@ export interface PixelRect {
 export type ContextRegionKind =
   'ink' | 'ai' | 'frame' | 'divider' | 'block' | 'text' | 'image' | 'pdf-page' | 'annotation';
 
+export interface GridInfo {
+  rows: number;
+  cols: number;
+  colEdges?: number[];
+  rowEdges?: number[];
+}
+
 export interface ContextRegion {
   id: string;
   kind: ContextRegionKind;
@@ -75,7 +84,7 @@ export interface ContextRegion {
 
   author?: Author;
 
-  grid?: { rows: number; cols: number };
+  grid?: GridInfo;
 }
 
 export interface ContextSection {

@@ -7,6 +7,7 @@ import { buildRunContext } from '../context/buildRunContext';
 import { describeChange } from '../proposals/describeChange';
 import {
   CHANGES_VERSION,
+  GRID_EDGES_VERSION,
   PROTOCOL_VERSION,
   SECTIONS_VERSION,
   type AgentMode,
@@ -143,7 +144,16 @@ async function answerQuestion(question: Question): Promise<void> {
 }
 
 function canvasFor(version: number, canvas: CanvasContext): CanvasContext {
-  return version >= SECTIONS_VERSION ? canvas : { ...canvas, sections: undefined };
+  const withoutSections = version >= SECTIONS_VERSION ? canvas : { ...canvas, sections: undefined };
+  if (version >= GRID_EDGES_VERSION) return withoutSections;
+  return {
+    ...withoutSections,
+    regions: withoutSections.regions.map((region) =>
+      region.grid
+        ? { ...region, grid: { rows: region.grid.rows, cols: region.grid.cols } }
+        : region,
+    ),
+  };
 }
 
 export function stopAssistant(documentId: string): void {

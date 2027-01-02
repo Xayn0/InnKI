@@ -221,8 +221,8 @@ class WriteOnCanvas(Tool[WriteInput]):
 class GridCellInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    row: int
-    col: int
+    row: int = Field(description="0-indexed row (0=top).")
+    col: int = Field(description="0-indexed column (0=left).")
     text: str
     color: str | None = Field(
         default=None,
@@ -306,6 +306,12 @@ class SketchInput(StyledInput, PlacedInput):
         max_length=80,
         description="Shapes: grid, line, arrow, rect, circle, arc, polygon, text.",
     )
+    new_grid: bool = Field(
+        default=False,
+        description=(
+            "Set true ONLY if explicitly asked to create another grid when one already exists."
+        ),
+    )
     done: Done = False
 
 
@@ -343,6 +349,8 @@ class DrawSketch(Tool[SketchInput]):
             _validate_sketch_item(item, index, max_x, max_y, tolerance, bounds_message)
             for index, item in enumerate(args.items, 1)
         ]
+        if not args.new_grid:
+            _reject_redundant_grid(typed_items, args, snapshot, context)
         style = args.style_in(context)
         if args.space == "image" and snapshot is not None:
             anchor = args.resolve_anchor(context) if (args.region or args.box) else Anchor()
@@ -377,6 +385,59 @@ class DrawSketch(Tool[SketchInput]):
         else:
             label = "Drew a sketch"
         return proposed(proposal, done=args.done, label=label, detail=args.title)
+
+
+def _rects_overlap(a: PixelRect, b: PixelRect) -> bool:
+    return (
+        a.x < b.x + b.width
+        and b.x < a.x + a.width
+        and a.y < b.y + b.height
+        and b.y < a.y + a.height
+    )
+
+
+def _reject_redundant_grid(
+    typed_items: list[SketchItem],
+    args: SketchInput,
+    snapshot: Any,
+    context: ToolContext,
+) -> None:
+    for typed in typed_items:
+        if not isinstance(typed, SketchGridItem):
+            continue
+        if args.space == "image" and snapshot is not None:
+            gx = typed.x if typed.x is not None else 0.0
+            gy = typed.y if typed.y is not None else 0.0
+            gw = typed.width if typed.width is not None else float(snapshot.width_px)
+            gh = typed.height if typed.height is not None else float(snapshot.height_px)
+            proposed_rect = PixelRect(x=gx, y=gy, width=gw, height=gh)
+            clash = next(
+                (
+                    board
+                    for board in context.regions.active_grids(args.image - 1)
+                    if _rects_overlap(proposed_rect, board.rect)
+                ),
+                None,
+            )
+        else:
+            clash = next(
+                (
+                    board
+                    for board in context.regions.active_grids(0)
+                    if board.grid is not None
+                    and board.grid.rows == typed.rows
+                    and board.grid.cols == typed.cols
+                ),
+                None,
+            )
+        if clash is not None and clash.grid is not None:
+            raise ToolInputError(
+                f"A {clash.grid.rows}x{clash.grid.cols} grid already exists ({clash.id}). "
+                "Do NOT redraw the grid to play a move or mark cells; draw only your mark "
+                "(circle, line, or text) with space='image' using center=(cx,cy) from the "
+                f"Grid {clash.id} cells table in <scene>. "
+                "Set new_grid=true only if explicitly asked for a new grid."
+            )
 
 
 def _in_bounds(x: float, y: float, max_x: float, max_y: float, tolerance: float) -> bool:

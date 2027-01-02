@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rectContainsRect } from '@/features/canvas';
+import { drawSketch } from '@/features/handwriting';
 import { useToastStore } from '@/shared/ui/toastStore';
 import type { AgentEvent, AgentRunRequest } from '../protocol';
 import {
@@ -90,7 +91,7 @@ describe('runAssistant', () => {
     const run = runAssistant(question);
     await requestArrives();
     expect(requests[0]).toMatchObject({
-      version: 6,
+      version: 7,
       instruction: 'List the subsets',
       model: 'auto',
       canvas: { documentTitle: 'Sets', regions: [{ id: 'ink-1', kind: 'ink', image: 0 }] },
@@ -1036,5 +1037,42 @@ describe('erase followed by move_regions', () => {
       { id: 'e1', kind: 'erase' },
       { id: 'ov1', kind: 'add' },
     ]);
+  });
+
+  it('strips grid edge arrays for backends below protocol v7 and keeps them for v7+', async () => {
+    const sketch = drawSketch(
+      {
+        width: 300,
+        height: 300,
+        items: [{ kind: 'grid', rows: 3, cols: 3, outerBorder: true }],
+      },
+      { color: 'ink.default', size: 2.5, letterHeight: 22 },
+      { width: 300, height: 300 },
+    );
+    const board = sketch.strokes.map((s) => ({
+      ...s,
+      x: s.x + 100,
+      y: s.y + 100,
+      author: 'ai' as const,
+      groupId: 'board-group',
+    }));
+    canvas.close();
+    canvas = openScene(DOC, sceneOf(...board), rect(0, 0, 1000, 800));
+
+    useModelStore.setState({ protocolVersion: 6 });
+    const oldRun = runAssistant({ ...question, instruction: 'Play move' });
+    await requestArrives(1);
+    send({ type: 'run.completed' });
+    await oldRun;
+    expect(requests[0]?.canvas.regions[0]?.grid).toEqual({ rows: 3, cols: 3 });
+
+    useModelStore.setState({ protocolVersion: 7 });
+    const newRun = runAssistant({ ...question, instruction: 'Play move' });
+    await requestArrives(2);
+    send({ type: 'run.completed' });
+    await newRun;
+    expect(requests[1]?.canvas.regions[0]?.grid?.colEdges).toHaveLength(4);
+    expect(requests[1]?.canvas.regions[0]?.grid?.rowEdges).toHaveLength(4);
+    useModelStore.setState({ protocolVersion: 3 });
   });
 });

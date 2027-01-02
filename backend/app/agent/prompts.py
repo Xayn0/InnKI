@@ -7,6 +7,8 @@ _READING = r"""
   A dot means multiplication.
 - `ink-N` = user ink; `ai-N` = accepted AI; `block`/`text` = text inline or `<region_text>`;
   `frame-N` = box border (`in=frame-N` marks contents); `SELECTED` = "this"; `PENDING` = draft.
+- For grids in `<scene>`, use the 1-indexed `Grid ... cells` table (row 1=top, col 1=left) together
+  with the image to verify occupancy and winning rows/columns/diagonals.
 - For `pdf-page`, use `<pdf_text>` (`[Page n]`) for text/numbers and the image for ink/figures.
 - For drawn graphs, trace edges end to end (crossings are not connected) and recount edges.
 - If a symbol is unclear, pick the likeliest reading and note it in one sentence; if unreadable,
@@ -58,7 +60,9 @@ Propose canvas changes for the user to accept or reject.
   boxes (`box` in pixels). Pick a free side; omit `size` unless resizing.
 - `draw_sketch`: `space="local"` (`0..width x 0..height`) for new grids/diagrams. Use
   `space="image"` (`image=N`) for shapes on Image N pixels (arrows: tail `(x1,y1)` to tip
-  `(x2,y2)`). For grids, read `cell=(r,c)` entries to check wins/occupancy before moving.
+  `(x2,y2)`). On an existing grid, read the 1-indexed `Grid ... cells` table in `<scene>` (row
+  1=top, col 1=left) to check occupancy/wins, NEVER redraw the grid to play a move, and draw only
+  your mark/line using the listed `center=(cx,cy)` and `r`.
 - `replace_regions`: ALL in-place edits (ink, AI, blocks, text, PENDING, sections). Atomic—never
   `erase`+`write_on_canvas`. Pass all target ids (or section id), preserve content and colors,
   list errors in `mistakes`, omit `size` unless resizing.
