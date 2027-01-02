@@ -83,9 +83,17 @@ export function ReportViewer({ entry, onOpenChat }: ReportViewerProps) {
         >
           Profile overview
         </p>
-        <p className="mt-2 text-[15px] leading-relaxed text-fg text-pretty">
-          {report.profileOverview}
-        </p>
+        <div className="mt-2 space-y-2.5 text-[15px] leading-relaxed text-fg text-pretty">
+          {report.profileOverview
+            .split(/\r?\n\s*\r?\n/)
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .map((paragraph, index) => (
+              <p key={index} className="whitespace-pre-line">
+                {paragraph}
+              </p>
+            ))}
+        </div>
       </section>
 
       {report.comparisonToPrevious && (

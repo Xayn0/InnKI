@@ -90,7 +90,7 @@ describe('runAssistant', () => {
     const run = runAssistant(question);
     await requestArrives();
     expect(requests[0]).toMatchObject({
-      version: 5,
+      version: 6,
       instruction: 'List the subsets',
       model: 'auto',
       canvas: { documentTitle: 'Sets', regions: [{ id: 'ink-1', kind: 'ink', image: 0 }] },
@@ -1007,5 +1007,34 @@ describe('erase followed by move_regions', () => {
     const move = pending.find((p) => p.kind === 'move');
     if (move?.kind !== 'move') throw new Error('Expected move proposal');
     expect(move.elements[0]).toMatchObject({ x: 120, y: 140, width: 240, height: 120 });
+  });
+
+  it('keeps overlay sketch proposals immune to erase coalescing in ProposalPlacer', async () => {
+    const run = runAssistant({ ...question, instruction: 'Annotate and erase' });
+    await requestArrives();
+    send({ type: 'proposal', proposal: { id: 'e1', kind: 'erase', regionIds: ['ink-1'] } });
+    send({
+      type: 'proposal',
+      proposal: {
+        id: 'ov1',
+        kind: 'sketch',
+        style: 'typed',
+        anchor: { regionId: 'ink-1' },
+        placement: 'overlay',
+        sketch: {
+          width: 200,
+          height: 200,
+          coordinateSpace: 'image',
+          items: [{ kind: 'line', x1: 10, y1: 10, x2: 100, y2: 10, color: 'red' }],
+        },
+      },
+    });
+    send({ type: 'run.completed' });
+    await run;
+
+    expect(getSession(DOC).pending.map((p) => ({ id: p.id, kind: p.kind }))).toEqual([
+      { id: 'e1', kind: 'erase' },
+      { id: 'ov1', kind: 'add' },
+    ]);
   });
 });

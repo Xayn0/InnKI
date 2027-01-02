@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasExplicitLines, keepVerseLines } from './verseLines';
+import { hasExplicitLines, keepVerseLines, stripColorSpans } from './verseLines';
 
 const LINES = ['The page is wide, the lines are few,', 'a box of quiet, drawn in ink.'];
 const PROSE =
@@ -41,5 +41,17 @@ describe('keepVerseLines', () => {
     expect(keepVerseLines(withBackslash)).toBe(withBackslash);
     const wrapped = `${PROSE}\n${PROSE}`;
     expect(keepVerseLines(wrapped)).toBe(wrapped);
+  });
+
+  it('strips \\textcolor wrappers before measuring verse line width', () => {
+    const coloredPoem = [
+      '\\textcolor{red}{The page is wide, the lines are few,}',
+      '\\textcolor[html]{#1d4ed8}{\\text{a box} of quiet, drawn in ink.}',
+    ].join('\n');
+    expect(stripColorSpans(coloredPoem)).toBe(
+      'The page is wide, the lines are few,\n\\text{a box} of quiet, drawn in ink.',
+    );
+    expect(hasExplicitLines(coloredPoem)).toBe(true);
+    expect(keepVerseLines(coloredPoem)).toContain('}  \n\\textcolor[html]');
   });
 });

@@ -179,11 +179,11 @@ describe('buildRunContext', () => {
     });
     const pending = canvas.regions.filter((region) => region.pending);
     expect(pending.map(({ id, content }) => [id, content])).toEqual([
-      ['near-result', '$1$'],
-      ['far-result', '$2$'],
+      ['pending-1', '$1$'],
+      ['pending-2', '$2$'],
     ]);
     expect(pending[1]?.rect.height).toBe(0);
-    expect(regions.get('far-result')?.proposalId).toBe('p2');
+    expect(regions.get('pending-2')?.proposalId).toBe('p2');
   });
 });
 
@@ -287,5 +287,30 @@ describe('region colors and block descriptions', () => {
       { id: 'ink-1', author: 'user', content: undefined },
       { id: 'ai-1', author: 'ai', content: '$x = 2$' },
     ]);
+  });
+
+  it('transfers selected state from superseded originals to pending replacements', () => {
+    const original = {
+      id: 'ink-1',
+      kind: 'ink' as const,
+      elementIds: ['s1'],
+      bounds: rect(10, 10, 100, 40),
+      selected: true,
+      author: 'user' as const,
+    };
+    const replacement = {
+      id: 'ai-1',
+      kind: 'ai' as const,
+      elementIds: ['a1'],
+      bounds: rect(10, 10, 100, 40),
+      selected: false,
+      author: 'ai' as const,
+      proposalId: 'p1',
+      replacesElementIds: ['s1'],
+    };
+    const merged = withPending([original], [replacement]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.id).toBe('ai-1');
+    expect(merged[0]?.selected).toBe(true);
   });
 });

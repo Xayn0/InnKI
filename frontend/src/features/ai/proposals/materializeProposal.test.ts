@@ -3,6 +3,8 @@ import {
   rectContainsRect,
   rectDistance,
   rectsIntersect,
+  type AnnotationElement,
+  type ImageElement,
   type Rect,
   type SceneData,
   type Size,
@@ -171,6 +173,20 @@ describe('marks', () => {
   it('are dropped when their target is unknown', async () => {
     expect(await materialize(annotate({ regionId: 'nonsense' }))).toBeNull();
   });
+
+  it('honors proposal color and defaults to ink.ai when omitted', async () => {
+    const red = await materialize({
+      id: 'p-red',
+      kind: 'annotate',
+      style: 'circle',
+      target: { regionId: 'ink-1' },
+      color: 'red',
+    });
+    expect(red).toMatchObject({ kind: 'mark', element: { color: 'ink.red' } });
+
+    const fallback = await materialize(annotate({ regionId: 'ink-1' }));
+    expect(fallback).toMatchObject({ kind: 'mark', element: { color: 'ink.ai' } });
+  });
 });
 
 describe('edits', () => {
@@ -252,13 +268,14 @@ describe('replacements', () => {
     expect(rectsIntersect(element, drawing)).toBe(false);
   });
 
-  it('stay on a PDF page unless they would hide more of its print', async () => {
+  it('stays in place on a PDF page instead of evicting the replacement off the page', async () => {
     const sheet = page('page', rect(0, 0, 800, 1000));
     const onPage = sceneOf(sheet, ...Object.values(scene.elements));
     const fitting = await materializeReplacement(replace, onPage, [], SMALL);
     expect(fitting.element).toMatchObject({ x: 100, y: 100 });
     const large = await materializeReplacement(replace, onPage, [], { width: 200, height: 300 });
-    expect(rectsIntersect(large.element, sheet)).toBe(false);
+    expect(large.element).toMatchObject({ x: 100, y: 100 });
+    expect(rectsIntersect(large.element, sheet)).toBe(true);
   });
 
   it('take the place of an earlier proposal for the same work', async () => {
@@ -622,7 +639,7 @@ describe('inside placement and moving', () => {
       boxScene.elements['poem-2']!,
     );
     const tightContext = contextWith([
-      { id: 'ink-1', bounds: tightBox, elementIds: ['t', 'r', 'b', 'l'] },
+      { id: 'frame-1', kind: 'frame', bounds: tightBox, elementIds: ['t', 'r', 'b', 'l'] },
       { id: 'ink-2', bounds: rect(560, 120, 220, 100), elementIds: ['poem-1', 'poem-2'] },
     ]);
     const result = await materializeProposal(
@@ -630,7 +647,7 @@ describe('inside placement and moving', () => {
         id: 'm1',
         kind: 'move',
         regionIds: ['ink-2'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       tightContext,
@@ -658,7 +675,7 @@ describe('inside placement and moving', () => {
       ...typedResult('draft', rect(600, 120, 150, 80)),
     };
     const ctx = contextWith([
-      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      { id: 'frame-1', kind: 'frame', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
       {
         id: 'draft',
         kind: 'block',
@@ -673,7 +690,7 @@ describe('inside placement and moving', () => {
         id: 'm-add',
         kind: 'move',
         regionIds: ['draft'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       ctx,
@@ -696,7 +713,7 @@ describe('inside placement and moving', () => {
       ],
     };
     const ctx2 = contextWith([
-      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      { id: 'frame-1', kind: 'frame', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
       {
         id: 'first-move',
         kind: 'ink',
@@ -710,7 +727,7 @@ describe('inside placement and moving', () => {
         id: 'm-2',
         kind: 'move',
         regionIds: ['first-move'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       ctx2,
@@ -725,7 +742,7 @@ describe('inside placement and moving', () => {
     }
   });
 
-  it('keeps replaced accepted strokes and redone pending adds inside an enclosing rectangle', async () => {
+  it('replaces accepted strokes and redone pending adds in place when they fit inside a frame', async () => {
     const insidePoem = {
       ...stroke('inner-poem', rect(170, 160, 220, 80)),
       groupId: 'inner-g',
@@ -738,18 +755,14 @@ describe('inside placement and moving', () => {
       insidePoem,
     );
     const enclosedContext = contextWith([
-      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      { id: 'frame-1', kind: 'frame', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
       { id: 'ink-2', bounds: rect(170, 160, 220, 80), elementIds: ['inner-poem'] },
     ]);
 
     writeOneStroke.mockReset();
     writeOneStroke.mockImplementationOnce(async () => ({
-      strokes: [stroke('big', rect(0, 0, 480, 240))],
-      size: { width: 480, height: 240 },
-    }));
-    writeOneStroke.mockImplementationOnce(async () => ({
-      strokes: [stroke('fit', rect(0, 0, 240, 100))],
-      size: { width: 240, height: 100 },
+      strokes: [stroke('fit', rect(0, 0, 220, 80))],
+      size: { width: 220, height: 80 },
     }));
 
     const replaced = await materializeProposal(
@@ -778,7 +791,7 @@ describe('inside placement and moving', () => {
       elements: [stroke('p-stroke', rect(170, 160, 200, 80))],
     };
     const redoCtx = contextWith([
-      { id: 'ink-1', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
+      { id: 'frame-1', kind: 'frame', bounds: BOX, elementIds: ['top', 'right', 'bottom', 'left'] },
       {
         id: 'p-stroke',
         kind: 'ink',
@@ -836,7 +849,7 @@ describe('inside placement and moving', () => {
       showsOriginal: true,
     };
     const ctx = contextWith([
-      { id: 'ink-1', bounds: tightBox, elementIds: ['t', 'r', 'b', 'l'] },
+      { id: 'frame-1', kind: 'frame', bounds: tightBox, elementIds: ['t', 'r', 'b', 'l'] },
       {
         id: 'rep-block',
         kind: 'block',
@@ -850,7 +863,7 @@ describe('inside placement and moving', () => {
         id: 'mr-tight',
         kind: 'move',
         regionIds: ['rep-block'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'inside',
       },
       ctx,
@@ -869,7 +882,7 @@ describe('inside placement and moving', () => {
         id: 'mr-right',
         kind: 'move',
         regionIds: ['rep-block'],
-        anchor: { regionId: 'ink-1' },
+        anchor: { regionId: 'frame-1' },
         placement: 'right',
       },
       ctx,
@@ -1090,6 +1103,38 @@ describe('sketches', () => {
     expect(strokes[0]?.sourceText).toBe('3x3 grid');
     expect(strokes.slice(1).every((el) => el.sourceText === undefined)).toBe(true);
   });
+
+  it('maps overlay sketches 1:1 to world coordinates and tracks anchor target moves', async () => {
+    const overlayCtx = {
+      ...context,
+      images: [{ worldRect: rect(100, 200, 800, 600), widthPx: 400, heightPx: 300 }],
+    };
+    const made = await materializeProposal(
+      {
+        id: 'sk-overlay',
+        kind: 'sketch',
+        style: 'typed',
+        anchor: { regionId: 'ink-1' },
+        placement: 'overlay',
+        sketch: {
+          width: 400,
+          height: 300,
+          coordinateSpace: 'image',
+          image: 0,
+          items: [{ kind: 'circle', cx: 100, cy: 100, rx: 25, color: 'red' }],
+        },
+      },
+      overlayCtx,
+      () => ({ scene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    expect(made?.proposal?.kind).toBe('add');
+    if (made?.proposal?.kind !== 'add') throw new Error('Expected add');
+    const [strokeEl] = made.proposal.elements;
+    expect(strokeEl!.x + strokeEl!.width / 2).toBeCloseTo(300, 0);
+    expect(strokeEl!.y + strokeEl!.height / 2).toBeCloseTo(400, 0);
+    expect(made.proposal.target).toEqual([{ id: 'line-1', x: LINE_1.x, y: LINE_1.y }]);
+  });
 });
 
 describe('move scale outside walled containers', () => {
@@ -1136,5 +1181,288 @@ describe('move scale outside walled containers', () => {
     if (openRegion?.proposal?.kind !== 'move') throw new Error('Expected move');
     expect(openRegion.proposal.elements[0]?.width).toBe(220);
     expect(openRegion.proposal.elements[0]?.height).toBe(120);
+  });
+
+  it('scales images, annotations, and mixed chunks during AI move_regions', async () => {
+    const img: ImageElement = {
+      id: 'img-1',
+      type: 'image',
+      author: 'user',
+      createdAt: 0,
+      assetId: 'asset-1',
+      x: 100,
+      y: 100,
+      width: 120,
+      height: 80,
+    };
+    const mark: AnnotationElement = {
+      id: 'mark-1',
+      type: 'annotation',
+      author: 'ai',
+      createdAt: 0,
+      style: 'check',
+      color: 'ink.green',
+      x: 240,
+      y: 100,
+      width: 60,
+      height: 40,
+      scale: 1,
+      noteOffset: { x: 80, y: 0 },
+    };
+    const s = stroke('s-1', rect(100, 190, 80, 30));
+    const mixScene = sceneOf(img, mark, s);
+    const mixCtx = contextWith([
+      { id: 'img-reg', bounds: rect(100, 100, 120, 80), elementIds: ['img-1'] },
+      { id: 'mix-reg', bounds: rect(100, 100, 200, 120), elementIds: ['img-1', 'mark-1', 's-1'] },
+    ]);
+
+    const imgResized = await materializeProposal(
+      {
+        id: 'm-img',
+        kind: 'move',
+        regionIds: ['img-reg'],
+        anchor: {},
+        placement: 'auto',
+        scale: 1.5,
+      },
+      mixCtx,
+      () => ({ scene: mixScene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (imgResized?.proposal?.kind !== 'move') throw new Error('Expected move');
+    expect(imgResized.proposal.elements[0]).toMatchObject({ width: 180, height: 120 });
+
+    const mixResized = await materializeProposal(
+      {
+        id: 'm-mix',
+        kind: 'move',
+        regionIds: ['mix-reg'],
+        anchor: {},
+        placement: 'auto',
+        scale: 2,
+      },
+      mixCtx,
+      () => ({ scene: mixScene, viewport, zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (mixResized?.proposal?.kind !== 'move') throw new Error('Expected move');
+    const byId = Object.fromEntries(mixResized.proposal.elements.map((el) => [el.id, el]));
+    expect(byId['img-1']).toMatchObject({ width: 240, height: 160 });
+    expect(byId['mark-1']).toMatchObject({
+      width: 120,
+      height: 80,
+      scale: 2,
+      noteOffset: { x: 160, y: 0 },
+    });
+    expect(byId['s-1']).toMatchObject({ width: 160, height: 60 });
+  });
+});
+
+describe('orphaned annotation cleanup', () => {
+  const crossOn = (id: string, target: Rect, locked = false): AnnotationElement => ({
+    id,
+    type: 'annotation',
+    author: 'ai',
+    createdAt: 0,
+    style: 'cross',
+    color: 'ink.red',
+    ...target,
+    ...(locked ? { locked: true } : {}),
+  });
+
+  it('removes overlapping unlocked annotations on erase and replace without touching nearby or locked marks', async () => {
+    const cross1 = crossOn('cross-1', LINE_1);
+    const crossLocked = crossOn('cross-locked', LINE_1, true);
+    const checkOnLine2 = crossOn('check-2', LINE_2);
+    const spanningGap = crossOn('span', rect(100, 100, 200, 90));
+    const localScene = sceneOf(
+      stroke('line-1', LINE_1),
+      stroke('line-2', LINE_2),
+      cross1,
+      crossLocked,
+      checkOnLine2,
+      spanningGap,
+    );
+    const localCtx = contextWith([
+      { id: 'ink-1', bounds: LINE_1, elementIds: ['line-1'] },
+      { id: 'ink-2', bounds: LINE_2, elementIds: ['line-2'] },
+    ]);
+
+    const erased = await materializeProposal(
+      { id: 'e1', kind: 'erase', regionIds: ['ink-1'] },
+      localCtx,
+      () => ({ scene: localScene, viewport, zoom: 1, pending: [] }),
+    );
+    expect(erased?.proposal?.kind).toBe('erase');
+    if (erased?.proposal?.kind === 'erase') {
+      expect(erased.proposal.elementIds).toContain('line-1');
+      expect(erased.proposal.elementIds).toContain('cross-1');
+      expect(erased.proposal.elementIds).not.toContain('cross-locked');
+      expect(erased.proposal.elementIds).not.toContain('check-2');
+      expect(erased.proposal.elementIds).not.toContain('span');
+    }
+
+    const erasedBoth = await materializeProposal(
+      { id: 'e2', kind: 'erase', regionIds: ['ink-1', 'ink-2'] },
+      localCtx,
+      () => ({ scene: localScene, viewport, zoom: 1, pending: [] }),
+    );
+    expect(erasedBoth?.proposal?.kind).toBe('erase');
+    if (erasedBoth?.proposal?.kind !== 'erase') throw new Error('Expected erase');
+    expect(erasedBoth.proposal.elementIds).toContain('cross-1');
+    expect(erasedBoth.proposal.elementIds).toContain('check-2');
+    expect(erasedBoth.proposal.elementIds).not.toContain('span');
+
+    const replaced = await materializeProposal(
+      {
+        id: 'r1',
+        kind: 'replace',
+        style: 'typed',
+        regionIds: ['ink-1'],
+        markdown: 'fixed',
+      },
+      localCtx,
+      () => ({ scene: localScene, viewport, zoom: 1, pending: [] }),
+      writersOf({ width: 120, height: 40 }),
+    );
+    if (replaced?.proposal?.kind !== 'replace') throw new Error('Expected replace');
+    const replacedIds = replaced.proposal.target.map((t) => t.id);
+    expect(replacedIds).toContain('line-1');
+    expect(replacedIds).toContain('cross-1');
+    expect(replacedIds).not.toContain('cross-locked');
+    expect(replacedIds).not.toContain('check-2');
+  });
+
+  it('does not rebase an overlay sketch when one of its anchor strokes was deleted', async () => {
+    const s1 = stroke('s1', rect(100, 100, 40, 20));
+    const s2 = stroke('s2', rect(200, 100, 40, 20));
+    const union = rect(100, 100, 140, 20);
+    const localCtx = {
+      ...contextWith([{ id: 'ink-1', bounds: union, elementIds: ['s1', 's2'] }]),
+      images: [
+        {
+          imageBase64: 'aQ==',
+          mediaType: 'image/png' as const,
+          worldRect: rect(0, 0, 400, 300),
+          widthPx: 400,
+          heightPx: 300,
+        },
+      ],
+    };
+    const bothScene = sceneOf(s1, s2);
+    const deletedScene = sceneOf(s2);
+    const sketchProposal: CanvasProposal = {
+      id: 'ov-del',
+      kind: 'sketch',
+      style: 'typed',
+      anchor: { regionId: 'ink-1' },
+      placement: 'overlay',
+      sketch: {
+        width: 400,
+        height: 300,
+        coordinateSpace: 'image',
+        items: [{ kind: 'line', x1: 200, y1: 110, x2: 240, y2: 110, color: 'red' }],
+      },
+    };
+    const withBoth = await materializeProposal(
+      sketchProposal,
+      localCtx,
+      () => ({ scene: bothScene, viewport: rect(0, 0, 400, 300), zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    const withDeleted = await materializeProposal(
+      sketchProposal,
+      localCtx,
+      () => ({ scene: deletedScene, viewport: rect(0, 0, 400, 300), zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (withBoth?.proposal?.kind !== 'add' || withDeleted?.proposal?.kind !== 'add') {
+      throw new Error('Expected overlay adds');
+    }
+    expect(withDeleted.proposal.elements[0]?.x).toBeCloseTo(withBoth.proposal.elements[0]!.x, 1);
+  });
+
+  it('places oversized moved drawings and rejected inside fits outside the frame', async () => {
+    const walls = [
+      stroke('wt', rect(100, 100, 200, 4)),
+      stroke('wb', rect(100, 200, 200, 4)),
+      stroke('wl', rect(100, 100, 4, 104)),
+      stroke('wr', rect(296, 100, 4, 104)),
+    ];
+    const frameBounds = rect(100, 100, 200, 104);
+    const pendingDrawing: PendingProposal = {
+      id: 'draw-big',
+      kind: 'add',
+      data: { kind: 'markdown', markdown: '' },
+      elements: [stroke('big-d', rect(400, 100, 2000, 1000))],
+      isDrawing: true,
+    };
+    const pendingTyped: PendingProposal = {
+      id: 'typed-big',
+      kind: 'add',
+      ...typedResult('big-t', rect(400, 100, 312, 195), 'too big to fit'),
+    };
+    const localScene = sceneOf(...walls);
+    const localCtx = contextWith([
+      {
+        id: 'frame-1',
+        kind: 'frame',
+        bounds: frameBounds,
+        elementIds: walls.map((w) => w.id),
+      },
+      {
+        id: 'pending-1',
+        bounds: rect(400, 100, 2000, 1000),
+        elementIds: [],
+        proposalId: 'draw-big',
+      },
+      {
+        id: 'pending-2',
+        bounds: rect(400, 100, 312, 195),
+        elementIds: [],
+        proposalId: 'typed-big',
+      },
+    ]);
+
+    const movedDrawing = await materializeProposal(
+      {
+        id: 'mv-draw',
+        kind: 'move',
+        regionIds: ['pending-1'],
+        anchor: { regionId: 'frame-1' },
+        placement: 'inside',
+        size: 'fill',
+      },
+      localCtx,
+      () => ({
+        scene: localScene,
+        viewport: rect(0, 0, 2600, 1400),
+        zoom: 1,
+        pending: [pendingDrawing],
+      }),
+      writersOf({ width: 312, height: 195 }),
+    );
+    if (movedDrawing?.proposal?.kind !== 'add') throw new Error('Expected moved drawing add');
+    expect(rectsIntersect(movedDrawing.proposal.elements[0]!, frameBounds)).toBe(false);
+
+    const movedTyped = await materializeProposal(
+      {
+        id: 'mv-typed',
+        kind: 'move',
+        regionIds: ['pending-2'],
+        anchor: { regionId: 'frame-1' },
+        placement: 'inside',
+      },
+      localCtx,
+      () => ({
+        scene: localScene,
+        viewport: rect(0, 0, 2600, 1400),
+        zoom: 1,
+        pending: [pendingTyped],
+      }),
+      writersOf({ width: 312, height: 195 }),
+    );
+    if (movedTyped?.proposal?.kind !== 'add') throw new Error('Expected moved typed add');
+    expect(rectsIntersect(movedTyped.proposal.elements[0]!, frameBounds)).toBe(false);
   });
 });

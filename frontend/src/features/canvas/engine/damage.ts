@@ -70,6 +70,7 @@ function looksTheSame(a: DisplayItem, b: DisplayItem): boolean {
     a.selected === b.selected &&
     a.onPage === b.onPage &&
     a.at.x === b.at.x &&
-    a.at.y === b.at.y
+    a.at.y === b.at.y &&
+    (a.scale ?? 1) === (b.scale ?? 1)
   );
 }

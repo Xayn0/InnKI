@@ -8,8 +8,8 @@ interface MdNode {
 }
 
 const SKIP_TYPES = new Set(['code', 'inlineCode', 'math', 'inlineMath']);
-const INLINE_COLOR = /\\textcolor(?:\s*(\[html\]))?\s*\{([^{}]+)\}\s*\{([^{}]+)\}/gi;
-const OPEN_COLOR = /\\textcolor(?:\s*(\[html\]))?\s*\{([^{}]+)\}\s*\{([^}]*)$/i;
+const COLOR_HEADER = /\\textcolor(?:\s*(\[html\]))?\s*\{([^{}]+)\}\s*\{/gi;
+const MAX_COLOR_NESTING = 32;
 
 export function remarkColorSpans() {
   return (tree: MdNode) => transformNode(tree);
@@ -21,97 +21,136 @@ function transformNode(node: MdNode): void {
   node.children = transformChildren(node.children);
 }
 
-function transformChildren(children: readonly MdNode[]): MdNode[] {
+function transformChildren(children: readonly MdNode[], depth = 0): MdNode[] {
+  if (depth >= MAX_COLOR_NESTING) return [...children];
   const result: MdNode[] = [];
-  let index = 0;
-  while (index < children.length) {
-    const child = children[index]!;
-    if (child.type === 'text' && child.value !== undefined) {
-      const wrapped = tryCrossNodeWrap(children, index);
-      if (wrapped) {
-        result.push(...wrapped.nodes);
-        index = wrapped.nextIndex;
-        continue;
-      }
-      result.push(...splitTextColors(child.value));
-    } else {
+  let nodeIdx = 0;
+  let charIdx = 0;
+
+  while (nodeIdx < children.length) {
+    const child = children[nodeIdx]!;
+    if (child.type !== 'text' || child.value === undefined) {
       result.push(child);
+      nodeIdx += 1;
+      charIdx = 0;
+      continue;
     }
-    index += 1;
-  }
-  return result;
-}
 
-function tryCrossNodeWrap(
-  children: readonly MdNode[],
-  startIndex: number,
-): { nodes: MdNode[]; nextIndex: number } | null {
-  const starter = children[startIndex]!;
-  const text = starter.value ?? '';
-  const open = OPEN_COLOR.exec(text);
-  if (!open) return null;
+    const text = child.value;
+    COLOR_HEADER.lastIndex = charIdx;
+    const match = COLOR_HEADER.exec(text);
+    if (!match) {
+      const rest = text.slice(charIdx);
+      if (rest) result.push({ type: 'text', value: rest });
+      nodeIdx += 1;
+      charIdx = 0;
+      continue;
+    }
 
-  let closeIndex = -1;
-  let closeOffset = -1;
-  let depth = 1;
-  const openText = open[3] ?? '';
-  for (const ch of openText) {
-    if (ch === '{') depth += 1;
-    else if (ch === '}') depth -= 1;
-  }
-  for (let i = startIndex + 1; i < children.length; i += 1) {
-    const candidate = children[i]!;
-    if (candidate.type === 'text' && candidate.value !== undefined) {
-      for (let j = 0; j < candidate.value.length; j += 1) {
-        const ch = candidate.value[j];
-        if (ch === '{') depth += 1;
-        else if (ch === '}') {
-          depth -= 1;
-          if (depth === 0) {
-            closeIndex = i;
-            closeOffset = j;
-            break;
-          }
-        }
+    const before = text.slice(charIdx, match.index);
+    if (before) result.push({ type: 'text', value: before });
+
+    const bodyStart = match.index + match[0].length;
+    const closing = findMatchingBrace(children, nodeIdx, bodyStart);
+    if (!closing) {
+      result.push({ type: 'text', value: match[0] });
+      charIdx = bodyStart;
+      if (charIdx >= text.length) {
+        nodeIdx += 1;
+        charIdx = 0;
       }
-      if (closeIndex !== -1) break;
+      continue;
+    }
+
+    const rawInner = extractInnerNodes(
+      children,
+      nodeIdx,
+      bodyStart,
+      closing.nodeIdx,
+      closing.charIdx,
+    );
+    const inner = transformChildren(rawInner, depth + 1);
+    const inkColor = resolveColor(Boolean(match[1]), match[2] ?? '');
+    if (inkColor) result.push(colorSpan(inkColor, inner));
+    else result.push(...inner);
+
+    const closingText = children[closing.nodeIdx]!.value ?? '';
+    if (closing.charIdx + 1 < closingText.length) {
+      nodeIdx = closing.nodeIdx;
+      charIdx = closing.charIdx + 1;
+    } else {
+      nodeIdx = closing.nodeIdx + 1;
+      charIdx = 0;
     }
   }
-  if (closeIndex === -1) return null;
 
-  const before = text.slice(0, open.index);
-  const rawInner: MdNode[] = [];
-  if (openText) rawInner.push({ type: 'text', value: openText });
-  rawInner.push(...children.slice(startIndex + 1, closeIndex));
-  const closer = children[closeIndex]!;
-  const closerBefore = (closer.value ?? '').slice(0, closeOffset);
-  const closerAfter = (closer.value ?? '').slice(closeOffset + 1);
-  if (closerBefore) rawInner.push({ type: 'text', value: closerBefore });
-  const inner = transformChildren(rawInner);
-
-  const nodes: MdNode[] = [];
-  if (before) nodes.push(...splitTextColors(before));
-  const inkColor = resolveColor(Boolean(open[1]), open[2] ?? '');
-  if (inkColor) nodes.push(colorSpan(inkColor, inner));
-  else nodes.push(...inner);
-  if (closerAfter) nodes.push(...splitTextColors(closerAfter));
-  return { nodes, nextIndex: closeIndex + 1 };
+  return mergeAdjacentText(result);
 }
 
-function splitTextColors(text: string): MdNode[] {
-  const nodes: MdNode[] = [];
-  let cursor = 0;
-  for (const match of text.matchAll(INLINE_COLOR)) {
-    const start = match.index;
-    if (start > cursor) nodes.push({ type: 'text', value: text.slice(cursor, start) });
-    const content = match[3] ?? '';
-    const inkColor = resolveColor(Boolean(match[1]), match[2] ?? '');
-    if (inkColor) nodes.push(colorSpan(inkColor, [{ type: 'text', value: content }]));
-    else nodes.push({ type: 'text', value: content });
-    cursor = start + match[0].length;
+function findMatchingBrace(
+  children: readonly MdNode[],
+  startNodeIdx: number,
+  startCharIdx: number,
+): { nodeIdx: number; charIdx: number } | null {
+  let depth = 1;
+  for (let i = startNodeIdx; i < children.length; i += 1) {
+    const candidate = children[i]!;
+    if (candidate.type !== 'text' || candidate.value === undefined) continue;
+    const value = candidate.value;
+    const begin = i === startNodeIdx ? startCharIdx : 0;
+    for (let j = begin; j < value.length; j += 1) {
+      const ch = value[j];
+      if (ch === '{') {
+        depth += 1;
+      } else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) return { nodeIdx: i, charIdx: j };
+      }
+    }
   }
-  if (cursor < text.length) nodes.push({ type: 'text', value: text.slice(cursor) });
-  return nodes;
+  return null;
+}
+
+function extractInnerNodes(
+  children: readonly MdNode[],
+  startNodeIdx: number,
+  startCharIdx: number,
+  endNodeIdx: number,
+  endCharIdx: number,
+): MdNode[] {
+  if (startNodeIdx === endNodeIdx) {
+    const slice = (children[startNodeIdx]!.value ?? '').slice(startCharIdx, endCharIdx);
+    return slice ? [{ type: 'text', value: slice }] : [];
+  }
+
+  const inner: MdNode[] = [];
+  const head = (children[startNodeIdx]!.value ?? '').slice(startCharIdx);
+  if (head) inner.push({ type: 'text', value: head });
+  for (let i = startNodeIdx + 1; i < endNodeIdx; i += 1) {
+    inner.push(children[i]!);
+  }
+  const tail = (children[endNodeIdx]!.value ?? '').slice(0, endCharIdx);
+  if (tail) inner.push({ type: 'text', value: tail });
+  return inner;
+}
+
+function mergeAdjacentText(nodes: readonly MdNode[]): MdNode[] {
+  const merged: MdNode[] = [];
+  for (const node of nodes) {
+    const prev = merged.at(-1);
+    if (
+      prev &&
+      prev.type === 'text' &&
+      node.type === 'text' &&
+      prev.value !== undefined &&
+      node.value !== undefined
+    ) {
+      prev.value += node.value;
+    } else {
+      merged.push(node);
+    }
+  }
+  return merged;
 }
 
 function resolveColor(isHtmlModel: boolean, raw: string): string | null {

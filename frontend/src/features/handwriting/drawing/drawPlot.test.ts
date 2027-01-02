@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PlotSpec } from '@/features/canvas/model/types';
+import { writeText } from '../layout/writeText';
 import { Hand } from '../pen/Hand';
-import { drawPlot, ticks } from './drawPlot';
+import { drawPlot, PLOT_SERIES_COLORS, ticks } from './drawPlot';
 
 const SIZE = 10;
 
@@ -39,6 +40,46 @@ describe('drawPlot', () => {
   it('survives plots without any values', () => {
     expect(draw({ xRange: [1, 1] }).lines.length).toBeGreaterThan(0);
     expect(draw({ series: [curve(() => null)] }).lines.length).toBeGreaterThan(0);
+  });
+
+  it('assigns distinct ink colors per curve and matching legend labels for multi-series plots', () => {
+    const hand = new Hand('multi');
+    const plot: PlotSpec = {
+      xRange: [-3, 3],
+      yRange: [-3, 3],
+      series: [
+        { ...curve((x) => 2 + 0.1 * x), label: 'f' },
+        { ...curve((x) => 0.7 + 0.1 * x), label: 'g' },
+        { ...curve((x) => -0.7 + 0.1 * x), label: 'h' },
+        { ...curve((x) => -2 + 0.1 * x), label: 'k' },
+      ],
+    };
+    const names = plot.series.map(({ label }) => writeText(label, { size: SIZE }, hand));
+    const box = drawPlot(plot, names, SIZE, 1000, hand);
+    const axisRight = Math.max(
+      ...box.lines.filter((line) => !line.color).flatMap((line) => line.points.map((p) => p.x)),
+    );
+    const curveLines = box.lines.filter(
+      (line) => line.color && line.points.every((p) => p.x <= axisRight),
+    );
+    const labelLines = box.lines.filter(
+      (line) => line.color && line.points.every((p) => p.x > axisRight),
+    );
+    const colorOrderByY = (lines: typeof curveLines) => {
+      const grouped = new Map<string, number[]>();
+      for (const line of lines) {
+        if (!line.color) continue;
+        const ys = grouped.get(line.color) ?? [];
+        for (const point of line.points) ys.push(point.y);
+        grouped.set(line.color, ys);
+      }
+      return [...grouped.entries()]
+        .map(([color, ys]) => ({ color, avgY: ys.reduce((a, b) => a + b, 0) / ys.length }))
+        .sort((a, b) => a.avgY - b.avgY)
+        .map((entry) => entry.color);
+    };
+    expect(colorOrderByY(curveLines)).toEqual([...PLOT_SERIES_COLORS]);
+    expect(colorOrderByY(labelLines)).toEqual([...PLOT_SERIES_COLORS]);
   });
 });
 

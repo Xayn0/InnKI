@@ -239,13 +239,112 @@ async def test_calculations_use_up_the_time_of_the_run():
             await asyncio.sleep(0.02)
             return await super().run_compute(expression)
 
-    provider = ScriptedProvider(turn(calls=[COMPUTE, COMPUTE]), turn("4"))
+    provider = ScriptedProvider(turn(calls=[COMPUTE]), turn(calls=[COMPUTE]), turn("4"))
     runner = AgentRunner(create_registries(Slow()), RunLimits(compute_seconds=0.01))
 
     async for _ in runner.start(run_request(), chain_of(provider)):
         pass
 
-    assert [is_error for _, is_error in tool_results(provider, step=1)] == [False, True]
+    assert [is_error for _, is_error in tool_results(provider, step=1)] == [False]
+    assert [is_error for _, is_error in tool_results(provider, step=2)] == [True]
+
+
+async def test_multiple_compute_calls_in_one_turn_run_concurrently():
+    import time
+
+    class Slow(FakeMathEngine):
+        async def run_compute(self, expression, *, timeout_s=5.0):
+            await asyncio.sleep(0.08)
+            return await super().run_compute("2 + 2")
+
+    calls = [
+        ("compute", {"expression": "1 + 1", "purpose": "first"}),
+        ("compute", {"expression": "2 + 2", "purpose": "second"}),
+        ("compute", {"expression": "3 + 3", "purpose": "third"}),
+    ]
+    provider = ScriptedProvider(turn(calls=calls), turn("All done."))
+    runner = AgentRunner(create_registries(Slow()), RunLimits())
+    started = time.monotonic()
+    events = [event async for event in runner.start(run_request(), chain_of(provider))]
+    elapsed = time.monotonic() - started
+
+    assert isinstance(events[-1], RunCompleted)
+    assert elapsed < 0.20
+    assert [is_error for _, is_error in tool_results(provider, step=1)] == [False, False, False]
+
+
+async def test_done_flag_does_not_latch_when_another_call_in_turn_errored():
+    bad = ("annotate", {"region": "ink-9", "style": "circle"})
+    fix = ("annotate", {"region": "ink-1", "style": "circle", "done": True})
+    provider = ScriptedProvider(turn(calls=[WRITE, bad]), turn(calls=[fix]))
+
+    events = await collect(chain_of(provider))
+
+    assert len(provider.requests) == 2
+    proposals = [event.proposal for event in events if isinstance(event, ProposalEvent)]
+    assert [proposal.kind for proposal in proposals] == ["write", "annotate"]
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_compute_call_limit_and_repeated_identical_failed_call_detection():
+    bad = ("annotate", {"region": "ink-9", "style": "circle"})
+    provider = ScriptedProvider(
+        turn(calls=[bad]),
+        turn(calls=[bad]),
+        turn(calls=[COMPUTE, COMPUTE, COMPUTE]),
+        turn("Done."),
+    )
+
+    events = await collect(chain_of(provider), max_compute_calls=2)
+
+    assert "already tried this exact" in tool_results(provider, step=2)[0][0]
+    compute_results = tool_results(provider, step=3)
+    assert [is_error for _, is_error in compute_results] == [False, False, True]
+    assert "Compute call limit (2)" in compute_results[2][0]
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_consecutive_error_turns_stop_the_loop():
+    bad_turns = [
+        turn(calls=[("annotate", {"region": f"ink-{i}", "style": "circle"})]) for i in range(10, 15)
+    ]
+    provider = ScriptedProvider(*bad_turns)
+
+    events = await collect(chain_of(provider), steps=8, max_consecutive_error_turns=3)
+
+    assert len(provider.requests) == 3
+    assert isinstance(events[-1], RunFailed)
+    assert events[-1].error.code == "step_limit"
+
+
+async def test_same_run_duplicate_markdown_guard_blocks_redundant_write_after_replace():
+    replace_call = ("replace_regions", {"regions": ["ink-1"], "markdown": "  $x = 2$  "})
+    write_dup = ("write_on_canvas", {"region": "ink-1", "markdown": "$x = 2$"})
+    provider = ScriptedProvider(turn(calls=[replace_call]), turn(calls=[write_dup]), turn("Done."))
+
+    events = await collect(chain_of(provider))
+
+    proposals = [event.proposal for event in events if isinstance(event, ProposalEvent)]
+    assert len(proposals) == 1
+    assert proposals[0].kind == "replace"
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_final_step_nudges_and_completes_gracefully_after_proposal():
+    not_done = ("write_on_canvas", {"markdown": "Answer", "region": "ink-1", "done": False})
+    provider = ScriptedProvider(turn(calls=[not_done]), turn(calls=[COMPUTE]))
+
+    events = await collect(chain_of(provider), steps=2)
+
+    assert "[Final step:" in tool_results(provider, step=1)[0][0]
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_open_notes_runs_first_even_without_erase():
+    _, events = await open_notes(turn(calls=[WRITE, OPEN_NOTES]))
+
+    assert events[-1] == NotesRequested(note_ids=["note-4"])
+    assert not [event for event in events if isinstance(event, ProposalEvent)]
 
 
 async def test_a_run_that_takes_too_long_is_stopped_with_its_model():
@@ -601,3 +700,55 @@ async def test_the_tool_for_notes_is_there_only_with_notes_to_open(fields, is_of
 
     [request] = provider.requests
     assert ("open_notes" in [tool.name for tool in request.tools]) is is_offered
+
+
+async def test_transient_compute_error_remains_retryable():
+    class FlakyEngine:
+        COMPUTE_REFERENCE = "ref"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def run_compute(self, expression: str, *, timeout_s: float = 5.0):
+            from app.sandbox import ComputeResult
+
+            self.calls += 1
+            if self.calls == 1:
+                return ComputeResult(
+                    ok=False,
+                    text="",
+                    latex=None,
+                    error="The compute engine is busy.",
+                    retryable=True,
+                )
+            return ComputeResult(ok=True, text="42", latex="42", error=None)
+
+        async def sample_functions(self, *args, **kwargs):
+            return []
+
+    engine = FlakyEngine()
+    call = ("compute", {"expression": "6*7", "purpose": "product"})
+    provider = ScriptedProvider(turn(calls=[call]), turn(calls=[call]), turn("42"))
+    runner = AgentRunner(create_registries(engine), RunLimits())
+    events = [event async for event in runner.start(run_request(), chain_of(provider))]
+
+    assert engine.calls == 2
+    assert tool_results(provider, step=2)[0] == ("42\nLaTeX: 42", False)
+    assert isinstance(events[-1], RunCompleted)
+
+
+async def test_write_dedup_keeps_distinct_targets_and_significant_whitespace():
+    calls = [
+        ("write_on_canvas", {"region": "ink-1", "markdown": "Yes"}),
+        ("write_on_canvas", {"region": "block-7", "markdown": "Yes"}),
+        ("write_on_canvas", {"region": "ink-1", "markdown": "`a  b`"}),
+        ("write_on_canvas", {"region": "ink-1", "markdown": "`a b`"}),
+        ("write_on_canvas", {"region": "ink-1", "markdown": "A  \nB"}),
+        ("write_on_canvas", {"region": "ink-1", "markdown": "A B"}),
+    ]
+    provider = ScriptedProvider(turn(calls=calls), turn("Done."))
+    events = await collect(chain_of(provider))
+
+    proposals = [event.proposal for event in events if isinstance(event, ProposalEvent)]
+    assert len(proposals) == 6
+    assert isinstance(events[-1], RunCompleted)

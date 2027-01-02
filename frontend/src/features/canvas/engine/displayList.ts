@@ -9,6 +9,7 @@ import {
   rectsIntersect,
   translateRect,
 } from '../model/geometry';
+import { scaledRect } from '../model/scale';
 import type { CanvasElement, ElementId, Point, Rect, SceneData } from '../model/types';
 import type { SceneState } from '../state/sceneStore';
 import type { ViewState } from '../state/viewStore';
@@ -21,6 +22,8 @@ export interface DisplayItem<T extends CanvasElement = CanvasElement> {
   at: Point;
 
   bounds: Rect;
+
+  scale?: number;
 
   onPage: boolean;
   selected: boolean;
@@ -44,6 +47,26 @@ export function buildDisplayList(
 
   const show = (element: CanvasElement, opacity: number): DisplayItem[] => {
     const isSelected = selected.has(element.id);
+    if (interaction.kind === 'resizing' && isSelected) {
+      const { anchor, scale } = interaction;
+      const at = {
+        x: anchor.x + (element.x - anchor.x) * scale,
+        y: anchor.y + (element.y - anchor.y) * scale,
+      };
+      const box = {
+        x: at.x,
+        y: at.y,
+        width: element.width * scale,
+        height: element.height * scale,
+      };
+      const bounds =
+        element.type === 'stroke'
+          ? inflateRect(box, (element.size * scale) / 2 + MARK_MARGIN)
+          : scaledRect(paintedBounds(element), anchor, scale);
+      if (!rectsIntersect(bounds, visible)) return [];
+      const onPage = isOnPage(pages, rectCenter(box));
+      return [{ element, opacity, at, bounds, scale, onPage, selected: true }];
+    }
     const offset = isSelected ? drag : { x: 0, y: 0 };
     const bounds = translateRect(paintedBounds(element), offset);
     if (!rectsIntersect(bounds, visible)) return [];

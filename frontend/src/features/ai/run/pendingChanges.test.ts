@@ -359,4 +359,90 @@ describe('moves', () => {
     expect(getSession(DOC).pending).toEqual([]);
     expect(ghosts()).toEqual([]);
   });
+
+  it('pulls in a prerequisite pending move when accepting a targeted overlay add alone', () => {
+    const move: PendingProposal = {
+      id: 'move-line',
+      kind: 'move',
+      elements: [stroke('line', rect(LINE.x + 50, LINE.y + 30, LINE.width, LINE.height))],
+      target: [{ id: 'line', x: LINE.x, y: LINE.y }],
+    };
+    const overlay: PendingProposal = {
+      id: 'add-overlay',
+      kind: 'add',
+      data: { kind: 'markdown', markdown: '' },
+      elements: [stroke('ov-1', rect(LINE.x + 20, LINE.y + 10, 40, 20))],
+      target: [{ id: 'line', x: LINE.x, y: LINE.y }],
+      isDrawing: true,
+    };
+    addPending(DOC, move);
+    addPending(DOC, overlay);
+
+    acceptPending(DOC, 'add-overlay');
+    expect(scene().elements['line']).toMatchObject({ x: LINE.x + 50, y: LINE.y + 30 });
+    expect(scene().elements['ov-1']).toMatchObject({ x: LINE.x + 70, y: LINE.y + 40 });
+    expect(getSession(DOC).pending).toEqual([]);
+  });
+
+  it('does not pull in an earlier erase when accepting a mark or overlay targeting the same element', () => {
+    const erase: PendingProposal = {
+      id: 'erase-line',
+      kind: 'erase',
+      elementIds: ['line'],
+    };
+    const mark: PendingProposal = {
+      id: 'mark-line',
+      kind: 'mark',
+      element: {
+        id: 'm-1',
+        type: 'annotation',
+        author: 'ai',
+        createdAt: 0,
+        style: 'circle',
+        color: 'ink.red',
+        x: LINE.x,
+        y: LINE.y,
+        width: LINE.width,
+        height: LINE.height,
+        scale: 1,
+      },
+      target: [{ id: 'line', x: LINE.x, y: LINE.y }],
+    };
+    addPending(DOC, erase);
+    addPending(DOC, mark);
+
+    acceptPending(DOC, 'mark-line');
+    expect(scene().elements['line']).toMatchObject(LINE);
+    expect(scene().elements['m-1']).toBeDefined();
+    expect(getSession(DOC).pending.map((p) => p.id)).toEqual(['erase-line']);
+  });
+
+  it('defers automatic acceptance when an overlay depends on an unconfirmed pending move', () => {
+    const move: PendingProposal = {
+      id: 'move-line',
+      kind: 'move',
+      elements: [stroke('line', rect(LINE.x + 50, LINE.y + 30, LINE.width, LINE.height))],
+      target: [{ id: 'line', x: LINE.x, y: LINE.y }],
+    };
+    const overlay: PendingProposal = {
+      id: 'add-overlay',
+      kind: 'add',
+      data: { kind: 'markdown', markdown: '' },
+      elements: [stroke('ov-1', rect(LINE.x + 20, LINE.y + 10, 40, 20))],
+      target: [{ id: 'line', x: LINE.x, y: LINE.y }],
+      isDrawing: true,
+    };
+    addPending(DOC, move);
+    addPending(DOC, overlay);
+
+    acceptPending(DOC, 'add-overlay', { isAutomatic: true });
+    expect(scene().elements['line']).toMatchObject(LINE);
+    expect(scene().elements['ov-1']).toBeUndefined();
+    expect(getSession(DOC).pending.map((p) => p.id)).toEqual(['move-line', 'add-overlay']);
+
+    acceptPending(DOC, 'add-overlay');
+    expect(scene().elements['line']).toMatchObject({ x: LINE.x + 50, y: LINE.y + 30 });
+    expect(scene().elements['ov-1']).toMatchObject({ x: LINE.x + 70, y: LINE.y + 40 });
+    expect(getSession(DOC).pending).toEqual([]);
+  });
 });

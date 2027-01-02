@@ -98,7 +98,7 @@ export function StatsCards({ metrics, range }: StatsCardsProps) {
         <p className="mt-1 text-xs text-fg-muted tabular-nums">
           {metrics.bookedTotal > 0
             ? `${metrics.bookedKept} of ${metrics.bookedTotal} booked kept`
-            : 'No booked sessions over'}
+            : `No booked sessions · ${RANGE_LABEL[range]}`}
         </p>
       </div>
     </div>

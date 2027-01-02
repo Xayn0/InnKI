@@ -5,7 +5,9 @@ import {
   UpdateElementsCommand,
 } from '../commands/commands';
 import { copyElements, moveElement, pickElements, sceneElements } from '../model/elements';
-import { stopAtEdge } from '../model/paper';
+import { rectCenter, rectUnion } from '../model/geometry';
+import { moveOntoPaper, stopAtEdge } from '../model/paper';
+import { canScaleElements, clampScaleToPaper, scaleElement, scaledRect } from '../model/scale';
 import type { ElementId, Point } from '../model/types';
 import type { SceneStore } from './sceneStore';
 import { useToolStore } from './toolStore';
@@ -38,6 +40,22 @@ export function nudgeSelection(store: SceneStore, offset: Point, last: Nudge | n
   const moved = elements.map((element) => moveElement(element, possible));
   const step = revise(last?.selection === selection ? last.step : null, (before) =>
     UpdateElementsCommand.fromScene(before, moved, 'Move'),
+  );
+  return { step, selection };
+}
+
+export function resizeSelection(store: SceneStore, factor: number, last: Nudge | null): Nudge {
+  const { scene, selection, paperCorner, revise } = store.getState();
+  const elements = pickElements(scene, selection);
+  const origin = rectUnion(elements);
+  if (!origin || !canScaleElements(elements)) return last ?? { step: null, selection };
+  const anchor = rectCenter(origin);
+  const scale = clampScaleToPaper(origin, anchor, factor, null);
+  if (Math.abs(scale - 1) < 1e-3) return last ?? { step: null, selection };
+  const destination = moveOntoPaper(scaledRect(origin, anchor, scale), paperCorner);
+  const resized = elements.map((element) => scaleElement(element, origin, destination, scale));
+  const step = revise(last?.selection === selection ? last.step : null, (before) =>
+    UpdateElementsCommand.fromScene(before, resized, 'Resize'),
   );
   return { step, selection };
 }

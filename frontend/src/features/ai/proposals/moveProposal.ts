@@ -1,8 +1,10 @@
 import {
+  canScaleElements,
   capitalHeight,
   moveElement,
-  rectCenter,
   rectUnion,
+  scaleElement,
+  type BlockData,
   type CanvasElement,
   type ElementId,
   type Point,
@@ -22,7 +24,7 @@ import {
 import { composeResult, type Writers } from './composeResult';
 import { MAX_DEFAULT_FILL_RATIO, SIZE_STEP } from './fitResult';
 import { surroundingWritingHeight, USUAL_LETTER } from './handwritingNear';
-import { enclosingInterior, hasWalledInterior, innerBoxAround } from './innerBox';
+import { enclosingInterior, hasWalledInterior } from './innerBox';
 import type { ReplaceHint } from './materializeProposal';
 import { findOriginal, targetOf, type Original } from './originals';
 import { strokesOf } from './pagePlace';
@@ -50,8 +52,6 @@ export interface MovedResult {
 
 const SMALLEST_MOVE_SCALE = 0.2;
 const MAX_MOVE_SCALE = 5;
-const MIN_MOVED_STROKE_SIZE = 1.2;
-const MIN_TEXT_FONT_SIZE = 8;
 
 export function currentLetterOf(
   elements: readonly CanvasElement[],
@@ -168,37 +168,21 @@ function resolveTargetRoom(
   let destinationArea: Rect | undefined;
   if (placement === 'inside' && !isInPlace) {
     const container = resolveContainer(anchor, context, before.scene);
-    const isWalled = Boolean(
-      container &&
+    const isWalled =
+      container !== null &&
       (container.isFrame ||
-        hasWalledInterior(container.rect, before.scene, allExceptIds) ||
-        (container.whole &&
-          innerBoxAround(
-            container.whole,
-            rectCenter(container.rect),
-            before.scene,
-            allExceptIds,
-          ) !== null)),
-    );
+        (!container.isExplicitBox &&
+          hasWalledInterior(container.rect, before.scene, allExceptIds)));
     if (isWalled) {
       frameInside = insideArea(anchor, context, before.scene, allExceptIds) ?? undefined;
     } else {
-      const replacingEnclosing = replacing?.area
-        ? (enclosingInterior(replacing.area, allExceptIds, before.scene) ?? undefined)
-        : undefined;
-      if (replacingEnclosing) {
-        frameInside = replacingEnclosing;
-      } else {
-        destinationArea = replacing?.area ?? container?.rect;
-      }
+      destinationArea = replacing?.area ?? container?.rect;
     }
-  } else if (isInPlace) {
-    frameInside = enclosingInterior(currentArea, allExceptIds, before.scene) ?? undefined;
-  } else if (replacing?.area) {
-    const replacingEnclosing =
-      enclosingInterior(replacing.area, allExceptIds, before.scene) ?? undefined;
-    if (replacingEnclosing) frameInside = replacingEnclosing;
-    else destinationArea = replacing.area;
+  } else {
+    destinationArea = replacing?.area ?? undefined;
+    if (isInPlace) {
+      frameInside = enclosingInterior(currentArea, allExceptIds, before.scene) ?? undefined;
+    }
   }
   const fillFree =
     !frameInside && size === 'fill'
@@ -235,38 +219,112 @@ function placeMoved(
   );
 }
 
+function outsideOptions(options: MoveOptions): MoveOptions {
+  return options.placement === 'inside' ? { ...options, placement: 'below' } : options;
+}
+
+function recomposeElements(
+  data: BlockData,
+  style: AnswerStyle,
+  currentArea: Rect,
+  currentLetter: number | undefined,
+  { fitInside, surroundingLetter }: TargetRoom,
+  options: MoveOptions,
+) {
+  return composeResult(
+    data,
+    {
+      style,
+      size: options.size,
+      scaleFactor: options.scale,
+      currentLetter,
+      hasExplicitColors: data.kind === 'markdown' && /\\textcolor\b/i.test(data.markdown),
+      place: {
+        anchor: fitInside ?? currentArea,
+        strokes: strokesOf(options.before.scene),
+        lines: null,
+      },
+      fitInside,
+      surroundingLetter,
+      surroundings: options.before,
+    },
+    options.writers,
+  );
+}
+
 async function movePendingResult(pending: Result, options: MoveOptions): Promise<Result | null> {
   const currentArea = rectUnion(pending.elements);
   if (!currentArea) return null;
   const targetRoom = resolveTargetRoom(currentArea, options);
   const { fitInside, surroundingLetter } = targetRoom;
+  const isDrawing =
+    pending.isDrawing || (pending.data.kind === 'markdown' && !pending.data.markdown.trim());
+
+  if (
+    isDrawing &&
+    (fitInside !== undefined || options.size !== undefined || options.scale !== undefined)
+  ) {
+    const scale = computeMoveScale(
+      pending.elements,
+      currentArea,
+      fitInside,
+      surroundingLetter,
+      options.size,
+      options.scale,
+    );
+    const movedSize = { width: currentArea.width * scale, height: currentArea.height * scale };
+    const fitsTarget =
+      !fitInside ||
+      (movedSize.width <= fitInside.width + 0.5 && movedSize.height <= fitInside.height + 0.5);
+    const placementRoom = fitsTarget ? targetRoom : { ...targetRoom, fitInside: undefined };
+    const position = placeMoved(
+      movedSize,
+      currentArea,
+      placementRoom,
+      fitsTarget ? options : outsideOptions(options),
+    );
+    const elements =
+      Math.abs(scale - 1) < 1e-3
+        ? pending.elements.map((element) =>
+            moveElement(element, { x: position.x - currentArea.x, y: position.y - currentArea.y }),
+          )
+        : pending.elements.map((element) => {
+            const scaled = scaleElement(element, currentArea, position, scale);
+            return scaled.type === 'stroke' || scaled.type === 'block' ? scaled : element;
+          });
+    return {
+      data: pending.data,
+      isDrawing: true,
+      letterHeight: pending.letterHeight !== undefined ? pending.letterHeight * scale : undefined,
+      elements,
+    };
+  }
+
   const shouldRecompose =
-    fitInside !== undefined || options.size !== undefined || options.scale !== undefined;
+    !isDrawing &&
+    (fitInside !== undefined || options.size !== undefined || options.scale !== undefined);
 
   if (shouldRecompose) {
     const style: AnswerStyle = pending.elements.some((el) => el.type === 'stroke')
       ? 'handwriting'
       : 'typed';
     const currentLetter = currentLetterOf(pending.elements, pending.letterHeight);
-    const result = await composeResult(
+    const result = await recomposeElements(
       pending.data,
-      {
-        style,
-        size: options.size,
-        scaleFactor: options.scale,
-        currentLetter,
-        place: {
-          anchor: fitInside ?? currentArea,
-          strokes: strokesOf(options.before.scene),
-          lines: null,
-        },
-        fitInside,
-        surroundingLetter,
-        surroundings: options.before,
-      },
-      options.writers,
+      style,
+      currentArea,
+      currentLetter,
+      targetRoom,
+      options,
     );
-    const position = placeMoved(result.size, currentArea, targetRoom, options);
+    const fitsTarget = !fitInside || result.fitsInside !== false;
+    const placementRoom = fitsTarget ? targetRoom : { ...targetRoom, fitInside: undefined };
+    const position = placeMoved(
+      result.size,
+      currentArea,
+      placementRoom,
+      fitsTarget ? options : outsideOptions(options),
+    );
     return result.placeAt(position);
   }
 
@@ -280,6 +338,7 @@ async function movePendingResult(pending: Result, options: MoveOptions): Promise
   return {
     data: pending.data,
     letterHeight: pending.letterHeight,
+    ...(pending.isDrawing ? { isDrawing: true } : {}),
     elements: pending.elements.map((element) => moveElement(element, offset)),
   };
 }
@@ -296,30 +355,22 @@ async function movePendingEdit(
     height: edit.size.height,
   };
   const targetRoom = resolveTargetRoom(currentArea, options);
-  const { fitInside, surroundingLetter } = targetRoom;
+  const { fitInside } = targetRoom;
   let nextData = edit.data;
   let nextSize = edit.size;
   let nextScale = edit.scale;
+  let fitsTarget = true;
 
   if (fitInside !== undefined || options.size !== undefined || options.scale !== undefined) {
-    const composed = await composeResult(
+    const composed = await recomposeElements(
       edit.data,
-      {
-        style: 'typed',
-        size: options.size,
-        scaleFactor: options.scale,
-        currentLetter: USUAL_LETTER * edit.scale,
-        place: {
-          anchor: fitInside ?? currentArea,
-          strokes: strokesOf(options.before.scene),
-          lines: null,
-        },
-        fitInside,
-        surroundingLetter,
-        surroundings: options.before,
-      },
-      options.writers,
+      'typed',
+      currentArea,
+      USUAL_LETTER * edit.scale,
+      targetRoom,
+      options,
     );
+    fitsTarget = composed.fitsInside !== false;
     const placed = composed.placeAt({ x: 0, y: 0 }).elements[0];
     nextSize = composed.size;
     if (placed?.type === 'block') {
@@ -328,7 +379,14 @@ async function movePendingEdit(
     }
   }
 
-  const position = placeMoved(nextSize, currentArea, targetRoom, options);
+  const placementRoom =
+    fitInside && !fitsTarget ? { ...targetRoom, fitInside: undefined } : targetRoom;
+  const position = placeMoved(
+    nextSize,
+    currentArea,
+    placementRoom,
+    fitInside && !fitsTarget ? outsideOptions(options) : options,
+  );
   const original = options.lookAround().scene.elements[edit.blockId];
   const offset = original
     ? { x: position.x - original.x, y: position.y - original.y }
@@ -373,25 +431,22 @@ async function moveAcceptedElements(
     single?.type === 'block' &&
     (fitInside !== undefined || options.size !== undefined || options.scale !== undefined)
   ) {
-    const composed = await composeResult(
+    const composed = await recomposeElements(
       single.data,
-      {
-        style: 'typed',
-        size: options.size,
-        scaleFactor: options.scale,
-        currentLetter: USUAL_LETTER * (single.scale ?? 1),
-        place: {
-          anchor: fitInside ?? currentArea,
-          strokes: strokesOf(options.before.scene),
-          lines: null,
-        },
-        fitInside,
-        surroundingLetter,
-        surroundings: options.before,
-      },
-      options.writers,
+      'typed',
+      currentArea,
+      USUAL_LETTER * (single.scale ?? 1),
+      targetRoom,
+      options,
     );
-    const position = placeMoved(composed.size, currentArea, targetRoom, options);
+    const fitsTarget = !fitInside || composed.fitsInside !== false;
+    const placementRoom = fitsTarget ? targetRoom : { ...targetRoom, fitInside: undefined };
+    const position = placeMoved(
+      composed.size,
+      currentArea,
+      placementRoom,
+      fitsTarget ? options : outsideOptions(options),
+    );
     const placed = composed.placeAt(position).elements[0];
     const updated: CanvasElement =
       placed?.type === 'block'
@@ -426,7 +481,7 @@ async function moveAcceptedElements(
       ? currentElements.map((element) =>
           moveElement(element, { x: position.x - currentArea.x, y: position.y - currentArea.y }),
         )
-      : currentElements.map((element) => scaleElementInto(element, currentArea, position, scale));
+      : currentElements.map((element) => scaleElement(element, currentArea, position, scale));
 
   return {
     proposal: { id, kind: 'move', elements: movedElements, target },
@@ -442,10 +497,7 @@ function computeMoveScale(
   size: SizeHint | undefined,
   scaleFactor?: number,
 ): number {
-  const canScale = elements.every(
-    (element) => element.type === 'stroke' || element.type === 'text' || element.type === 'block',
-  );
-  if (!canScale) return 1;
+  if (!canScaleElements(elements)) return 1;
 
   if (scaleFactor !== undefined) {
     const wanted = Math.min(MAX_MOVE_SCALE, Math.max(SMALLEST_MOVE_SCALE, scaleFactor));
@@ -479,54 +531,6 @@ function computeMoveScale(
   if (size === 'larger') return SIZE_STEP;
   if (size === 'smaller') return Math.max(SMALLEST_MOVE_SCALE, 1 / SIZE_STEP);
   return 1;
-}
-
-function scaleElementInto(
-  element: CanvasElement,
-  origin: Rect,
-  destination: Point,
-  scale: number,
-): CanvasElement {
-  const x = destination.x + (element.x - origin.x) * scale;
-  const y = destination.y + (element.y - origin.y) * scale;
-  if (element.type === 'stroke') {
-    const nextSize =
-      scale > 1
-        ? element.size * Math.pow(scale, 0.55)
-        : Math.max(MIN_MOVED_STROKE_SIZE, element.size * scale);
-    return {
-      ...element,
-      x,
-      y,
-      width: element.width * scale,
-      height: element.height * scale,
-      size: nextSize,
-
-      points: element.points.map((value, index) => (index % 3 === 2 ? value : value * scale)),
-    };
-  }
-  if (element.type === 'text') {
-    return {
-      ...element,
-      x,
-      y,
-      width: element.width * scale,
-      height: element.height * scale,
-      fontSize: Math.max(MIN_TEXT_FONT_SIZE, Math.round(element.fontSize * scale)),
-    };
-  }
-  if (element.type === 'block') {
-    return {
-      ...element,
-      x,
-      y,
-      width: element.width * scale,
-      height: element.height * scale,
-
-      scale: (element.scale ?? 1) * scale,
-    };
-  }
-  return { ...element, x, y };
 }
 
 function without(surroundings: Surroundings, proposalIds: readonly string[]): Surroundings {

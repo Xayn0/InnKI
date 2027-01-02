@@ -142,4 +142,31 @@ describe('insideLetterBounds and freeLetterHeight', () => {
       }).max,
     ).toBe(60);
   });
+
+  it('enforces readable minimum letter height floors in insideLetterBounds', () => {
+    const small = insideLetterBounds({
+      target: { width: 80, height: 18 },
+      base: 22,
+      zoom: 1,
+      surrounding: null,
+    });
+    expect(small.min).toBeGreaterThanOrEqual(8);
+    expect(small.min).toBeCloseTo(8, 1);
+
+    const normal = insideLetterBounds({
+      target: { width: 400, height: 180 },
+      base: 22,
+      zoom: 1,
+      surrounding: null,
+    });
+    expect(normal.min).toBeCloseTo(9.9, 1);
+
+    const zoomedOut = insideLetterBounds({
+      target: { width: 1000, height: 400 },
+      base: 100,
+      zoom: 0.25,
+      surrounding: null,
+    });
+    expect(zoomedOut.min).toBeCloseTo(44, 1);
+  });
 });

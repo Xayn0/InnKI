@@ -37,4 +37,4 @@ export async function measureByHand(
   return measureBlock(data, style, lineEms);
 }
 
-export { drawSketch } from './drawing/drawSketch';
+export { drawOverlaySketch, drawSketch, type OverlayMapping } from './drawing/drawSketch';

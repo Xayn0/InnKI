@@ -109,13 +109,17 @@ def _explain_free_model(failure: FailedRoute) -> ErrorInfo:
     return ErrorInfo(code="model_unavailable", message=f"{problem}. Choose another model for now.")
 
 
-def explain_interruption(error: LLMError, route: Route | None = None) -> ErrorInfo:
+def explain_interruption(
+    error: LLMError, route: Route | None = None, *, keep_note: bool = True
+) -> ErrorInfo:
     who = _route_label(route) if route else "The AI"
     if error.reason == "rate_limited":
         message = f"{who} reached its usage limit before it finished. {_when_to_retry([error])}."
     else:
         message = f"{who} was cut off before it finished. Please try again."
-    return ErrorInfo(code="interrupted", message=f"{message} What it already did is kept.")
+    if keep_note:
+        message = f"{message} What it already did is kept."
+    return ErrorInfo(code="interrupted", message=message)
 
 
 def _route_label(route: Route) -> str:

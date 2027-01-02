@@ -82,7 +82,9 @@ export class Renderer {
       this.invalidate('live');
       const kinds = [state.interaction.kind, previous.interaction.kind];
 
-      if (kinds.includes('moving') || kinds.includes('erasing')) this.invalidate('inkContent');
+      if (kinds.includes('moving') || kinds.includes('erasing') || kinds.includes('resizing')) {
+        this.invalidate('inkContent');
+      }
     }
   }
 

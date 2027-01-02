@@ -13,6 +13,7 @@ import {
 import { truncate } from '@/shared/lib/truncate';
 import { LIMITS, type ContextRegionKind } from '../protocol';
 import { describeElement } from './describeElement';
+import { detectGrid } from './detectGrid';
 
 export interface CanvasRegion {
   id: string;
@@ -27,7 +28,11 @@ export interface CanvasRegion {
 
   author?: Author;
 
+  grid?: { rows: number; cols: number };
+
   proposalId?: string;
+
+  replacesElementIds?: ElementId[];
 }
 
 const COLOR_NAMES: Readonly<Record<string, string>> = {
@@ -75,15 +80,17 @@ export function findRegions(
     const id = isAi ? `ai-${firstAiNumber + aiIndex++}` : `ink-${firstNumber + userIndex++}`;
     const rawSource = isAi ? members.find((stroke) => stroke.sourceText)?.sourceText : undefined;
     const content = rawSource ? truncate(rawSource, LIMITS.regionText) : undefined;
+    const grid = detectGrid(members, bounds);
     return {
       id,
-      kind: 'ink',
+      kind: isAi ? 'ai' : 'ink',
       elementIds,
       bounds,
       selected: elementIds.some((elementId) => selectedIds.has(elementId)),
       author,
       ...(content ? { content } : {}),
       ...(colors ? { colors } : {}),
+      ...(grid ? { grid } : {}),
     };
   });
 

@@ -48,7 +48,7 @@ def test_a_failed_route_is_left_out_until_it_has_rested(breaker, clock):
         ("rate_limited", 30),
         ("unavailable", 60),
         ("rejected", 60),
-        ("timed_out", 120),
+        ("timed_out", 30),
         ("no_credit", 300),
         ("bad_key", 300),
     ],

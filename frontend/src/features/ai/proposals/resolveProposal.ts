@@ -63,17 +63,40 @@ export function toPreviewItem(proposal: PendingProposal, scene: SceneData): Prev
   }
 }
 
+export function toPreviewItems(
+  proposals: readonly PendingProposal[],
+  scene: SceneData,
+): PreviewItem[] {
+  const items: PreviewItem[] = [];
+  let current = scene;
+  for (const proposal of proposals) {
+    const item = toPreviewItem(proposal, current);
+    if (item) items.push(item);
+    if (proposal.kind === 'move' || proposal.kind === 'edit') {
+      const command = toCommand(resolve(proposal, current), current);
+      if (command) current = command.apply(current);
+    }
+  }
+  return items;
+}
+
 export function toAcceptCommand(
   proposals: readonly PendingProposal[],
   scene: SceneData,
 ): Command | null {
   const commands: Command[] = [];
   let current = scene;
+  let projected = scene;
   for (const proposal of proposals) {
-    const command = toCommand(resolve(proposal, current), current);
+    const resolutionScene = proposal.kind === 'add' ? projected : current;
+    const command = toCommand(resolve(proposal, resolutionScene), current);
     if (!command) continue;
     commands.push(command);
     current = command.apply(current);
+    if (proposal.kind === 'move' || proposal.kind === 'edit') {
+      const projectedCommand = toCommand(resolve(proposal, projected), projected);
+      if (projectedCommand) projected = projectedCommand.apply(projected);
+    }
   }
   const [first] = commands;
   if (!first) return null;
@@ -108,8 +131,12 @@ function toCommand(resolution: Resolution, scene: SceneData): Command | null {
 
 function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
   switch (proposal.kind) {
-    case 'add':
-      return { kind: 'add', elements: proposal.elements };
+    case 'add': {
+      const elements = proposal.target
+        ? (followTarget(proposal.elements, proposal.target, scene) ?? proposal.elements)
+        : proposal.elements;
+      return { kind: 'add', elements };
+    }
     case 'mark': {
       const elements = followTarget([proposal.element], proposal.target, scene);
       return elements ? { kind: 'add', elements } : { kind: 'obsolete' };
@@ -167,6 +194,26 @@ function resolve(proposal: PendingProposal, scene: SceneData): Resolution {
             width: moved.width,
             height: moved.height,
             fontSize: moved.fontSize,
+          };
+        }
+        if (current.type === 'image' && moved.type === 'image') {
+          return {
+            ...current,
+            x: moved.x,
+            y: moved.y,
+            width: moved.width,
+            height: moved.height,
+          };
+        }
+        if (current.type === 'annotation' && moved.type === 'annotation') {
+          return {
+            ...current,
+            x: moved.x,
+            y: moved.y,
+            width: moved.width,
+            height: moved.height,
+            scale: moved.scale,
+            noteOffset: moved.noteOffset,
           };
         }
         return { ...current, x: moved.x, y: moved.y };

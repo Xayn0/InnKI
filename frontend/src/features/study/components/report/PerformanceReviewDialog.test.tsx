@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/shared/ui';
+import { buildStudyAnalyticsDigest } from '../../model/reportData';
 import type { StudyReviewResponse } from '../../model/reportTypes';
 import { createReportStorage } from '../../state/reportStorage';
 import { setReportStorage, useStudyReportStore } from '../../state/studyReportStore';
@@ -204,44 +205,14 @@ describe('PerformanceReviewDialog', () => {
       toDate: null,
       requestedModel: 'auto',
       resolvedModel: response.resolvedModel,
-      analytics: {
-        totals: {
-          focusMinutes: 50,
-          breakMinutes: 0,
-          focusSharePct: 100,
-          activeDays: 1,
-          currentStreak: 1,
-          longestStreak: 1,
-          sessionCount: 1,
-          bookedCount: 1,
-          keptCount: 1,
-          missedCount: 0,
-          partlyCount: 0,
-          followThroughPct: 100,
-          avgSessionMinutes: 50,
-          plannedVsActualRatio: 1,
-        },
-        subjects: [],
-        timeOfDay: [],
-        hours: [],
-        bestHour: null,
-        worstHour: null,
-        daysOfWeek: [],
-        plans: [],
-        breaks: {
-          totalCount: 0,
-          totalMinutes: 0,
-          avgMinutes: 0,
-          plannedCount: 0,
-          midSessionCount: 0,
-          standaloneCount: 0,
-          onTargetPct: null,
-          avgOverrunMinutes: null,
-          breaksPerFocusHour: null,
-        },
-        reflections: [],
-        dataQuality: 'sparse',
-      },
+      analytics: buildStudyAnalyticsDigest({
+        sessions: [booked(daysAgo(0, 9), 50, { plannedMinutes: 60 })],
+        breaks: [],
+        notebooks: [{ id: 'math', name: 'Maths' }],
+        fromDate: null,
+        toDate: null,
+        now: NOON,
+      }),
       report: response.report,
       chat: [],
     });

@@ -1,7 +1,19 @@
 import math
 from collections.abc import Iterable, Sequence
 
-from app.agent.protocol import NEW_SECTION, CanvasContext, ContextRegion, PixelRect
+from app.agent.protocol import NEW_SECTION, CanvasContext, ContextRegion, PixelRect, Snapshot
+
+
+def is_frame_region(region: ContextRegion) -> bool:
+    return region.kind == "frame" or region.id.startswith("frame-")
+
+
+def is_divider_region(region: ContextRegion) -> bool:
+    return region.kind == "divider"
+
+
+def is_structural_region(region: ContextRegion) -> bool:
+    return is_frame_region(region) or is_divider_region(region)
 
 
 class RegionIndex:
@@ -9,12 +21,21 @@ class RegionIndex:
 
     def __init__(self, canvas: CanvasContext) -> None:
         self._regions = {region.id: region for region in canvas.regions}
+        self._snapshots: tuple[Snapshot, ...] = (canvas.snapshot, *canvas.more_snapshots)
         self._sections = [section.id for section in canvas.sections]
         self._section_regions: dict[str, list[str]] = {
             section.id: list(section.region_ids) for section in canvas.sections
         }
         self._gone: set[str] = set()
         self._erased_user: list[ContextRegion] = []
+
+    def snapshot(self, image_index: int) -> Snapshot | None:
+        if 0 <= image_index < len(self._snapshots):
+            return self._snapshots[image_index]
+        return None
+
+    def image_count(self) -> int:
+        return len(self._snapshots)
 
     def find(self, region_id: str) -> ContextRegion | None:
         return self._regions.get(region_id.strip())
@@ -28,6 +49,30 @@ class RegionIndex:
         if ids is None:
             return None
         return [self._regions[rid] for rid in ids if rid in self._regions]
+
+    def frame_children(self, frame: ContextRegion) -> list[ContextRegion]:
+        image_regions = [
+            region
+            for region in self._regions.values()
+            if region.image == frame.image and not self.is_gone(region)
+        ]
+        frames = sorted(
+            (region for region in image_regions if is_frame_region(region)),
+            key=lambda region: region.rect.width * region.rect.height,
+        )
+        children: list[ContextRegion] = []
+        for region in image_regions:
+            if is_structural_region(region):
+                continue
+            cx = region.rect.x + region.rect.width / 2
+            cy = region.rect.y + region.rect.height / 2
+            for candidate in frames:
+                box = candidate.rect
+                if box.x <= cx <= box.x + box.width and box.y <= cy <= box.y + box.height:
+                    if candidate.id == frame.id:
+                        children.append(region)
+                    break
+        return children
 
     def nearest(self, rect: PixelRect, image: int = 0) -> ContextRegion | None:
         there = [

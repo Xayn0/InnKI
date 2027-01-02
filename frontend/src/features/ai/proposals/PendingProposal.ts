@@ -19,10 +19,11 @@ export interface Result {
   elements: Array<BlockElement | StrokeElement>;
 
   letterHeight?: number;
+  isDrawing?: boolean;
 }
 
 export type PendingChange =
-  | (Result & { id: string; kind: 'add' })
+  | (Result & { id: string; kind: 'add'; target?: TargetElement[] })
   | {
       id: string;
       kind: 'mark';

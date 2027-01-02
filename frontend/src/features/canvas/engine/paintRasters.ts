@@ -24,17 +24,19 @@ export function paintRasters(
 ): void {
   for (const item of items) {
     const { element, opacity, at } = item;
+    const itemScale = item.scale ?? 1;
+    const effectiveScale = projection.scale * itemScale;
     const provider = getRasterProvider(element.type);
-    applyProjection(context, projection, at);
+    applyProjection(context, projection, at, itemScale);
     context.globalAlpha = opacity;
-    const raster = provider?.getRaster(element, projection.scale);
+    const raster = provider?.getRaster(element, effectiveScale);
 
-    if (element.type === 'pdf-page' || !raster) paintSheet(context, element, projection.scale);
+    if (element.type === 'pdf-page' || !raster) paintSheet(context, element, effectiveScale);
 
     const visible = visiblePart(context.canvas, projection, item);
     if (raster) {
       context.drawImage(raster, 0, 0, element.width, element.height);
-      const details = visible && provider?.getDetails?.(element, visible, projection.scale);
+      const details = visible && provider?.getDetails?.(element, visible, effectiveScale);
       if (details) paintDetails(context, projection, item, details);
     } else if (visible && provider?.hasFailed?.(element)) {
       paintFailure(context, element, visible);
@@ -46,13 +48,14 @@ export function paintRasters(
 function visiblePart(
   canvas: HTMLCanvasElement,
   { originX, originY, scale }: Projection,
-  { element, at }: RasterItem,
+  { element, at, scale: itemScale = 1 }: RasterItem,
 ): Rect | null {
+  const effectiveScale = scale * itemScale;
   const onCanvas = {
-    x: originX - at.x,
-    y: originY - at.y,
-    width: canvas.width / scale,
-    height: canvas.height / scale,
+    x: (originX - at.x) / itemScale,
+    y: (originY - at.y) / itemScale,
+    width: canvas.width / effectiveScale,
+    height: canvas.height / effectiveScale,
   };
   return intersection(onCanvas, { x: 0, y: 0, width: element.width, height: element.height });
 }
@@ -60,17 +63,18 @@ function visiblePart(
 function paintDetails(
   context: CanvasRenderingContext2D,
   { originX, originY, scale }: Projection,
-  { at }: RasterItem,
+  { at, scale: itemScale = 1 }: RasterItem,
   details: readonly RasterDetail[],
 ): void {
+  const effectiveScale = scale * itemScale;
   const originLeft = Math.round((at.x - originX) * scale);
   const originTop = Math.round((at.y - originY) * scale);
   context.setTransform(1, 0, 0, 1, originLeft, originTop);
   for (const { image, area } of details) {
-    const left = Math.round(area.x * scale);
-    const top = Math.round(area.y * scale);
-    const right = Math.round(rectRight(area) * scale);
-    const bottom = Math.round(rectBottom(area) * scale);
+    const left = Math.round(area.x * effectiveScale);
+    const top = Math.round(area.y * effectiveScale);
+    const right = Math.round(rectRight(area) * effectiveScale);
+    const bottom = Math.round(rectBottom(area) * effectiveScale);
     context.drawImage(image, left, top, right - left, bottom - top);
   }
 }

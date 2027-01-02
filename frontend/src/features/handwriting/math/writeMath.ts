@@ -82,39 +82,50 @@ export function mathPieces(node: Element, style: MathStyle, hand: Hand): Piece[]
 }
 
 function atomsOf(node: Element, style: MathStyle, hand: Hand): Atom[] {
+  const colored = withNodeColor(node, style);
   switch (node.localName) {
     case 'math':
     case 'semantics':
-      return node.firstElementChild ? atomsOf(node.firstElementChild, style, hand) : [];
+      return node.firstElementChild ? atomsOf(node.firstElementChild, colored, hand) : [];
     case 'mrow':
     case 'mpadded':
     case 'mtd':
-      return node.children.length === 0 ? [EMPTY_ATOM] : atomsOfChildren(node, style, hand);
+      return node.children.length === 0 ? [EMPTY_ATOM] : atomsOfChildren(node, colored, hand);
     case 'mstyle': {
       const display = node.getAttribute('displaystyle');
-      const mathcolor = node.getAttribute('mathcolor');
-      const color = mathcolor ? parseColorToken(mathcolor) : null;
       const inner = {
-        ...style,
-        display: display === null ? style.display : display === 'true',
-        color: color ?? style.color,
+        ...colored,
+        display: display === null ? colored.display : display === 'true',
       };
       return atomsOfChildren(node, inner, hand);
     }
     case 'mspace':
       return [gapAtom(EM * (parseFloat(node.getAttribute('width') ?? '') || 0))];
     case 'mtext':
-      return textAtoms(node.textContent, style, hand);
+      return textAtoms(node.textContent, colored, hand);
     case 'annotation':
       return [];
     case 'mo':
     case 'mi':
       return node.children.length > 0
-        ? atomsOfChildren(node, style, hand)
-        : [elementAtom(node, style, hand)];
+        ? atomsOfChildren(node, colored, hand)
+        : [elementAtom(node, colored, hand)];
     default:
-      return [elementAtom(node, style, hand)];
+      return [elementAtom(node, colored, hand)];
   }
+}
+
+function withNodeColor(node: Element, style: MathStyle): MathStyle {
+  const raw = node.getAttribute('mathcolor') ?? styleColorOf(node.getAttribute('style'));
+  if (!raw) return style;
+  const parsed = parseColorToken(raw);
+  return parsed ? { ...style, color: parsed } : style;
+}
+
+function styleColorOf(styleAttr: string | null): string | null {
+  if (!styleAttr) return null;
+  const match = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(styleAttr);
+  return match?.[1]?.trim() ?? null;
 }
 
 function atomsOfChildren(node: Element, style: MathStyle, hand: Hand): Atom[] {
@@ -159,7 +170,8 @@ function coreOperator(node: Element): Element | null {
 }
 
 function writeElement(node: Element, style: MathStyle, hand: Hand, reach?: Reach): Box {
-  return tint(writeElementBox(node, style, hand, reach), style.color);
+  const colored = withNodeColor(node, style);
+  return tint(writeElementBox(node, colored, hand, reach), colored.color);
 }
 
 function writeElementBox(node: Element, style: MathStyle, hand: Hand, reach?: Reach): Box {

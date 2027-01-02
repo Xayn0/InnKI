@@ -169,7 +169,7 @@ describe('a page with a frame', () => {
     const { regions, sections } = readPage(page.scene());
 
     const [frame, ...others] = regions;
-    expect(frame).toMatchObject({ id: 'frame-1', kind: 'ink' });
+    expect(frame).toMatchObject({ id: 'frame-1', kind: 'frame' });
     expect(frame?.elementIds.toSorted()).toEqual(idsOf(sides));
     expect(frame?.content).toContain('still empty');
 
@@ -205,6 +205,20 @@ describe('a page with a frame', () => {
 
     expect(regions).toHaveLength(1);
     expect(regions[0]?.elementIds.toSorted()).toEqual(idsOf([...word, box]));
+  });
+
+  it('keeps a drawn 320x190 rectangle separate from scaled writing inside it', async () => {
+    const page = new WrittenPage();
+    const box = drawBox(page, { x: 100, y: 100 }, 320, 190);
+    const equation = await page.write(['y = 2x + 1'], { x: 120, y: 170 }, 40);
+
+    const { regions } = readPage(page.scene());
+    const frame = regions.find((region) => region.id === 'frame-1');
+    const inner = regions.filter((region) => region.id !== 'frame-1');
+
+    expect(frame?.elementIds.toSorted()).toEqual(idsOf(box));
+    expect(frame?.content).toContain('around what is in it');
+    expect(inner.flatMap(({ elementIds }) => elementIds).toSorted()).toEqual(idsOf(equation));
   });
 
   it('is not empty while a result in it waits for the user', async () => {

@@ -8,6 +8,7 @@ from app.agent.protocol import USER_API_KEY_HEADER, USER_PROVIDER_HEADER
 from app.llm.base import LLMError
 from app.llm.catalog import CatalogModel, RouteSpec
 from app.llm.chain import FallbackChain, Route
+from app.llm.types import TextDelta
 from app.study.prompts import REVIEW_SYSTEM_PROMPT
 from app.study.schemas import StudyReviewRequest, StudyReviewResponse, validate_analytics
 from tests.conftest import ClientFactory, FakeGateway, FakeSupabase
@@ -254,7 +255,7 @@ async def test_review_fails_cleanly_without_canned_report(
     gateway: FakeGateway,
     supabase: FakeSupabase,
 ) -> None:
-    gateway.provider = ScriptedProvider(model_turn)
+    gateway.provider = ScriptedProvider(model_turn, model_turn)
     response = await client.post(
         "/api/study/review",
         json=review_payload(),
@@ -266,6 +267,22 @@ async def test_review_fails_cleanly_without_canned_report(
     run = next(iter(supabase.runs.values()))
     assert run["status"] == "failed"
     assert run["error_code"] == expected_code
+
+
+async def test_review_repairs_parse_error_on_second_turn_with_json_mode(
+    client: httpx.AsyncClient,
+    gateway: FakeGateway,
+) -> None:
+    gateway.provider = ScriptedProvider(
+        turn("Sorry, not valid JSON."),
+        turn(json.dumps(VALID_REPORT)),
+    )
+    response = await client.post("/api/study/review", json=review_payload())
+    assert response.status_code == 200
+    assert len(gateway.provider.requests) == 2
+    assert gateway.provider.requests[0].json_mode is True
+    assert "unreadable review format" in gateway.provider.requests[1].messages[-1].parts[0].text
+    assert '"model":' not in gateway.provider.requests[0].messages[0].parts[0].text
 
 
 async def test_review_rescues_missing_or_bad_charts_and_generic_author(
@@ -414,11 +431,80 @@ async def test_chat_streams_sse_and_preserves_context(
     assert [name for name, _ in events] == ["run.started", "message.delta", "run.completed"]
     assert events[-1][1]["text"] == "Focus on one short DSA Pomodoro at 3 PM."
     sent = gateway.provider.requests[0]
-    assert len(sent.messages) == 2
-    assert "Linear Algebra" in sent.messages[1].parts[0].text
-    assert "Earlier baseline" in sent.messages[1].parts[0].text
+    assert len(sent.messages) == 3
+    assert sent.messages[0].parts[0].text.startswith("<study_context>")
+    assert "Linear Algebra" in sent.messages[0].parts[0].text
+    assert "Earlier baseline" in sent.messages[0].parts[0].text
+    assert "What stands out?" in sent.messages[1].parts[0].text
+    assert "How do I fix DSA?" in sent.messages[2].parts[0].text
     await asyncio.sleep(0.02)
     assert next(iter(supabase.runs.values()))["status"] == "completed"
+
+
+def test_parser_normalizes_aliases_units_numeric_strings_tables_and_quotes() -> None:
+    from app.study.parser import QUOTE_BANK, parse_report
+
+    req = StudyReviewRequest.model_validate(
+        review_payload(
+            previousReports=[{**PREVIOUS_REPORT, "id": ""}],
+            analytics={
+                **SAMPLE_ANALYTICS,
+                "hours": [
+                    {"hour": 3, "focusMinutes": 0},
+                    {"hour": 15, "focusMinutes": 140},
+                ],
+            },
+        )
+    )
+    raw = (
+        'Noise {"foo": 1} then report:\n'
+        '{"title": "Study check", "dataSufficiency": "rich", "profileOverview": "Solid week.", '
+        '"highlights": [{"category": "strength", "title": "Good", "evidence": "9 sessions", '
+        '"detail": "Consistent", "action": "Keep going",}], '
+        '"charts": ['
+        '{"kind": "stackedBar", "title": "Follow-through", "unit": "Count", '
+        '"series": ["Kept", "Missed"], '
+        '"items": [{"label": "Math", "primary": "5", "secondary": "1"}]},'
+        '{"kind": "line", "title": "Rate", "unit": "Percent", '
+        '"points": [{"label": "Mon", "value": "82%"}]},'
+        '{"kind": "table", "title": "Summary", "headers": ["Metric", "Value", "Active"], '
+        '"rows": [["Sessions", 9, true], ["Avg", 35.5, false]]}'
+        '], "closingQuote": {"leadIn": "But remember...", "theme": "avoidance"},}'
+    )
+    report = parse_report(raw, req)
+    assert report.data_sufficiency == "sufficient"
+    assert report.charts[0].kind == "stacked_bar"
+    assert report.charts[0].unit == "sessions"
+    assert report.charts[1].kind == "trend"
+    assert report.charts[1].unit == "%"
+    assert report.charts[1].points[0].value == 82.0
+    assert report.charts[2].kind == "columns"
+    assert report.charts[2].rows == [["Sessions", "9", "True"], ["Avg", "35.5", "False"]]
+    assert (report.closing_quote.quote, report.closing_quote.author) in QUOTE_BANK["avoidance"]
+    assert sum(len(v) for v in QUOTE_BANK.values()) >= 45
+
+
+async def test_chat_clamps_long_replies_to_max_turn_length(
+    client: httpx.AsyncClient,
+    gateway: FakeGateway,
+) -> None:
+    gateway.provider = ScriptedProvider(turn("a" * 15_000))
+    response = await client.post(
+        "/api/study/chat",
+        json={
+            "model": "auto",
+            "report": VALID_REPORT,
+            "rangeLabel": "All sessions",
+            "analytics": SAMPLE_ANALYTICS,
+            "previousReports": [],
+            "history": [],
+            "message": "Write a lot",
+        },
+    )
+    assert response.status_code == 200
+    events = parse_sse(response.text)
+    assert events[-1][0] == "run.completed"
+    assert len(events[-1][1]["text"]) == 12_000
 
 
 async def test_chat_empty_and_provider_error_emit_run_failed(
@@ -455,6 +541,17 @@ async def test_chat_empty_and_provider_error_emit_run_failed(
     assert broken_events[-1][0] == "run.failed"
     assert broken_events[-1][1]["error"]["code"] == "model_unavailable"
 
+    gateway.provider = ScriptedProvider([TextDelta("partial"), LLMError("unavailable", "cut off")])
+    interrupted = await client.post(
+        "/api/study/chat",
+        json=payload,
+        headers={"Authorization": f"Bearer {supabase.token()}"},
+    )
+    interrupted_events = parse_sse(interrupted.text)
+    assert interrupted_events[-1][0] == "run.failed"
+    assert interrupted_events[-1][1]["error"]["code"] == "interrupted"
+    assert "What it already did is kept." not in interrupted_events[-1][1]["error"]["message"]
+
 
 async def test_chat_enforces_body_limit_and_rate_limit(
     make_client: ClientFactory,
@@ -482,3 +579,45 @@ async def test_chat_enforces_body_limit_and_rate_limit(
     assert ok.status_code == 200
     limited = await client.post("/api/study/chat", json=payload)
     assert limited.status_code == 429
+
+
+def test_study_parser_and_prompts_handle_null_candidates_session_count_and_activity_keys():
+    from app.study.parser import fallback_charts, parse_report
+    from app.study.prompts import _is_zero_activity_row
+    from app.study.schemas import StudyReviewRequest
+
+    request = StudyReviewRequest(
+        model="auto",
+        rangeLabel="All sessions",
+        analytics={
+            "plans": [
+                {"label": "Pomodoro", "sessionCount": 5, "avgCompletionPct": None, "keptPct": None}
+            ]
+        },
+    )
+    charts = fallback_charts(request.analytics)
+    assert charts == [
+        {
+            "kind": "bar",
+            "title": "Study plans",
+            "unit": "sessions",
+            "items": [{"label": "Pomodoro", "value": 5.0, "tone": "studied"}],
+        }
+    ]
+
+    empty_scored = json.dumps(
+        {
+            "title": None,
+            "profileOverview": None,
+            "highlights": [],
+            "dataSufficiency": None,
+            "charts": [],
+        }
+    )
+    mixed = f"{empty_scored}\n\n{json.dumps(VALID_REPORT)}"
+    parsed = parse_report(mixed, request)
+    assert parsed.title == VALID_REPORT["title"]
+
+    assert _is_zero_activity_row({"focusMinutes": 0, "bookedCount": 2}) is False
+    assert _is_zero_activity_row({"focusMinutes": 0, "targetedBreakCount": 1}) is False
+    assert _is_zero_activity_row({"focusMinutes": 0, "bookedCount": 0}) is True

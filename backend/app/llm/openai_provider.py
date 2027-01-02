@@ -1,4 +1,5 @@
 import json
+import re
 import uuid
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass, field
@@ -38,7 +39,7 @@ STOP_REASONS: dict[str | None, StopReason] = {
 }
 
 UNEXPECTED_ANSWER = (ValueError, TypeError, AttributeError, LookupError, RecursionError)
-
+_LONE_BACKSLASH = re.compile(r'(\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})|\\')
 
 MAX_TOOL_CALLS_PER_TURN = 100
 MAX_TOOL_ARGUMENTS_CHARS = 1_000_000
@@ -119,51 +120,61 @@ class OpenAICompatibleProvider:
         self._asks_for_usage = asks_for_usage
 
     async def stream(self, request: ModelRequest) -> AsyncGenerator[StreamEvent, None]:
-        text: list[str] = []
-        visible = VisibleText()
-        collector = _CallCollector()
-        reasoning_details: list[Any] = []
-        reasoning_details_len = 0
-        finish_reason: str | None = None
-        usage: CompletionUsage | None = None
-        started = False
-        try:
-            async with await self._client.chat.completions.create(
-                model=request.model,
-                max_tokens=request.max_tokens or openai.omit,
-                messages=_to_messages(request.system, request.messages),
-                tools=[_to_tool(tool) for tool in request.tools] or openai.omit,
-                reasoning_effort=request.effort or openai.omit,
-                stream=True,
-                stream_options={"include_usage": True} if self._asks_for_usage else openai.omit,
-            ) as chunks:
-                async for chunk in chunks:
-                    if not started:
-                        started = True
-                        yield TurnStarted()
-                    usage = chunk.usage or usage
-                    if not chunk.choices:
-                        continue
-                    choice = chunk.choices[0]
-                    finish_reason = choice.finish_reason or finish_reason
-                    if answer := visible.add(choice.delta.content or ""):
-                        text.append(answer)
-                        yield TextDelta(answer)
-                    details = (choice.delta.model_extra or {}).get("reasoning_details")
-                    if isinstance(details, list) and details:
-                        size = len(json.dumps(details))
-                        if reasoning_details_len + size <= MAX_TOOL_EXTRA_CHARS:
-                            reasoning_details.extend(details)
-                            reasoning_details_len += size
-                    new_calls = [collector.add(f) for f in choice.delta.tool_calls or []]
-                    for call in filter(None, new_calls):
-                        yield ToolCallStarted(call.id, call.name)
-                    if _is_at_work(choice.delta):
-                        yield StreamProgress()
-        except openai.APIError as error:
-            raise _to_llm_error(error) from error
-        except UNEXPECTED_ANSWER as error:
-            raise LLMError("unavailable") from error
+        use_json_mode = request.json_mode
+        while True:
+            text: list[str] = []
+            visible = VisibleText(json_mode=use_json_mode)
+            collector = _CallCollector()
+            reasoning_details: list[Any] = []
+            reasoning_details_len = 0
+            finish_reason: str | None = None
+            usage: CompletionUsage | None = None
+            started = False
+            try:
+                async with await self._client.chat.completions.create(
+                    model=request.model,
+                    max_tokens=request.max_tokens or openai.omit,
+                    messages=_to_messages(request.system, request.messages),
+                    tools=[_to_tool(tool) for tool in request.tools] or openai.omit,
+                    reasoning_effort=request.effort or openai.omit,
+                    response_format={"type": "json_object"} if use_json_mode else openai.omit,
+                    stream=True,
+                    stream_options={"include_usage": True} if self._asks_for_usage else openai.omit,
+                ) as chunks:
+                    async for chunk in chunks:
+                        if not started:
+                            started = True
+                            yield TurnStarted()
+                        usage = chunk.usage or usage
+                        if not chunk.choices:
+                            continue
+                        choice = chunk.choices[0]
+                        finish_reason = choice.finish_reason or finish_reason
+                        if answer := visible.add(choice.delta.content or ""):
+                            text.append(answer)
+                            yield TextDelta(answer)
+                        details = (choice.delta.model_extra or {}).get("reasoning_details")
+                        if isinstance(details, list) and details:
+                            size = len(json.dumps(details))
+                            if reasoning_details_len + size <= MAX_TOOL_EXTRA_CHARS:
+                                reasoning_details.extend(details)
+                                reasoning_details_len += size
+                        new_calls = [collector.add(f) for f in choice.delta.tool_calls or []]
+                        for call in filter(None, new_calls):
+                            yield ToolCallStarted(call.id, call.name)
+                        if _is_at_work(choice.delta):
+                            yield StreamProgress()
+            except openai.APIStatusError as error:
+                if use_json_mode and not started and error.status_code in (400, 422):
+                    use_json_mode = False
+                    continue
+                raise _to_llm_error(error) from error
+            except openai.APIError as error:
+                raise _to_llm_error(error) from error
+            except UNEXPECTED_ANSWER as error:
+                raise LLMError("unavailable") from error
+            break
+
         if finish_reason is None:
             raise LLMError("unavailable")
         if rest := visible.finish():
@@ -245,7 +256,15 @@ def _to_messages(system: str, messages: Iterable[Message]) -> list[ChatCompletio
                 params.append(_to_assistant(text, calls, raw))
             case ToolResultsMessage(results):
                 params += [
-                    {"role": "tool", "tool_call_id": result.call_id, "content": result.content}
+                    {
+                        "role": "tool",
+                        "tool_call_id": result.call_id,
+                        "content": (
+                            result.content
+                            if not result.is_error or result.content.startswith("Error:")
+                            else f"Error: {result.content}"
+                        ),
+                    }
                     for result in results
                 ]
     return params
@@ -281,9 +300,15 @@ def _to_assistant(
 def _valid_json(arguments: str) -> str:
     try:
         json.loads(arguments)
+        return arguments
+    except ValueError:
+        pass
+    repaired = _LONE_BACKSLASH.sub(lambda match: match[1] or r"\\", arguments)
+    try:
+        parsed = json.loads(repaired, strict=False)
     except ValueError:
         return "{}"
-    return arguments
+    return json.dumps(parsed, ensure_ascii=False)
 
 
 def _to_content(parts: tuple[TextPart | ImagePart, ...]) -> Any:

@@ -47,7 +47,7 @@ function strokeShapes(stroke: StrokeElement): MarkShape[] {
     })),
     { kind: 'close' },
   ];
-  return [{ steps, color: inkOnWhite(stroke.color), opacity: 1 }];
+  return [{ steps, color: inkOnWhite(stroke.color), opacity: stroke.opacity ?? 1 }];
 }
 
 function annotationShapes(annotation: AnnotationElement): MarkShape[] {

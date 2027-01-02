@@ -110,10 +110,17 @@ export function handNear(
 ): Hand {
   const strokes = strokesNear(place, written);
   const hasDefault = strokes.some((stroke) => stroke.color === 'ink.default');
+  const strokeColors = strokes.map((stroke) => stroke.color);
+  const colorCounts = new Map<string, number>();
+  for (const value of strokeColors) colorCounts.set(value, (colorCounts.get(value) ?? 0) + 1);
+  const topColor = [...colorCounts].toSorted((a, b) => b[1] - a[1])[0];
+  const isMixedWithDefault =
+    hasDefault &&
+    colorCounts.size >= 2 &&
+    topColor !== undefined &&
+    topColor[1] / strokeColors.length < 0.75;
   const color =
-    preferDefaultColor && hasDefault
-      ? 'ink.default'
-      : mostCommon(strokes.map((stroke) => stroke.color));
+    (preferDefaultColor && hasDefault) || isMixedWithDefault ? 'ink.default' : topColor?.[0];
   const commonSize = mostCommon(strokes.map((stroke) => stroke.size));
   if (color === undefined || commonSize === undefined) {
     return { color: pen.color, size: readablePenSize(pen.size, letterHeight) };

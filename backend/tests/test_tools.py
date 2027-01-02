@@ -259,18 +259,31 @@ def test_an_ordinary_function_is_shown_completely():
     assert visible_y_range(series(lambda x: x**2 - 1)) is None
 
 
-async def test_only_blocks_can_be_edited():
-    proposal = await propose("edit_block", region="block-7", markdown="$x = 3$")
+async def test_replace_regions_auto_dispatches_edit_for_single_typed_block():
+    proposal = await propose("replace_regions", regions=["block-7"], markdown="$x = 3$")
+    assert proposal.kind == "edit"
     assert (proposal.block_id, proposal.title) == ("block-7", None)
 
-    with pytest.raises(ToolInputError, match="not a block"):
-        await propose("edit_block", region="ink-1", markdown="$x = 3$")
+    renamed = await propose("replace_regions", regions=["block-7"], markdown="3", title="Roots")
+    assert renamed.kind == "edit"
+    assert renamed.title == "Roots"
+
+    as_handwriting = await propose(
+        "replace_regions", regions=["block-7"], markdown="3", style="handwriting"
+    )
+    assert as_handwriting.kind == "replace"
+    assert as_handwriting.region_ids == ["block-7"]
+
+    resized = await propose("replace_regions", regions=["block-7"], markdown="3", size="larger")
+    assert resized.kind == "replace"
+    assert resized.size == "larger"
 
 
-async def test_an_edit_can_rename_the_block():
-    proposal = await propose("edit_block", region="block-7", markdown="3", title="Roots")
-
-    assert proposal.title == "Roots"
+async def test_removed_edit_block_and_redo_results_tools_are_unregistered():
+    names = {spec.name for spec in TOOLS.specs}
+    assert "edit_block" not in names
+    assert "redo_results" not in names
+    assert len(names) == 10
 
 
 async def test_erase_names_existing_regions_once():
@@ -336,12 +349,16 @@ WAITING = {
 
 
 async def test_a_pending_result_is_done_again_in_its_place():
-    proposal = await propose(
-        "redo_results", WAITING, regions=["p-1"], markdown="8", style="handwriting"
+    call = ToolCall(
+        "1",
+        "replace_regions",
+        json.dumps({"regions": ["p-1"], "markdown": "8", "style": "handwriting"}),
     )
-
-    assert proposal.to_wire() == {
-        "id": proposal.id,
+    outcome = await TOOLS.execute(call, context_of(canvas=WAITING))
+    assert outcome.label == "Wrote it again"
+    assert outcome.proposal is not None
+    assert outcome.proposal.to_wire() == {
+        "id": outcome.proposal.id,
         "kind": "replace",
         "style": "handwriting",
         "regionIds": ["p-1"],
@@ -349,11 +366,10 @@ async def test_a_pending_result_is_done_again_in_its_place():
     }
 
 
-async def test_only_pending_results_can_be_done_again():
-    with pytest.raises(ToolInputError, match="'ink-1' is not PENDING"):
-        await propose("redo_results", WAITING, regions=["ink-1"], markdown="8")
-    with pytest.raises(ToolInputError, match="'p-1' is PENDING"):
-        await propose("edit_block", WAITING, region="p-1", markdown="8")
+async def test_pending_block_emits_replace_not_edit():
+    proposal = await propose("replace_regions", WAITING, regions=["p-1"], markdown="8")
+    assert proposal.kind == "replace"
+    assert proposal.region_ids == ["p-1"]
 
 
 async def test_replace_regions_allows_omitting_mistakes():
@@ -371,10 +387,10 @@ async def test_replace_regions_allows_omitting_mistakes():
 async def test_replace_and_erase_expand_sections_and_skip_frames_dividers_and_media():
     canvas = {
         "regions": [
-            region("frame-1", image=0, x=0, content="A frame that the user has drawn."),
+            region("frame-1", image=0, x=0, kind="frame"),
             region("ink-1", image=0, x=50),
             region("ink-2", image=0, x=300),
-            region("ink-div", image=0, x=0, content="A line that divides the page"),
+            region("div-1", image=0, x=0, kind="divider"),
             region("pdf-1", image=0, x=0, kind="pdf-page"),
             region("img-1", image=0, x=0, kind="image"),
             region("p-1", image=0, x=100, pending=True),
@@ -383,7 +399,7 @@ async def test_replace_and_erase_expand_sections_and_skip_frames_dividers_and_me
             {
                 "id": "section-1",
                 "rect": {"x": 0, "y": 0, "width": 500, "height": 200},
-                "regionIds": ["frame-1", "ink-1", "ink-2", "ink-div", "pdf-1", "img-1", "p-1"],
+                "regionIds": ["frame-1", "ink-1", "ink-2", "div-1", "pdf-1", "img-1", "p-1"],
             }
         ],
     }
@@ -454,8 +470,8 @@ async def test_a_clean_version_replaces_handwriting_and_blocks():
     }
 
 
-@pytest.mark.parametrize("kind", ["pdf-page", "image"])
-async def test_pages_and_pictures_are_never_replaced_by_text(kind):
+@pytest.mark.parametrize("kind", ["pdf-page", "image", "frame", "divider"])
+async def test_pages_pictures_frames_and_dividers_are_never_replaced(kind):
     canvas = {"regions": [region("ink-1", image=0, x=0), region("p1", image=0, x=0, kind=kind)]}
 
     with pytest.raises(ToolInputError, match=r"'p1' is a .* has to stay"):
@@ -475,7 +491,9 @@ async def test_two_replacements_cannot_share_a_region():
     await replace(["ink-1"], "first")
     with pytest.raises(ToolInputError, match="already replaced ink-1"):
         await replace(["block-7", "ink-1"], "second")
-    assert (await replace(["block-7"], "third")).region_ids == ["block-7"]
+    edited = await replace(["block-7"], "third")
+    assert edited.kind == "edit"
+    assert edited.block_id == "block-7"
 
 
 async def test_a_new_canvas_has_a_title_and_sections():
@@ -703,7 +721,7 @@ async def test_size_hint_reaches_proposals():
     )
     assert plot.size == "smaller"
 
-    redo = await propose("redo_results", WAITING, regions=["p-1"], markdown="hi", size="larger")
+    redo = await propose("replace_regions", WAITING, regions=["p-1"], markdown="hi", size="larger")
     assert redo.size == "larger"
 
     replaced = await propose(
@@ -818,11 +836,12 @@ def test_clean_markdown_restores_lost_newline_latex_commands_without_breaking_mu
     assert clean_markdown("$\neg p$") == r"$\neg p$"
     assert clean_markdown("$\notin S$") == r"$\notin S$"
     assert clean_markdown("$\not x$") == r"$\not x$"
-    assert clean_markdown("$\nu$") == r"$\nu$"
     assert clean_markdown("$$\n\\begin{aligned}\nx &= 1 \\\\\nu &= 2\n\\end{aligned}\n$$") == (
         "$$\n\\begin{aligned}\nx &= 1 \\\\\nu &= 2\n\\end{aligned}\n$$"
     )
     assert clean_markdown("$x + y\nnext$") == "$x + y\nnext$"
+    assert clean_markdown("$x = 1\nu = 2$") == "$x = 1\nu = 2$"
+    assert clean_markdown("```python\n\treturn 1\n```") == "```python\n\treturn 1\n```"
 
 
 async def test_move_regions_supports_numeric_scale_and_section_expansion():
@@ -980,12 +999,9 @@ async def test_draw_sketch_rejects_invalid_grid_cells_and_dimensions(item, match
         (" | | \n-----\n | | \n-----\n | | ", "handwriting"),
         ("```\n | | \n-+-+-\n | | \n```", "typed"),
         (" _ | _ | _ \n _ | X | _ \n   |   |   ", "typed"),
-        ("|   |   |   |\n|---|---|---|\n|   |   |   |\n|   |   |   |", "typed"),
-        ("|   |   |   |\n|---|---|---|\n|   |   |   |\n|   |   |   |", "handwriting"),
-        ("| &nbsp; | X | &nbsp; |\n|---|---|---|\n| &nbsp; | O | &nbsp; |", "handwriting"),
     ],
 )
-async def test_write_on_canvas_rejects_ascii_grids_and_blank_board_tables(markdown, style):
+async def test_write_on_canvas_rejects_ascii_grids(markdown, style):
     with pytest.raises(ToolInputError, match="draw_sketch"):
         await propose("write_on_canvas", region="ink-1", markdown=markdown, style=style)
 
@@ -1016,19 +1032,261 @@ def test_clean_markdown_keeps_line_breaks_on_non_table_pipe_lines_but_not_gfm_ta
     assert clean_markdown(preceded, style="handwriting") == preceded
 
 
-async def test_draw_sketch_rejects_out_of_bounds_circle_and_text_coordinates():
-    with pytest.raises(ToolInputError, match="write_on_canvas"):
+async def test_draw_sketch_rejects_out_of_bounds_coordinates_for_all_item_kinds():
+    bad_items = [
+        {"kind": "circle", "cx": 758, "cy": 824, "rx": 35, "ry": 35},
+        {"kind": "text", "x": 180, "y": 50, "text": "O"},
+        {"kind": "line", "x1": 0, "y1": 0, "x2": 150, "y2": 50},
+        {"kind": "arrow", "x1": -5, "y1": 10, "x2": 50, "y2": 50},
+        {"kind": "rect", "x": 80, "y": 10, "width": 40, "height": 20},
+        {"kind": "arc", "cx": 120, "cy": 50, "r": 20, "startDeg": 0, "endDeg": 90},
+        {"kind": "polygon", "points": [[10, 10], [150, 20], [20, 30]]},
+        {"kind": "grid", "rows": 2, "cols": 2, "x": 80, "y": 80, "width": 50, "height": 50},
+    ]
+    for item in bad_items:
+        with pytest.raises(ToolInputError, match="space='image'"):
+            await propose("draw_sketch", width=100, height=100, items=[item])
+
+
+async def test_draw_sketch_image_overlay_arc_and_stroke_styling():
+    proposal = await propose(
+        "draw_sketch",
+        space="image",
+        image=1,
+        items=[
+            {
+                "kind": "line",
+                "x1": 100,
+                "y1": 100,
+                "x2": 400,
+                "y2": 400,
+                "color": "red",
+                "dashed": True,
+                "strokeWidth": 3,
+                "opacity": 0.8,
+                "tool": "pen",
+            },
+            {
+                "kind": "arc",
+                "cx": 250,
+                "cy": 250,
+                "r": 40,
+                "startDeg": 0,
+                "endDeg": 90,
+                "color": "blue",
+                "tool": "highlighter",
+            },
+            {
+                "kind": "text",
+                "x": 1210,
+                "y": 790,
+                "text": "Edge ok",
+                "fontSize": 18,
+                "align": "center",
+            },
+        ],
+    )
+    wire = proposal.to_wire()
+    assert wire["placement"] == "overlay"
+    assert wire["sketch"]["coordinateSpace"] == "image"
+    assert wire["sketch"]["image"] == 0
+    assert wire["sketch"]["width"] == 1200.0
+    assert wire["sketch"]["height"] == 800.0
+    assert wire["sketch"]["items"][0]["dashed"] is True
+    assert wire["sketch"]["items"][0]["strokeWidth"] == 3.0
+    assert wire["sketch"]["items"][1]["kind"] == "arc"
+    assert wire["sketch"]["items"][1]["startDeg"] == 0.0
+    assert wire["sketch"]["items"][2]["fontSize"] == 18.0
+    assert wire["sketch"]["items"][2]["align"] == "center"
+
+    with pytest.raises(ToolInputError, match="Image 1"):
         await propose(
             "draw_sketch",
-            width=486,
-            height=487,
-            items=[{"kind": "circle", "cx": 758, "cy": 824, "rx": 35, "ry": 35}],
+            space="image",
+            image=1,
+            items=[{"kind": "line", "x1": 0, "y1": 0, "x2": 1300, "y2": 100}],
         )
 
-    with pytest.raises(ToolInputError, match="write_on_canvas"):
-        await propose(
-            "draw_sketch",
-            width=100,
-            height=100,
-            items=[{"kind": "text", "x": 180, "y": 50, "text": "O"}],
-        )
+
+async def test_annotate_color_edge_from_and_frame_guards():
+    marked = await propose("annotate", region="ink-1", style="check", color="green", note="Great")
+    assert marked.to_wire()["color"] == "green"
+
+    graph = await propose(
+        "draw_graph",
+        region="ink-1",
+        nodes=[{"id": "a"}, {"id": "b"}],
+        edges=[{"from_": "a", "to": "b"}],
+        directed=True,
+    )
+    assert graph.graph.edges[0].from_ == "a"
+
+    moved = await propose("move_regions", regions=["ink-1"], to_region="block-7", side="middle")
+    assert moved.placement == "inside"
+
+    framed_canvas = {
+        "regions": [
+            {
+                "id": "frame-1",
+                "kind": "frame",
+                "rect": {"x": 50, "y": 50, "width": 400, "height": 300},
+            },
+            {
+                "id": "ink-2",
+                "kind": "ink",
+                "rect": {"x": 100, "y": 100, "width": 120, "height": 80},
+            },
+        ]
+    }
+    with pytest.raises(ToolInputError, match="ink-2"):
+        await propose("move_regions", framed_canvas, regions=["frame-1"], scale=2)
+    with pytest.raises(ToolInputError, match="ink-2"):
+        await propose("erase", framed_canvas, regions=["frame-1"])
+
+    erased_frame = await propose("erase", framed_canvas, regions=["frame-1"], erase_frame=True)
+    assert erased_frame.region_ids == ["frame-1"]
+
+    annotated_canvas = {
+        "regions": [
+            {
+                "id": "ann-1",
+                "kind": "annotation",
+                "rect": {"x": 80, "y": 80, "width": 40, "height": 40},
+            }
+        ]
+    }
+    with pytest.raises(ToolInputError, match="existing annotation"):
+        await propose("annotate", annotated_canvas, region="ann-1", style="check", note="ok")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            r"\textcolor{red}{\text{Def: Eigenvalue } Av = \lambda v}",
+            r"\textcolor{red}{Def: Eigenvalue $Av = \lambda v$}",
+        ),
+        (
+            r"\textcolor{blue}{\text{Non-trivial } v \neq 0 \implies}",
+            r"\textcolor{blue}{Non-trivial $v \neq 0 \implies$}",
+        ),
+        (
+            r"\textcolor{red}{\text{det}(A - \lambda I) = 0}\underline{\quad}",
+            r"\textcolor{red}{$\text{det}(A - \lambda I) = 0$}$\underline{\quad}$",
+        ),
+        (
+            r"\textcolor{blue}{\text{Characteristic poly!}}",
+            r"\textcolor{blue}{Characteristic poly!}",
+        ),
+        (
+            r"\begin{pmatrix} 1 & 2 \ 0 & 3 \end{pmatrix}",
+            r"$$\begin{pmatrix} 1 & 2 \\ 0 & 3 \end{pmatrix}$$",
+        ),
+        (r"\checkmark \text{All correct!}", r"$\checkmark \text{All correct!}$"),
+        (r"\ker = \text{span}\{(1, 0, 1)\}", r"$\ker = \text{span}\{(1, 0, 1)\}$"),
+        (r"\ker = \text{span}{(-1, 0, 0, 1)}", r"$\ker = \text{span}{(-1, 0, 0, 1)}$"),
+        ("x_1 = -x_4", "$x_1 = -x_4$"),
+        (
+            r"Step 1: \frac{1}{2} + \frac{1}{3} = \frac{5}{6}",
+            r"Step 1: $\frac{1}{2} + \frac{1}{3} = \frac{5}{6}$",
+        ),
+        (
+            r"The eigenvalue is \lambda = 3 and v \neq 0.",
+            r"The eigenvalue is $\lambda = 3$ and $v \neq 0$.",
+        ),
+    ],
+)
+def test_bare_latex_healer_handles_phase1_payloads(raw, expected):
+    assert clean_markdown(raw) == expected
+
+
+def test_fence_programs_requires_actual_code_syntax():
+    prose = "Summary:\n  indented continuation"
+    assert "```" not in clean_markdown(prose, style="handwriting")
+    code = "def solve(x):\n    return x + 1"
+    assert clean_markdown(code, style="handwriting").startswith("```\n")
+    with_block = 'with open("file") as f:\n    x = f.read()'
+    assert clean_markdown(with_block, style="handwriting").startswith("```\n")
+    try_block = "try:\n    x = int(s)\nexcept ValueError:\n    x = 0"
+    assert clean_markdown(try_block, style="handwriting").startswith("```\n")
+
+
+def test_clean_markdown_handles_many_commas_and_cross_paragraph_display_math():
+    raw_commas = r"\alpha " + "," * 2000
+    assert clean_markdown(raw_commas).startswith("$\\alpha$")
+
+    cross_para = "$$\n\\alpha\n\n\\beta\n$$\n\n`code`"
+    assert clean_markdown(cross_para) == cross_para
+
+
+def test_clean_markdown_preserves_list_quote_markers_and_urls_during_math_healing():
+    assert clean_markdown(r"- x = \sqrt{2}") == r"- $x = \sqrt{2}$"
+    assert clean_markdown(r"* \frac{1}{2}") == r"* $\frac{1}{2}$"
+    assert clean_markdown(r"+ x = \sqrt{2}") == r"+ $x = \sqrt{2}$"
+    assert clean_markdown(r"> x = \sqrt{2}") == r"> $x = \sqrt{2}$"
+    assert clean_markdown(r"-x = \sqrt{2}") == r"$-x = \sqrt{2}$"
+
+    url = "Visit https://example.com/x_1/y_2"
+    assert clean_markdown(url) == url
+    mixed = "See https://example.com/x_1/y_2 where x_1 = -x_4"
+    assert clean_markdown(mixed) == "See https://example.com/x_1/y_2 where $x_1 = -x_4$"
+    assert (
+        clean_markdown(r"\alpha + \text{https://example.com}")
+        == r"$\alpha + \text{https://example.com}$"
+    )
+
+
+def test_clean_markdown_preserves_tilde_and_longer_fences_and_control_space():
+    tilde = "~~~latex\n\\frac{1}{2}\n~~~"
+    assert clean_markdown(tilde) == tilde
+
+    nested = "````markdown\n```\n\\frac{1}{2}\n```\n````"
+    assert clean_markdown(nested) == nested
+
+    matrix = r"$\begin{pmatrix}a\ b & c\\ d & e\end{pmatrix}$"
+    assert clean_markdown(matrix) == matrix
+
+
+def test_clean_markdown_handles_many_unmatched_parens_quickly():
+    import time
+
+    raw = r"\alpha " + "(" * 3000
+    started = time.monotonic()
+    clean_markdown(raw)
+    assert time.monotonic() - started < 0.5
+
+
+def test_clean_markdown_preserves_multibacktick_and_newline_inline_code_and_fenced_dollars():
+    import time
+
+    multi_bt = "``\\frac{1}{2} ` code``"
+    assert clean_markdown(multi_bt) == multi_bt
+
+    multiline_code = "`\\frac{1}{2}\nx`"
+    assert clean_markdown(multiline_code) == multiline_code
+
+    fenced_dollar = "```\n$price\n```\n\n$x"
+    assert clean_markdown(fenced_dollar) == "```\n$price\n```\n\n$x$"
+
+    many_textcolor = r"\textcolor{" * 1600
+    started = time.monotonic()
+    clean_markdown(many_textcolor)
+    assert time.monotonic() - started < 0.5
+
+
+async def test_draw_sketch_rejects_more_than_144_grid_cells():
+    cells = [{"row": i // 12, "col": i % 12, "text": "x"} for i in range(144)]
+    cells.append({"row": 0, "col": 0, "text": "dup"})
+    call = ToolCall(
+        "1",
+        "draw_sketch",
+        json.dumps(
+            {
+                "width": 1200,
+                "height": 1200,
+                "items": [{"kind": "grid", "rows": 12, "cols": 12, "cells": cells}],
+            }
+        ),
+    )
+    with pytest.raises(ToolInputError):
+        await TOOLS.execute(call, context_of())

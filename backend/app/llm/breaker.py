@@ -7,7 +7,7 @@ from app.llm.catalog import Endpoint, RouteSpec
 RESTS_S: Mapping[FailureReason, tuple[float, float]] = {
     "rate_limited": (30, 600),
     "unavailable": (60, 600),
-    "timed_out": (120, 1800),
+    "timed_out": (30, 1800),
     "rejected": (60, 1800),
     "no_credit": (300, 1800),
     "bad_key": (300, 1800),

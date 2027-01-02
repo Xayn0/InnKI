@@ -14,7 +14,17 @@ export interface PreviewItem {
 export interface SnapshotRegionTag {
   id: string;
   bounds: Rect;
-  kind: 'ink' | 'ai' | 'frame';
+  kind:
+    | 'frame'
+    | 'divider'
+    | 'ink'
+    | 'ai'
+    | 'block'
+    | 'text'
+    | 'image'
+    | 'pdf-page'
+    | 'annotation'
+    | 'pending';
 }
 
 export interface SnapshotOptions {

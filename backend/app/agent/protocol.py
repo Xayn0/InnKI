@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 
@@ -13,7 +13,7 @@ class WireModel(BaseModel):
         return self.model_dump(by_alias=True, exclude_none=True)
 
 
-PROTOCOL_VERSION = 5
+PROTOCOL_VERSION = 6
 MAX_REGIONS = 500
 MAX_NOTES = 6
 MAX_OPENED_NOTES = 3
@@ -22,12 +22,17 @@ NEW_SECTION = "new-section"
 
 AgentMode = Literal["agent", "ask"]
 AnswerStyle = Literal["handwriting", "typed"]
-ContextRegionKind = Literal["ink", "block", "text", "annotation", "pdf-page", "image"]
+ContextRegionKind = Literal[
+    "ink", "ai", "frame", "divider", "block", "text", "image", "pdf-page", "annotation"
+]
 ImageMediaType = Literal["image/png", "image/jpeg", "image/webp"]
 AnnotationStyle = Literal["circle", "underline", "arrow", "highlight", "check", "cross"]
-Placement = Literal["auto", "right", "below", "left", "above", "inside"]
+Placement = Literal["auto", "below", "right", "left", "above", "inside", "overlay"]
 WidthHint = Literal["narrow", "medium", "wide"]
 SizeHint = Literal["fill", "larger", "smaller"]
+SketchTool = Literal["pen", "highlighter"]
+SketchTextAlign = Literal["left", "center", "right"]
+SketchCoordinateSpace = Literal["local", "image"]
 ProviderId = Literal[
     "openrouter",
     "anthropic",
@@ -53,6 +58,11 @@ class PixelRect(WireModel):
     height: float = Field(ge=0)
 
 
+class GridDimensions(WireModel):
+    rows: int = Field(ge=1)
+    cols: int = Field(ge=1)
+
+
 class ContextRegion(WireModel):
     id: str = Field(min_length=1, max_length=64)
     kind: ContextRegionKind
@@ -63,6 +73,7 @@ class ContextRegion(WireModel):
     content: str | None = Field(default=None, max_length=20_000)
     colors: list[str] | None = Field(default=None, max_length=10)
     author: Literal["user", "ai"] | None = None
+    grid: GridDimensions | None = None
 
 
 class ContextSection(WireModel):
@@ -188,6 +199,10 @@ class SketchLineItem(WireModel):
     x2: float
     y2: float
     color: str | None = None
+    dashed: bool | None = None
+    stroke_width: float | None = Field(default=None, gt=0)
+    opacity: float | None = Field(default=None, ge=0, le=1)
+    tool: SketchTool | None = None
 
 
 class SketchArrowItem(WireModel):
@@ -198,6 +213,10 @@ class SketchArrowItem(WireModel):
     y2: float
     label: str | None = None
     color: str | None = None
+    dashed: bool | None = None
+    stroke_width: float | None = Field(default=None, gt=0)
+    opacity: float | None = Field(default=None, ge=0, le=1)
+    tool: SketchTool | None = None
 
 
 class SketchRectItem(WireModel):
@@ -208,6 +227,10 @@ class SketchRectItem(WireModel):
     height: float = Field(gt=0)
     label: str | None = None
     color: str | None = None
+    dashed: bool | None = None
+    stroke_width: float | None = Field(default=None, gt=0)
+    opacity: float | None = Field(default=None, ge=0, le=1)
+    tool: SketchTool | None = None
 
 
 class SketchCircleItem(WireModel):
@@ -218,6 +241,25 @@ class SketchCircleItem(WireModel):
     ry: float | None = Field(default=None, gt=0)
     label: str | None = None
     color: str | None = None
+    dashed: bool | None = None
+    stroke_width: float | None = Field(default=None, gt=0)
+    opacity: float | None = Field(default=None, ge=0, le=1)
+    tool: SketchTool | None = None
+
+
+class SketchArcItem(WireModel):
+    kind: Literal["arc"] = "arc"
+    cx: float
+    cy: float
+    r: float = Field(gt=0)
+    start_deg: float
+    end_deg: float
+    label: str | None = None
+    color: str | None = None
+    dashed: bool | None = None
+    stroke_width: float | None = Field(default=None, gt=0)
+    opacity: float | None = Field(default=None, ge=0, le=1)
+    tool: SketchTool | None = None
 
 
 class SketchPolygonItem(WireModel):
@@ -226,6 +268,10 @@ class SketchPolygonItem(WireModel):
     closed: bool = True
     label: str | None = None
     color: str | None = None
+    dashed: bool | None = None
+    stroke_width: float | None = Field(default=None, gt=0)
+    opacity: float | None = Field(default=None, ge=0, le=1)
+    tool: SketchTool | None = None
 
 
 class SketchTextItem(WireModel):
@@ -234,6 +280,8 @@ class SketchTextItem(WireModel):
     y: float
     text: str = Field(min_length=1, max_length=80)
     color: str | None = None
+    font_size: float | None = Field(default=None, gt=0)
+    align: SketchTextAlign | None = None
 
 
 SketchItem = Annotated[
@@ -242,6 +290,7 @@ SketchItem = Annotated[
     | SketchArrowItem
     | SketchRectItem
     | SketchCircleItem
+    | SketchArcItem
     | SketchPolygonItem
     | SketchTextItem,
     Field(discriminator="kind"),
@@ -249,9 +298,17 @@ SketchItem = Annotated[
 
 
 class SketchSpec(WireModel):
-    width: float = Field(default=100, gt=0, le=2000)
-    height: float = Field(default=100, gt=0, le=2000)
+    width: float = Field(default=100, gt=0, le=4096)
+    height: float = Field(default=100, gt=0, le=4096)
+    coordinate_space: SketchCoordinateSpace | None = None
+    image: int | None = Field(default=None, ge=0)
     items: list[SketchItem] = Field(min_length=1, max_length=80)
+
+    @model_validator(mode="after")
+    def _default_overlay_image(self) -> SketchSpec:
+        if self.coordinate_space == "image" and self.image is None:
+            self.image = 0
+        return self
 
 
 class Anchor(WireModel):
@@ -298,6 +355,7 @@ class AnnotateProposal(WireModel):
     target: Anchor
     style: AnnotationStyle
     note: str | None = None
+    color: str | None = None
 
 
 class EditProposal(WireModel):

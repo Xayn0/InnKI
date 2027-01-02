@@ -3,6 +3,21 @@ export * from './model/geometry';
 export { markBounds, noteSize } from './model/annotation';
 export { inkWidth, pressureFor } from './model/inkWidth';
 export { moveElement, occupiedAreas, pickElements, sceneElements } from './model/elements';
+export {
+  canScaleElement,
+  canScaleElements,
+  clampScaleToPaper,
+  computeCornerScale,
+  cornerPoint,
+  MAX_RESIZE_SCALE,
+  MIN_RESIZE_DIMENSION,
+  MIN_RESIZE_SCALE,
+  oppositeCorner,
+  scaleElement,
+  scaleElementsAboutAnchor,
+  scaledRect,
+  type ResizeCorner,
+} from './model/scale';
 export { createStrokeElement } from './model/stroke';
 export * from './api';
 export { isCanvasElement, readScene } from './model/validation';

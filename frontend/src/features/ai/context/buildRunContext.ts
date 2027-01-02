@@ -1,9 +1,16 @@
-import type { CanvasHandle, Rect, SnapshotRegionTag } from '@/features/canvas';
+import {
+  pickElements,
+  rectUnion,
+  type CanvasHandle,
+  type Rect,
+  type SnapshotRegionTag,
+} from '@/features/canvas';
 import { nextTask } from '@/shared/lib/nextTask';
 import { truncate } from '@/shared/lib/truncate';
 import { readPage } from '../page/readPage';
 import type { PendingProposal } from '../proposals/PendingProposal';
 import { LIMITS, type AnswerStyle, type CanvasContext } from '../protocol';
+import { assignAliases } from './assignAliases';
 import { capture, toWireImage } from './capture';
 import { describeSections } from './describeSections';
 import type { CanvasRegion } from './findRegions';
@@ -47,7 +54,11 @@ export async function buildRunContext(
   await nextTask();
 
   const scope = selection.length > 0 ? 'visible' : chosenScope;
-  const maxSide = legibleSide(scene);
+  const selectedBounds = selection.length > 0 ? rectUnion(pickElements(scene, selection)) : null;
+  const maxSide = legibleSide(
+    scene,
+    scope === 'document' ? undefined : (selectedBounds ?? viewport),
+  );
   const waiting = pendingRegions(pending, scene);
   const page = readPage(
     scene,
@@ -55,22 +66,24 @@ export async function buildRunContext(
     maxSide,
     waiting.map(({ bounds }) => bounds),
   );
-  const found = withPending(page.regions, waiting);
+  const deduplicated = withPending(page.regions, waiting);
+  const { regions: found, aliasOf } = assignAliases(deduplicated);
   const plan = planImages(found, viewport, maxSide, scope);
-  const regionTags: SnapshotRegionTag[] = found.flatMap<SnapshotRegionTag>((region) => {
-    if (region.id.startsWith('frame-')) {
-      return [{ id: region.id, bounds: region.bounds, kind: 'frame' }];
-    }
-    if (region.id.startsWith('ai-')) {
-      return [{ id: region.id, bounds: region.bounds, kind: 'ai' }];
-    }
-    if (region.id.startsWith('ink-')) {
-      return [{ id: region.id, bounds: region.bounds, kind: 'ink' }];
-    }
-    return [];
-  });
-  const render = (area: Rect) =>
-    canvas.renderSnapshot(area, { maxSidePx: IMAGE_SIDE, showRuler: true, regionTags });
+
+  const tagsForImage = (imageIndex: number): SnapshotRegionTag[] =>
+    found.flatMap((region): SnapshotRegionTag[] => {
+      if (plan.imageOf.get(region) !== imageIndex) return [];
+      const kind: SnapshotRegionTag['kind'] =
+        region.proposalId !== undefined ? 'pending' : region.kind;
+      return [{ id: region.id, bounds: region.bounds, kind }];
+    });
+
+  const render = (area: Rect, imageIndex: number) =>
+    canvas.renderSnapshot(area, {
+      maxSidePx: IMAGE_SIDE,
+      showRuler: true,
+      regionTags: tagsForImage(imageIndex),
+    });
   const [snapshots, pdfText] = await Promise.all([
     capture(render, plan.images, signal),
     readPdfText(scene, plan.images[0] ?? viewport, scope),
@@ -83,14 +96,13 @@ export async function buildRunContext(
       const rect = mapping && locate(region, mapping, plan.imageOf.has(region));
       return rect ? [{ region: { ...region, image }, rect }] : [];
     })
-
     .toSorted((a, b) => a.region.image - b.region.image)
     .slice(0, LIMITS.regions);
 
   const [snapshot, ...moreSnapshots] = snapshots.map(toWireImage);
   if (!snapshot) throw new Error('A plan always has a first image.');
   const regions = new Map(shown.map(({ region }) => [region.id, region]));
-  const sections = describeSections(page.sections, regions, snapshots);
+  const sections = describeSections(page.sections, regions, snapshots, aliasOf);
   return {
     images: snapshots,
     answerStyle,
@@ -114,6 +126,7 @@ export async function buildRunContext(
         content: region.content,
         colors: region.colors,
         author: region.author,
+        grid: region.grid,
       })),
       sections: sections.map(({ section }) => section),
       pdfText,

@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 
 from app.llm.base import LLMError, LLMProvider
 from app.llm.breaker import CircuitBreaker
-from app.llm.catalog import CatalogModel, RouteSpec
+from app.llm.catalog import FREE, CatalogModel, RouteSpec
 from app.llm.types import (
     Message,
     ModelRequest,
@@ -46,12 +46,13 @@ class NoRouteAvailable(Exception):
 
 
 class FallbackChain:
-    FIRST_SIGN_S = 10.0
-    SILENCE_S = 20.0
+    FIRST_SIGN_S = 20.0
+    SILENCE_S = 45.0
     CLAUDE_SILENCE_S = 60.0
     PATIENCE_S = 30.0
     PINNED_PATIENCE_S = 75.0
     ONLY_CHOICE_S = 75.0
+    TURN_CAP_S = 120.0
     MIN_ATTEMPT_S = 4.0
     RETRY_DELAYS_S = (3.0, 12.0)
 
@@ -69,7 +70,11 @@ class FallbackChain:
         self.routes = tuple(route for route in self.routes if route.uses_own_key)
 
     async def stream(
-        self, prompts: Mapping[PromptForm, Prompt], steps: Sequence[Message] = ()
+        self,
+        prompts: Mapping[PromptForm, Prompt],
+        steps: Sequence[Message] = (),
+        *,
+        turn_cap_s: float | None = None,
     ) -> ChainEvents:
         loop = asyncio.get_running_loop()
         candidates = (self.pinned,) if self.pinned else self._ready_routes()
@@ -83,11 +88,18 @@ class FallbackChain:
                     break
                 yield Waiting(pause)
                 await asyncio.sleep(pause)
-            for route in candidates:
+            to_try = list(candidates)
+            seen = set(to_try)
+            index = 0
+            while index < len(to_try):
+                route = to_try[index]
+                index += 1
                 if loop.time() > latest_start:
                     break
                 try:
-                    async with aclosing(self._attempt(route, prompts, steps, deadline)) as events:
+                    async with aclosing(
+                        self._attempt(route, prompts, steps, deadline, turn_cap_s=turn_cap_s)
+                    ) as events:
                         async for event in events:
                             has_output = True
                             yield event
@@ -101,9 +113,19 @@ class FallbackChain:
                         self._breaker.record_failure(route.spec, error)
                     if has_output:
                         raise
+                    if (
+                        self.pinned is not None
+                        and self._can_failover_pinned(self.pinned)
+                        and error.reason in ("rate_limited", "unavailable")
+                    ):
+                        self.pinned = None
+                        for alt in self._ready_routes():
+                            if alt not in seen:
+                                seen.add(alt)
+                                to_try.append(alt)
             candidates = tuple(
                 route
-                for route in candidates
+                for route in to_try
                 if route in self._errors and self._errors[route].is_transient
             )
             if not candidates:
@@ -111,6 +133,9 @@ class FallbackChain:
         if self.pinned:
             raise self._errors[self.pinned]
         raise NoRouteAvailable(self.failures)
+
+    def _can_failover_pinned(self, route: Route) -> bool:
+        return route.model.id == FREE.id and not route.uses_own_key and len(self.routes) > 1
 
     def _ready_routes(self) -> tuple[Route, ...]:
         ready = self._breaker.ready([route.spec for route in self.routes if not route.uses_own_key])
@@ -122,11 +147,15 @@ class FallbackChain:
         prompts: Mapping[PromptForm, Prompt],
         steps: Sequence[Message],
         deadline: float,
+        *,
+        turn_cap_s: float | None = None,
     ) -> StreamEvents:
         forms = (route.spec.prompt_form, *route.spec.simpler_forms)
         for form in forms:
             try:
-                async with aclosing(self._ask(route, form, prompts, steps, deadline)) as events:
+                async with aclosing(
+                    self._ask(route, form, prompts, steps, deadline, turn_cap_s=turn_cap_s)
+                ) as events:
                     async for event in events:
                         yield event
                 return
@@ -141,19 +170,24 @@ class FallbackChain:
         prompts: Mapping[PromptForm, Prompt],
         steps: Sequence[Message],
         deadline: float,
+        *,
+        turn_cap_s: float | None = None,
     ) -> StreamEvents:
+        loop = asyncio.get_running_loop()
+        cap = self.TURN_CAP_S if turn_cap_s is None else turn_cap_s
+        turn_cap = loop.time() + cap
         request = _request(route.spec, prompts[form], steps)
         async with aclosing(route.provider.stream(request)) as events:
-            event = await self._first_written(events, route, deadline)
+            event = await self._first_written(events, route, min(deadline, turn_cap))
             self._errors.pop(route, None)
             self.pinned = replace(
                 route, spec=replace(route.spec, prompt_form=form, simpler_forms=())
             )
             yield TurnStarted()
             yield event
-            loop = asyncio.get_running_loop()
             while not isinstance(event, TurnFinished):
-                event = await _next_event(events, loop.time() + self._silence_s(route))
+                until = min(loop.time() + self._silence_s(route), turn_cap)
+                event = await _next_event(events, until)
                 if not isinstance(event, StreamProgress):
                     yield event
 
@@ -211,4 +245,5 @@ def _request(spec: RouteSpec, prompt: Prompt, steps: Sequence[Message]) -> Model
         system=prompt.system,
         messages=(*prompt.messages, *steps),
         tools=prompt.tools,
+        json_mode=prompt.json_mode,
     )

@@ -1,5 +1,6 @@
 import { assertNever } from '@/shared/lib/assert';
 import { cn } from '@/shared/lib/cn';
+import { formatChartUnitValue, isPercentUnit } from '../../model/reportFormat';
 import type {
   BarChart,
   ChartTone,
@@ -65,26 +66,30 @@ function renderChartBody(chart: ReportChart) {
 }
 
 function BarChartView({ chart }: { chart: BarChart }) {
-  const max = Math.max(1, ...chart.items.map((item) => item.value));
+  const max = isPercentUnit(chart.unit)
+    ? Math.max(100, ...chart.items.map((item) => item.value))
+    : Math.max(1, ...chart.items.map((item) => item.value));
 
   return (
     <ul className="space-y-2.5">
       {chart.items.map((item, index) => {
-        const widthPct = Math.max(2, Math.round((item.value / max) * 100));
+        const widthPct = item.value === 0 ? 0 : Math.max(2, Math.round((item.value / max) * 100));
         const barTone = TONE_BAR_CLASSES[item.tone ?? 'accent'];
         return (
           <li key={`${item.label}-${index}`} className="space-y-1">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="min-w-0 truncate font-medium text-fg">{item.label}</span>
               <span className="shrink-0 font-medium text-fg-muted tabular-nums">
-                {formatValue(item.value, chart.unit)}
+                {formatChartUnitValue(item.value, chart.unit)}
               </span>
             </div>
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-active">
-              <div
-                style={{ width: `${widthPct}%` }}
-                className={cn('h-full rounded-full transition-all', barTone)}
-              />
+              {item.value > 0 && (
+                <div
+                  style={{ width: `${widthPct}%` }}
+                  className={cn('h-full rounded-full transition-all', barTone)}
+                />
+              )}
             </div>
             {item.detail && <p className="text-[11px] text-fg-muted">{item.detail}</p>}
           </li>
@@ -119,7 +124,7 @@ function StackedBarChartView({ chart }: { chart: StackedBarChart }) {
               <div className="flex items-baseline justify-between gap-2 text-xs">
                 <span className="min-w-0 truncate font-medium text-fg">{item.label}</span>
                 <span className="shrink-0 text-fg-muted tabular-nums">
-                  {formatValue(total, chart.unit)}
+                  {formatChartUnitValue(total, chart.unit)}
                 </span>
               </div>
               <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface-active">
@@ -127,14 +132,14 @@ function StackedBarChartView({ chart }: { chart: StackedBarChart }) {
                   <div
                     style={{ width: `${Math.max(2, primaryPct)}%` }}
                     className="h-full bg-accent"
-                    title={`${chart.series[0]}: ${formatValue(item.primary, chart.unit)}`}
+                    title={`${chart.series[0]}: ${formatChartUnitValue(item.primary, chart.unit)}`}
                   />
                 )}
                 {item.secondary > 0 && (
                   <div
                     style={{ width: `${Math.max(2, secondaryPct)}%` }}
                     className="h-full bg-warning"
-                    title={`${chart.series[1]}: ${formatValue(item.secondary, chart.unit)}`}
+                    title={`${chart.series[1]}: ${formatChartUnitValue(item.secondary, chart.unit)}`}
                   />
                 )}
               </div>
@@ -147,15 +152,17 @@ function StackedBarChartView({ chart }: { chart: StackedBarChart }) {
 }
 
 function TrendChartView({ chart }: { chart: TrendChart }) {
-  const width = 360;
+  const width = 380;
   const height = 148;
-  const padLeft = 40;
-  const padRight = 14;
+  const padLeft = 56;
+  const padRight = 16;
   const padTop = 12;
   const padBottom = 26;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
-  const max = Math.max(1, ...chart.points.map((point) => point.value));
+  const max = isPercentUnit(chart.unit)
+    ? Math.max(100, ...chart.points.map((point) => point.value))
+    : Math.max(1, ...chart.points.map((point) => point.value));
 
   const coords = chart.points.map((point, index) => {
     const x =
@@ -168,6 +175,13 @@ function TrendChartView({ chart }: { chart: TrendChart }) {
 
   const polyline = coords.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   const labelStep = Math.max(1, Math.ceil(coords.length / 5));
+  const lastX = coords.at(-1)?.x ?? padLeft;
+  const showLabelAt = (index: number): boolean => {
+    if (index === 0 || index === coords.length - 1) return true;
+    if (index % labelStep !== 0) return false;
+    if (labelStep > 1 && coords.length - 1 - index <= Math.floor(labelStep / 2)) return false;
+    return lastX - coords[index]!.x >= 44;
+  };
 
   return (
     <svg
@@ -207,7 +221,7 @@ function TrendChartView({ chart }: { chart: TrendChart }) {
         textAnchor="end"
         className="fill-fg-muted text-[10px] tabular-nums"
       >
-        {formatValue(max, chart.unit)}
+        {formatChartUnitValue(max, chart.unit)}
       </text>
       <text
         x={padLeft - 6}
@@ -230,9 +244,9 @@ function TrendChartView({ chart }: { chart: TrendChart }) {
       {coords.map(({ x, y, point }, index) => (
         <g key={`${point.label}-${index}`}>
           <circle cx={x} cy={y} r="3.5" className="fill-accent">
-            <title>{`${point.label}: ${formatValue(point.value, chart.unit)}`}</title>
+            <title>{`${point.label}: ${formatChartUnitValue(point.value, chart.unit)}`}</title>
           </circle>
-          {(index === 0 || index === coords.length - 1 || index % labelStep === 0) && (
+          {showLabelAt(index) && (
             <text x={x} y={height - 6} textAnchor="middle" className="fill-fg-muted text-[10px]">
               {trimLabel(point.label, 9)}
             </text>
@@ -276,12 +290,6 @@ function ColumnsChartView({ chart }: { chart: ColumnsChart }) {
       </table>
     </div>
   );
-}
-
-function formatValue(value: number, unit?: string): string {
-  const formatted = Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
-  if (!unit) return formatted;
-  return unit === '%' ? `${formatted}%` : `${formatted} ${unit}`;
 }
 
 function trimLabel(label: string, max: number): string {

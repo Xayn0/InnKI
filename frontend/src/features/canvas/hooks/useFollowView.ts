@@ -45,5 +45,9 @@ function movesContent(state: ViewState, previous: ViewState): boolean {
 }
 
 function isShownInHtml({ interaction }: ViewState): boolean {
-  return interaction.kind === 'lassoing' || interaction.kind === 'moving';
+  return (
+    interaction.kind === 'lassoing' ||
+    interaction.kind === 'moving' ||
+    interaction.kind === 'resizing'
+  );
 }

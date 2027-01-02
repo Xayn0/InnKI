@@ -1,4 +1,4 @@
-import type { InkColor, Point } from '@/features/canvas/model/types';
+import type { InkColor, InkTool, Point } from '@/features/canvas/model/types';
 
 export interface PenPoint extends Point {
   corner?: boolean;
@@ -10,9 +10,18 @@ export interface PenLine {
   firm?: boolean;
 
   color?: InkColor;
+
+  strokeWidth?: number;
+
+  opacity?: number;
+
+  tool?: InkTool;
 }
 
-export function mapLine({ points, firm, color }: PenLine, map: (point: Point) => Point): PenLine {
+export function mapLine(
+  { points, firm, color, strokeWidth, opacity, tool }: PenLine,
+  map: (point: Point) => Point,
+): PenLine {
   return {
     points: points.map((point) => {
       const { x, y } = map(point);
@@ -20,5 +29,8 @@ export function mapLine({ points, firm, color }: PenLine, map: (point: Point) =>
     }),
     firm,
     color,
+    strokeWidth,
+    opacity,
+    tool,
   };
 }

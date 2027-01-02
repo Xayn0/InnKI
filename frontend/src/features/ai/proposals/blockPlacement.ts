@@ -3,14 +3,14 @@ import {
   findPlacementIn,
   inflateRect,
   pickElements,
-  rectArea,
   rectBottom,
   rectCenter,
+  rectContainsPoint,
   rectContainsRect,
   rectRight,
   rectsIntersect,
-  type CanvasElement,
   rectUnion,
+  type CanvasElement,
   type ElementId,
   type Limits,
   type PlacementRequest,
@@ -21,6 +21,7 @@ import {
 } from '@/features/canvas';
 import { clamp } from '@/shared/lib/clamp';
 import type { RunContext } from '../context/buildRunContext';
+import { EVERYWHERE } from '../page/readPage';
 import { NEW_SECTION, type Anchor, type Placement } from '../protocol';
 import { occupiedAreas, proposalArea } from './footprint';
 import {
@@ -29,8 +30,7 @@ import {
   usualLetterHeight,
   writingStrokesOf,
 } from './handwritingNear';
-import { EVERYWHERE } from '../page/readPage';
-import { hasWalledInterior, innerBoxAround, innerBoxOf } from './innerBox';
+import { innerBoxOf } from './innerBox';
 import { findPagePlace, strokesOf, type PagePlace } from './pagePlace';
 import { changesAnyOf, type PendingProposal } from './PendingProposal';
 import { resolveContainer } from './resolveAnchor';
@@ -62,28 +62,6 @@ const NARROWEST = 10;
 
 const INSIDE_GAP = 8;
 
-export function isExplicitSubBox(anchor: Anchor, context: RunContext, scene: SceneData): boolean {
-  const container = resolveContainer(anchor, context, scene);
-  if (!container?.isExplicitBox || container.isFrame) return false;
-  if (!container.whole) return true;
-  const expanded = innerBoxAround(container.whole, rectCenter(container.rect), scene);
-  return !(
-    expanded !== null &&
-    rectArea(expanded) >= rectArea(container.whole) * 0.5 &&
-    rectContainsRect(inflateRect(expanded, 12), container.rect)
-  );
-}
-
-function insetSubBox(box: Rect): Rect {
-  const pad = Math.min(Math.min(box.width, box.height) * 0.06, box.width * 0.2, box.height * 0.2);
-  return {
-    x: box.x + pad,
-    y: box.y + pad,
-    width: Math.max(1, box.width - 2 * pad),
-    height: Math.max(1, box.height - 2 * pad),
-  };
-}
-
 export function insideArea(
   anchor: Anchor,
   context: RunContext,
@@ -92,36 +70,6 @@ export function insideArea(
 ): Rect | null {
   const container = resolveContainer(anchor, context, scene);
   if (!container) return null;
-  if (container.isExplicitBox && !container.isFrame) {
-    if (container.whole) {
-      const expanded = innerBoxAround(
-        container.whole,
-        rectCenter(container.rect),
-        scene,
-        exceptIds,
-      );
-      if (
-        expanded &&
-        rectArea(expanded) >= rectArea(container.whole) * 0.5 &&
-        rectContainsRect(inflateRect(expanded, 12), container.rect)
-      ) {
-        return expanded;
-      }
-    }
-    const cleared = innerBoxOf(container.rect, scene, exceptIds);
-    if (
-      cleared.width >= container.rect.width * 0.4 &&
-      cleared.height >= container.rect.height * 0.4
-    ) {
-      return cleared;
-    }
-    return insetSubBox(container.rect);
-  }
-
-  if (container.whole && !hasWalledInterior(container.rect, scene, exceptIds)) {
-    const expanded = innerBoxAround(container.whole, rectCenter(container.rect), scene, exceptIds);
-    if (expanded) return expanded;
-  }
   return innerBoxOf(container.rect, scene, exceptIds);
 }
 
@@ -151,7 +99,6 @@ export function findPosition(
   preferred: Placement,
   context: RunContext,
   surroundings: Surroundings,
-
   except: readonly ElementId[] = [],
 ): Point {
   const { scene, pending, viewport, corner } = surroundings;
@@ -183,7 +130,7 @@ export function findPosition(
     ],
     preferred: side,
     gap: { x: SIDE_GAP * letter, y: lineGap(place, letter) },
-    viewport: side === 'below' ? undefined : viewport,
+    viewport,
     leftEdge: rawLeftEdge,
     scale: letter / USUAL_LETTER,
     corner,
@@ -192,6 +139,7 @@ export function findPosition(
   const page = side === 'left' || side === 'above' ? null : rectUnion(obstacles);
   return (
     findPlacementIn(roomAround(place, page, letter), request) ??
+    findPlacementIn(EVERYWHERE, request) ??
     startOfSection(rawLeftEdge, obstacles, letter)
   );
 }
@@ -213,7 +161,7 @@ export function widthInSection(
 }
 
 function sideFor({ regionId = '' }: Anchor, preferred: Placement, { sections }: RunContext) {
-  if (preferred !== 'auto' && preferred !== 'inside') return preferred;
+  if (preferred !== 'auto' && preferred !== 'inside' && preferred !== 'overlay') return preferred;
   return sections.has(regionId) ? 'below' : 'auto';
 }
 
@@ -301,16 +249,17 @@ export function findRoomInPlaceOf(
     : pending;
   const paper = Object.values(scene.elements).filter(isPaper);
   const paperIds = paper.map(({ id }) => id);
+  const originalCenter = rectCenter(original);
+  const blockingPaper = paper.filter(
+    (area) => !rectContainsRect(area, original) && !rectContainsPoint(area, originalCenter),
+  );
   const writing = occupiedAreas(scene, otherPending, [...originalIds, ...paperIds]);
 
   const isValidSpot = (spot: Point) => {
     if (spot.x < (corner?.x ?? -Infinity) || spot.y < (corner?.y ?? -Infinity)) return false;
     const rect = { x: spot.x, y: spot.y, ...size };
     const writingFree = !writing.some((area) => rectsIntersect(area, rect));
-    return (
-      writingFree &&
-      (rectContainsRect(original, rect) || !paper.some((area) => rectsIntersect(area, rect)))
-    );
+    return writingFree && !blockingPaper.some((area) => rectsIntersect(area, rect));
   };
 
   const originSpot: Point = { x: original.x, y: original.y };
@@ -345,7 +294,7 @@ export function findRoomInPlaceOf(
   return findPlacement({
     anchor: { x: original.x, y: original.y, width: 0, height: 0 },
     size,
-    obstacles: [...writing, ...paper],
+    obstacles: [...writing, ...blockingPaper],
     preferred: 'auto',
     gap,
     viewport,

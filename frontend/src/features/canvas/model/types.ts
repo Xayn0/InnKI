@@ -36,6 +36,8 @@ export interface StrokeElement extends ElementBase {
 
   size: number;
 
+  opacity?: number;
+
   points: number[];
 
   simulatePressure: boolean;
@@ -94,6 +96,10 @@ export interface SketchLineItem {
   x2: number;
   y2: number;
   color?: string;
+  dashed?: boolean;
+  strokeWidth?: number;
+  opacity?: number;
+  tool?: InkTool;
 }
 
 export interface SketchArrowItem {
@@ -104,6 +110,10 @@ export interface SketchArrowItem {
   y2: number;
   label?: string;
   color?: string;
+  dashed?: boolean;
+  strokeWidth?: number;
+  opacity?: number;
+  tool?: InkTool;
 }
 
 export interface SketchRectItem {
@@ -114,6 +124,10 @@ export interface SketchRectItem {
   height: number;
   label?: string;
   color?: string;
+  dashed?: boolean;
+  strokeWidth?: number;
+  opacity?: number;
+  tool?: InkTool;
 }
 
 export interface SketchCircleItem {
@@ -124,6 +138,25 @@ export interface SketchCircleItem {
   ry?: number;
   label?: string;
   color?: string;
+  dashed?: boolean;
+  strokeWidth?: number;
+  opacity?: number;
+  tool?: InkTool;
+}
+
+export interface SketchArcItem {
+  kind: 'arc';
+  cx: number;
+  cy: number;
+  r: number;
+  startDeg: number;
+  endDeg: number;
+  label?: string;
+  color?: string;
+  dashed?: boolean;
+  strokeWidth?: number;
+  opacity?: number;
+  tool?: InkTool;
 }
 
 export interface SketchPolygonItem {
@@ -132,6 +165,10 @@ export interface SketchPolygonItem {
   closed?: boolean;
   label?: string;
   color?: string;
+  dashed?: boolean;
+  strokeWidth?: number;
+  opacity?: number;
+  tool?: InkTool;
 }
 
 export interface SketchTextItem {
@@ -140,6 +177,8 @@ export interface SketchTextItem {
   y: number;
   text: string;
   color?: string;
+  fontSize?: number;
+  align?: 'left' | 'center' | 'right';
 }
 
 export type SketchItem =
@@ -148,6 +187,7 @@ export type SketchItem =
   | SketchArrowItem
   | SketchRectItem
   | SketchCircleItem
+  | SketchArcItem
   | SketchPolygonItem
   | SketchTextItem;
 
@@ -155,6 +195,8 @@ export interface SketchSpec {
   width: number;
   height: number;
   items: SketchItem[];
+  coordinateSpace?: 'local' | 'image';
+  image?: number;
 }
 
 export type BlockData =

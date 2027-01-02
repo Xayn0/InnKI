@@ -2,7 +2,7 @@ import asyncio
 import logging
 import math
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
 
 from app.agent.failures import (
@@ -19,7 +19,19 @@ from app.llm.accounts import ALL_SERVICES
 from app.llm.base import LLMError
 from app.llm.catalog import FREE, model_for_route
 from app.llm.chain import FallbackChain, NoRouteAvailable
-from app.llm.types import StopReason, TextDelta, TokenUsage, TurnFinished, TurnStarted
+from app.llm.types import (
+    AssistantMessage,
+    Message,
+    Prompt,
+    PromptForm,
+    StopReason,
+    TextDelta,
+    TextPart,
+    TokenUsage,
+    TurnFinished,
+    TurnStarted,
+    UserMessage,
+)
 from app.study.parser import ReportParseError, parse_report
 from app.study.prompts import chat_prompts, review_prompts
 from app.study.schemas import (
@@ -38,7 +50,31 @@ from app.study.schemas import (
 logger = logging.getLogger(__name__)
 
 REVIEW_TIMEOUT_S = 180.0
+CHAT_TIMEOUT_S = 120.0
+MAX_CHAT_REPLY_CHARS = 12_000
 DEFAULT_RETRY_S = 60
+
+
+async def _collect_text(
+    chain: FallbackChain,
+    prompts: Mapping[PromptForm, Prompt],
+    steps: Sequence[Message] = (),
+    *,
+    turn_cap_s: float | None = None,
+) -> tuple[str, TokenUsage, StopReason | None]:
+    parts: list[str] = []
+    usage = TokenUsage()
+    stop_reason: StopReason | None = None
+    async with aclosing(chain.stream(prompts, steps, turn_cap_s=turn_cap_s)) as events:
+        async for event in events:
+            if isinstance(event, TextDelta):
+                parts.append(event.text)
+            elif isinstance(event, TurnFinished):
+                usage = event.usage
+                stop_reason = event.stop_reason
+                if not parts and event.message.text:
+                    parts.append(event.message.text)
+    return "".join(parts), usage, stop_reason
 
 
 async def run_review(
@@ -52,18 +88,41 @@ async def run_review(
     usage = TokenUsage()
     stop_reason: StopReason | None = None
     try:
-        parts: list[str] = []
+        prompts = review_prompts(request)
         async with asyncio.timeout(REVIEW_TIMEOUT_S):
-            async with aclosing(chain.stream(review_prompts(request))) as events:
-                async for event in events:
-                    if isinstance(event, TextDelta):
-                        parts.append(event.text)
-                    elif isinstance(event, TurnFinished):
-                        usage = event.usage
-                        stop_reason = event.stop_reason
-                        if not parts and event.message.text:
-                            parts.append(event.message.text)
-        report = parse_report("".join(parts), request)
+            raw_text, first_usage, stop_reason = await _collect_text(
+                chain, prompts, turn_cap_s=REVIEW_TIMEOUT_S
+            )
+            usage += first_usage
+            try:
+                report = parse_report(raw_text, request)
+            except ReportParseError as first_error:
+                if not raw_text.strip() or (stop_reason and stop_reason in STOPPED_EARLY):
+                    raise
+                repair_steps = (
+                    AssistantMessage(text=raw_text[:8_000]),
+                    UserMessage(
+                        parts=(
+                            TextPart(
+                                text=(
+                                    "Your previous response could not be parsed: "
+                                    f"{first_error.message}\n"
+                                    "Return ONLY one valid JSON object matching the exact schema, "
+                                    "with no markdown fences or extra prose."
+                                )
+                            ),
+                        )
+                    ),
+                )
+                try:
+                    repaired_text, repair_usage, repair_stop = await _collect_text(
+                        chain, prompts, repair_steps, turn_cap_s=REVIEW_TIMEOUT_S
+                    )
+                except (LLMError, NoRouteAvailable):
+                    raise first_error from None
+                usage += repair_usage
+                stop_reason = repair_stop
+                report = parse_report(repaired_text, request)
         resolved = _resolved_model(chain)
         status = "completed"
         return StudyReviewResponse(resolved_model=resolved, report=report)
@@ -78,7 +137,7 @@ async def run_review(
         error_code = info.code
         raise _review_failure(info, _retry_after(error)) from error
     except LLMError as error:
-        info = explain_interruption(error, chain.pinned)
+        info = explain_interruption(error, chain.pinned, keep_note=False)
         error_code = info.code
         raise _review_failure(info, error.retry_after_s) from error
     except TimeoutError as error:
@@ -109,23 +168,29 @@ async def stream_chat(
     try:
         started = False
         chunks: list[str] = []
-        async with aclosing(chain.stream(chat_prompts(request))) as events:
-            async for event in events:
-                if isinstance(event, TurnStarted):
-                    if not started:
-                        started = True
-                        yield StudyChatRunStarted(model=_resolved_model(chain))
-                elif isinstance(event, TextDelta):
-                    if event.text:
-                        chunks.append(event.text)
-                        yield StudyChatDelta(text=event.text)
-                elif isinstance(event, TurnFinished):
-                    usage = event.usage
-                    stop_reason = event.stop_reason
-                    if not chunks and event.message.text:
-                        chunks.append(event.message.text)
-                        yield StudyChatDelta(text=event.message.text)
-        full_text = "".join(chunks)
+        emitted_len = 0
+        async with asyncio.timeout(CHAT_TIMEOUT_S):
+            async with aclosing(chain.stream(chat_prompts(request))) as events:
+                async for event in events:
+                    if isinstance(event, TurnStarted):
+                        if not started:
+                            started = True
+                            yield StudyChatRunStarted(model=_resolved_model(chain))
+                    elif isinstance(event, TextDelta):
+                        if event.text and emitted_len < MAX_CHAT_REPLY_CHARS:
+                            piece = event.text[: MAX_CHAT_REPLY_CHARS - emitted_len]
+                            chunks.append(piece)
+                            emitted_len += len(piece)
+                            yield StudyChatDelta(text=piece)
+                    elif isinstance(event, TurnFinished):
+                        usage = event.usage
+                        stop_reason = event.stop_reason
+                        if not chunks and event.message.text:
+                            piece = event.message.text[:MAX_CHAT_REPLY_CHARS]
+                            chunks.append(piece)
+                            emitted_len += len(piece)
+                            yield StudyChatDelta(text=piece)
+        full_text = "".join(chunks)[:MAX_CHAT_REPLY_CHARS]
         if full_text.strip():
             status = "completed"
             yield StudyChatCompleted(text=full_text)
@@ -133,12 +198,20 @@ async def stream_chat(
             info = (STOPPED_EARLY.get(stop_reason) if stop_reason else None) or NO_ANSWER
             status, error_code = "failed", info.code
             yield StudyChatRunFailed(error=StudyChatFailure(code=info.code, message=info.message))
+    except TimeoutError:
+        status, error_code = "failed", "time_limit"
+        yield StudyChatRunFailed(
+            error=StudyChatFailure(
+                code="time_limit",
+                message="The reply took too long to finish. Please try again.",
+            )
+        )
     except NoRouteAvailable as error:
         info = explain_no_route(error)
         status, error_code = "failed", info.code
         yield StudyChatRunFailed(error=StudyChatFailure(code=info.code, message=info.message))
     except LLMError as error:
-        info = explain_interruption(error, chain.pinned)
+        info = explain_interruption(error, chain.pinned, keep_note=False)
         status, error_code = "failed", info.code
         yield StudyChatRunFailed(error=StudyChatFailure(code=info.code, message=info.message))
     except asyncio.CancelledError:

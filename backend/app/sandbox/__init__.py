@@ -29,6 +29,7 @@ class ComputeResult:
     text: str
     latex: str | None
     error: str | None
+    retryable: bool = False
 
 
 @dataclass(frozen=True)
@@ -58,7 +59,9 @@ class Sandbox:
             job = {"kind": "compute", "expression": expression}
             answer = await self._run(job, timeout_s)
         except SandboxError as error:
-            return ComputeResult(ok=False, text="", latex=None, error=str(error))
+            return ComputeResult(
+                ok=False, text="", latex=None, error=str(error), retryable=error.retryable
+            )
         return ComputeResult(ok=True, text=answer["text"], latex=answer["latex"], error=None)
 
     async def sample_functions(
@@ -95,7 +98,7 @@ class Sandbox:
 
     async def _run(self, job: dict[str, Any], timeout_s: float) -> dict[str, Any]:
         if self._pool is None:
-            raise SandboxError("The compute engine is not running.")
+            raise SandboxError("The compute engine is not running.", retryable=True)
         answer = await self._pool.run(job, min(timeout_s, MAX_TIMEOUT_S))
         if not answer["ok"]:
             raise SandboxError(answer["error"][:MAX_ERROR_LENGTH])

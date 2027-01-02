@@ -1,18 +1,27 @@
 import { nanoid } from 'nanoid';
 import { BLOCK_WIDTHS } from '@/features/blocks';
 import {
+  intersection,
   pickElements,
+  rectArea,
+  rectCenter,
+  rectContainsPoint,
   rectsIntersect,
+  rectUnion,
+  sceneElements,
   useToolStore,
   type BlockData,
+  type CanvasElement,
   type ElementId,
   type Point,
   type Rect,
+  type SceneData,
   type Size,
 } from '@/features/canvas';
-import { drawSketch } from '@/features/handwriting';
+import { drawOverlaySketch, drawSketch } from '@/features/handwriting';
 import { assertNever } from '@/shared/lib/assert';
 import type { RunContext } from '../context/buildRunContext';
+import { resolveElement, resolveElementIds, resolveRegion } from '../context/resolveId';
 import { readLines } from '../page/textLines';
 import type {
   Anchor,
@@ -27,9 +36,8 @@ import {
   findRoomInPlaceOf,
   freeRoomFor,
   insideArea,
-  isExplicitSubBox,
-  placeInside,
   letterAt,
+  placeInside,
   widthInSection,
   type Surroundings,
 } from './blockPlacement';
@@ -49,6 +57,7 @@ import { findOriginal, pendingAmong, removableElements, targetOf } from './origi
 import { findPagePlace, strokesOf } from './pagePlace';
 import { changesAnyOf, type PendingProposal, type TargetElement } from './PendingProposal';
 import { placeMark } from './placeMark';
+import { resolveContainer } from './resolveAnchor';
 
 type LookAround = () => Surroundings;
 
@@ -148,6 +157,7 @@ async function addNew(
   const exceptIds: ElementId[] = replacing?.exceptIds
     ? [...replacing.exceptIds]
     : (replacing?.target.map((t) => t.id) ?? []);
+  const container = placement === 'inside' ? resolveContainer(anchor, context, before.scene) : null;
   const frameInside =
     placement === 'inside'
       ? (insideArea(anchor, context, before.scene, exceptIds) ?? undefined)
@@ -157,9 +167,8 @@ async function addNew(
   const fillFree =
     !frameInside && size === 'fill' ? freeRoomFor(anchor, context, before, exceptIds) : undefined;
   const fitInside = frameInside ?? fillFree;
-  const explicitCell = placement === 'inside' && isExplicitSubBox(anchor, context, before.scene);
   const surroundingLetter =
-    frameInside && !explicitCell
+    frameInside && !container?.isExplicitBox
       ? surroundingWritingHeight(frameInside, before.scene, before.zoom)
       : null;
   const hasExplicitColors = data.kind === 'markdown' && /\\textcolor\b/i.test(data.markdown);
@@ -200,17 +209,20 @@ async function addNew(
     ...(replacing?.takesBack ?? []),
   ];
   const cleared = without(surroundings, takesBack);
-  const position = fitInside
-    ? placeInside(result.size, fitInside, cleared.pending, surroundings.scene)
-    : replacing?.area
-      ? findRoomInPlaceOf(
-          replacing.area,
-          exceptIds,
-          result.size,
-          cleared,
-          replacing.target.length > 0,
-        )
-      : findPosition(result.size, anchor, placement, context, cleared, exceptIds);
+  const position =
+    fitInside && result.fitsInside !== false
+      ? placeInside(result.size, fitInside, cleared.pending, surroundings.scene)
+      : fitInside
+        ? findPosition(result.size, anchor, 'below', context, cleared, exceptIds)
+        : replacing?.area
+          ? findRoomInPlaceOf(
+              replacing.area,
+              exceptIds,
+              result.size,
+              cleared,
+              replacing.target.length > 0,
+            )
+          : findPosition(result.size, anchor, placement, context, cleared, exceptIds);
 
   const content = result.placeAt(position);
   if (replacing && replacing.target.length > 0) {
@@ -250,13 +262,15 @@ async function edit(
     const data: BlockData = { kind: 'markdown', markdown, title: title ?? earlier.data.title };
     return replace(id, [blockId], 'typed', data, undefined, workplace);
   }
-  const block = scene.elements[blockId];
-  if (block?.type !== 'block') {
+  const resolved = resolveElement(blockId, context, scene);
+  const block = resolved?.type === 'block' ? resolved : undefined;
+  if (!block) {
     const anchor = { regionId: blockId };
     const content: NewContent = { id, style: 'typed', anchor, placement: 'auto' };
     return addNew(content, { kind: 'markdown', markdown, title }, workplace);
   }
 
+  const realBlockId = block.id;
   const data: BlockData = { kind: 'markdown', markdown, title: title ?? block.data.title };
   const hint = block.width / (block.scale ?? 1) > BLOCK_WIDTHS.medium ? 'wide' : 'medium';
   const before = lookAround();
@@ -265,21 +279,21 @@ async function edit(
   const { size, scale } = await sizeTyped(data, hint, scaleFor(letter), room, writers);
 
   const surroundings = lookAround();
-  const current = surroundings.scene.elements[blockId];
-  const position = current ? findRoomInPlaceOf(current, [blockId], size, surroundings) : block;
+  const current = surroundings.scene.elements[realBlockId];
+  const position = current ? findRoomInPlaceOf(current, [realBlockId], size, surroundings) : block;
   const { x, y } = current ?? block;
   return {
     proposal: {
       id,
       kind: 'edit',
-      blockId,
+      blockId: realBlockId,
       data,
       size,
       scale,
       offset: { x: position.x - x, y: position.y - y },
       replacement: newBlock(data, size, scale, position),
     },
-    takesBack: [],
+    takesBack: earlier?.kind === 'edit' ? [earlier.id] : [],
   };
 }
 
@@ -347,7 +361,12 @@ async function replace(
         without(surroundings, takesBack),
       );
   const content = result.placeAt(position);
-  const target = targetOf(elements);
+  const withOrphans = withOrphanedAnnotations(
+    surroundings.scene,
+    elements,
+    regionBoxesOf(regionIds, context, surroundings.scene, pending, elements),
+  );
+  const target = targetOf(withOrphans);
   return {
     proposal:
       target.length > 0
@@ -363,14 +382,76 @@ function erase(
   { scene, pending }: Surroundings,
 ): Materialized | null {
   const earlier = pendingAmong(regionIds, context, pending);
-  const elementIds = removableElements(regionIds, context, scene, earlier).map(
-    (element) => element.id,
-  );
+  const removable = removableElements(regionIds, context, scene, earlier);
+  const elementIds = withOrphanedAnnotations(
+    scene,
+    removable,
+    regionBoxesOf(regionIds, context, scene, earlier, removable),
+  ).map((element) => element.id);
   if (earlier.length === 0 && elementIds.length === 0) return null;
   return {
     proposal: elementIds.length > 0 ? { id, kind: 'erase', elementIds } : null,
     takesBack: earlier.map((proposal) => proposal.id),
   };
+}
+
+function regionBoxesOf(
+  regionIds: readonly string[],
+  context: RunContext,
+  scene: SceneData,
+  pending: readonly PendingProposal[],
+  elements: readonly CanvasElement[],
+): Rect[] {
+  const pendingIds = new Set(pending.map(({ id }) => id));
+  const covered = new Set<ElementId>();
+  const boxes: Rect[] = [];
+  for (const regionId of regionIds) {
+    const region = resolveRegion(regionId, context);
+    if (!region || (region.proposalId && pendingIds.has(region.proposalId))) continue;
+    if (region.kind === 'frame' || region.kind === 'divider') continue;
+    const regionElements = pickElements(scene, region.elementIds).filter(
+      (element) => !element.locked && element.type !== 'annotation',
+    );
+    const union = rectUnion(regionElements);
+    if (!union) continue;
+    boxes.push(union);
+    for (const element of regionElements) covered.add(element.id);
+  }
+  for (const element of elements) {
+    if (element.type !== 'annotation' && !covered.has(element.id)) boxes.push(element);
+  }
+  return boxes;
+}
+
+function withOrphanedAnnotations(
+  scene: SceneData,
+  elements: readonly CanvasElement[],
+  regionBoxes: readonly Rect[],
+): CanvasElement[] {
+  if (regionBoxes.length === 0) return [...elements];
+  const included = new Set(elements.map((element) => element.id));
+  const extras: CanvasElement[] = [];
+  for (const element of sceneElements(scene)) {
+    if (element.type !== 'annotation' || element.locked || included.has(element.id)) continue;
+    const target: Rect = {
+      x: element.x,
+      y: element.y,
+      width: element.width,
+      height: element.height,
+    };
+    const isDegenerate = target.width < 1 || target.height < 1;
+    const center = rectCenter(target);
+    const targetArea = Math.max(1, rectArea(target));
+    const orphaned = regionBoxes.some((box) => {
+      if (isDegenerate) return rectContainsPoint(box, center);
+      const overlap = intersection(target, box);
+      if (!overlap) return false;
+      const ratio = rectArea(overlap) / targetArea;
+      return ratio >= 0.6 || (rectContainsPoint(box, center) && ratio >= 0.5);
+    });
+    if (orphaned) extras.push(element);
+  }
+  return extras.length > 0 ? [...elements, ...extras] : [...elements];
 }
 
 function materializeSketch(
@@ -379,6 +460,64 @@ function materializeSketch(
 ): Materialized | null {
   const before = lookAround();
   const { anchor, placement, sketch: spec, style, size: sizeHint } = proposal;
+  const isOverlay = placement === 'overlay' || spec.coordinateSpace === 'image';
+
+  if (isOverlay) {
+    const mapping = context.images[spec.image ?? 0] ?? context.images[0];
+    if (!mapping) return null;
+    const worldPerPx =
+      (mapping.worldRect.width / mapping.widthPx + mapping.worldRect.height / mapping.heightPx) / 2;
+    const { pen } = useToolStore.getState().styles;
+    const letter = Math.max(16 * worldPerPx, letterAt(null, before));
+    const rendered = drawOverlaySketch(spec, mapping, {
+      color: pen.color,
+      size: Math.max(2 * worldPerPx, pen.size),
+      letterHeight: letter,
+      slant: 0,
+    });
+    if (rendered.strokes.length === 0) return null;
+
+    const groupId = nanoid();
+    const sourceText = describeSketch(proposal.title, spec);
+    const region = anchor.regionId ? resolveRegion(anchor.regionId, context) : undefined;
+    const targetIds = anchor.regionId
+      ? resolveElementIds(anchor.regionId, context, before.scene)
+      : [];
+    const anchorElements = targetIds.length > 0 ? pickElements(before.scene, targetIds) : [];
+    const currentBounds = rectUnion(anchorElements);
+    const membershipIntact =
+      region !== undefined &&
+      region.elementIds.length > 0 &&
+      anchorElements.length === region.elementIds.length &&
+      region.elementIds.every((id) => id in before.scene.elements);
+    const rebase =
+      membershipIntact && currentBounds
+        ? { x: currentBounds.x - region.bounds.x, y: currentBounds.y - region.bounds.y }
+        : { x: 0, y: 0 };
+    const strokes = rendered.strokes.map((stroke, index) => ({
+      ...stroke,
+      id: nanoid(),
+      x: stroke.x + rebase.x,
+      y: stroke.y + rebase.y,
+      author: 'ai' as const,
+      groupId,
+      ...(index === 0 && sourceText ? { sourceText } : {}),
+    }));
+    const target = anchorElements.length > 0 ? targetOf(anchorElements) : undefined;
+    return {
+      proposal: {
+        id: proposal.id,
+        kind: 'add',
+        data: { kind: 'markdown' as const, markdown: '', title: proposal.title },
+        elements: strokes,
+        letterHeight: letter,
+        isDrawing: true,
+        ...(target && target.length > 0 ? { target } : {}),
+      },
+      takesBack: [],
+    };
+  }
+
   const exceptIds: ElementId[] = replacing?.exceptIds
     ? [...replacing.exceptIds]
     : (replacing?.target.map((t) => t.id) ?? []);
@@ -461,6 +600,7 @@ function materializeSketch(
     data: { kind: 'markdown' as const, markdown: '', title: proposal.title },
     elements: strokes,
     letterHeight: letter,
+    isDrawing: true,
   };
   if (replacing && replacing.target.length > 0) {
     return {

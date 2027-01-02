@@ -256,6 +256,29 @@ describe('the scale of typed answers and marks', () => {
     expect(handNear(rect(0, 0, 100, 30), strokes, PEN, 22, true).color).toBe('ink.default');
   });
 
+  it('falls back to ink.default for mixed multi-color strokes even without preferDefaultColor', () => {
+    const strokes: StrokeElement[] = [
+      ...['ink.red', 'ink.red', 'ink.blue', 'ink.blue', 'ink.default'].map(
+        (color, i): StrokeElement => ({
+          id: `m${i}`,
+          type: 'stroke',
+          author: 'user',
+          createdAt: 0,
+          tool: 'pen',
+          color,
+          size: 3,
+          simulatePressure: false,
+          x: i * 18,
+          y: 0,
+          width: 10,
+          height: 22,
+          points: [0, 0, 0.5, 10, 22, 0.5],
+        }),
+      ),
+    ];
+    expect(handNear(rect(0, 0, 100, 30), strokes, PEN, 22, false).color).toBe('ink.default');
+  });
+
   it('matches local large AI strokes instead of shrinking to distant small user strokes', () => {
     const distantUser = Array.from({ length: 20 }, (_, i): StrokeElement => ({
       id: `u-${i}`,

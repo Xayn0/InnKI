@@ -114,7 +114,9 @@ class WorkerPool:
 
     async def run(self, job: dict[str, Any], timeout_s: float) -> dict[str, Any]:
         if not self._slots.acquire(blocking=False):
-            raise SandboxError("The compute engine is busy. Try again in a few seconds.")
+            raise SandboxError(
+                "The compute engine is busy. Try again in a few seconds.", retryable=True
+            )
         try:
             future = self._threads.submit(self._run_on_idle_worker, job, timeout_s)
         except RuntimeError:
@@ -146,7 +148,9 @@ class WorkerPool:
                 replacement = Worker()
             except OSError as error:
                 logger.warning("A compute worker could not be started: %s", error)
-                raise SandboxError("The compute engine is not available right now.") from error
+                raise SandboxError(
+                    "The compute engine is not available right now.", retryable=True
+                ) from error
             self._workers[self._workers.index(worker)] = replacement
         return replacement
 

@@ -61,11 +61,17 @@ const EXAMPLES: Array<[string, BlockData]> = [
 ];
 
 describe('writeByHand', () => {
-  it.each(EXAMPLES)('turns %s into valid strokes that start at (0, 0)', async (_name, data) => {
+  it.each(EXAMPLES)('turns %s into valid strokes that start at (0, 0)', async (name, data) => {
     const { strokes, size } = await writeByHand(data, STYLE, 600);
     expect(strokes.length).toBeGreaterThan(3);
     expect(strokes.every(isCanvasElement)).toBe(true);
-    expect(strokes.every(({ color, size: pen }) => color === 'ink.blue' && pen === 2)).toBe(true);
+    const allowedColors =
+      name === 'a plot'
+        ? new Set(['ink.blue', 'ink.red', 'ink.green', 'ink.orange'])
+        : new Set(['ink.blue']);
+    expect(strokes.every(({ color, size: pen }) => allowedColors.has(color) && pen === 2)).toBe(
+      true,
+    );
     const bounds = rectUnion(strokes)!;
     expect(bounds.x).toBeCloseTo(0);
     expect(bounds.y).toBeCloseTo(0);
@@ -162,5 +168,74 @@ describe('writeByHand', () => {
     const colors = new Set(strokes.map(({ color }) => color));
     expect(colors).toContain('ink.red');
     expect(colors).toContain('ink.blue');
+  });
+
+  it('preserves word spacing between adjacent colored spans', async () => {
+    const strokes = await strokesOf(markdown('\\textcolor{red}{Alpha}\\textcolor{blue}{Beta}'));
+    const redStrokes = strokes.filter((s) => s.color === 'ink.red');
+    const blueStrokes = strokes.filter((s) => s.color === 'ink.blue');
+    expect(redStrokes.length).toBeGreaterThan(0);
+    expect(blueStrokes.length).toBeGreaterThan(0);
+    const redRight = Math.max(...redStrokes.map((s) => s.x + s.width));
+    const blueLeft = Math.min(...blueStrokes.map((s) => s.x));
+    expect(blueLeft - redRight).toBeGreaterThan(5);
+  });
+
+  it('keeps mid-word color changes joined without a word space', async () => {
+    const strokes = await strokesOf(markdown('\\textcolor{red}{un}\\textcolor{blue}{known}'));
+    const redStrokes = strokes.filter((s) => s.color === 'ink.red');
+    const blueStrokes = strokes.filter((s) => s.color === 'ink.blue');
+    expect(redStrokes.length).toBeGreaterThan(0);
+    expect(blueStrokes.length).toBeGreaterThan(0);
+    const redRight = Math.max(...redStrokes.map((s) => s.x + s.width));
+    const redTop = Math.min(...redStrokes.map((s) => s.y));
+    const redBottom = Math.max(...redStrokes.map((s) => s.y + s.height));
+    const blueLeft = Math.min(...blueStrokes.map((s) => s.x));
+    const blueTop = Math.min(...blueStrokes.map((s) => s.y));
+    const blueBottom = Math.max(...blueStrokes.map((s) => s.y + s.height));
+    expect(blueTop).toBeLessThan(redBottom);
+    expect(redTop).toBeLessThan(blueBottom);
+    expect(blueLeft - redRight).toBeGreaterThan(-6);
+    expect(blueLeft - redRight).toBeLessThan(6);
+
+    const wrapped = await strokesOf(
+      markdown('alpha beta \\textcolor{red}{un}\\textcolor{blue}{known}'),
+      180,
+    );
+    const wRed = wrapped.filter((s) => s.color === 'ink.red');
+    const wBlue = wrapped.filter((s) => s.color === 'ink.blue');
+    expect(wRed.length).toBeGreaterThan(0);
+    expect(wBlue.length).toBeGreaterThan(0);
+    expect(Math.min(...wBlue.map((s) => s.y))).toBeLessThan(
+      Math.max(...wRed.map((s) => s.y + s.height)),
+    );
+    expect(Math.min(...wRed.map((s) => s.y))).toBeLessThan(
+      Math.max(...wBlue.map((s) => s.y + s.height)),
+    );
+  });
+
+  it('expands wrapped multi-line table headers so the row-1 horizontal rule never slices header text', async () => {
+    const table = markdown(
+      [
+        '| Algorithm | Time Complexity | Space Complexity | Stable |',
+        '|---|---|---|---|',
+        '| Merge | O(n log n) | O(n) | Yes |',
+        '| Quick | O(n log n) | O(log n) | No |',
+      ].join('\n'),
+    );
+    const strokes = await strokesOf(table, 320);
+    const horizontalRules = rules(strokes);
+    expect(horizontalRules).toHaveLength(1);
+    const rule = horizontalRules[0]!;
+    const ruleTop = rule.y;
+    const ruleBottom = rule.y + rule.height;
+    const headerStrokes = strokes.filter(
+      (s) => s !== rule && s.width < 60 && s.height < 60 && s.y < ruleTop,
+    );
+    expect(headerStrokes.length).toBeGreaterThan(10);
+    for (const stroke of headerStrokes) {
+      expect(stroke.y + stroke.height).toBeLessThanOrEqual(ruleBottom);
+      expect(stroke.y + stroke.height).toBeLessThan(ruleTop + 4);
+    }
   });
 });

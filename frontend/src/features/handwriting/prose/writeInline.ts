@@ -23,23 +23,29 @@ const SMALLEST_FORMULA = 0.6;
 
 type Before = 'nothing' | 'space' | 'line';
 
+const CLOSING_PUNCT = /^[.,;:!?)\]}'"»”’]/;
+
 export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
   const pieces: Piece[] = [];
   let before: Before = 'nothing';
+  let prevWasColorSpan = false;
+  let prevEndedLower = false;
 
-  const add = (added: readonly Piece[], { size, hand }: Writing) => {
+  const add = (added: readonly Piece[], { size, hand }: Writing, textHint = '') => {
     const [first, ...rest] = added;
     if (!first) return;
     const gap = before === 'nothing' ? TOUCHING : WORD_SPACE * (1 + hand.vary(0.3));
     const breakable = before !== 'nothing';
     pieces.push({ ...first, gap: gap * size, breakable, startsLine: before === 'line' }, ...rest);
     before = 'nothing';
+    prevWasColorSpan = false;
+    prevEndedLower = /[a-z]$/.test(textHint);
   };
 
   const visit = (node: Node, current: Writing) => {
     if (node.nodeType === Node.TEXT_NODE) {
       for (const part of (node.textContent ?? '').split(/(\s+)/)) {
-        if (part.trim() !== '') add(writeWord(part, current), current);
+        if (part.trim() !== '') add(writeWord(part, current), current, part);
         else if (part !== '' && before === 'nothing') before = 'space';
       }
       return;
@@ -60,12 +66,29 @@ export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
     }
     const inkColor = node.getAttribute('data-ink-color');
     if (inkColor) {
+      const nextText = node.textContent ?? '';
+      const continuesWord = prevEndedLower && /^[a-z]/.test(nextText);
+      if (
+        prevWasColorSpan &&
+        before === 'nothing' &&
+        pieces.length > 0 &&
+        !startsWithClosingPunct(node) &&
+        !continuesWord
+      ) {
+        before = 'space';
+      }
+      const countBefore = pieces.length;
       visitChildren({ ...current, color: inkColor });
+      if (pieces.length > countBefore && before === 'nothing') {
+        prevWasColorSpan = true;
+      }
       return;
     }
     switch (node.localName) {
       case 'br':
         before = 'line';
+        prevWasColorSpan = false;
+        prevEndedLower = false;
         return;
       case 'strong':
       case 'b':
@@ -85,6 +108,11 @@ export function writeInline(nodes: Iterable<Node>, writing: Writing): Piece[] {
 
   for (const node of nodes) visit(node, writing);
   return pieces;
+}
+
+function startsWithClosingPunct(node: Element): boolean {
+  const text = node.textContent ?? '';
+  return CLOSING_PUNCT.test(text);
 }
 
 const RIGHT_TO_LEFT = /\p{Script=Arabic}|\p{Script=Hebrew}/u;

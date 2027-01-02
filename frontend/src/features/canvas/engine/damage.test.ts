@@ -68,6 +68,30 @@ describe('changedArea', () => {
       expect(area && rectContainsRect(area, b)).toBe(true);
     }
   });
+  it('detects scale-only resize changes even when the top-left position stays identical', () => {
+    const before = buildDisplayList(
+      { scene: sceneOf(a), selection: ['a'], preview: [] },
+      { camera: { x: 0, y: 0, zoom: 1 }, viewport: size, interaction: IDLE },
+    );
+    const after = buildDisplayList(
+      { scene: sceneOf(a), selection: ['a'], preview: [] },
+      {
+        camera: { x: 0, y: 0, zoom: 1 },
+        viewport: size,
+        interaction: {
+          kind: 'resizing',
+          corner: 'se',
+          origin: { x: 100, y: 100, width: 40, height: 20 },
+          anchor: { x: 100, y: 100 },
+          scale: 2,
+        },
+      },
+    );
+    expect(before[0]?.at).toEqual(after[0]?.at);
+    const area = changedArea(before, after);
+    expect(area).not.toBeNull();
+    expect(area && area.width).toBeGreaterThan(75);
+  });
 });
 
 describe('strokesOnTop', () => {

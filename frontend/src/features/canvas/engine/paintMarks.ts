@@ -21,11 +21,14 @@ export function paintMarks(
   resolveColor: ColorResolver,
 ): void {
   for (const pass of ['highlight', 'ink', 'annotation'] as const) {
-    for (const { element, opacity, at, onPage } of items) {
+    for (const { element, opacity, at, onPage, scale } of items) {
       if (paintPass(element) !== pass) continue;
       const color = (onPage ? inkOnWhite : resolveColor)(element.color);
-      applyProjection(context, projection, at);
-      context.globalAlpha = opacity;
+      applyProjection(context, projection, at, scale);
+      context.globalAlpha =
+        element.type === 'stroke' && element.opacity !== undefined
+          ? opacity * element.opacity
+          : opacity;
       if (element.type === 'stroke') {
         context.fillStyle = color;
         context.fill(strokePath(element));
@@ -61,10 +64,10 @@ export function paintSelectionHalo(
 ): void {
   context.strokeStyle = color;
   context.lineJoin = 'round';
-  for (const { element, at, selected } of items) {
+  for (const { element, at, selected, scale } of items) {
     if (!selected || element.type !== 'stroke') continue;
-    applyProjection(context, projection, at);
-    context.lineWidth = HALO_WIDTH;
+    applyProjection(context, projection, at, scale);
+    context.lineWidth = HALO_WIDTH / (scale ?? 1);
     context.stroke(strokePath(element));
   }
 }
