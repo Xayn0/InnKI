@@ -485,8 +485,13 @@ function materializeSketch(
       : [];
     const anchorElements = targetIds.length > 0 ? pickElements(before.scene, targetIds) : [];
     const currentBounds = rectUnion(anchorElements);
+    const membershipIntact =
+      region !== undefined &&
+      region.elementIds.length > 0 &&
+      anchorElements.length === region.elementIds.length &&
+      region.elementIds.every((id) => id in before.scene.elements);
     const rebase =
-      region && currentBounds
+      membershipIntact && currentBounds
         ? { x: currentBounds.x - region.bounds.x, y: currentBounds.y - region.bounds.y }
         : { x: 0, y: 0 };
     const strokes = rendered.strokes.map((stroke, index) => ({

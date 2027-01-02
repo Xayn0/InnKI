@@ -408,19 +408,30 @@ export const useStudyReportStore = create<StudyReportState>()((set, get) => ({
         chat: [...latest.chat, userMessage, assistantMessage],
       };
 
+      let saved = false;
       try {
         await activeStorage.save(updated);
+        saved = true;
       } catch (storageError) {
         console.warn('Study chat reply could not be saved locally', storageError);
       }
 
-      if (controller.signal.aborted || get().accountId !== accountId) return;
+      if (get().accountId !== accountId) return;
+      if (controller.signal.aborted && !saved) return;
 
       set((state) => {
+        const hasNewerStream =
+          chatControllers.has(reportId) && chatControllers.get(reportId) !== controller;
         const nextStreams = { ...state.chatStreams };
-        delete nextStreams[reportId];
+        if (!hasNewerStream && nextStreams[reportId]?.pendingUserText === trimmed) {
+          delete nextStreams[reportId];
+        }
         return {
-          reports: state.reports.map((item) => (item.id === reportId ? updated : item)),
+          reports: state.reports.map((item) => {
+            if (item.id !== reportId) return item;
+            if (item.chat.some((msg) => msg.id === userMessage.id)) return item;
+            return { ...item, chat: [...item.chat, userMessage, assistantMessage] };
+          }),
           chatStreams: nextStreams,
         };
       });

@@ -155,8 +155,8 @@ export function scaleElement(
       const effective = fontSize / Math.max(element.fontSize, 1);
       return {
         ...element,
-        x,
-        y,
+        x: destination.x + (element.x - origin.x) * effective,
+        y: destination.y + (element.y - origin.y) * effective,
         width: Math.max(24, element.width * effective),
         height: Math.max(Math.ceil(fontSize * 1.5), element.height * effective),
         fontSize,
@@ -217,9 +217,12 @@ export function scaleElementsAboutAnchor(
   anchor: Point,
   scale: number,
 ): CanvasElement[] {
-  const destination: Point = {
-    x: anchor.x + (origin.x - anchor.x) * scale,
-    y: anchor.y + (origin.y - anchor.y) * scale,
-  };
-  return elements.map((element) => scaleElement(element, origin, destination, scale));
+  return elements.map((element) => {
+    const effective = previewScaleFor(element, scale);
+    const destination: Point = {
+      x: anchor.x + (origin.x - anchor.x) * effective,
+      y: anchor.y + (origin.y - anchor.y) * effective,
+    };
+    return scaleElement(element, origin, destination, scale);
+  });
 }

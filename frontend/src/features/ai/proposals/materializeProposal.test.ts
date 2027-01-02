@@ -1332,4 +1332,137 @@ describe('orphaned annotation cleanup', () => {
     expect(replacedIds).not.toContain('cross-locked');
     expect(replacedIds).not.toContain('check-2');
   });
+
+  it('does not rebase an overlay sketch when one of its anchor strokes was deleted', async () => {
+    const s1 = stroke('s1', rect(100, 100, 40, 20));
+    const s2 = stroke('s2', rect(200, 100, 40, 20));
+    const union = rect(100, 100, 140, 20);
+    const localCtx = {
+      ...contextWith([{ id: 'ink-1', bounds: union, elementIds: ['s1', 's2'] }]),
+      images: [
+        {
+          imageBase64: 'aQ==',
+          mediaType: 'image/png' as const,
+          worldRect: rect(0, 0, 400, 300),
+          widthPx: 400,
+          heightPx: 300,
+        },
+      ],
+    };
+    const bothScene = sceneOf(s1, s2);
+    const deletedScene = sceneOf(s2);
+    const sketchProposal: CanvasProposal = {
+      id: 'ov-del',
+      kind: 'sketch',
+      style: 'typed',
+      anchor: { regionId: 'ink-1' },
+      placement: 'overlay',
+      sketch: {
+        width: 400,
+        height: 300,
+        coordinateSpace: 'image',
+        items: [{ kind: 'line', x1: 200, y1: 110, x2: 240, y2: 110, color: 'red' }],
+      },
+    };
+    const withBoth = await materializeProposal(
+      sketchProposal,
+      localCtx,
+      () => ({ scene: bothScene, viewport: rect(0, 0, 400, 300), zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    const withDeleted = await materializeProposal(
+      sketchProposal,
+      localCtx,
+      () => ({ scene: deletedScene, viewport: rect(0, 0, 400, 300), zoom: 1, pending: [] }),
+      writersOf(SIZE),
+    );
+    if (withBoth?.proposal?.kind !== 'add' || withDeleted?.proposal?.kind !== 'add') {
+      throw new Error('Expected overlay adds');
+    }
+    expect(withDeleted.proposal.elements[0]?.x).toBeCloseTo(withBoth.proposal.elements[0]!.x, 1);
+  });
+
+  it('places oversized moved drawings and rejected inside fits outside the frame', async () => {
+    const walls = [
+      stroke('wt', rect(100, 100, 200, 4)),
+      stroke('wb', rect(100, 200, 200, 4)),
+      stroke('wl', rect(100, 100, 4, 104)),
+      stroke('wr', rect(296, 100, 4, 104)),
+    ];
+    const frameBounds = rect(100, 100, 200, 104);
+    const pendingDrawing: PendingProposal = {
+      id: 'draw-big',
+      kind: 'add',
+      data: { kind: 'markdown', markdown: '' },
+      elements: [stroke('big-d', rect(400, 100, 2000, 1000))],
+      isDrawing: true,
+    };
+    const pendingTyped: PendingProposal = {
+      id: 'typed-big',
+      kind: 'add',
+      ...typedResult('big-t', rect(400, 100, 312, 195), 'too big to fit'),
+    };
+    const localScene = sceneOf(...walls);
+    const localCtx = contextWith([
+      {
+        id: 'frame-1',
+        kind: 'frame',
+        bounds: frameBounds,
+        elementIds: walls.map((w) => w.id),
+      },
+      {
+        id: 'pending-1',
+        bounds: rect(400, 100, 2000, 1000),
+        elementIds: [],
+        proposalId: 'draw-big',
+      },
+      {
+        id: 'pending-2',
+        bounds: rect(400, 100, 312, 195),
+        elementIds: [],
+        proposalId: 'typed-big',
+      },
+    ]);
+
+    const movedDrawing = await materializeProposal(
+      {
+        id: 'mv-draw',
+        kind: 'move',
+        regionIds: ['pending-1'],
+        anchor: { regionId: 'frame-1' },
+        placement: 'inside',
+        size: 'fill',
+      },
+      localCtx,
+      () => ({
+        scene: localScene,
+        viewport: rect(0, 0, 2600, 1400),
+        zoom: 1,
+        pending: [pendingDrawing],
+      }),
+      writersOf({ width: 312, height: 195 }),
+    );
+    if (movedDrawing?.proposal?.kind !== 'add') throw new Error('Expected moved drawing add');
+    expect(rectsIntersect(movedDrawing.proposal.elements[0]!, frameBounds)).toBe(false);
+
+    const movedTyped = await materializeProposal(
+      {
+        id: 'mv-typed',
+        kind: 'move',
+        regionIds: ['pending-2'],
+        anchor: { regionId: 'frame-1' },
+        placement: 'inside',
+      },
+      localCtx,
+      () => ({
+        scene: localScene,
+        viewport: rect(0, 0, 2600, 1400),
+        zoom: 1,
+        pending: [pendingTyped],
+      }),
+      writersOf({ width: 312, height: 195 }),
+    );
+    if (movedTyped?.proposal?.kind !== 'add') throw new Error('Expected moved typed add');
+    expect(rectsIntersect(movedTyped.proposal.elements[0]!, frameBounds)).toBe(false);
+  });
 });

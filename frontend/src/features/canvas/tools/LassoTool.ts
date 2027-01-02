@@ -125,6 +125,7 @@ export class LassoTool implements Tool {
   }
 
   onPointerUp(event: ToolPointerEvent): void {
+    if (!this.start) return;
     const { interaction } = this.context.view.getState();
     const { scene, selection, execute, setSelection } = this.context.store.getState();
     switch (interaction.kind) {

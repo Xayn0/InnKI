@@ -1,4 +1,5 @@
 import re
+from bisect import bisect_left
 from collections.abc import Callable
 
 from app.agent.protocol import AnswerStyle
@@ -17,8 +18,9 @@ _ALL_MATH = re.compile(r"\$\$.*?\$\$|(?<!\\)\$[^$]+\$", re.DOTALL)
 _DISPLAY_MATH = re.compile(r"(?<!\\)\\\[((?:(?!(?<!\\)\\\[).)+?)\\\]", re.DOTALL)
 _INLINE_MATH = re.compile(r"(?<!\\)\\\(((?:(?!(?<!\\)\\\().)+?)\\\)", re.DOTALL)
 
-_INLINE_CODE = re.compile(r"`[^`\n]*`")
-_INLINE_CODE_OR_MATH = re.compile(r"`[^`\n]*`|\$\$.*?\$\$|(?<!\\)\$[^$\n]+\$", re.DOTALL)
+_BACKTICK_RUN = re.compile(r"`+")
+_MATH_ONLY = re.compile(r"\$\$.*?\$\$|(?<!\\)\$[^$\n]+\$", re.DOTALL)
+_PARAGRAPH_BREAK = re.compile(r"(\n\n+)")
 _HTML_COLOR = re.compile(
     r"\\textcolor\s*\[html\]\s*\{#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})\}", re.IGNORECASE
 )
@@ -298,7 +300,7 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
     for control_character, command in _LOST_COMMANDS.items():
         text = text.replace(control_character, command)
     text = _map_outside_fences(
-        text, lambda part: _map_outside(_INLINE_CODE, part, _restore_lost_tabs_and_returns)
+        text, lambda part: _map_outside_inline_code(part, _restore_lost_tabs_and_returns)
     )
     text = _map_outside_fences(
         text, lambda part: _DISPLAY_MATH.sub(lambda match: f"$${match[1]}$$", part)
@@ -307,27 +309,27 @@ def clean_markdown(source: str, style: AnswerStyle = "typed") -> str:
         text, lambda part: _INLINE_MATH.sub(lambda match: f"${match[1].strip()}$", part)
     )
     text = _map_outside_fences(
-        text, lambda part: _map_outside(_INLINE_CODE, part, _restore_lost_newline_commands)
+        text, lambda part: _map_outside_inline_code(part, _restore_lost_newline_commands)
     )
     text = _map_outside_fences(
-        text, lambda part: _map_outside(_INLINE_CODE, part, _normalize_html_color)
+        text, lambda part: _map_outside_inline_code(part, _normalize_html_color)
     )
     text = _map_outside_fences(
-        text, lambda part: _map_outside(_INLINE_CODE_OR_MATH, part, _heal_bare_latex)
+        text, lambda part: _map_outside_code_and_math(part, _heal_bare_latex)
     )
     text = _map_outside_fences(
-        text, lambda part: _map_outside(_INLINE_CODE, part, _repair_matrix_row_breaks)
+        text, lambda part: _map_outside_inline_code(part, _repair_matrix_row_breaks)
     )
     text = _map_outside_fences(text, _own_line_display_math)
     text = _map_outside_fences(
-        text, lambda part: _map_outside(_INLINE_CODE_OR_MATH, part, _strip_color_space_escape)
+        text, lambda part: _map_outside_code_and_math(part, _strip_color_space_escape)
     )
     text = _TABLE_ROW.sub(_protect_pipes, text).strip()
 
     if not text:
         raise ToolInputError("`markdown` is empty.")
     if _has_open_math(text):
-        text = _map_outside_fences(text, lambda part: _map_outside(_INLINE_CODE, part, _close_math))
+        text = _map_outside_fences(text, lambda part: _map_outside_inline_code(part, _close_math))
     if style == "handwriting":
         text = _map_outside_fences(text, _fence_programs)
         text = _map_outside_fences(text, _keep_line_breaks)
@@ -420,6 +422,7 @@ def _heal_textcolor_and_inline_math(text: str) -> str:
     index = 0
     length = len(text)
     marker = r"\textcolor"
+    matched = _match_groups(text)
     while index < length:
         pos = text.find(marker, index)
         if pos == -1:
@@ -427,14 +430,18 @@ def _heal_textcolor_and_inline_math(text: str) -> str:
         after_cmd = pos + len(marker)
         while after_cmd < length and text[after_cmd] in " \t":
             after_cmd += 1
-        color_end = _find_matching_brace(text, after_cmd)
+        color_end = (
+            matched.get(after_cmd, -1) if after_cmd < length and text[after_cmd] == "{" else -1
+        )
         if color_end == -1:
             index = after_cmd
             continue
         body_start = color_end + 1
         while body_start < length and text[body_start] in " \t":
             body_start += 1
-        body_end = _find_matching_brace(text, body_start)
+        body_end = (
+            matched.get(body_start, -1) if body_start < length and text[body_start] == "{" else -1
+        )
         if body_end == -1:
             index = color_end + 1
             continue
@@ -894,8 +901,19 @@ def _own_line_display_math(text: str) -> str:
 
 
 def _has_open_math(text: str) -> bool:
-    without_code = _map_outside_fences(text, lambda part: _INLINE_CODE.sub("", part))
-    is_open = [len(marks.findall(without_code)) % 2 for marks in (_DOLLAR, _DISPLAY_DOLLARS)]
+    plain: list[str] = []
+
+    def collect(part: str) -> str:
+        def record(segment: str) -> str:
+            plain.append(segment)
+            return segment
+
+        _map_outside_inline_code(part, record)
+        return part
+
+    _map_outside_fences(text, collect)
+    plain_text = "".join(plain)
+    is_open = [len(marks.findall(plain_text)) % 2 for marks in (_DOLLAR, _DISPLAY_DOLLARS)]
     return any(is_open)
 
 
@@ -959,6 +977,49 @@ def _map_outside_fences(text: str, transform: Callable[[str], str]) -> str:
     if chunk:
         parts.append(transform("".join(chunk)))
     return "".join(parts)
+
+
+def _map_outside_inline_code(text: str, transform: Callable[[str], str]) -> str:
+    if "`" not in text:
+        return transform(text)
+    out: list[str] = []
+    for index, segment in enumerate(_PARAGRAPH_BREAK.split(text)):
+        if index % 2 == 1:
+            out.append(transform(segment))
+        else:
+            out.append(_map_outside_paragraph_inline_code(segment, transform))
+    return "".join(out)
+
+
+def _map_outside_paragraph_inline_code(text: str, transform: Callable[[str], str]) -> str:
+    if "`" not in text:
+        return transform(text)
+    runs = [(m.start(), m.end(), m.end() - m.start()) for m in _BACKTICK_RUN.finditer(text)]
+    starts_by_len: dict[int, list[int]] = {}
+    ends_by_len: dict[int, list[int]] = {}
+    for s, e, run_len in runs:
+        starts_by_len.setdefault(run_len, []).append(s)
+        ends_by_len.setdefault(run_len, []).append(e)
+    parts: list[str] = []
+    cursor = 0
+    for s, e, run_len in runs:
+        if s < cursor:
+            continue
+        starts = starts_by_len[run_len]
+        idx = bisect_left(starts, e)
+        if idx < len(starts):
+            next_e = ends_by_len[run_len][idx]
+            if s > cursor:
+                parts.append(transform(text[cursor:s]))
+            parts.append(text[s:next_e])
+            cursor = next_e
+    if cursor < len(text):
+        parts.append(transform(text[cursor:]))
+    return "".join(parts)
+
+
+def _map_outside_code_and_math(text: str, transform: Callable[[str], str]) -> str:
+    return _map_outside_inline_code(text, lambda part: _map_outside(_MATH_ONLY, part, transform))
 
 
 def _map_outside(pattern: re.Pattern[str], text: str, transform: Callable[[str], str]) -> str:

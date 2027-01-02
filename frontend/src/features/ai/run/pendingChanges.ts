@@ -1,4 +1,4 @@
-import { getCanvas, type CanvasHandle, type SceneData } from '@/features/canvas';
+import { getCanvas, type CanvasHandle, type ElementId, type SceneData } from '@/features/canvas';
 import { proposalArea } from '../proposals/footprint';
 import {
   changedElementIds,
@@ -34,13 +34,55 @@ export function takeBackPending(documentId: string, proposalIds: readonly string
   );
 }
 
+function modifiedIdsOf(proposal: PendingProposal): ElementId[] {
+  if (proposal.kind === 'erase') return [...proposal.elementIds];
+  return changedElementIds(proposal);
+}
+
+function referencedIdsOf(proposal: PendingProposal): ElementId[] {
+  switch (proposal.kind) {
+    case 'add':
+      return proposal.target?.map(({ id }) => id) ?? [];
+    case 'mark':
+    case 'replace':
+    case 'move':
+      return proposal.target.map(({ id }) => id);
+    case 'edit':
+      return [proposal.blockId];
+    case 'erase':
+      return [...proposal.elementIds];
+    case 'document':
+      return [];
+  }
+}
+
+function withPrerequisites(
+  pending: readonly PendingProposal[],
+  proposalId: string,
+): PendingProposal[] {
+  const targetIndex = pending.findIndex(({ id }) => id === proposalId);
+  if (targetIndex === -1) return [];
+  const target = pending[targetIndex]!;
+  if (isDocument(target)) return [target];
+  const included = new Set<number>([targetIndex]);
+  const needed = new Set<ElementId>(referencedIdsOf(target));
+  for (let i = targetIndex - 1; i >= 0; i -= 1) {
+    const candidate = pending[i]!;
+    if (isDocument(candidate)) continue;
+    if (!modifiedIdsOf(candidate).some((id) => needed.has(id))) continue;
+    included.add(i);
+    for (const id of referencedIdsOf(candidate)) needed.add(id);
+  }
+  return pending.filter((_, index) => included.has(index));
+}
+
 export async function acceptPending(
   documentId: string,
   proposalId?: string,
   { isAutomatic = false } = {},
 ): Promise<void> {
   const { pending } = getSession(documentId);
-  const accepted = pending.filter(({ id }) => proposalId === undefined || id === proposalId);
+  const accepted = proposalId === undefined ? pending : withPrerequisites(pending, proposalId);
   acceptChanges(
     documentId,
     accepted.filter((proposal) => !isDocument(proposal)),

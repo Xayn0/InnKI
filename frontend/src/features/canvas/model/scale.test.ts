@@ -147,4 +147,32 @@ describe('scaleElement', () => {
     expect(mixed[0]).toMatchObject({ x: 100, y: 100, width: 150, height: 75 });
     expect(mixed[1]).toMatchObject({ x: 100, y: 100, width: 300, height: 180 });
   });
+
+  it('uses the clamped effective scale for position on text and block resize', () => {
+    const bigText = {
+      ...textOf('t-big', 'Title', { x: 200, y: 200 }),
+      width: 100,
+      height: 300,
+      fontSize: 200,
+    };
+    const [scaledText] = scaleElementsAboutAnchor(
+      [bigText],
+      { x: 200, y: 200, width: 100, height: 300 },
+      { x: 300, y: 500 },
+      2,
+    );
+    expect(scaledText).toMatchObject({ x: 180, y: 140, fontSize: 240, width: 120, height: 360 });
+
+    const bigBlock = {
+      ...blockOf('b-big', { x: 200, y: 200, width: 100, height: 300 }),
+      scale: 5,
+    };
+    const [scaledBlock] = scaleElementsAboutAnchor(
+      [bigBlock],
+      { x: 200, y: 200, width: 100, height: 300 },
+      { x: 300, y: 500 },
+      2,
+    );
+    expect(scaledBlock).toMatchObject({ x: 180, y: 140, scale: 6, width: 120, height: 360 });
+  });
 });

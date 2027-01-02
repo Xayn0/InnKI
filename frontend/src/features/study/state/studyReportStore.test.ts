@@ -407,4 +407,61 @@ describe('useStudyReportStore', () => {
     );
     expect(streamAiSse).toHaveBeenCalledTimes(1);
   });
+
+  it('reconciles a committed local save even if Stop is clicked while saving', async () => {
+    const baseStorage = createReportStorage();
+    let resolveSave!: () => void;
+    let notifySaveStarted!: () => void;
+    const saveStarted = new Promise<void>((resolve) => {
+      notifySaveStarted = resolve;
+    });
+    let interceptNext = false;
+    setReportStorage({
+      ...baseStorage,
+      save: async (report) => {
+        await baseStorage.save(report);
+        if (interceptNext) {
+          interceptNext = false;
+          notifySaveStarted();
+          await new Promise<void>((resolve) => {
+            resolveSave = resolve;
+          });
+        }
+      },
+    });
+    postAiJson.mockResolvedValueOnce({
+      resolvedModel: { id: 'auto', label: 'Auto', isFree: true },
+      report: makePayload('Save race review'),
+    });
+    streamAiSse.mockImplementationOnce(() =>
+      (async function* (): AsyncGenerator<StudyChatEvent> {
+        yield { type: 'run.started', model: { id: 'auto', label: 'Auto', isFree: true } };
+        yield { type: 'run.completed', text: 'Final saved answer.' };
+      })(),
+    );
+
+    await useStudyReportStore.getState().load(null);
+    const created = await useStudyReportStore.getState().generateReport({
+      fromDate: null,
+      toDate: null,
+      model: 'auto',
+      now: NOON,
+    });
+    interceptNext = true;
+    const sendPromise = useStudyReportStore
+      .getState()
+      .sendChatMessage(created!.id, 'auto', 'Save race question?');
+    await saveStarted;
+    useStudyReportStore.getState().cancelChat(created!.id);
+    resolveSave();
+    await sendPromise;
+
+    expect(useStudyReportStore.getState().chatStreams[created!.id]).toBeUndefined();
+    expect(
+      useStudyReportStore.getState().reports[0]?.chat.map((turn) => [turn.role, turn.text]),
+    ).toEqual([
+      ['user', 'Save race question?'],
+      ['assistant', 'Final saved answer.'],
+    ]);
+  });
 });

@@ -359,4 +359,28 @@ describe('moves', () => {
     expect(getSession(DOC).pending).toEqual([]);
     expect(ghosts()).toEqual([]);
   });
+
+  it('pulls in a prerequisite pending move when accepting a targeted overlay add alone', () => {
+    const move: PendingProposal = {
+      id: 'move-line',
+      kind: 'move',
+      elements: [stroke('line', rect(LINE.x + 50, LINE.y + 30, LINE.width, LINE.height))],
+      target: [{ id: 'line', x: LINE.x, y: LINE.y }],
+    };
+    const overlay: PendingProposal = {
+      id: 'add-overlay',
+      kind: 'add',
+      data: { kind: 'markdown', markdown: '' },
+      elements: [stroke('ov-1', rect(LINE.x + 20, LINE.y + 10, 40, 20))],
+      target: [{ id: 'line', x: LINE.x, y: LINE.y }],
+      isDrawing: true,
+    };
+    addPending(DOC, move);
+    addPending(DOC, overlay);
+
+    acceptPending(DOC, 'add-overlay');
+    expect(scene().elements['line']).toMatchObject({ x: LINE.x + 50, y: LINE.y + 30 });
+    expect(scene().elements['ov-1']).toMatchObject({ x: LINE.x + 70, y: LINE.y + 40 });
+    expect(getSession(DOC).pending).toEqual([]);
+  });
 });

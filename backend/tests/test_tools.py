@@ -1227,6 +1227,24 @@ def test_clean_markdown_handles_many_unmatched_parens_quickly():
     assert time.monotonic() - started < 0.5
 
 
+def test_clean_markdown_preserves_multibacktick_and_newline_inline_code_and_fenced_dollars():
+    import time
+
+    multi_bt = "``\\frac{1}{2} ` code``"
+    assert clean_markdown(multi_bt) == multi_bt
+
+    multiline_code = "`\\frac{1}{2}\nx`"
+    assert clean_markdown(multiline_code) == multiline_code
+
+    fenced_dollar = "```\n$price\n```\n\n$x"
+    assert clean_markdown(fenced_dollar) == "```\n$price\n```\n\n$x$"
+
+    many_textcolor = r"\textcolor{" * 1600
+    started = time.monotonic()
+    clean_markdown(many_textcolor)
+    assert time.monotonic() - started < 0.5
+
+
 async def test_draw_sketch_rejects_more_than_144_grid_cells():
     cells = [{"row": i // 12, "col": i % 12, "text": "x"} for i in range(144)]
     cells.append({"row": 0, "col": 0, "text": "dup"})

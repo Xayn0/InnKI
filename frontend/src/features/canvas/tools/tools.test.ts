@@ -256,6 +256,34 @@ describe('lasso', () => {
     expect(store.getState().scene.elements.big).toBe(big);
     expect(store.getState().canUndo).toBe(false);
   });
+
+  it('preserves a new selection when pointer moves after mid-resize cancellation before release', () => {
+    const first = {
+      ...strokeOf('first', [
+        { x: 100, y: 100 },
+        { x: 300, y: 200 },
+      ]),
+      x: 100,
+      y: 100,
+      width: 200,
+      height: 100,
+    };
+    const other = strokeOf('other', [
+      { x: 500, y: 500 },
+      { x: 540, y: 520 },
+    ]);
+    store = createSceneStore(sceneOf(first, other));
+    store.getState().setSelection(['first']);
+    const lasso = press('lasso', [
+      [310, 210],
+      [410, 260],
+    ]);
+    store.getState().setSelection(['other']);
+    lasso.onPointerMove(event([450, 290], 'mouse'));
+    lasso.onPointerUp(event([900, 700], 'mouse'));
+    expect(store.getState().selection).toEqual(['other']);
+    expect(store.getState().scene.elements.first).toBe(first);
+  });
 });
 
 describe('hand', () => {

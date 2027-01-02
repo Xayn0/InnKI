@@ -219,6 +219,10 @@ function placeMoved(
   );
 }
 
+function outsideOptions(options: MoveOptions): MoveOptions {
+  return options.placement === 'inside' ? { ...options, placement: 'below' } : options;
+}
+
 function recomposeElements(
   data: BlockData,
   style: AnswerStyle,
@@ -269,7 +273,16 @@ async function movePendingResult(pending: Result, options: MoveOptions): Promise
       options.scale,
     );
     const movedSize = { width: currentArea.width * scale, height: currentArea.height * scale };
-    const position = placeMoved(movedSize, currentArea, targetRoom, options);
+    const fitsTarget =
+      !fitInside ||
+      (movedSize.width <= fitInside.width + 0.5 && movedSize.height <= fitInside.height + 0.5);
+    const placementRoom = fitsTarget ? targetRoom : { ...targetRoom, fitInside: undefined };
+    const position = placeMoved(
+      movedSize,
+      currentArea,
+      placementRoom,
+      fitsTarget ? options : outsideOptions(options),
+    );
     const elements =
       Math.abs(scale - 1) < 1e-3
         ? pending.elements.map((element) =>
@@ -304,11 +317,14 @@ async function movePendingResult(pending: Result, options: MoveOptions): Promise
       targetRoom,
       options,
     );
-    const placementRoom =
-      fitInside && result.fitsInside === false
-        ? { ...targetRoom, fitInside: undefined }
-        : targetRoom;
-    const position = placeMoved(result.size, currentArea, placementRoom, options);
+    const fitsTarget = !fitInside || result.fitsInside !== false;
+    const placementRoom = fitsTarget ? targetRoom : { ...targetRoom, fitInside: undefined };
+    const position = placeMoved(
+      result.size,
+      currentArea,
+      placementRoom,
+      fitsTarget ? options : outsideOptions(options),
+    );
     return result.placeAt(position);
   }
 
@@ -365,7 +381,12 @@ async function movePendingEdit(
 
   const placementRoom =
     fitInside && !fitsTarget ? { ...targetRoom, fitInside: undefined } : targetRoom;
-  const position = placeMoved(nextSize, currentArea, placementRoom, options);
+  const position = placeMoved(
+    nextSize,
+    currentArea,
+    placementRoom,
+    fitInside && !fitsTarget ? outsideOptions(options) : options,
+  );
   const original = options.lookAround().scene.elements[edit.blockId];
   const offset = original
     ? { x: position.x - original.x, y: position.y - original.y }
@@ -418,11 +439,14 @@ async function moveAcceptedElements(
       targetRoom,
       options,
     );
-    const placementRoom =
-      fitInside && composed.fitsInside === false
-        ? { ...targetRoom, fitInside: undefined }
-        : targetRoom;
-    const position = placeMoved(composed.size, currentArea, placementRoom, options);
+    const fitsTarget = !fitInside || composed.fitsInside !== false;
+    const placementRoom = fitsTarget ? targetRoom : { ...targetRoom, fitInside: undefined };
+    const position = placeMoved(
+      composed.size,
+      currentArea,
+      placementRoom,
+      fitsTarget ? options : outsideOptions(options),
+    );
     const placed = composed.placeAt(position).elements[0];
     const updated: CanvasElement =
       placed?.type === 'block'

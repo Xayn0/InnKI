@@ -289,9 +289,22 @@ describe('drawOverlaySketch', () => {
         { kind: 'circle', cx: 200, cy: 150, rx: 5000, ry: 5000, dashed: true, color: 'green' },
       ],
     };
+    const singleTurnSpec: SketchSpec = {
+      width: 400,
+      height: 300,
+      coordinateSpace: 'image',
+      items: [{ kind: 'arc', cx: 200, cy: 150, r: 50, startDeg: 0, endDeg: 360, color: 'blue' }],
+    };
+    const singleTurn = drawOverlaySketch(singleTurnSpec, mapping, STYLE);
     const result = drawOverlaySketch(spec, mapping, STYLE);
     expect(result.strokes.some((s) => s.opacity === 0)).toBe(true);
-    expect(result.strokes.filter((s) => s.color === 'ink.green').length).toBeLessThanOrEqual(505);
+    const blueStrokes = result.strokes.filter((s) => s.color === 'ink.blue');
+    expect(blueStrokes).toHaveLength(1);
+    expect(blueStrokes[0]!.points.length).toBeGreaterThan(0);
+    expect(blueStrokes[0]!.points.length).toBe(singleTurn.strokes[0]!.points.length);
+    const greenStrokes = result.strokes.filter((s) => s.color === 'ink.green');
+    expect(greenStrokes.length).toBeGreaterThan(0);
+    expect(greenStrokes.length).toBeLessThanOrEqual(505);
   });
 
   it('clamps overlay text to a readable floor relative to surrounding letter height', () => {
