@@ -49,7 +49,11 @@ async function uploadPdf(page: Page, buffer: Buffer): Promise<void> {
   const chooser = page.waitForEvent('filechooser');
   await addFiles(page, 'Upload PDF');
   await (await chooser).setFiles({ name: 'Sheet.pdf', mimeType: 'application/pdf', buffer });
-  await expect(page.getByRole('tab', { name: 'Sheet', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Sheet', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(tool(page, 'Undo')).toBeDisabled();
 }
 
 test('a draft becomes an A4 page with ink as paths and typed text as a picture', async ({

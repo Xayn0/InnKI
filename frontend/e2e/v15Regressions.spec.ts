@@ -52,6 +52,8 @@ function isExpectedStubNoise(message: string): boolean {
   return (
     message.includes('ERR_NAME_NOT_RESOLVED') ||
     message.includes('Could not resolve hostname') ||
+    message.includes('Error resolving') ||
+    message.includes('Name or service not known') ||
     message.includes('interactive-widget')
   );
 }
@@ -95,9 +97,6 @@ test('renders 1:1 overlay sketches and colored annotations, accepts, and undoes 
     }
   });
   page.on('pageerror', (error) => pageErrors.push(error.message));
-
-  await openEmptyDraft(page);
-  await drawWithPen(page, circle({ x: 420, y: 300 }, 60));
 
   await stubAgent(page, ({ canvas }) =>
     run(
@@ -150,6 +149,9 @@ test('renders 1:1 overlay sketches and colored annotations, accepts, and undoes 
     ),
   );
 
+  await openEmptyDraft(page);
+  await drawWithPen(page, circle({ x: 420, y: 300 }, 60));
+
   await page.getByRole('button', { name: 'Show assistant' }).click();
   await ask(page, 'Draw overlay and mark red circle');
   await expect(page.getByText('Marked the diagram.')).toBeVisible();
@@ -192,9 +194,6 @@ test('renders multi-color spans and wrapped 4-column table headers cleanly', asy
   });
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
-  await openEmptyDraft(page);
-  await drawWithPen(page, circle({ x: 420, y: 260 }, 50));
-
   await stubAgent(page, ({ canvas }) =>
     run(
       'Updated notes and table.',
@@ -218,6 +217,9 @@ test('renders multi-color spans and wrapped 4-column table headers cleanly', asy
       },
     ),
   );
+
+  await openEmptyDraft(page);
+  await drawWithPen(page, circle({ x: 420, y: 260 }, 50));
 
   await page.getByRole('button', { name: 'Show assistant' }).click();
   await ask(page, 'Rewrite notes in color and add a 4-column table');
