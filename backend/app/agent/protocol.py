@@ -13,7 +13,7 @@ class WireModel(BaseModel):
         return self.model_dump(by_alias=True, exclude_none=True)
 
 
-PROTOCOL_VERSION = 6
+PROTOCOL_VERSION = 7
 MAX_REGIONS = 500
 MAX_NOTES = 6
 MAX_OPENED_NOTES = 3
@@ -61,6 +61,22 @@ class PixelRect(WireModel):
 class GridDimensions(WireModel):
     rows: int = Field(ge=1)
     cols: int = Field(ge=1)
+    col_edges: list[float] | None = Field(default=None, min_length=2, max_length=13)
+    row_edges: list[float] | None = Field(default=None, min_length=2, max_length=13)
+
+    @model_validator(mode="after")
+    def _check_edges(self) -> GridDimensions:
+        if self.col_edges is not None and (
+            len(self.col_edges) != self.cols + 1
+            or any(a >= b for a, b in zip(self.col_edges, self.col_edges[1:], strict=False))
+        ):
+            raise ValueError("col_edges must have cols + 1 strictly increasing values.")
+        if self.row_edges is not None and (
+            len(self.row_edges) != self.rows + 1
+            or any(a >= b for a, b in zip(self.row_edges, self.row_edges[1:], strict=False))
+        ):
+            raise ValueError("row_edges must have rows + 1 strictly increasing values.")
+        return self
 
 
 class ContextRegion(WireModel):

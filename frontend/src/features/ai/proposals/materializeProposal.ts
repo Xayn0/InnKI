@@ -670,9 +670,56 @@ function sketchTargetSize(
 function describeSketch(title: string | undefined, spec: ProposalOf<'sketch'>['sketch']): string {
   const trimmed = title?.trim();
   if (trimmed) return trimmed;
-  const [onlyItem] = spec.items;
-  if (spec.items.length === 1 && onlyItem?.kind === 'grid') {
-    return `${onlyItem.rows}x${onlyItem.cols} grid`;
+  const parts = spec.items.map(describeSketchItem).filter((part) => part.length > 0);
+  if (parts.length === 0) return 'sketch';
+  const shown = parts.slice(0, 3).join(', ');
+  const rest = parts.length - 3;
+  return rest > 0 ? `${shown} (+${rest} more)` : shown;
+}
+
+function describeSketchItem(item: ProposalOf<'sketch'>['sketch']['items'][number]): string {
+  switch (item.kind) {
+    case 'grid': {
+      const base = `${item.rows}x${item.cols} grid`;
+      if (!item.cells || item.cells.length === 0) return base;
+      const summary = item.cells
+        .slice(0, 6)
+        .map((cell) => `r${cell.row + 1}c${cell.col + 1}="${cell.text.trim()}"`)
+        .join(', ');
+      const rest = item.cells.length - 6;
+      return rest > 0 ? `${base} (${summary}, +${rest} more)` : `${base} (${summary})`;
+    }
+    case 'circle': {
+      const label = item.label?.trim();
+      return label ? `circle "${label}"` : 'circle';
+    }
+    case 'arc': {
+      const label = item.label?.trim();
+      return label ? `arc "${label}"` : 'arc';
+    }
+    case 'line': {
+      const dx = Math.abs(item.x2 - item.x1);
+      const dy = Math.abs(item.y2 - item.y1);
+      const base = dx >= dy * 4 ? 'horizontal line' : dy >= dx * 4 ? 'vertical line' : 'line';
+      return item.dashed ? `dashed ${base}` : base;
+    }
+    case 'arrow': {
+      const label = item.label?.trim();
+      return label ? `arrow "${label}"` : 'arrow';
+    }
+    case 'rect': {
+      const label = item.label?.trim();
+      return label ? `rect "${label}"` : 'rect';
+    }
+    case 'polygon': {
+      const label = item.label?.trim();
+      if (label) return `polygon "${label}"`;
+      if (item.closed !== false && item.points.length === 3) return 'triangle';
+      return 'polygon';
+    }
+    case 'text':
+      return `text "${item.text.trim().slice(0, 24)}"`;
+    default:
+      return assertNever(item);
   }
-  return 'sketch';
 }

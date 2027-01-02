@@ -1,6 +1,8 @@
 import {
   polygonContainsPoint,
   rectCenter,
+  rectContainsPoint,
+  rectsIntersect,
   rectUnion,
   sceneElements,
   type CanvasElement,
@@ -11,6 +13,7 @@ import {
   type StrokeElement,
   capitalHeight,
 } from '@/features/canvas';
+import { detectGrid } from '../context/detectGrid';
 import { findRegions, type CanvasRegion } from '../context/findRegions';
 import { divideByGaps, divideByLines, type Part } from './divide';
 import { findDividers, type Divider } from './dividers';
@@ -61,7 +64,10 @@ export function readPage(
   const frames = framesOn(elements, letter, waiting);
   const frameIds = new Set(frames.flatMap(({ elementIds }) => elementIds));
   const unframed = strokes.filter(({ id }) => !frameIds.has(id));
-  const dividers = isPdf ? [] : findDividers(unframed, letter);
+  const gridBounds = groupedGridBounds(unframed);
+  const dividers = isPdf
+    ? []
+    : findDividers(unframed, letter).filter((divider) => !insideGrid(divider, gridBounds));
   const dividerIds = new Set(dividers.flatMap(({ elementIds }) => elementIds));
   const content = elements.filter(({ id }) => !dividerIds.has(id) && !frameIds.has(id));
 
@@ -177,4 +183,31 @@ function describeDivider(
 
 function strokesAmong(elements: readonly CanvasElement[]): StrokeElement[] {
   return elements.filter((element) => element.type === 'stroke');
+}
+
+function groupedGridBounds(strokes: readonly StrokeElement[]): Rect[] {
+  const grouped = new Map<string, StrokeElement[]>();
+  for (const stroke of strokes) {
+    if (stroke.groupId === undefined) continue;
+    const members = grouped.get(stroke.groupId);
+    if (members) members.push(stroke);
+    else grouped.set(stroke.groupId, [stroke]);
+  }
+  const rects: Rect[] = [];
+  for (const members of grouped.values()) {
+    const bounds = rectUnion(members);
+    if (bounds && detectGrid(members, bounds)) rects.push(bounds);
+  }
+  return rects;
+}
+
+function insideGrid(divider: Divider, grids: readonly Rect[]): boolean {
+  const center = rectCenter(divider.bounds);
+  return grids.some(
+    (grid) =>
+      rectsIntersect(divider.bounds, grid) &&
+      rectContainsPoint(grid, center) &&
+      divider.bounds.width <= grid.width * 1.35 &&
+      divider.bounds.height <= grid.height * 1.35,
+  );
 }

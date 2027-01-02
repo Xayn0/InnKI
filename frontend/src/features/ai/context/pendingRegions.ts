@@ -1,8 +1,16 @@
-import { rectUnion, type ElementId, type SceneData, type StrokeElement } from '@/features/canvas';
+import {
+  rectUnion,
+  type CanvasElement,
+  type ElementId,
+  type SceneData,
+  type StrokeElement,
+} from '@/features/canvas';
+import { truncate } from '@/shared/lib/truncate';
 import type { PendingProposal } from '../proposals/PendingProposal';
 import { toPreviewItem } from '../proposals/resolveProposal';
+import { LIMITS } from '../protocol';
 import { describeBlock, describeElement } from './describeElement';
-import { detectGrid } from './detectGrid';
+import { detectGridDetails } from './detectGrid';
 import type { CanvasRegion } from './findRegions';
 
 export function pendingRegions(
@@ -56,7 +64,9 @@ function describe(proposal: PendingProposal, scene: SceneData): CanvasRegion | n
   const bounds = rectUnion(elements);
   if (!first || !bounds) return null;
   const strokes = elements.filter((element): element is StrokeElement => element.type === 'stroke');
-  const grid = strokes.length > 0 ? detectGrid(strokes, bounds) : undefined;
+  const match = strokes.length > 0 ? detectGridDetails(strokes, bounds) : undefined;
+  const grid =
+    match && strokes.every((stroke) => match.barStrokeIds.has(stroke.id)) ? match.grid : undefined;
   const replacesElementIds = item && item.replacesIds.length > 0 ? item.replacesIds : undefined;
   return {
     id: proposal.kind === 'move' ? proposal.id : (first.groupId ?? first.id),
@@ -65,11 +75,22 @@ function describe(proposal: PendingProposal, scene: SceneData): CanvasRegion | n
     bounds,
     selected: false,
     author: first.author,
-    content: 'data' in proposal ? describeBlock(proposal.data) : describeElement(first),
+    content: resolveContent(proposal, strokes, first),
     proposalId: proposal.id,
     ...(grid ? { grid } : {}),
     ...(replacesElementIds ? { replacesElementIds } : {}),
   };
+}
+
+function resolveContent(
+  proposal: PendingProposal,
+  strokes: readonly StrokeElement[],
+  first: CanvasElement,
+): string | undefined {
+  const blockContent = 'data' in proposal ? describeBlock(proposal.data).trim() : '';
+  const strokeSource = strokes.find((stroke) => stroke.sourceText)?.sourceText;
+  const rawContent = blockContent || strokeSource || describeElement(first);
+  return rawContent ? truncate(rawContent, LIMITS.regionText) : undefined;
 }
 
 function proposedElements(proposal: PendingProposal) {

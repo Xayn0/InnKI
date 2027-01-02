@@ -1,5 +1,6 @@
 import base64
 import binascii
+import itertools
 import json
 from collections.abc import Sequence
 
@@ -271,17 +272,69 @@ def _frame_containment(
     return contains, inside_of
 
 
-def _grid_membership(regions: Sequence[ContextRegion]) -> dict[str, str]:
-    grids = [
-        region
-        for region in regions
-        if region.grid is not None
-        and 1 <= region.grid.rows <= MAX_GRID_ANNOTATE_DIM
-        and 1 <= region.grid.cols <= MAX_GRID_ANNOTATE_DIM
-        and region.rect.width > 0
-        and region.rect.height > 0
-    ]
+def _valid_grids(regions: Sequence[ContextRegion]) -> list[ContextRegion]:
+    return sorted(
+        (
+            region
+            for region in regions
+            if region.grid is not None
+            and 1 <= region.grid.rows <= MAX_GRID_ANNOTATE_DIM
+            and 1 <= region.grid.cols <= MAX_GRID_ANNOTATE_DIM
+            and region.rect.width > 0
+            and region.rect.height > 0
+        ),
+        key=lambda region: region.rect.width * region.rect.height,
+    )
+
+
+def _grid_edges(rect: PixelRect, grid: GridDimensions) -> tuple[list[int], list[int]]:
+    def resolve(raw: list[float] | None, start: float, span: float, count: int) -> list[int]:
+        if raw is not None and len(raw) == count + 1:
+            rounded = [round(value) for value in raw]
+            if all(a < b for a, b in itertools.pairwise(rounded)):
+                return rounded
+        return [round(start + span * index / count) for index in range(count + 1)]
+
+    return (
+        resolve(grid.col_edges, rect.x, rect.width, grid.cols),
+        resolve(grid.row_edges, rect.y, rect.height, grid.rows),
+    )
+
+
+def _overlapped_indices(start: float, end: float, center: float, edges: Sequence[int]) -> list[int]:
+    min_cell = min(edges[index + 1] - edges[index] for index in range(len(edges) - 1))
+    indices: list[int] = []
+    if end - start >= 0.30 * min_cell:
+        for index in range(len(edges) - 1):
+            a = edges[index]
+            b = edges[index + 1]
+            if min(end, b) - max(start, a) >= 0.30 * (b - a):
+                indices.append(index + 1)
+    if indices:
+        return indices
+    for index in range(len(edges) - 1):
+        if center <= edges[index + 1]:
+            return [index + 1]
+    return [len(edges) - 1]
+
+
+def _format_span(rows: Sequence[int], cols: Sequence[int]) -> str:
+    row_part = f"row {rows[0]}" if len(rows) == 1 else f"rows {rows[0]}..{rows[-1]}"
+    col_part = f"col {cols[0]}" if len(cols) == 1 else f"cols {cols[0]}..{cols[-1]}"
+    return f"{row_part}, {col_part}"
+
+
+def _grid_membership(
+    regions: Sequence[ContextRegion],
+) -> tuple[
+    dict[str, str],
+    dict[tuple[str, int, int], list[ContextRegion]],
+    dict[str, list[tuple[ContextRegion, str]]],
+]:
+    grids = _valid_grids(regions)
     membership: dict[str, str] = {}
+    occupants: dict[tuple[str, int, int], list[ContextRegion]] = {}
+    spanning: dict[str, list[tuple[ContextRegion, str]]] = {}
     for region in regions:
         if is_structural_region(region) or region.grid is not None:
             continue
@@ -290,13 +343,24 @@ def _grid_membership(regions: Sequence[ContextRegion]) -> dict[str, str]:
         for board in grids:
             if board.id == region.id or board.grid is None:
                 continue
-            r = board.rect
-            if r.x <= cx <= r.x + r.width and r.y <= cy <= r.y + r.height:
-                col = min(board.grid.cols - 1, max(0, int((cx - r.x) / r.width * board.grid.cols)))
-                row = min(board.grid.rows - 1, max(0, int((cy - r.y) / r.height * board.grid.rows)))
-                membership[region.id] = f"cell=({row},{col}) of {board.id}"
+            xs, ys = _grid_edges(board.rect, board.grid)
+            if xs[0] <= cx <= xs[-1] and ys[0] <= cy <= ys[-1]:
+                hit_rows = _overlapped_indices(
+                    region.rect.y, region.rect.y + region.rect.height, cy, ys
+                )
+                hit_cols = _overlapped_indices(
+                    region.rect.x, region.rect.x + region.rect.width, cx, xs
+                )
+                if len(hit_rows) == 1 and len(hit_cols) == 1:
+                    row, col = hit_rows[0], hit_cols[0]
+                    membership[region.id] = f"cell=(row {row}, col {col}) of {board.id}"
+                    occupants.setdefault((board.id, row, col), []).append(region)
+                else:
+                    span_text = _format_span(hit_rows, hit_cols)
+                    membership[region.id] = f"spans=({span_text}) of {board.id}"
+                    spanning.setdefault(board.id, []).append((region, span_text))
                 break
-    return membership
+    return membership, occupants, spanning
 
 
 def _list_regions(
@@ -309,7 +373,7 @@ def _list_regions(
     if not image_regions:
         return [f"Image {image + 1}: empty"]
     contains, inside_of = _frame_containment(image_regions)
-    grid_cells = _grid_membership(image_regions)
+    grid_cells, occupants, spanning = _grid_membership(image_regions)
     in_image = {region.id: region for region in image_regions}
 
     def describe(region: ContextRegion) -> str:
@@ -327,7 +391,62 @@ def _list_regions(
         lines += map(describe, inside)
     if in_image and canvas.sections:
         lines.append("Unsectioned:")
-    return [*lines, *map(describe, in_image.values())]
+    grid_tables = _describe_grid_tables(image_regions, occupants, spanning, inline_texts)
+    return [*lines, *map(describe, in_image.values()), *grid_tables]
+
+
+def _short_occupant_tag(region: ContextRegion, inline_texts: dict[str, str]) -> str:
+    owner = "ai" if region.kind == "ai" or region.author == "ai" else (region.author or region.kind)
+    raw = inline_texts.get(region.id) or (region.content or "")
+    snippet = " ".join(raw.split())[:32]
+    parts = [f"{owner}: {snippet}" if snippet else owner]
+    if region.pending:
+        parts.append("PENDING")
+    return ", ".join(parts)
+
+
+def _format_cell_occupant(region: ContextRegion, inline_texts: dict[str, str]) -> str:
+    return f"{region.id} ({_short_occupant_tag(region, inline_texts)})"
+
+
+def _describe_grid_tables(
+    image_regions: Sequence[ContextRegion],
+    occupants: dict[tuple[str, int, int], list[ContextRegion]],
+    spanning: dict[str, list[tuple[ContextRegion, str]]],
+    inline_texts: dict[str, str],
+) -> list[str]:
+    lines: list[str] = []
+    for board in _valid_grids(image_regions):
+        grid = board.grid
+        if grid is None:
+            continue
+        xs, ys = _grid_edges(board.rect, grid)
+        min_cell_w = min(xs[i + 1] - xs[i] for i in range(grid.cols))
+        min_cell_h = min(ys[j + 1] - ys[j] for j in range(grid.rows))
+        rec_r = max(6, round(min(min_cell_w, min_cell_h) * 0.33))
+        lines.append(
+            f"Grid {board.id} cells "
+            f"(1-indexed: row 1=top..{grid.rows}=bottom, col 1=left..{grid.cols}=right; "
+            f"recommended circle r={rec_r}):"
+        )
+        for row in range(1, grid.rows + 1):
+            for col in range(1, grid.cols + 1):
+                cx = round((xs[col - 1] + xs[col]) / 2)
+                cy = round((ys[row - 1] + ys[row]) / 2)
+                cell_items = occupants.get((board.id, row, col), [])
+                summary = (
+                    ", ".join(_format_cell_occupant(item, inline_texts) for item in cell_items)
+                    if cell_items
+                    else "empty"
+                )
+                lines.append(f"  r{row}c{col} center=({cx},{cy}): {summary}")
+        if board_spans := spanning.get(board.id):
+            joined = ", ".join(
+                f"{item.id} ({_short_occupant_tag(item, inline_texts)}, {span})"
+                for item, span in board_spans
+            )
+            lines.append(f"  spanning: {joined}")
+    return lines
 
 
 def _describe_section(section: ContextSection) -> str:
@@ -349,11 +468,14 @@ def _describe_place(rect: PixelRect) -> str:
 def _describe_grid(rect: PixelRect, grid: GridDimensions) -> str | None:
     if not (1 <= grid.rows <= MAX_GRID_ANNOTATE_DIM and 1 <= grid.cols <= MAX_GRID_ANNOTATE_DIM):
         return None
-    xs = [round(rect.x + rect.width * i / grid.cols) for i in range(grid.cols + 1)]
-    ys = [round(rect.y + rect.height * j / grid.rows) for j in range(grid.rows + 1)]
+    xs, ys = _grid_edges(rect, grid)
     cols = ", ".join(f"{xs[i]}..{xs[i + 1]}" for i in range(grid.cols))
     rows = ", ".join(f"{ys[j]}..{ys[j + 1]}" for j in range(grid.rows))
-    return f"grid={grid.rows}x{grid.cols} cols=[{cols}] rows=[{rows}]"
+    return (
+        f"grid={grid.rows}x{grid.cols} "
+        f"(1-indexed: row 1=top..{grid.rows}=bottom, col 1=left..{grid.cols}=right) "
+        f"cols=[{cols}] rows=[{rows}]"
+    )
 
 
 def _describe_region(

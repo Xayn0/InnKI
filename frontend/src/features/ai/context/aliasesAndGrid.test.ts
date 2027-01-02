@@ -9,6 +9,7 @@ import {
   type TextElement,
 } from '@/features/canvas';
 import { drawSketch } from '@/features/handwriting';
+import { readPage } from '../page/readPage';
 import { materializeProposal } from '../proposals/materializeProposal';
 import type { PendingProposal } from '../proposals/PendingProposal';
 import { block, openScene, page, rect, sceneOf, stroke } from '../testing/fixtures';
@@ -273,7 +274,27 @@ describe('detectGrid', () => {
       lineStroke('x2', 180, 120, 120, 180),
     ];
     const bounds = rectUnion(board)!;
-    expect(detectGrid(board, bounds)).toEqual({ rows: 3, cols: 3 });
+    const detected = detectGrid(board, bounds);
+    expect(detected?.rows).toBe(3);
+    expect(detected?.cols).toBe(3);
+    expect(detected?.colEdges).toEqual([100, 202, 299, 400]);
+    expect(detected?.rowEdges).toEqual([100, 201, 299, 400]);
+  });
+
+  it('detects uneven grid bar coordinates accurately', () => {
+    const board: StrokeElement[] = [
+      lineStroke('v1', 210, 100, 210, 400),
+      lineStroke('v2', 330, 100, 330, 400),
+      lineStroke('h1', 100, 180, 400, 180),
+      lineStroke('h2', 100, 310, 400, 310),
+    ];
+    const detected = detectGrid(board, rectUnion(board)!);
+    expect(detected).toEqual({
+      rows: 3,
+      cols: 3,
+      colEdges: [100, 211, 331, 400],
+      rowEdges: [100, 181, 311, 400],
+    });
   });
 
   it('detects AI-drawn sketch grids with and without outer borders and populates ContextRegion.grid', async () => {
@@ -288,7 +309,11 @@ describe('detectGrid', () => {
     );
     const placed = sketch.strokes.map((s) => ({ ...s, x: s.x + 100, y: s.y + 100, groupId: 'g1' }));
     const bounds = rectUnion(placed)!;
-    expect(detectGrid(placed, bounds)).toEqual({ rows: 3, cols: 3 });
+    const grid = detectGrid(placed, bounds);
+    expect(grid?.rows).toBe(3);
+    expect(grid?.cols).toBe(3);
+    expect(grid?.colEdges).toHaveLength(4);
+    expect(grid?.rowEdges).toHaveLength(4);
 
     const scene = sceneOf(...placed);
     const { close } = openScene('doc-grid', scene, rect(0, 0, 1000, 800));
@@ -299,7 +324,283 @@ describe('detectGrid', () => {
       answerStyle: 'handwriting',
       pending: [],
     });
-    expect(ctx.canvas.regions[0]?.grid).toEqual({ rows: 3, cols: 3 });
+    expect(ctx.canvas.regions[0]?.grid?.rows).toBe(3);
+    expect(ctx.canvas.regions[0]?.grid?.cols).toBe(3);
+    expect(ctx.canvas.regions[0]?.grid?.colEdges).toHaveLength(4);
+    expect(ctx.canvas.regions[0]?.grid?.rowEdges).toHaveLength(4);
+  });
+
+  it('never merges user X marks across cells of an AI 3x3 grid and suppresses inner snapshot tags', async () => {
+    const sketch = drawSketch(
+      {
+        width: 300,
+        height: 300,
+        items: [{ kind: 'grid', rows: 3, cols: 3, outerBorder: true }],
+      },
+      { color: 'ink.default', size: 2.5, letterHeight: 22 },
+      { width: 300, height: 300 },
+    );
+    const board = sketch.strokes.map((s) => ({
+      ...s,
+      x: s.x + 100,
+      y: s.y + 100,
+      author: 'ai' as const,
+      groupId: 'board-group',
+    }));
+    const marks: StrokeElement[] = [
+      lineStroke('x-tl-1', 120, 120, 180, 180),
+      lineStroke('x-tl-2', 180, 120, 120, 180),
+      lineStroke('x-tr-1', 320, 120, 380, 180),
+      lineStroke('x-tr-2', 380, 120, 320, 180),
+      lineStroke('x-bl-1', 120, 320, 180, 380),
+      lineStroke('x-bl-2', 180, 320, 120, 380),
+    ];
+    const outside = lineStroke('out-1', 620, 140, 720, 140);
+    const scene = sceneOf(...board, ...marks, outside);
+    const { close } = openScene('doc-grid-split', scene, rect(0, 0, 1000, 800));
+    const canvas = getCanvas('doc-grid-split')!;
+    close();
+
+    const capturedTags: SnapshotRegionTag[][] = [];
+    const ctx = await buildRunContext(
+      {
+        ...canvas,
+        renderSnapshot: async (worldRect, options) => {
+          capturedTags.push([...(options.regionTags ?? [])]);
+          return {
+            imageBase64: 'aQ==',
+            mediaType: 'image/png',
+            worldRect,
+            widthPx: worldRect.width,
+            heightPx: worldRect.height,
+          };
+        },
+      },
+      'TTT',
+      { scope: 'visible', answerStyle: 'handwriting', pending: [] },
+    );
+
+    const userRegions = ctx.canvas.regions.filter((r) => r.kind === 'ink');
+    expect(userRegions).toHaveLength(4);
+    const boardRegion = ctx.canvas.regions.find((r) => r.kind === 'ai')!;
+    expect(boardRegion.grid?.colEdges).toHaveLength(4);
+    expect(boardRegion.grid?.rowEdges).toHaveLength(4);
+
+    const tagIds = capturedTags[0]?.map((t) => t.id) ?? [];
+    expect(tagIds).toContain(boardRegion.id);
+    expect(tagIds).toHaveLength(2);
+  });
+
+  it('separates user marks inside a user-drawn 3x3 grid into per-cell ink regions', async () => {
+    const board: StrokeElement[] = [
+      lineStroke('v1', 200, 100, 200, 400),
+      lineStroke('v2', 300, 100, 300, 400),
+      lineStroke('h1', 100, 200, 400, 200),
+      lineStroke('h2', 100, 300, 400, 300),
+      lineStroke('x-tl-1', 120, 120, 180, 180),
+      lineStroke('x-tl-2', 180, 120, 120, 180),
+      lineStroke('x-tr-1', 320, 120, 380, 180),
+      lineStroke('x-tr-2', 380, 120, 320, 180),
+      lineStroke('x-bl-1', 120, 320, 180, 380),
+      lineStroke('x-bl-2', 180, 320, 120, 380),
+    ];
+    const scene = sceneOf(...board);
+    const { close } = openScene('doc-user-grid', scene, rect(0, 0, 1000, 800));
+    const canvas = getCanvas('doc-user-grid')!;
+    close();
+
+    const ctx = await buildRunContext(canvas, 'UserGrid', {
+      scope: 'visible',
+      answerStyle: 'handwriting',
+      pending: [],
+    });
+    expect(ctx.canvas.regions.filter((r) => r.grid !== undefined)).toHaveLength(1);
+    expect(ctx.canvas.regions.filter((r) => r.grid === undefined && r.kind === 'ink')).toHaveLength(
+      3,
+    );
+  });
+
+  it('protects grouped grids from having a user strike-through line classified as a divider', async () => {
+    const sketch = drawSketch(
+      {
+        width: 300,
+        height: 300,
+        items: [{ kind: 'grid', rows: 3, cols: 3, outerBorder: true }],
+      },
+      { color: 'ink.default', size: 2.5, letterHeight: 22 },
+      { width: 300, height: 300 },
+    );
+    const board = sketch.strokes.map((s) => ({
+      ...s,
+      x: s.x + 100,
+      y: s.y + 100,
+      author: 'ai' as const,
+      groupId: 'board-group',
+    }));
+    const strike = lineStroke('strike-mid', 250, 105, 250, 395);
+    const xMarks: StrokeElement[] = [
+      lineStroke('x-tl-1', 120, 120, 180, 180),
+      lineStroke('x-tl-2', 180, 120, 120, 180),
+      lineStroke('x-bl-1', 120, 320, 180, 380),
+      lineStroke('x-bl-2', 180, 320, 120, 380),
+    ];
+    const smallNotes = Array.from({ length: 6 }, (_, i) =>
+      stroke(`small-${i}`, rect(600 + i * 25, 120, 14, 18)),
+    );
+    const scene = sceneOf(...board, strike, ...xMarks, ...smallNotes);
+    const { close } = openScene('doc-grid-strike', scene, rect(0, 0, 1000, 800));
+    const canvas = getCanvas('doc-grid-strike')!;
+    close();
+
+    const ctx = await buildRunContext(canvas, 'Strike', {
+      scope: 'visible',
+      answerStyle: 'handwriting',
+      pending: [],
+    });
+    expect(ctx.canvas.regions.filter((r) => r.kind === 'divider')).toHaveLength(0);
+    const boardRegion = ctx.canvas.regions.find((r) => r.kind === 'ai')!;
+    expect(boardRegion.grid?.rows).toBe(3);
+    const strikeRegion = ctx.canvas.regions.find(
+      (r) => r.kind === 'ink' && r.rect.height > 200 && r.rect.width < 40,
+    );
+    expect(strikeRegion).toBeDefined();
+  });
+
+  it('splits pre-filled marks inside an accepted grouped grid and omits grid metadata while pending', async () => {
+    const sketch = drawSketch(
+      {
+        width: 300,
+        height: 300,
+        items: [
+          {
+            kind: 'grid',
+            rows: 3,
+            cols: 3,
+            outerBorder: true,
+            cells: [{ row: 0, col: 0, text: 'X' }],
+          },
+        ],
+      },
+      { color: 'ink.default', size: 2.5, letterHeight: 22 },
+      { width: 300, height: 300 },
+    );
+    const placed = sketch.strokes.map((s, index) => ({
+      ...s,
+      id: `pf-${index}`,
+      x: s.x + 100,
+      y: s.y + 100,
+      author: 'ai' as const,
+      groupId: 'prefilled-board',
+      ...(index === 0 ? { sourceText: '3x3 grid (r1c1="X")' } : {}),
+    }));
+    const pending: PendingProposal = {
+      id: 'prop-prefilled',
+      kind: 'add',
+      data: { kind: 'markdown', markdown: '' },
+      elements: placed,
+      letterHeight: 22,
+      isDrawing: true,
+    };
+    const pendingRegs = pendingRegions([pending], sceneOf());
+    expect(pendingRegs).toHaveLength(1);
+    expect(pendingRegs[0]?.grid).toBeUndefined();
+    expect(pendingRegs[0]?.content).toBe('3x3 grid (r1c1="X")');
+
+    const scene = sceneOf(...placed);
+    const { close } = openScene('doc-prefilled', scene, rect(0, 0, 1000, 800));
+    const canvas = getCanvas('doc-prefilled')!;
+    close();
+    const ctx = await buildRunContext(canvas, 'Prefilled', {
+      scope: 'visible',
+      answerStyle: 'handwriting',
+      pending: [],
+    });
+    const board = ctx.canvas.regions.find((r) => r.grid !== undefined);
+    const inner = ctx.canvas.regions.filter((r) => r.grid === undefined && r.kind === 'ai');
+    expect(board?.grid?.rows).toBe(3);
+    expect(board?.grid?.cols).toBe(3);
+    expect(inner).toHaveLength(1);
+    expect(inner[0]!.rect.x).toBeLessThan(board!.grid!.colEdges![1]!);
+    expect(inner[0]!.rect.y).toBeLessThan(board!.grid!.rowEdges![1]!);
+  });
+
+  it('keeps snapshot tags for background images enclosing a grid while hiding inner mark tags', async () => {
+    const sketch = drawSketch(
+      {
+        width: 300,
+        height: 300,
+        items: [{ kind: 'grid', rows: 3, cols: 3, outerBorder: true }],
+      },
+      { color: 'ink.default', size: 2.5, letterHeight: 22 },
+      { width: 300, height: 300 },
+    );
+    const board = sketch.strokes.map((s, index) => ({
+      ...s,
+      id: `bg-b-${index}`,
+      x: s.x + 150,
+      y: s.y + 150,
+      author: 'ai' as const,
+      groupId: 'bg-board',
+    }));
+    const innerX = [
+      lineStroke('bg-x1', 170, 170, 230, 230),
+      lineStroke('bg-x2', 230, 170, 170, 230),
+    ];
+    const bgImage: ImageElement = {
+      id: 'bg-img',
+      type: 'image',
+      author: 'user',
+      createdAt: 0,
+      assetId: 'asset-bg',
+      x: 0,
+      y: 0,
+      width: 600,
+      height: 600,
+    };
+    const scene = sceneOf(bgImage, ...board, ...innerX);
+    const { close } = openScene('doc-bg-grid', scene, rect(0, 0, 1000, 800));
+    const canvas = getCanvas('doc-bg-grid')!;
+    close();
+
+    const capturedTags: SnapshotRegionTag[][] = [];
+    await buildRunContext(
+      {
+        ...canvas,
+        renderSnapshot: async (worldRect, options) => {
+          capturedTags.push([...(options.regionTags ?? [])]);
+          return {
+            imageBase64: 'aQ==',
+            mediaType: 'image/png',
+            worldRect,
+            widthPx: worldRect.width,
+            heightPx: worldRect.height,
+          };
+        },
+      },
+      'BgGrid',
+      { scope: 'visible', answerStyle: 'handwriting', pending: [] },
+    );
+
+    const tagKinds = (capturedTags[0] ?? []).map((t) => t.kind).toSorted();
+    expect(tagKinds).toEqual(['ai', 'image']);
+  });
+
+  it('keeps a page divider just outside a grouped grid', () => {
+    const board: StrokeElement[] = [
+      { ...lineStroke('gb-t', 100, 100, 400, 100, 'ai'), groupId: 'gb' },
+      { ...lineStroke('gb-b', 100, 400, 400, 400, 'ai'), groupId: 'gb' },
+      { ...lineStroke('gb-l', 100, 100, 100, 400, 'ai'), groupId: 'gb' },
+      { ...lineStroke('gb-r', 400, 100, 400, 400, 'ai'), groupId: 'gb' },
+      { ...lineStroke('gb-v1', 200, 100, 200, 400, 'ai'), groupId: 'gb' },
+      { ...lineStroke('gb-v2', 300, 100, 300, 400, 'ai'), groupId: 'gb' },
+      { ...lineStroke('gb-h1', 100, 200, 400, 200, 'ai'), groupId: 'gb' },
+      { ...lineStroke('gb-h2', 100, 300, 400, 300, 'ai'), groupId: 'gb' },
+    ];
+    const divider = lineStroke('outer-div', 50, 415, 450, 415, 'user');
+    const below = stroke('below-note', rect(120, 440, 120, 22));
+    const page = readPage(sceneOf(...board, divider, below));
+    expect(page.regions.filter((r) => r.kind === 'divider')).toHaveLength(1);
+    expect(page.sections).toHaveLength(2);
   });
 
   it('does not misclassify plain horizontal paragraph lines as a grid', () => {

@@ -1,5 +1,7 @@
 import {
+  inflateRect,
   pickElements,
+  rectContainsRect,
   rectUnion,
   type CanvasHandle,
   type Rect,
@@ -9,7 +11,13 @@ import { nextTask } from '@/shared/lib/nextTask';
 import { truncate } from '@/shared/lib/truncate';
 import { readPage } from '../page/readPage';
 import type { PendingProposal } from '../proposals/PendingProposal';
-import { LIMITS, type AnswerStyle, type CanvasContext } from '../protocol';
+import {
+  LIMITS,
+  type AnswerStyle,
+  type CanvasContext,
+  type ContextRegionKind,
+  type GridInfo,
+} from '../protocol';
 import { assignAliases } from './assignAliases';
 import { capture, toWireImage } from './capture';
 import { describeSections } from './describeSections';
@@ -41,6 +49,13 @@ export interface RunSettings {
   pending: readonly PendingProposal[];
 }
 
+const INNER_GRID_TAG_KINDS: ReadonlySet<ContextRegionKind> = new Set([
+  'ink',
+  'ai',
+  'text',
+  'annotation',
+]);
+
 export async function buildRunContext(
   canvas: CanvasHandle,
   documentTitle: string,
@@ -70,13 +85,27 @@ export async function buildRunContext(
   const { regions: found, aliasOf } = assignAliases(deduplicated);
   const plan = planImages(found, viewport, maxSide, scope);
 
-  const tagsForImage = (imageIndex: number): SnapshotRegionTag[] =>
-    found.flatMap((region): SnapshotRegionTag[] => {
-      if (plan.imageOf.get(region) !== imageIndex) return [];
+  const tagsForImage = (imageIndex: number): SnapshotRegionTag[] => {
+    const onImage = found.filter((region) => plan.imageOf.get(region) === imageIndex);
+    const grids = onImage.filter(
+      (region) => region.grid !== undefined && region.grid.rows <= 5 && region.grid.cols <= 5,
+    );
+    return onImage.flatMap((region): SnapshotRegionTag[] => {
+      if (
+        region.grid === undefined &&
+        INNER_GRID_TAG_KINDS.has(region.kind) &&
+        grids.some(
+          (board) =>
+            board !== region && rectContainsRect(inflateRect(board.bounds, 16), region.bounds),
+        )
+      ) {
+        return [];
+      }
       const kind: SnapshotRegionTag['kind'] =
         region.proposalId !== undefined ? 'pending' : region.kind;
       return [{ id: region.id, bounds: region.bounds, kind }];
     });
+  };
 
   const render = (area: Rect, imageIndex: number) =>
     canvas.renderSnapshot(area, {
@@ -126,7 +155,7 @@ export async function buildRunContext(
         content: region.content,
         colors: region.colors,
         author: region.author,
-        grid: region.grid,
+        grid: pixelGrid(region, snapshots[region.image]),
       })),
       sections: sections.map(({ section }) => section),
       pdfText,
@@ -138,4 +167,25 @@ function locate(region: CanvasRegion, mapping: PixelMapping, isShown: boolean) {
   const visible = isShown ? toVisiblePixels(mapping, region.bounds) : null;
   if (visible) return visible;
   return region.proposalId === undefined ? null : toNearestPixels(mapping, region.bounds);
+}
+
+function pixelGrid(region: ShownRegion, mapping: PixelMapping | undefined): GridInfo | undefined {
+  const { grid } = region;
+  if (!grid || !mapping) return undefined;
+  const scaleX = mapping.widthPx / mapping.worldRect.width;
+  const scaleY = mapping.heightPx / mapping.worldRect.height;
+  const colEdges = grid.colEdges.map((x) => Math.round((x - mapping.worldRect.x) * scaleX));
+  const rowEdges = grid.rowEdges.map((y) => Math.round((y - mapping.worldRect.y) * scaleY));
+  const validEdges = (edges: number[], count: number, max: number) =>
+    edges.length === count + 1 &&
+    edges.every(
+      (value, index) =>
+        value >= -16 && value <= max + 16 && (index === 0 || value > edges[index - 1]!),
+    );
+  return {
+    rows: grid.rows,
+    cols: grid.cols,
+    ...(validEdges(colEdges, grid.cols, mapping.widthPx) ? { colEdges } : {}),
+    ...(validEdges(rowEdges, grid.rows, mapping.heightPx) ? { rowEdges } : {}),
+  };
 }

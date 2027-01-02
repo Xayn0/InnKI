@@ -14,6 +14,7 @@ import { block, contextWith, page, rect, sceneOf, stroke, typedResult } from '..
 import type { Writers } from './composeResult';
 import { materializeProposal } from './materializeProposal';
 import type { PendingProposal } from './PendingProposal';
+import { pendingRegions } from '../context/pendingRegions';
 
 const viewport = rect(0, 0, 1000, 800);
 const SIZE = { width: 200, height: 100 };
@@ -1465,4 +1466,77 @@ describe('orphaned annotation cleanup', () => {
     if (movedTyped?.proposal?.kind !== 'add') throw new Error('Expected moved typed add');
     expect(rectsIntersect(movedTyped.proposal.elements[0]!, frameBounds)).toBe(false);
   });
+});
+
+describe('sketch semantics and pending sourceText', () => {
+  it.each([
+    ['circle', { items: [{ kind: 'circle' as const, cx: 50, cy: 50, rx: 20 }] }, 'circle'],
+    [
+      'labeled circle',
+      { items: [{ kind: 'circle' as const, cx: 50, cy: 50, rx: 20, label: 'O' }] },
+      'circle "O"',
+    ],
+    [
+      'vertical line',
+      { items: [{ kind: 'line' as const, x1: 50, y1: 10, x2: 50, y2: 90 }] },
+      'vertical line',
+    ],
+    [
+      'horizontal line',
+      { items: [{ kind: 'line' as const, x1: 10, y1: 50, x2: 90, y2: 50 }] },
+      'horizontal line',
+    ],
+    [
+      'dashed diagonal line',
+      { items: [{ kind: 'line' as const, x1: 10, y1: 10, x2: 90, y2: 90, dashed: true }] },
+      'dashed line',
+    ],
+    [
+      'triangle',
+      {
+        items: [
+          {
+            kind: 'polygon' as const,
+            points: [
+              [10, 80],
+              [50, 10],
+              [90, 80],
+            ] as Array<[number, number]>,
+            closed: true,
+          },
+        ],
+      },
+      'triangle',
+    ],
+    [
+      'grid',
+      { items: [{ kind: 'grid' as const, rows: 3, cols: 3, outerBorder: true }] },
+      '3x3 grid',
+    ],
+    ['text', { items: [{ kind: 'text' as const, x: 50, y: 50, text: 'X' }] }, 'text "X"'],
+  ])(
+    'records %s sourceText and preserves it in pendingRegions',
+    async (_name, partial, expected) => {
+      const made = await materializeProposal(
+        {
+          id: 'sk-1',
+          kind: 'sketch',
+          style: 'handwriting',
+          anchor: {},
+          placement: 'auto',
+          sketch: { width: 100, height: 100, ...partial },
+        },
+        contextWith([]),
+        () => ({ scene: sceneOf(), viewport, zoom: 1, pending: [] }),
+        writersOf(SIZE),
+      );
+      if (made?.proposal?.kind !== 'add') throw new Error('Expected add proposal');
+      expect(made.proposal.elements[0]?.type).toBe('stroke');
+      if (made.proposal.elements[0]?.type === 'stroke') {
+        expect(made.proposal.elements[0].sourceText).toBe(expected);
+      }
+      const regions = pendingRegions([made.proposal], sceneOf());
+      expect(regions[0]?.content).toBe(expected);
+    },
+  );
 });
