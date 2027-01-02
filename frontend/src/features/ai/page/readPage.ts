@@ -1,8 +1,8 @@
 import {
-  inflateRect,
   polygonContainsPoint,
   rectCenter,
   rectContainsPoint,
+  rectsIntersect,
   rectUnion,
   sceneElements,
   type CanvasElement,
@@ -67,7 +67,7 @@ export function readPage(
   const gridBounds = groupedGridBounds(unframed);
   const dividers = isPdf
     ? []
-    : findDividers(unframed, letter).filter((divider) => !insideGrid(divider, gridBounds, letter));
+    : findDividers(unframed, letter).filter((divider) => !insideGrid(divider, gridBounds));
   const dividerIds = new Set(dividers.flatMap(({ elementIds }) => elementIds));
   const content = elements.filter(({ id }) => !dividerIds.has(id) && !frameIds.has(id));
 
@@ -201,11 +201,12 @@ function groupedGridBounds(strokes: readonly StrokeElement[]): Rect[] {
   return rects;
 }
 
-function insideGrid(divider: Divider, grids: readonly Rect[], letter: number): boolean {
+function insideGrid(divider: Divider, grids: readonly Rect[]): boolean {
   const center = rectCenter(divider.bounds);
   return grids.some(
     (grid) =>
-      rectContainsPoint(inflateRect(grid, letter), center) &&
+      rectsIntersect(divider.bounds, grid) &&
+      rectContainsPoint(grid, center) &&
       divider.bounds.width <= grid.width * 1.35 &&
       divider.bounds.height <= grid.height * 1.35,
   );

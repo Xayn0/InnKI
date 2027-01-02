@@ -1,7 +1,7 @@
 import {
+  inflateRect,
   pickElements,
-  rectCenter,
-  rectContainsPoint,
+  rectContainsRect,
   rectUnion,
   type CanvasHandle,
   type Rect,
@@ -11,7 +11,13 @@ import { nextTask } from '@/shared/lib/nextTask';
 import { truncate } from '@/shared/lib/truncate';
 import { readPage } from '../page/readPage';
 import type { PendingProposal } from '../proposals/PendingProposal';
-import { LIMITS, type AnswerStyle, type CanvasContext, type GridInfo } from '../protocol';
+import {
+  LIMITS,
+  type AnswerStyle,
+  type CanvasContext,
+  type ContextRegionKind,
+  type GridInfo,
+} from '../protocol';
 import { assignAliases } from './assignAliases';
 import { capture, toWireImage } from './capture';
 import { describeSections } from './describeSections';
@@ -42,6 +48,13 @@ export interface RunSettings {
 
   pending: readonly PendingProposal[];
 }
+
+const INNER_GRID_TAG_KINDS: ReadonlySet<ContextRegionKind> = new Set([
+  'ink',
+  'ai',
+  'text',
+  'annotation',
+]);
 
 export async function buildRunContext(
   canvas: CanvasHandle,
@@ -80,8 +93,10 @@ export async function buildRunContext(
     return onImage.flatMap((region): SnapshotRegionTag[] => {
       if (
         region.grid === undefined &&
+        INNER_GRID_TAG_KINDS.has(region.kind) &&
         grids.some(
-          (board) => board !== region && rectContainsPoint(board.bounds, rectCenter(region.bounds)),
+          (board) =>
+            board !== region && rectContainsRect(inflateRect(board.bounds, 16), region.bounds),
         )
       ) {
         return [];

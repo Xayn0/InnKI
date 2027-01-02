@@ -10,7 +10,7 @@ import type { PendingProposal } from '../proposals/PendingProposal';
 import { toPreviewItem } from '../proposals/resolveProposal';
 import { LIMITS } from '../protocol';
 import { describeBlock, describeElement } from './describeElement';
-import { detectGrid } from './detectGrid';
+import { detectGridDetails } from './detectGrid';
 import type { CanvasRegion } from './findRegions';
 
 export function pendingRegions(
@@ -64,7 +64,9 @@ function describe(proposal: PendingProposal, scene: SceneData): CanvasRegion | n
   const bounds = rectUnion(elements);
   if (!first || !bounds) return null;
   const strokes = elements.filter((element): element is StrokeElement => element.type === 'stroke');
-  const grid = strokes.length > 0 ? detectGrid(strokes, bounds) : undefined;
+  const match = strokes.length > 0 ? detectGridDetails(strokes, bounds) : undefined;
+  const grid =
+    match && strokes.every((stroke) => match.barStrokeIds.has(stroke.id)) ? match.grid : undefined;
   const replacesElementIds = item && item.replacesIds.length > 0 ? item.replacesIds : undefined;
   return {
     id: proposal.kind === 'move' ? proposal.id : (first.groupId ?? first.id),

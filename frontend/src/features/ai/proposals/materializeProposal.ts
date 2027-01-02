@@ -679,8 +679,16 @@ function describeSketch(title: string | undefined, spec: ProposalOf<'sketch'>['s
 
 function describeSketchItem(item: ProposalOf<'sketch'>['sketch']['items'][number]): string {
   switch (item.kind) {
-    case 'grid':
-      return `${item.rows}x${item.cols} grid`;
+    case 'grid': {
+      const base = `${item.rows}x${item.cols} grid`;
+      if (!item.cells || item.cells.length === 0) return base;
+      const summary = item.cells
+        .slice(0, 6)
+        .map((cell) => `r${cell.row + 1}c${cell.col + 1}="${cell.text.trim()}"`)
+        .join(', ');
+      const rest = item.cells.length - 6;
+      return rest > 0 ? `${base} (${summary}, +${rest} more)` : `${base} (${summary})`;
+    }
     case 'circle': {
       const label = item.label?.trim();
       return label ? `circle "${label}"` : 'circle';

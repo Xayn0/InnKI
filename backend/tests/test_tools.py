@@ -1304,7 +1304,7 @@ async def test_draw_sketch_blocks_redundant_grid_and_allows_marks_new_grid_or_re
             }
         ]
     }
-    with pytest.raises(ToolInputError, match="already exists \\(ai-1\\)"):
+    with pytest.raises(ToolInputError, match="already exists \\(ai-1\\)") as image_clash:
         await propose(
             "draw_sketch",
             board_canvas,
@@ -1322,8 +1322,9 @@ async def test_draw_sketch_blocks_redundant_grid_and_allows_marks_new_grid_or_re
                 }
             ],
         )
+    assert image_clash.value.retryable is True
 
-    with pytest.raises(ToolInputError, match="already exists \\(ai-1\\)"):
+    with pytest.raises(ToolInputError, match="already exists \\(ai-1\\)") as full_clash:
         await propose(
             "draw_sketch",
             board_canvas,
@@ -1331,14 +1332,16 @@ async def test_draw_sketch_blocks_redundant_grid_and_allows_marks_new_grid_or_re
             image=1,
             items=[{"kind": "grid", "rows": 3, "cols": 3}],
         )
+    assert full_clash.value.retryable is True
 
-    with pytest.raises(ToolInputError, match="already exists \\(ai-1\\)"):
+    with pytest.raises(ToolInputError, match="already exists \\(ai-1\\)") as local_clash:
         await propose(
             "draw_sketch",
             board_canvas,
             space="local",
             items=[{"kind": "grid", "rows": 3, "cols": 3}],
         )
+    assert local_clash.value.retryable is True
 
     allowed_new = await propose(
         "draw_sketch",

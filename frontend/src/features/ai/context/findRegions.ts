@@ -140,14 +140,31 @@ function findWriting(strokes: StrokeElement[], maxHeight: number): Writing[] {
         ? [{ elementIds: members.map(({ id }) => id), bounds }]
         : splitBetweenLines(members, maxHeight);
     if (pieces.length === 1) {
-      const grid = detectGrid(members, bounds);
-      if (grid && grid.rows <= 5 && grid.cols <= 5) detectedGrids.push(grid);
+      const match = detectGridDetails(members, bounds);
+      if (match) {
+        const bars = members.filter((stroke) => match.barStrokeIds.has(stroke.id));
+        const nonBars = members.filter((stroke) => !match.barStrokeIds.has(stroke.id));
+        if (bars.length >= 2 && nonBars.length > 0) {
+          const barBounds = rectUnion(bars);
+          const barMatch = barBounds ? detectGridDetails(bars, barBounds) : undefined;
+          if (barBounds && barMatch) {
+            if (barMatch.grid.rows <= 5 && barMatch.grid.cols <= 5) {
+              detectedGrids.push(barMatch.grid);
+            }
+            return [
+              { elementIds: bars.map(({ id }) => id), bounds: barBounds, author },
+              ...partitionStrokesByGrid(nonBars, barMatch.grid, author, clusterFor),
+            ];
+          }
+        }
+        if (match.grid.rows <= 5 && match.grid.cols <= 5) detectedGrids.push(match.grid);
+      }
     }
     return pieces.map((piece) => ({ ...piece, author }));
   });
 
-  const clusterFor = (group: StrokeElement[], author: Author): Writing[] =>
-    clusterStrokes(group).flatMap((cluster) => {
+  function clusterFor(group: StrokeElement[], author: Author): Writing[] {
+    return clusterStrokes(group).flatMap((cluster) => {
       const pieces =
         cluster.bounds.height <= maxHeight
           ? [cluster]
@@ -157,12 +174,46 @@ function findWriting(strokes: StrokeElement[], maxHeight: number): Writing[] {
             );
       return pieces.map((piece) => ({ ...piece, author }));
     });
+  }
 
   return inReadingOrder([
     ...groupWritings,
     ...splitUserByGrids(ungroupedUser, detectedGrids, clusterFor),
     ...clusterFor(ungroupedAi, 'ai'),
   ]);
+}
+
+function partitionStrokesByGrid(
+  strokes: StrokeElement[],
+  grid: DetectedGrid,
+  author: Author,
+  clusterFor: (group: StrokeElement[], author: Author) => Writing[],
+): Writing[] {
+  const outside: StrokeElement[] = [];
+  const cellBuckets = new Map<string, StrokeElement[]>();
+  const spanning: StrokeElement[] = [];
+
+  for (const stroke of strokes) {
+    const span = gridSpanOfRect(stroke, grid);
+    if (!span) {
+      outside.push(stroke);
+      continue;
+    }
+    if (span.rows.length === 1 && span.cols.length === 1) {
+      const key = `${span.rows[0]}:${span.cols[0]}`;
+      const bucket = cellBuckets.get(key);
+      if (bucket) bucket.push(stroke);
+      else cellBuckets.set(key, [stroke]);
+    } else {
+      spanning.push(stroke);
+    }
+  }
+
+  return [
+    ...clusterFor(outside, author),
+    ...[...cellBuckets.values()].flatMap((group) => clusterFor(group, author)),
+    ...clusterFor(spanning, author),
+  ];
 }
 
 function splitUserByGrids(
@@ -206,7 +257,7 @@ function splitUserByGrids(
     if (!barBounds || !barMatch) return [cluster];
     return [
       { elementIds: bars.map(({ id }) => id), bounds: barBounds, author: 'user' },
-      ...splitUserByGrids(nonBars, [barMatch.grid], clusterFor),
+      ...partitionStrokesByGrid(nonBars, barMatch.grid, 'user', clusterFor),
     ];
   });
 

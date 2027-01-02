@@ -436,7 +436,8 @@ def _reject_redundant_grid(
                 "Do NOT redraw the grid to play a move or mark cells; draw only your mark "
                 "(circle, line, or text) with space='image' using center=(cx,cy) from the "
                 f"Grid {clash.id} cells table in <scene>. "
-                "Set new_grid=true only if explicitly asked for a new grid."
+                "Set new_grid=true only if explicitly asked for a new grid.",
+                retryable=True,
             )
 
 
