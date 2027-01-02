@@ -524,16 +524,10 @@ def _heal_plain_line(line: str) -> str:
             _has_math_command(c) or _has_bare_subscript_equation(c) for c in clauses
         ):
             healed = "\n".join(
-                _heal_clause_outside_urls(clause.strip()) for clause in clauses if clause.strip()
+                _heal_single_clause(clause.strip()) for clause in clauses if clause.strip()
             )
             return f"{prefix}{healed}"
-    return f"{prefix}{_heal_clause_outside_urls(line)}"
-
-
-def _heal_clause_outside_urls(clause: str) -> str:
-    if "://" not in clause:
-        return _heal_single_clause(clause)
-    return _map_outside(_URL_SPAN, clause, _heal_single_clause)
+    return f"{prefix}{_heal_single_clause(line)}"
 
 
 def _heal_single_clause(line: str) -> str:
@@ -676,6 +670,12 @@ def _tokenize_line(line: str) -> list[tuple[str, str]]:
             if end_idx != -1:
                 tokens.append(("group", line[i : end_idx + 1]))
                 i = end_idx + 1
+                continue
+        if line.startswith(("http://", "https://"), i):
+            url_match = _URL_SPAN.match(line, i)
+            if url_match:
+                tokens.append(("prose", url_match.group(0)))
+                i = url_match.end()
                 continue
         sub_match = _SUBSCRIPT_VAR.match(line, i)
         if sub_match:

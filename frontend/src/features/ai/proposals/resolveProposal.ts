@@ -86,11 +86,17 @@ export function toAcceptCommand(
 ): Command | null {
   const commands: Command[] = [];
   let current = scene;
+  let projected = scene;
   for (const proposal of proposals) {
-    const command = toCommand(resolve(proposal, current), current);
+    const resolutionScene = proposal.kind === 'add' ? projected : current;
+    const command = toCommand(resolve(proposal, resolutionScene), current);
     if (!command) continue;
     commands.push(command);
     current = command.apply(current);
+    if (proposal.kind === 'move' || proposal.kind === 'edit') {
+      const projectedCommand = toCommand(resolve(proposal, projected), projected);
+      if (projectedCommand) projected = projectedCommand.apply(projected);
+    }
   }
   const [first] = commands;
   if (!first) return null;

@@ -157,4 +157,32 @@ describe('resolveProposal move scaling', () => {
     const previews = toPreviewItems([eraseProposal, markProposal], scene);
     expect(previews.map((item) => item.proposalId)).toEqual(['erase-img', 'mark-img']);
   });
+
+  it('preserves the previewed overlay position on Accept All when an erase precedes it', () => {
+    const eraseProposal: PendingProposal = {
+      id: 'erase-img',
+      kind: 'erase',
+      elementIds: [image.id],
+    };
+    const overlayStroke = stroke('ov-3', rect(120, 140, 40, 40));
+    const overlayProposal: PendingProposal = {
+      id: 'add-overlay',
+      kind: 'add',
+      data: { kind: 'markdown', markdown: '' },
+      elements: [overlayStroke],
+      target: [{ id: image.id, x: image.x, y: image.y }],
+    };
+    const draggedScene = sceneOf({ ...image, x: image.x + 50, y: image.y + 30 });
+
+    const previews = toPreviewItems([eraseProposal, overlayProposal], draggedScene);
+    expect(previews.find((item) => item.proposalId === 'add-overlay')?.elements[0]).toMatchObject({
+      x: 170,
+      y: 170,
+    });
+
+    const command = toAcceptCommand([eraseProposal, overlayProposal], draggedScene);
+    const after = command!.apply(draggedScene);
+    expect(after.elements[image.id]).toBeUndefined();
+    expect(after.elements['ov-3']).toMatchObject({ x: 170, y: 170 });
+  });
 });
