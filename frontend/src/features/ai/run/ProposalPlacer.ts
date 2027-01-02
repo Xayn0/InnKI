@@ -123,11 +123,11 @@ export class ProposalPlacer {
     const ids = [...this.deferredAutoAccept];
     this.deferredAutoAccept.clear();
     if (!useSettingsStore.getState().autoAccept) return;
-    const { pending } = getSession(this.documentId);
     for (const id of ids) {
+      const { pending } = getSession(this.documentId);
       const change = pending.find((proposal) => proposal.id === id);
       if (change && !isDocument(change) && isNewContent(change)) {
-        void acceptPending(this.documentId, id);
+        void acceptPending(this.documentId, id, { isAutomatic: true });
       }
     }
   }

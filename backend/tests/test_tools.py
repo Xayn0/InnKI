@@ -1205,6 +1205,18 @@ def test_fence_programs_requires_actual_code_syntax():
     assert "```" not in clean_markdown(prose, style="handwriting")
     code = "def solve(x):\n    return x + 1"
     assert clean_markdown(code, style="handwriting").startswith("```\n")
+    with_block = 'with open("file") as f:\n    x = f.read()'
+    assert clean_markdown(with_block, style="handwriting").startswith("```\n")
+    try_block = "try:\n    x = int(s)\nexcept ValueError:\n    x = 0"
+    assert clean_markdown(try_block, style="handwriting").startswith("```\n")
+
+
+def test_clean_markdown_handles_many_commas_and_cross_paragraph_display_math():
+    raw_commas = r"\alpha " + "," * 2000
+    assert clean_markdown(raw_commas).startswith("$\\alpha$")
+
+    cross_para = "$$\n\\alpha\n\n\\beta\n$$\n\n`code`"
+    assert clean_markdown(cross_para) == cross_para
 
 
 def test_clean_markdown_preserves_tilde_and_longer_fences_and_control_space():

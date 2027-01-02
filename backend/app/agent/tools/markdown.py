@@ -39,7 +39,9 @@ _INDENTED_CODE = re.compile(r"^(?:[ ]{4}|\t)")
 _STANDALONE_DOLLARS = re.compile(r"^([ \t]*)\$\$[ \t]*$")
 _OPEN_DISPLAY = re.compile(r"^(?P<prefix>[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?)\$\$(?P<rest>.+)$")
 _CLOSE_DISPLAY = re.compile(r"^(?P<body>.*?)(?<!\\)\$\$(?P<punct>[.,;]?)[ \t]*$")
-_CODE_HEADER = re.compile(r"(?m)^(?:def|class|for|while|if)\s+\S.*:\s*$")
+_CODE_HEADER = re.compile(
+    r"(?m)^(?:(?:async\s+)?(?:def|for|with)\s+\S.*|(?:class|while|if|elif|match|case)\s+\S.*|try|else|finally|except(?:\s+\S.*)?):\s*$"
+)
 _CODE_SYNTAX_TOKENS = ("def ", "function ", "return ", "{", ";", ":=", "=>")
 
 _MATH_ENV_NAMES = (
@@ -742,71 +744,61 @@ def _token_role(tok: tuple[str, str]) -> str:
     return "prose"
 
 
+_PROSE_SHORT_WORDS = frozenset(
+    {
+        "is",
+        "in",
+        "to",
+        "of",
+        "at",
+        "by",
+        "on",
+        "or",
+        "if",
+        "so",
+        "as",
+        "be",
+        "we",
+        "an",
+        "do",
+        "no",
+        "it",
+    }
+)
+
+
 def _can_attach_left(tokens: list[tuple[str, str]], roles: list[str], idx: int) -> bool:
-    kind, val = tokens[idx]
-    role = roles[idx]
-    if role in ("trigger", "math"):
-        if kind == "short_ident" and val.lower() in (
-            "is",
-            "in",
-            "to",
-            "of",
-            "at",
-            "by",
-            "on",
-            "or",
-            "if",
-            "so",
-            "as",
-            "be",
-            "we",
-            "an",
-            "do",
-            "no",
-            "it",
-        ):
-            return False
-        if kind == "group":
-            return _looks_like_math_group(val)
-        return True
-    if kind == "space" and idx > 0:
-        return _can_attach_left(tokens, roles, idx - 1)
-    if kind == "punct" and val == "," and idx > 0:
-        return _can_attach_left(tokens, roles, idx - 1)
+    while idx >= 0:
+        kind, val = tokens[idx]
+        role = roles[idx]
+        if role in ("trigger", "math"):
+            if kind == "short_ident" and val.lower() in _PROSE_SHORT_WORDS:
+                return False
+            if kind == "group":
+                return _looks_like_math_group(val)
+            return True
+        if kind == "space" or (kind == "punct" and val == ","):
+            idx -= 1
+            continue
+        return False
     return False
 
 
 def _can_attach_right(tokens: list[tuple[str, str]], roles: list[str], idx: int) -> bool:
-    kind, val = tokens[idx]
-    role = roles[idx]
-    if role in ("trigger", "math"):
-        if kind == "short_ident" and val.lower() in (
-            "is",
-            "in",
-            "to",
-            "of",
-            "at",
-            "by",
-            "on",
-            "or",
-            "if",
-            "so",
-            "as",
-            "be",
-            "we",
-            "an",
-            "do",
-            "no",
-            "it",
-        ):
-            return False
-        if kind == "group":
-            return _looks_like_math_group(val)
-        return True
-    if kind == "space" and idx + 1 < len(tokens):
-        return _can_attach_right(tokens, roles, idx + 1)
-    if kind == "punct" and val == "," and idx + 1 < len(tokens):
-        return _can_attach_right(tokens, roles, idx + 1)
+    n = len(tokens)
+    while idx < n:
+        kind, val = tokens[idx]
+        role = roles[idx]
+        if role in ("trigger", "math"):
+            if kind == "short_ident" and val.lower() in _PROSE_SHORT_WORDS:
+                return False
+            if kind == "group":
+                return _looks_like_math_group(val)
+            return True
+        if kind == "space" or (kind == "punct" and val == ","):
+            idx += 1
+            continue
+        return False
     return False
 
 
@@ -982,40 +974,46 @@ def _map_outside_fences(text: str, transform: Callable[[str], str]) -> str:
 def _map_outside_inline_code(text: str, transform: Callable[[str], str]) -> str:
     if "`" not in text:
         return transform(text)
-    out: list[str] = []
-    for index, segment in enumerate(_PARAGRAPH_BREAK.split(text)):
-        if index % 2 == 1:
-            out.append(transform(segment))
-        else:
-            out.append(_map_outside_paragraph_inline_code(segment, transform))
-    return "".join(out)
-
-
-def _map_outside_paragraph_inline_code(text: str, transform: Callable[[str], str]) -> str:
-    if "`" not in text:
+    spans = _inline_code_spans(text)
+    if not spans:
         return transform(text)
-    runs = [(m.start(), m.end(), m.end() - m.start()) for m in _BACKTICK_RUN.finditer(text)]
-    starts_by_len: dict[int, list[int]] = {}
-    ends_by_len: dict[int, list[int]] = {}
-    for s, e, run_len in runs:
-        starts_by_len.setdefault(run_len, []).append(s)
-        ends_by_len.setdefault(run_len, []).append(e)
     parts: list[str] = []
     cursor = 0
-    for s, e, run_len in runs:
-        if s < cursor:
-            continue
-        starts = starts_by_len[run_len]
-        idx = bisect_left(starts, e)
-        if idx < len(starts):
-            next_e = ends_by_len[run_len][idx]
-            if s > cursor:
-                parts.append(transform(text[cursor:s]))
-            parts.append(text[s:next_e])
-            cursor = next_e
+    for start, end in spans:
+        if start > cursor:
+            parts.append(transform(text[cursor:start]))
+        parts.append(text[start:end])
+        cursor = end
     if cursor < len(text):
         parts.append(transform(text[cursor:]))
     return "".join(parts)
+
+
+def _inline_code_spans(text: str) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    offset = 0
+    for index, segment in enumerate(_PARAGRAPH_BREAK.split(text)):
+        if index % 2 == 0 and "`" in segment:
+            runs = [
+                (m.start(), m.end(), m.end() - m.start()) for m in _BACKTICK_RUN.finditer(segment)
+            ]
+            starts_by_len: dict[int, list[int]] = {}
+            ends_by_len: dict[int, list[int]] = {}
+            for s, e, run_len in runs:
+                starts_by_len.setdefault(run_len, []).append(s)
+                ends_by_len.setdefault(run_len, []).append(e)
+            cursor = 0
+            for s, e, run_len in runs:
+                if s < cursor:
+                    continue
+                starts = starts_by_len[run_len]
+                pos = bisect_left(starts, e)
+                if pos < len(starts):
+                    next_e = ends_by_len[run_len][pos]
+                    spans.append((offset + s, offset + next_e))
+                    cursor = next_e
+        offset += len(segment)
+    return spans
 
 
 def _map_outside_code_and_math(text: str, transform: Callable[[str], str]) -> str:

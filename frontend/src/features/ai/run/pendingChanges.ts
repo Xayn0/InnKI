@@ -34,9 +34,10 @@ export function takeBackPending(documentId: string, proposalIds: readonly string
   );
 }
 
-function modifiedIdsOf(proposal: PendingProposal): ElementId[] {
-  if (proposal.kind === 'erase') return [...proposal.elementIds];
-  return changedElementIds(proposal);
+function repositionedIdsOf(proposal: PendingProposal): ElementId[] {
+  if (proposal.kind === 'move') return proposal.target.map(({ id }) => id);
+  if (proposal.kind === 'edit') return [proposal.blockId];
+  return [];
 }
 
 function referencedIdsOf(proposal: PendingProposal): ElementId[] {
@@ -69,7 +70,7 @@ function withPrerequisites(
   for (let i = targetIndex - 1; i >= 0; i -= 1) {
     const candidate = pending[i]!;
     if (isDocument(candidate)) continue;
-    if (!modifiedIdsOf(candidate).some((id) => needed.has(id))) continue;
+    if (!repositionedIdsOf(candidate).some((id) => needed.has(id))) continue;
     included.add(i);
     for (const id of referencedIdsOf(candidate)) needed.add(id);
   }
@@ -83,6 +84,7 @@ export async function acceptPending(
 ): Promise<void> {
   const { pending } = getSession(documentId);
   const accepted = proposalId === undefined ? pending : withPrerequisites(pending, proposalId);
+  if (isAutomatic && proposalId !== undefined && accepted.length > 1) return;
   acceptChanges(
     documentId,
     accepted.filter((proposal) => !isDocument(proposal)),
